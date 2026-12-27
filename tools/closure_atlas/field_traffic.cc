@@ -16,83 +16,31 @@ struct Meter {
     void add(std::string_view group,std::string_view key,U value) const {
         std::cout<<name<<'\t'<<group<<'\t'<<key<<'\t'<<value<<'\n';
     }
-    void packets(std::string_view group,const Planes& src) const {
-        U digits=0,excess=0,allocation=0,heads=0;
-        for(auto& tracks:src.rows) for(auto& track:tracks) {
-            ++heads;
-            for(auto* w=track.head;w;w=w->next) {
-                digits+=w->size();excess+=w->extra;
-                allocation+=(sizeof(Word)+w->size()+w->extra+7)&~U(7);
-            }
-        }
-        add(group,"tracks",heads);add(group,"words",src.words);
-        add(group,"digits",digits);add(group,"excess",excess);
-        add(group,"packed16",16*src.words+digits+excess);
-        add(group,"record_bytes",src.bytes);add(group,"aligned_bytes",allocation);
-    }
-    void temporal(const Planes& events,const ClockPlan& time) const {
-        U rows=0,lanes=0,edges=0,groups=0,mac=0,own=0,coeffs=0;
-        Blocks b(events);
-        std::vector<U> marks(time.n),bound(time.n);
-        const auto walk=[&](U32 t,auto f) {
-            for(U32 p=time.addresses[t].parent;p;p=time.addresses[p].parent) {
-                const auto& a=time.addresses[p];
-                const auto w=time.filters[a.filter][t-a.start-1-(a.depth && t>p)];
-                if(w) f(p,w);
-            }
-        };
-        for(U32 t=1;t<time.n;++t) walk(t,[&](auto p,I64 w){bound[p]+=std::abs(w);});
-        for(auto& w:time.filters) coeffs+=w.size();
-        for(auto& job:b.jobs) {
-            for (auto* w:b.view(job)) if(w->tick) {
-                own+=w->size();
-                marks[w->tick]|=w->mask;
-                const U pairs=w->mask|(w->mask>>1);
-                const U four=(pairs|(pairs>>2))&0x1111111111111111ULL;
-                walk(w->tick,[&](U32 p,I64) {
-                    ++edges;
-                    groups+=std::popcount(four);
-                    mac+=w->size();
-                    marks[p]|=w->mask;
-                });
-            }
-            for(auto& m:marks) if(m) {++rows;lanes+=std::popcount(m);m=0;}
-        }
-        const auto g="time";
-        add(g,"blocks",b.jobs.size());add(g,"own",own);add(g,"touched",rows);
-        add(g,"candidate_lanes",lanes);add(g,"word_edges",edges);
-        add(g,"nonempty_quartet_edges",groups);add(g,"nonzero_products",mac);
-        add(g,"weight_count",coeffs);
-        add(g,"max_abs_row_sum_q32",*std::max_element(bound.begin(),bound.end()));
-        add(g,"depths",time.rows.size());add(g,"node_bytes",sizeof(Projection::Node));
-        add(g,"address_bytes",sizeof(ClockPlan::Address));
-        add(g,"block_job_bytes",sizeof(Blocks::Job));
-    }
-    void dictionary(const Forest& f,const Vocab& v,std::span<const U16> ids) const {
+    void dictionary(const program::Publication& pub,const Vocab& v) const {
         U n=0,total=0,longest=0,marked=0,body=0,support=0,pairs=0,dp=0;
         std::bitset<2048> live;
-        Vocab::Scratch scratch;
-        for(const auto& s:f.spans) {
-            if(s.kind==SPAN_VALUES) body+=s.wire_hi-s.wire_lo;
-            if(s.kind==SPAN_SUPPORT) support+=s.wire_hi-s.wire_lo;
-            spelling_intervals(f,s,v.method,scratch,[&](auto x,bool text) {
-                ++n;total+=x.size();marked+=text*x.size();longest=std::max<U>(longest,x.size());
-                if(x.size()<2 || !v.method || v.size<=256) return;
-                dp+=x.size();pairs+=x.size()-1;
-                for(U i=1;i<x.size();++i) {
-                    auto key=v.method==1?Vocab::pair_key(x[i],x[i-1]):Vocab::pair_key(x[i-1],x[i]);
-                    live.set(key/32);
-                }
-            });
-        }
+        pub.visit([&](U,const program::Role& role) {
+            auto x=role.piece.input;
+            if(role.kind==SPAN_VALUES) body+=x.size();
+            if(role.kind==SPAN_SUPPORT) support+=x.size();
+            ++n;total+=x.size();longest=std::max<U>(longest,x.size());
+            if(x.size()<2 || !v.method || v.size<=256) return;
+            dp+=x.size();pairs+=x.size()-1;
+            for(U i=1;i<x.size();++i) {
+                auto key=v.method==1?Vocab::pair_key(x[i],x[i-1]):Vocab::pair_key(x[i-1],x[i]);
+                live.set(key/32);
+            }
+        });
         U maxlen=0;
-        for(auto id:ids) maxlen=std::max<U>(maxlen,v.word(id).size());
+        pub.ids([&](auto view) {
+            for(auto id:view.items) maxlen=std::max<U>(maxlen,v.word(id).size());
+        });
         const auto g="dictionary";
-        add(g,"wire",f.wire.size());add(g,"body",body);add(g,"support",support);
-        add(g,"metadata",f.wire.size()-body-support);add(g,"intervals",n);
+        add(g,"wire",pub.wire_bytes);add(g,"body",body);add(g,"support",support);
+        add(g,"metadata",pub.wire_bytes-body-support);add(g,"intervals",n);
         add(g,"atoms",total);add(g,"marked",marked);add(g,"dp",dp);
         add(g,"longest",longest);add(g,"longest_id",maxlen);
-        add(g,"ids",ids.size());add(g,"pair_queries",pairs);
+        add(g,"ids",pub.id_count);add(g,"pair_queries",pairs);
         add(g,"distinct_aligned_pair_lines",live.count());add(g,"pair_bytes",4*v.pairs.size());
         add(g,"edge_bytes",sizeof(Vocab::Edge)*v.arcs.size());
         add(g,"pool_bytes",v.pool.size());add(g,"window_bytes",sizeof(Vocab::State)*v.window());
@@ -100,22 +48,36 @@ struct Meter {
     }
     void run(const Vocab& v) const {
         auto bytes=read(name);
-        auto x=GifReader(bytes).analyze();
-        auto& events=x.events;
-        Layout layout(x.clock.shape());
-        const auto g="source";
-        add(g,"octets",bytes.size());add(g,"width",layout.g.w);add(g,"height",layout.g.h);
-        add(g,"releases",layout.g.n);add(g,"clock_bytes",x.clock.bytes().size());
-        add(g,"rectangles",x.work.rectangles);add(g,"painted",x.work.painted);
-        add(g,"changed_quads",x.work.lifted);
-        packets("changes",events);
-        temporal(events,layout.time);
-        auto y=layout.transform<false>(std::move(events));
-        packets("projection",y);
-        Count count;
-        auto f=Transducer::take_wire(serialize(x.clock,layout,std::move(y),count),false);
-        auto ids=encode_ids(f,v);
-        dictionary(f,v,ids);
+        const auto& graph=program::encode(bytes,&v);
+        auto tally=graph.report();
+        const auto& g=graph.g;
+        add("source","octets",bytes.size());add("source","width",graph.source.width);
+        add("source","height",graph.source.height);add("source","releases",g.n);
+        add("source","clock_bytes",graph.clock_size);add("source","painted",tally.painted);
+        add("source","visited_quads",tally.lifted);add("changes","digits",tally.changes);
+        add("time","nonzero_products",tally.products);
+        add("time","weight_count",g.filter_words);add("time","depths",g.height+1);
+        U links=0,edges=0;
+        for(U i=0;i<g.n;++i) for(auto* e=g.incoming[i];e;e=e->next) {
+            ++links;edges+=std::popcount(e->mask);
+        }
+        add("time","links",links);add("time","edges",edges);
+        add("projection","records",tally.packets);
+        U terms=0,extra=0,aligned=0;
+        for(U d=0;d<=g.depth;++d) for(U t=0;t<g.n;++t)
+            if(auto* part=graph.shells[d].parts[t])
+                for(auto* p=part->samples.first;p;p=p->next) {
+                    U n=sizeof(*p);
+                    for(U i=0;i<4;++i) {
+                        terms+=std::popcount(p->mask[i]);extra+=p->more[i];
+                        n+=std::popcount(p->mask[i])+p->more[i];
+                    }
+                    aligned+=tiles::align(n,alignof(program::Packet));
+                }
+        add("projection","digits",terms);add("projection","excess",extra);
+        add("projection","aligned_bytes",aligned);
+        add("all","assigned_page_bytes",tiles::Team::local().used());
+        dictionary(graph.publication,v);
     }
 };
 }

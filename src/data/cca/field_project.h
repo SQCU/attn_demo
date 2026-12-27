@@ -37,24 +37,28 @@ struct Axis {
     U32 x,y;
     U64 width;
 };
-struct Offset {U64 base;U32 layer;};
+// One declaration of the ordinal domain for both directions.
+struct Section {
+    Section* next;
+    U64 base,limit;
+    U32 d,first,count;
+};
+struct Domain {
+    Section *head,*tail;
+    U64 extent;
+    Size inputs;
+};
 struct Geometry {
     U32 n,depth,height,groups;
     Axis* axis;
     U32* position;
     Pivot* pivot;
     Link** incoming;
-    Offset* origin;
+    Domain* domain;
+    Size layers,filter_words;
     bool large;
-
-    Offset address(U32 d,U32 t) const {
-        auto v=origin[d];
-        if(t) {
-            auto& p=pivot[position[t]];
-            v=origin[(p.depth+1)*(depth+1)+d];
-            v.base+=4*axis[d].width*p.rank;
-        }
-        return v;
+    U32 tick(const Section& p,U32 j,U32 id) const {
+        return id&1 ? pivot[p.first+j].tick : 0;
     }
     U32 visible(U32 g) const {return std::min<U32>(4,n-1-4*g);}
     static constexpr I64 unit=I64(1)<<32;
@@ -66,6 +70,7 @@ struct Geometry {
         for(auto* k=known;k;k=k->next)
             if(k->length==length && k->contrast==contrast) return k;
         auto* f=a.make<Kernel>(known,length,contrast,a.array<I64>(length));
+        filter_words+=length-1-contrast;
         const U32 split=contrast?length/2:0;
         auto sinusoid=[&](U32 j) {
             const auto u=(j+.5)/length-.5;
@@ -94,14 +99,13 @@ struct Geometry {
         large|=magnitude*2040>(__int128(1)<<53);
         return f;
     }
-    void build(Worker& w,U32 width,U32 rows,U32 frames,Publication& pub,const Vocab* book) {
-        auto& a=w.output;
+    void build(Arena& a,U32 width,U32 rows,U32 frames) {
         n=frames;depth=std::bit_width(std::max(width,rows)-1);
         groups=U32(ceil_div(n-1,4));
         axis=a.array<Axis>(depth+1);
         U64 old=0;
         for(U32 d=0;d<=depth;++d) {
-            const U32 step=U32(1)<<(depth-d);
+            const U64 step=U64(1)<<(depth-d);
             U32 x=ceil_div(width,step),y=ceil_div(rows,step);
             const U64 size=U64(x)*y;
             axis[d]={x,y,size-old};
@@ -140,21 +144,27 @@ struct Geometry {
                 p->weights[i%4]=k;p->mask|=1u<<(i%4);
             }
         }
-        pub.n=2*(1+std::max(height,depth));
-        pub.layer=zeros<Layer>(a,pub.n);
-        pub.root.dictionary=pub.end.dictionary=book;
-        origin=a.array<Offset>(Size(height+2)*(depth+1));
+        layers=2*(1+std::max(height,depth));
+        domain=zeros<Domain>(a,layers);
+        U32 begin=0;
         for(U32 j=0;j<=height+1;++j) {
-            auto k=j?counts[j-1]:1;
+            const U32 count=j?counts[j-1]:1;
+            if(!count) continue;
             for(U32 d=0;d<=depth;++d) {
                 U32 id=2*std::max(j?j-1:0,d)+bool(j);
-                auto& layer=pub.layer[id];
-                layer.out.dictionary=book;
-                origin[j*(depth+1)+d]={layer.extent,id};
-                if(k && 4*axis[d].width>(kMaxExtent-layer.extent)/k)
+                auto& row=domain[id];
+                if(4*axis[d].width>(kMaxExtent-row.extent)/count)
                     throw std::length_error("HC01 support exceeds the ordinal alphabet");
-                layer.extent+=k*4*axis[d].width;
+                const auto base=row.extent;
+                row.extent+=count*4*axis[d].width;
+                auto* q=a.make<Section>(nullptr,base,row.extent,d,begin,count);
+                if(row.tail) row.tail->next=q;else row.head=q;
+                row.tail=q;
+                // j==1 is the first temporal depth. A larger depth
+                // requires a new spatial shell only below the diagonal.
+                row.inputs+=(j<=1 || d<j-1);
             }
+            if(j) begin+=count;
         }
     }
 };

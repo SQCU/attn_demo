@@ -190,6 +190,74 @@ public:
     }
 };
 
+
+// A retained reader may outlive the next submission (for example two
+// simultaneous display cursors). Keep its arenas disjoint from the
+// command graph. Recycle mappings on retirement, including across cuts.
+class Storage {
+    struct Item {
+        Pages pages;
+        Arena arena;
+        Item* next;
+    };
+    struct Cache {
+        Item* spare=nullptr;
+        ~Cache() {
+            while(spare) {
+                auto* p=spare;
+                spare=p->next;
+                delete p;
+            }
+        }
+    };
+    static Cache& local() {thread_local Cache pool;return pool;}
+    Item* item;
+    void recycle() {
+        if(!item) return;
+        auto& spare=local().spare;
+        item->next=spare;spare=item;item=nullptr;
+    }
+public:
+    Storage() {
+        auto& spare=local().spare;
+        item=spare?spare:new Item;
+        if(spare) spare=spare->next;
+        item->next=nullptr;item->pages.clear();item->arena.bind(item->pages);
+    }
+    Storage(const Storage&)=delete;
+    Storage& operator=(const Storage&)=delete;
+    Storage(Storage&& x) noexcept:item(std::exchange(x.item,nullptr)) {}
+    Storage& operator=(Storage&& x) noexcept {
+        recycle();item=std::exchange(x.item,nullptr);
+        return *this;
+    }
+    ~Storage(){recycle();}
+    Arena& arena() const {return item->arena;}
+    Pages& pages() const {return item->pages;}
+};
+template<class T> struct List {
+    Arena* arena;
+    T* data;
+    Size used,capacity;
+    Size size() const {return used;}
+    T* begin() const {return data;}
+    T* end() const {return data+used;}
+    T& operator[](Size n) const {return data[n];}
+    T& back() const {return data[used-1];}
+    bool empty() const {return used==0;}
+    void reserve(Size total) {
+        static_assert(std::is_trivially_copyable_v<T>);
+        if(total<=capacity) return;
+        auto* dst=arena->array<T>(total);
+        if(used) std::memcpy(dst,data,used*sizeof(T));
+        data=dst;capacity=total;
+    }
+    void push_back(T x) {
+        if(used==capacity) reserve(std::max<Size>(4,capacity*2));
+        data[used++]=x;
+    }
+};
+
 template<class T> struct View {
     Size rank;
     std::span<const T> items;

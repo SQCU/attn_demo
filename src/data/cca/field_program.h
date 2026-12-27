@@ -81,22 +81,16 @@ struct Graph {
     void disclose(Worker& w,U32 id) {
         // Select equal max(spatial depth, temporal depth), ordered by
         // temporal depth, spatial depth, time rank, channel and site.
-        const U32 depth=id/2;
-        const U32 hi=std::min(g.depth,depth);
         Size n=0;
         auto select=[&](auto visit) {
-            if(!(id&1)) {
-                if(auto* p=shells[depth].parts[0]) visit(p);
-                return;
-            }
-            for(U32 i=0;i<g.n-1 && g.pivot[i].depth<=depth;) {
-                U32 j=i+1;
-                while(j<g.n-1 && g.pivot[j].depth==g.pivot[i].depth) ++j;
-                U32 first=g.pivot[i].depth==depth?0:depth;
-                for(U32 d=first;d<=hi;++d)
-                    for(U32 t=i;t<j;++t)
-                        if(auto* p=shells[d].parts[g.pivot[t].tick]) visit(p);
-                i=j;
+            for(auto* part=g.domain[id].head;part;part=part->next) {
+                const auto d=part->d;
+                auto base=part->base;
+                for(U32 i=0;i<part->count;++i) {
+                    const auto t=g.tick(*part,i,id);
+                    if(auto* p=shells[d].parts[t]) {p->base=base;visit(p);}
+                    base+=4*g.axis[d].width;
+                }
             }
         };
         select([&](Part*){++n;});
@@ -117,7 +111,6 @@ struct Graph {
                 auto*& p=pieces[s->tick];
                 if(!p) {
                     p=w.output.make<Part>();
-                    p->base=g.address(d,s->tick).base;
                     p->width=g.axis[d].width;
                 }
                 p->samples.absorb(s->series);
@@ -214,11 +207,7 @@ struct Graph {
 
     Band* grid(Arena& a) {
         pending=zeros<Size>(a,publication.n);
-        for(U32 d=0;d<publication.n/2;++d) {
-            pending[2*d]=1;
-            // Beyond the temporal depth only shell d can attain max=d.
-            pending[2*d+1]=d>g.height?1:1+std::min(d,g.depth);
-        }
+        for(Size i=0;i<publication.n;++i) pending[i]=g.domain[i].inputs;
         shells=zeros<Shell>(a,g.depth+1);
         Band *first=nullptr,*below=nullptr;
         for(U32 d=g.depth;;d-=steps) {
@@ -251,7 +240,14 @@ struct Graph {
     void start(Worker& w,Bytes raw,const Vocab* dict,bool audit) {
         observe=audit;
         source.parse_view(w.output,raw);
-        g.build(w,source.width,source.height,source.size,publication,dict);
+        g.build(w.output,source.width,source.height,source.size);
+        publication.n=g.layers;
+        publication.layer=zeros<Layer>(w.output,g.layers);
+        publication.root.dictionary=publication.end.dictionary=dict;
+        for(Size i=0;i<g.layers;++i) {
+            publication.layer[i].extent=g.domain[i].extent;
+            publication.layer[i].out.dictionary=dict;
+        }
         clock_size=source.disclose(w,publication);
         auto* bands=grid(w.output);
         const Size rows=ceil_div(source.height,side);

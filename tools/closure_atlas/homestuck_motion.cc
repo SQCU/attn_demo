@@ -92,7 +92,7 @@ std::vector<Source> sources(const char* roster,const char* gif) {
 struct Direct {
     U comparisons=0;
     double max_rounding=0;
-    void measure(const Layout& p,const Planes& events,const Planes& projected) {
+    void measure(const Layout& p,const Planes& events,const Planes& projected,U& rows) {
         const auto n=p.g.n;
         if (n==1) return;
         Blocks source(events),measurements(projected);
@@ -130,6 +130,7 @@ struct Direct {
                 moving|=w->mask;
                 w->each([&](U index,int32_t v){inputs[w->tick][index]=v;});
             }
+            rows+=std::popcount(moving);
             if (!moving) continue;
             // Join the actual encoded measurements to the independent
             // floating point sample-domain reference at the same ranks.
@@ -153,14 +154,9 @@ struct Direct {
     }
 };
 
-U persist(const fs::path& path,const IDs& ids) {
-    if (path.has_parent_path()) fs::create_directories(path.parent_path());
-    const U n=ids.size()*sizeof(U16);
-    const U16* ptr=ids.data();
-    IDs little;
-    if constexpr (std::endian::native==std::endian::big) {
-        little=ids;little_endian(little);ptr=little.data();
-    }
+U persist(const fs::path& path,const program::Publication& pub) {
+    if(path.has_parent_path()) fs::create_directories(path.parent_path());
+    const U n=pub.id_count*sizeof(U16);
     // A pledged length retains the same frame header and permits a bounded
     // output buffer even for the longest observations in the collection.
     std::unique_ptr<ZSTD_CCtx,decltype(&ZSTD_freeCCtx)> ctx(ZSTD_createCCtx(),ZSTD_freeCCtx);
@@ -174,14 +170,24 @@ U persist(const fs::path& path,const IDs& ids) {
     Buffer z(std::min<U64>(ZSTD_CStreamOutSize(),ZSTD_compressBound(n)));
     std::ofstream f(path,std::ios::binary);
     f.exceptions(std::ios::failbit|std::ios::badbit);
-    ZSTD_inBuffer in={ptr,size_t(n),0};
-    size_t left=1,size=0;
-    while (left) {
-        ZSTD_outBuffer out={z.data(),z.size(),0};
-        left=zcheck(ZSTD_compressStream2(ctx.get(),&out,&in,ZSTD_e_end));
-        f.write(reinterpret_cast<const char*>(z.data()),out.pos);
-        size+=out.pos;
-    }
+    size_t size=0;
+    pub.ids([&](auto view){
+        auto slice=view.items;
+        IDs little;
+        if constexpr(std::endian::native==std::endian::big) {
+            little.assign(slice.begin(),slice.end());
+            little_endian(little);slice=little;
+        }
+        ZSTD_inBuffer in={slice.data(),slice.size_bytes(),0};
+        const bool final=view.rank+slice.size()==pub.id_count;
+        size_t left=0;
+        do {
+            ZSTD_outBuffer out={z.data(),z.size(),0};
+            left=zcheck(ZSTD_compressStream2(ctx.get(),&out,&in,final?ZSTD_e_end:ZSTD_e_continue));
+            f.write(reinterpret_cast<const char*>(z.data()),out.pos);
+            size+=out.pos;
+        } while(in.pos<in.size || (final && left));
+    });
     f.close();
     return size;
 }
@@ -194,32 +200,49 @@ struct Result {
     U exact_clock=0,exact_ids=0,exact_wire=0,exact_changes=0,exact_prefix=0;
     std::vector<Prefix> cuts;
 };
-IDs spell(Bytes wire,const Count& count,const Vocab& v,Result& r) {
-    Transducer p(false);
-    p.feed(wire);
-    const auto f=std::move(p).finish();
-    auto cut=count.cuts.begin();
-    auto ids=encode_ids(f,v,[&](const Span& s,U prev,U end) {
-        const U added=end-prev;
-        if (s.kind==SPAN_SUPPORT) r.placement_ids+=added;
-        else if (s.kind==SPAN_VALUES) r.value_ids+=added;
-        else r.metadata_ids+=added;
-        if (added && s.owner && s.owner<f.enclosures.size()) {
-            const auto& e=f.enclosures[s.owner];
-            if (e.meta_hi>e.meta_lo && (f.wire[e.meta_lo]&1)) {
-                r.motion_wire+=s.wire_hi-s.wire_lo;
-                r.motion_ids+=added;
+// An observation tap for the existing projection and display report. The
+// production graph has no reader, reference planes or reconstruction.
+Planes observations(const program::Graph& graph,const Shape& g,U& holds) {
+    Planes events(g);
+    std::vector<U8> live(g.n);
+    for(U d=0;d<=g.depth();++d) {
+        auto** series=graph.shells[d].observed;
+        for(U t=0;t<g.n;++t) if(series[t]) {
+            live[t]=1;
+            for(auto* p=series[t]->first;p;p=p->next) {
+                auto* q=p->payload();
+                for(U c=0;c<4;++c) {
+                    auto* body=q;
+                    q+=std::popcount(p->mask[c]);
+                    Bytes carry(q,p->more[c]);
+                    q+=p->more[c];
+                    for(U bits=p->mask[c];bits;bits&=bits-1) {
+                        U z=*body++;
+                        if(z==255) z+=read_int(carry);
+                        events.push(4*d+c,U32(t),p->base+std::countr_zero(bits),int32_t(zigzag_nz_decode(z)));
+                    }
+                }
             }
         }
-        if (s.kind==SPAN_SUPPORT) r.support+=s.wire_hi-s.wire_lo;
-        if (s.kind==SPAN_VALUES) r.values+=s.wire_hi-s.wire_lo;
-        if (cut!=count.cuts.end() && s.kind==SPAN_CLOSE && s.wire_hi==cut->bytes) {
-            r.cuts.push_back({cut->stage,cut->bytes,end});
+    }
+    events.finish();
+    holds=std::count(live.begin()+1,live.end(),0);
+    return events;
+}
+void measure_roles(const program::Publication& p,const Count& report,Result& r) {
+    auto cut=report.cuts.begin();
+    p.visit([&](U id,const program::Role& s) {
+        const auto bytes=s.piece.input.size(),n=s.piece.count;
+        if(s.kind==SPAN_SUPPORT) {r.support+=bytes;r.placement_ids+=n;}
+        else if(s.kind==SPAN_VALUES) {r.values+=bytes;r.value_ids+=n;}
+        else r.metadata_ids+=n;
+        if(id!=SIZE_MAX && id%2) {r.motion_ids+=n;r.motion_wire+=bytes;}
+        if(cut!=report.cuts.end() && s.kind==SPAN_CLOSE && s.wire_offset+bytes==cut->bytes) {
+            r.cuts.push_back({cut->stage,cut->bytes,s.piece.dst+n});
             ++cut;
         }
     });
-    r.ids=ids.size();
-    return ids;
+    r.ids=p.id_count;
 }
 void check_replay(const Source& s,Bytes raw,const Vocab& v,Bytes wire,const IDs& ids,
                   const Count& count,const Planes& events,Result& r,bool all_cuts) {
@@ -252,32 +275,49 @@ void check_replay(const Source& s,Bytes raw,const Vocab& v,Bytes wire,const IDs&
 
 std::string encode(const Source& s,const Vocab& book,const fs::path& folder,bool direct) {
     auto raw=read(s.path);
-    auto a=GifReader(raw).analyze();
-    const auto g=a.clock.shape();
-    Layout layout(g);
+    const auto& graph=program::encode(raw,&book,true);
+    const auto rows=graph.source.height,cols=graph.source.width,n=graph.source.size;
+    const Shape g(rows,cols,n);
+    U holds=0,runs=0,skipped=0;
+    auto events=observations(graph,g,holds);
+    auto count=counts(graph);
+    auto stats=graph.report();
+    for(auto* f=graph.source.head;f;f=f->next) {runs+=f->runs;skipped+=f->skipped;}
+    const auto indices=graph.source.indices;
+    const auto weights=graph.g.filter_words;
+    U pairs=0;
+    for(U i=0;i<n-1;++i) pairs+=graph.g.pivot[i].depth;
     Direct audit;
     Result r;
-    Count count;
-    auto coded=layout.transform<false>(a.events,&r.rows);
-    if (direct) audit.measure(layout,a.events,coded);
-    auto wire=serialize(a.clock,layout,std::move(coded),count);
-    r.changed=a.events.count-count.image;
+    Buffer wire;
+    graph.publication.copy(wire);
+    measure_roles(graph.publication,count,r);
+    r.changed=events.count-count.image;
     auto path=folder/(s.path+".u16.zst");
-    r.storage=persist(path,spell(wire,count,book,r));
-    check_replay(s,raw,book,wire,recover(path),count,a.events,r,direct);
+    r.storage=persist(path,graph.publication);
+    if(direct) {
+        Field observed(s.clock);
+        auto coded=measurements(observed,Transducer::take_wire(Buffer(wire),false));
+        audit.measure(observed.layout,events,coded,r.rows);
+    } else {
+        Blocks source(events);
+        for(auto& j:source.jobs) {
+            U moving=0;
+            for(auto* w:source.view(j)) if(w->tick) moving|=w->mask;
+            r.rows+=std::popcount(moving);
+        }
+    }
+    check_replay(s,raw,book,wire,recover(path),count,events,r,direct);
     std::ostringstream o;
     o<<s.path<<"\tok";
-    for (U n:{g.w,g.h,g.n,g.n*g.row_size(),a.holds,r.changed,r.rows,count.image,count.motion,
+    for (U n:{g.w,g.h,g.n,g.n*g.row_size(),holds,r.changed,r.rows,count.image,count.motion,
               U(count.cuts.size()),count.layers,U(wire.size()),r.support,r.values,r.ids,r.exact_clock,
-              r.exact_wire,r.exact_ids,r.key_errors,r.wrong,r.exact_changes,U(raw.size()),a.decoded,
-              a.discarded,a.restored,a.runs,a.work.painted,a.work.lifted,a.work.peak,count.carry_bytes,
-              r.storage,audit.comparisons,r.exact_prefix,a.events.octets(),r.motion_wire,r.motion_ids,
+              r.exact_wire,r.exact_ids,r.key_errors,r.wrong,r.exact_changes,U(raw.size()),indices,
+              skipped,stats.restored,runs,stats.painted,stats.lifted,stats.packets,count.carry_bytes,
+              r.storage,audit.comparisons,r.exact_prefix,events.octets(),r.motion_wire,r.motion_ids,
               r.metadata_ids,r.placement_ids,r.value_ids})
         o<<'\t'<<n;
-    const auto [active,prior]=a.events.tracks();
-    U weights=0,pairs=0;
-    for(const auto& k:layout.time.filters) weights+=k.size();
-    for(const auto& addr:layout.time.addresses) pairs+=addr.depth;
+    const auto [active,prior]=events.tracks();
     o<<'\t'<<std::setprecision(12)<<audit.max_rounding;
     for(U n:{active,prior,count.tracks.first,count.tracks.second,weights,pairs}) o<<'\t'<<n;
     o<<'\t';
@@ -298,7 +338,11 @@ int cuts(const Vocab& v,const fs::path& tape,const fs::path& original,const char
         else spans.cuts.back().bytes=e.wire_hi;
     }
     Result r;
-    spell(f.wire,spans,v,r);
+    U n=0,bytes=0;
+    for(auto c:spans.cuts) {
+        while(bytes<c.bytes && n<ids.size()) bytes+=v.word(ids[n++]).size();
+        if(bytes==c.bytes) r.cuts.push_back({c.stage,bytes,n});
+    }
     for (auto boundary:r.cuts) {
         auto prefix=std::span(ids).first(boundary.tokens);
         auto field=detokenize(detokenize_ids(prefix,v,false));
@@ -365,12 +409,10 @@ int main(int argc,char** argv) {
     if (std::string_view(argv[1])=="replay") return replay(v,argv[3],argv[4]);
     if (std::string_view(argv[1])=="cuts" && argc==6) return cuts(v,argv[3],argv[4],argv[5]);
     if (std::string_view(argv[1])=="tokenize") {
-        Count count;
-        auto wire=tokenize_gif(read(argv[3]),count);
-        const auto bytes=wire.size();
-        auto ids=encode_ids(Transducer::take_wire(std::move(wire),false),v);
-        auto stored=persist(argv[4],ids);
-        std::cerr<<bytes<<" CCC bytes, "<<ids.size()<<" IDs, "<<stored<<" disk bytes\n";
+        auto raw=read(argv[3]);
+        const auto& p=program::encode(raw,&v).publication;
+        auto stored=persist(argv[4],p);
+        std::cerr<<p.wire_bytes<<" CCC bytes, "<<p.id_count<<" IDs, "<<stored<<" disk bytes\n";
         return 0;
     }
     if (argc<7) return 2;
@@ -382,7 +424,7 @@ int main(int argc,char** argv) {
     stats<<"path\tstatus\twidth\theight\tframes\tbgra_bytes\tholds\tchange_events\tmoving_rows\timage_values\tmotion_values"
            "\tstages\tsections\twire_bytes\tsupport_bytes\tvalue_bytes\tids\texact_clock\texact_wire\texact_ids"
            "\tkey_only_wrong\twrong\texact_changes\tgif_bytes\tindices\ttransparent\trestored\truns"
-           "\tpainted\tlifted_quads\tpeak_mixed_tiles\texcess_bytes\tzstd_id_bytes\tdirect_projections\tverified_cuts\tsparse_update_bytes"
+           "\tpainted\tlifted_quads\toccupied_packets\texcess_bytes\tzstd_id_bytes\tdirect_projections\tverified_cuts\tsparse_update_bytes"
            "\tmotion_wire\tmotion_ids\tmetadata_ids\tplacement_ids\tvalue_ids\tmax_direct_error"
            "\tevent_tracks\tthrough_last_event\tcoefficient_tracks\tthrough_last_coefficient"
            "\tfilter_weights\tancestor_pairs\tstage_wire_id_prefixes\n";

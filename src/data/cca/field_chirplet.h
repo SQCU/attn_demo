@@ -1,14 +1,8 @@
-// Finite-product source adapter for ccctok. Rank and inverse are the
-// joint Frontier from 3aa42966. A transport buffer never defines a cut.
+// Inverse of a disclosed HC01 field. Source expansion and encoding
+// live in the tile graph, independent of this display consumer.
 #pragma once
-#include "../ccctok.h"
-#include "tile.h"
-#include <cmath>
-#include <numbers>
-#include <stdexcept>
+#include "field_project.h"
 #include <tuple>
-#include <string>
-
 namespace cca::field {
 using U=U64;
 using Index=std::vector<U>;
@@ -111,14 +105,6 @@ inline U32 pixel(const Color& x) {
     for (int c=0;c<4;++c) p |= U32(std::clamp(x[c],0,255))<<(8*c);
     return p;
 }
-inline Color difference(Color a,Color b) {
-    for(int c=0;c<4;++c) a[c]-=b[c];
-    return a;
-}
-inline Color smooth(Color a,Color b) {
-    for(int c=0;c<4;++c) a[c]=(a[c]+b[c])>>1;
-    return a;
-}
 inline auto expand(Color s,Color d) {
     Color a,b;
     for(int c=0;c<4;++c) {
@@ -127,82 +113,8 @@ inline auto expand(Color s,Color d) {
     }
     return std::pair(a,b);
 }
-// Integer Haar lifting. A lone odd child passes through unchanged. The
-// signed green differences are a reversible triangular color transform.
-inline Color decorrelate(Color c) {return {c[1],c[0]-c[1],c[2]-c[1],c[3]};}
 inline Color correlate(Color c) {return {c[1]+c[0],c[0],c[2]+c[0],c[3]};}
 constexpr U32 neutral=0xff808080;
-struct Bands {Color low,x,y,xy;};
-inline Bands lift(Color a,Color b,Color c,Color d) {
-    auto l=smooth(a,c),r=smooth(b,d),u=difference(a,c),v=difference(b,d);
-    return {smooth(l,r),difference(l,r),smooth(u,v),difference(u,v)};
-}
-
-struct Work {U painted=0,lifted=0,live=0,peak=0,events=0,rectangles=0;};
-// Rate-one chirplet on [lo,hi). Smooth is the normalized real zero bin.
-// Contrast is the imaginary centered -1 bin, stripped of DC and scaled to
-// unit response to a step at the split. Each real measurement introduces
-// exactly one independent real coordinate. Pivot weights are implicit.
-struct ClockPlan {
-    static constexpr I64 scale=I64(1)<<32;
-    using Wide=__int128_t;
-    struct Address {U32 depth=0,rank=0,parent=0,start=0,filter=0;};
-    // An interval's weights depend only on its length and whether
-    // the row measures smooth or contrast. Each bisection depth has
-    // at most two lengths. The sum of shared filter lengths is O(n).
-    std::vector<std::vector<I64>> filters;
-    std::vector<Address> addresses;
-    std::vector<std::vector<U32>> rows;
-    U32 n;
-    explicit ClockPlan(U32 frames):addresses(frames),rows(1),n(frames) {
-        if(n>1) {measure(1,n,1,0,0);divide(1,n,1,1);}
-    }
-    void measure(U32 lo,U32 hi,U32 pivot,U32 depth,U32 parent) {
-        if(rows.size()<=depth) rows.resize(depth+1);
-        auto& row=rows[depth];
-        auto& a=addresses[pivot];
-        a={depth,U32(row.size()),parent,lo,0};
-        row.push_back(pivot);
-        if (hi-lo<=1+bool(depth)) return;
-        const U32 count=hi-lo-1-bool(depth);
-        // Filter 0 is the smooth measurement. Contrasts of the
-        // same length have a different normalization.
-        for (U32 i=1;i<filters.size();++i) if (filters[i].size()==count) {
-            a.filter=i;
-            return;
-        }
-        a.filter=U32(filters.size());
-        auto& f=filters.emplace_back(count);
-        const auto weights=[=](U32 i) {
-            const auto u=((i-lo)+.5)/double(hi-lo)-.5;
-            const auto tau=2*std::numbers::pi;
-            return std::pair(std::cos(tau*u*u),std::sin(tau*(u-u*u)));
-        };
-        double dc=0,ac=0,right_dc=0,right_ac=0;
-        for (U32 t=lo;t<hi;++t) {
-            const auto [g,h]=weights(t);
-            dc+=g; ac+=h;
-            if (t>=pivot) {right_dc+=g;right_ac+=h;}
-        }
-        const double norm=depth ? right_ac-right_dc*(ac/dc) : dc;
-        double tail=0;
-        for (U32 t=hi;t-->lo;) {
-            const auto [g,h]=weights(t);
-            tail+=depth ? h-g*(ac/dc) : g;
-            if (t==pivot || t==lo) continue;
-            f[t-lo-1-(depth && t>pivot)]=std::llround(scale*(tail/norm));
-        }
-    }
-    void divide(U32 lo,U32 hi,U32 depth,U32 parent) {
-        if(hi-lo<2) return;
-        const U32 mid=lo+(hi-lo)/2;
-        measure(lo,hi,mid,depth,parent);
-        divide(lo,mid,depth+1,mid);
-        divide(mid,hi,depth+1,mid);
-    }
-    static I64 nearest(Wide x) {return I64((x+scale/2)>>32);}
-};
-
 inline U read_int(std::span<const U8>& b) {
     U v=0;
     for (U shift=0;shift<64&&!b.empty();shift+=7) {
@@ -251,8 +163,8 @@ struct Pack {
             carry[e++]=U8(z);
         }
     }
-    Word* write(tile::Arena& arena,U base,U32 t) {
-        auto w=arena.emit<Word>(n+e);
+    Word* write(tiles::Arena& arena,U base,U32 t) {
+        auto w=::new(arena.get(sizeof(Word)+n+e,alignof(Word))) Word;
         *w={nullptr,base,mask,t,e};
         auto* p=reinterpret_cast<U8*>(w+1);
         std::memcpy(p,data,n);
@@ -297,860 +209,249 @@ struct Track {
 };
 
 struct Planes {
-    tile::Owner table;
-    std::vector<tile::Arena> stores;
-    std::vector<tile::Buffer<Track>> rows;
-    struct Pending:Pack {U base=0; U32 tick=0;};
-    tile::Buffer<Pending> tails;
-    U count=0,words=0,bytes=0,products=0;
-    explicit Planes(const Shape& g,tile::Owner storage=tile::local(),U lanes=1):
-        table(std::move(storage)),tails(*table) {
-        stores.reserve(lanes);
-        for(U i=0;i<lanes;++i) stores.emplace_back(*table);
-        rows.reserve(4*(g.depth()+1));
-        for(U i=0;i<4*(g.depth()+1);++i) rows.emplace_back(*table);
+    tiles::Storage storage;
+    std::span<tiles::List<Track>> rows;
+    struct Pending:Pack {U base;U32 tick;};
+    Pending* tails;
+    U count=0,words=0,bytes=0;
+    explicit Planes(const Shape& g) {
+        auto& a=storage.arena();
+        tiles::Size size=4*(g.depth()+1);
+        rows={program::zeros<tiles::List<Track>>(a,size),size};
+        for(auto& row:rows) row.arena=&a;
+        tails=program::zeros<Pending>(a,size);
     }
-    static U32 tick(const Track& track) {return track.head->tick;}
-    void record(Track& track,Word* w) {
-        track.append(w);
-        ++words;
-        count+=w->size();
-        bytes+=sizeof(*w)+w->size()+w->extra;
+    static U32 tick(const Track& t) {return t.head->tick;}
+    void record(Track& row,Word* w) {
+        row.append(w);
+        count+=w->size();++words;
+        bytes+=sizeof(Word)+w->size()+w->extra;
     }
     void flush(U group) {
-        auto& b=tails[group];
-        if (!b.mask) return;
+        auto& v=tails[group];
+        if(!v.mask) return;
         auto& r=rows[group];
-        if (r.empty() || tick(r.back())!=b.tick) r.push_back({});
-        record(r.back(),b.write(stores.front(),b.base,b.tick));
+        if(r.empty() || tick(r.back())!=v.tick) r.push_back({});
+        record(r.back(),v.write(storage.arena(),v.base,v.tick));
     }
-    void begin() {
-        for(auto& b:tails.resize(rows.size())) {b.mask=0;b.n=b.e=0;b.base=0;b.tick=0;}
-    }
-    void push(U group,U32 t,U rank,int32_t v) {
-        auto& b=tails[group];
+    void push(U group,U32 time,U rank,int32_t v) {
+        auto& w=tails[group];
         const U base=rank&~U(63);
-        if (base!=b.base || t!=b.tick) {flush(group);b.base=base;b.tick=t;}
-        b.add(rank&63,v);
+        if(w.tick!=time || base!=w.base) {
+            flush(group);
+            w.tick=time;w.base=base;
+        }
+        w.add(rank%64,v);
     }
     void finish() {
-        for(U i=0;i<tails.size();++i) flush(i);
-        tails.reset();
+        for(U i=0;i<rows.size();++i) flush(i);
     }
-    void retire() {rows.clear();stores.clear();}
     std::pair<U,U> tracks() const {
-        U active=0,extent=0;
-        for (const auto& r:rows) if (!r.empty()) {
-            active+=r.size();
-            extent+=U(tick(r.back()))+1;
+        U n=0,extent=0;
+        for(auto& r:rows) if(!r.empty()) {
+            U largest=0;
+            for(auto& t:r) largest=std::max<U>(largest,tick(t));
+            n+=r.size();extent+=1+largest;
         }
-        return {active,extent};
+        return {n,extent};
     }
     U octets() const {return bytes;}
     bool operator==(const Planes& b) const {
-        if (count!=b.count || rows.size()!=b.rows.size()) return false;
-        for (U i=0;i<rows.size();++i) if(!std::ranges::equal(rows[i],b.rows[i])) return false;
+        if(count!=b.count || rows.size()!=b.rows.size()) return false;
+        for(U i=0;i<rows.size();++i) if(!std::ranges::equal(rows[i],b.rows[i])) return false;
         return true;
     }
 };
 
-// A horizontal fragment owns the changes of one band in one parent
-// row of a spatial tile. It carries only actual differences. The row
-// frontiers are independent destinations, including at odd boundaries.
-struct Fragment {
-    using Delta=std::array<int16_t,4>;
-    Fragment *next;
-    U key,start;
-    U32 level,mask;
-    Delta* values() {return reinterpret_cast<Delta*>(this+1);}
-    struct Writer {
-        U32 mask=0,n=0;
-        Delta data[16];
-        void add(U x,Color v) {
-            if (!(v[0]|v[1]|v[2]|v[3])) return;
-            v=decorrelate(v);
-            // XY is at most 510. Subtraction and decorrelation give 2040.
-            data[n++]={int16_t(v[0]),int16_t(v[1]),int16_t(v[2]),int16_t(v[3])};
-            mask|=1u<<x;
-        }
-        void emit(tile::Arena& dst,Fragment*& head,U key,U start,U32 level) const {
-            if (!mask) return;
-            auto f=dst.emit<Fragment>(n*sizeof(Delta));
-            *f={head,key,start,level,mask};
-            std::memcpy(f->values(),data,n*sizeof(Delta));
-            head=f;
-        }
-    };
-};
-
-// The scan order here is the two-axis Frontier. For output width W,
-// low width K and low height H the ordered strips are
-// X[y,x] -> y*(W-K)+x, Y[y,x] -> H*(W-K)+y*W+x, XY -> Y+K.
-// Physical tile order is never part of the rank.
-inline void concatenate(Track& dest,const Track& part) {
-    if(!part.head) return;
-    if(dest.tail) dest.tail->next=part.head;
-    else dest.head=part.head;
-    dest.tail=part.tail;
-    dest.words+=part.words;
-    dest.digits+=part.digits;
-    dest.extra+=part.extra;
-}
-
-// Five levels of one 32-row stripe. Keep the X strip separate from
-// Y/XY so independent stripes concatenate by rank without sorting words.
-class RowChanges {
-public:
-    struct Packet {
-        Packet* next;
-        U32 tick;
-        Track lanes[2][4];
-    };
-    struct Series {Packet *first,*last;};
-private:
-    struct Row {
-        Fragment* first;
-        Fragment* last;
-        U origin;
-    };
-    Row rows[93];
-    U occupied[2]{};
-    const Shape& g;
-    U d;
-    static void pack(Row& r,U32 tick,tile::Arena& dst,Track* lanes) {
-        Pack p[4];
-        U base=r.origin;
-        auto flush=[&]{
-            for(U c=0;c<4;++c) if(p[c].mask)
-                lanes[c].append(p[c].write(dst,base,tick));
-        };
-        for(auto f=r.first;f;f=f->next) {
-            auto* delta=f->values();
-            const U next=r.origin+((f->start-r.origin)&~U(63));
-            if (next!=base) {flush();base=next;}
-            const U shift=f->start-base;
-            for(U32 bits=f->mask;bits;bits&=bits-1,++delta) {
-                const U i=shift+std::countr_zero(bits);
-                for (U c=0;c<4;++c) if(auto v=(*delta)[c]) p[c].add(i,v);
-            }
-        }
-        flush();
-    }
-public:
-    RowChanges(const Shape& shape,U depth):g(shape),d(depth) {}
-    void join(Fragment* f) {
-        while(f) {
-            auto next=f->next;
-            const U depth=f->level,y=f->key/2,h=g.ys[depth-1];
-            const U half=16>>(d-depth),base=3*(32-2*half);
-            const U key=base+(y<h?y%half:half+2*((y-h)%half)+(f->key&1));
-            const U bit=U(1)<<(key%64);
-            auto& r=rows[key];
-            if(!(occupied[key/64]&bit)) {
-                occupied[key/64]|=bit;
-                const U w=g.xs[depth],k=g.xs[depth-1];
-                r={f,nullptr,y<h ? y*(w-k) : h*(w-k)+(y-h)*w+(f->key&1)*k};
-            } else r.last->next=f;
-            r.last=f;
-            f->next=nullptr;
-            f=next;
-        }
-    }
-    bool drain(Series* series,U32 tick,tile::Arena& scratch,tile::Arena& dest) {
-        if(!(occupied[0]|occupied[1])) return false;
-        for(U i=0;i<2;++i) for(U bits=std::exchange(occupied[i],0);bits;bits&=bits-1) {
-            auto& r=rows[i*64+std::countr_zero(bits)];
-            const auto depth=r.first->level;
-            const bool lower=r.first->key/2>=g.ys[depth-1];
-            auto& a=series[d-depth];
-            if(!a.last || a.last->tick!=tick) {
-                auto* p=scratch.emit<Packet>();
-                p->next=nullptr;p->tick=tick;
-                if(a.last) a.last->next=p;
-                else a.first=p;
-                a.last=p;
-            }
-            pack(r,tick,dest,a.last->lanes[lower]);
-        }
-        return true;
-    }
-};
-
-// Map a rectangular update to a sparse grid of 32x32 leaf tiles. Five
-// separable Haar lifts fit the same grid. The exported change in the
-// low band is the sole input to the next coarser grid.
-class Pyramid {
-    static constexpr U shift=5,side=1<<shift;
-    struct Line {U32 mask,v[side];};
-    struct Patch {
-        Line* lines[side];
-        U32 fill;
-        bool cover;
-    };
-    struct Quad {
-        U32 p[4];
-        bool flat() const {return p[0]==p[1] && p[0]==p[2] && p[0]==p[3];}
-        Bands bands() const {return lift(channels(p[0]),channels(p[1]),channels(p[2]),channels(p[3]));}
-        bool operator==(const Quad&) const=default;
-    };
-    // A uniform tile owns just one color. Unvisited quads in a mixed
-    // tile inherit its original seed. The mask is local to this tile.
-    struct Detail {
-        static constexpr U size=(side*side-1)/3;
-        Detail* free;
-        U32 seed,count;
-        U seen[(size+63)/64];
-        Quad cells[size];
-        Quad read(U i) const {
-            if ((seen[i>>6]>>(i&63))&1) return cells[i];
-            return {seed,seed,seed,seed};
-        }
-        void put(U i,const Quad& before,const Quad& after) {
-            count+=int(before.flat())-int(after.flat());
-            cells[i]=after;
-            seen[i>>6]|=U(1)<<(i&63);
-        }
-    };
-    struct Block {
-        U32 average,old;
-        Detail* detail;
-        Patch* patch;
-        Fragment* output;
-    };
-    struct Lane {
-        tile::Arena persistent,fragments;
-        Detail* free=nullptr;
-        U lifted=0,claimed=0;
-        Line low[2][side/2];
-        explicit Lane(tile::Table& table):persistent(table),fragments(table) {}
-        Detail* acquire(U32 seed) {
-            Detail* p=free;
-            if(p) free=p->free;
-            else p=persistent.emit<Detail>();
-            p->seed=seed;p->count=0;
-            std::fill_n(p->seen,std::size(p->seen),0);
-            ++claimed;
-            return p;
-        }
-        void release(Detail* p) {p->free=free;free=p;--claimed;}
-    };
-    struct Grid {
-        static constexpr U chunk=128;
-        const Shape& g;
-        const U d,nx,band;
-        U32 seed;
-        tile::Arena directory,patches;
-        tile::Buffer<Block*> slots;
-        tile::Buffer<U> pending;
-        Grid(const Shape& shape,U depth,U row,U32 bg,tile::Table& mem):
-            g(shape),d(depth),nx((g.xs[d]+side-1)>>shift),band(row),seed(bg),
-            directory(mem),patches(mem),slots(mem),pending(mem) {
-            const U n=nx;
-            auto ptr=slots.resize((n+chunk-1)/chunk);
-            std::fill(ptr.begin(),ptr.end(),nullptr);
-        }
-        Block& operator[](U index) {return slots[index/chunk][index%chunk];}
-        U32 at(U x,U y) const {
-            const auto i=x>>shift;
-            if (!slots[i/chunk]) return seed;
-            const auto& b=slots[i/chunk][i%chunk];
-            x&=side-1; y&=side-1;
-            if (auto a=b.patch) {
-                if (auto line=a->lines[y];line && (line->mask>>x&1)) return line->v[x];
-                if (a->cover) return a->fill;
-            }
-            if (!b.detail) return b.average;
-            return b.detail->read((y/2)*(side/2)+x/2).p[2*(y&1)+(x&1)];
-        }
-        void set(U left,U top,U right,U bottom,U32 value) {
-            for(U y=top,dy;y<bottom;y=dy) {
-                const U by=y&~(side-1),yend=std::min(g.ys[d],by+side);
-                dy=std::min(bottom,yend);
-                for(U x=left,dx;x<right;x=dx) {
-                    const U bx=x&~(side-1),xend=std::min(g.xs[d],bx+side);
-                    dx=std::min(right,xend);
-                    const auto i=bx>>shift;
-                    auto& slot=slots[i/chunk];
-                    if(!slot) {
-                        if(seed==value) continue;
-                        struct Page {Block blocks[chunk];};
-                        slot=directory.emit<Page>()->blocks;
-                        std::fill_n(slot,chunk,Block{seed,seed,nullptr,nullptr,nullptr});
-                    }
-                    auto& b=slot[i%chunk];
-                    if(!b.patch) {
-                        if(!b.detail && b.average==value) continue;
-                        pending.push_back(i);
-                        b.patch=patches.emit<Patch>();
-                        *b.patch={};
-                    }
-                    auto& p=*b.patch;
-                    if (x==bx && dx==xend && y==by && dy==yend) {
-                        p={{},value,true};
-                        continue;
-                    }
-                    const U32 mask=U32((U(1)<<(dx-bx))-(U(1)<<(x-bx)));
-                    for (U k=y-by;k<dy-by;++k) {
-                        auto& r=p.lines[k];
-                        if(!r) {r=patches.emit<Line>();r->mask=0;}
-                        r->mask|=mask;
-                        std::fill(r->v+(x-bx),r->v+(dx-bx),value);
-                    }
-                }
-            }
-        }
-        static U32 pairs(U32 a) {
-            a=(a|(a>>1))&0x55555555u;
-            a=(a|(a>>1))&0x33333333u;
-            a=(a|(a>>2))&0x0f0f0f0fu;
-            a=(a|(a>>4))&0x00ff00ffu;
-            return (a|(a>>8))&0x0000ffffu;
-        }
-        // Destination-passing scan. The old children and their new
-        // exposures are both available until the last band consumes them.
-        void reduce(U index,Lane& lane) {
-            auto& block=(*this)[index];
-            auto& patch=*block.patch;
-            block.output=nullptr;
-            block.old=block.average;
-            U x0=index<<shift,y0=band<<shift;
-            if (!d) {
-                block.average=patch.lines[0]?patch.lines[0]->v[0]:patch.fill;
-                return;
-            }
-            if (patch.cover && !block.detail &&
-                std::none_of(std::begin(patch.lines),std::end(patch.lines),[](auto p){return p;})) {
-                block.average=patch.fill;
-                return;
-            }
-            if (!block.detail) block.detail=lane.acquire(block.average);
-            auto& data=*block.detail;
-            U offset=0;
-            for(U step=0;step<std::min(d,shift);++step) {
-                const U depth=d-step,pitch=side>>(step+1);
-                const U w=g.xs[depth],h=g.ys[depth],k=g.xs[depth-1],l=g.ys[depth-1];
-                const U nx=std::min(w-x0,pitch*2),ny=std::min(h-y0,pitch*2);
-                const bool cover=!step && patch.cover;
-                const U32 full=cover?U32((U(1)<<nx)-1):0;
-                for(U y=0;2*y<ny;++y) {
-                    const auto src=[&](U i)->const Line* {
-                        return i>=ny?nullptr:(step ? lane.low[(step-1)&1]+i : patch.lines[i]);
-                    };
-                    const auto* a=src(2*y);
-                    const auto* b=src(2*y+1);
-                    const U32 ma=a?a->mask:0,mb=b?b->mask:0;
-                    auto& dst=lane.low[step&1][y];
-                    dst.mask=0;
-                    if (!(ma|mb|full)) continue;
-                    Fragment::Writer X,Y,XY;
-                    const U32 dirty=pairs(ma|mb|full);
-                    for(U32 bits=dirty;bits;bits&=bits-1) {
-                        const U x=std::countr_zero(bits);
-                        const U j=offset+y*pitch+x;
-                        const Quad prev=data.read(j);
-                        const auto read=[&](const Line* line,U32 mask,U i,U32 fallback) {
-                            return ((mask>>i)&1) ? line->v[i] : (cover ? patch.fill : fallback);
-                        };
-                        Quad cur;
-                        cur.p[0]=read(a,ma,2*x,prev.p[0]);
-                        cur.p[1]=2*x+1==nx?cur.p[0]:read(a,ma,2*x+1,prev.p[1]);
-                        cur.p[2]=2*y+1<ny ? read(b,mb,2*x,prev.p[2]) : cur.p[0];
-                        cur.p[3]=2*y+1==ny ? cur.p[1] :
-                                 (2*x+1==nx?cur.p[2]:read(b,mb,2*x+1,prev.p[3]));
-                        if(cur==prev) continue;
-                        ++lane.lifted;
-                        data.put(j,prev,cur);
-                        const auto before=prev.bands(),now=cur.bands();
-                        if (before.low!=now.low) {
-                            dst.mask|=1u<<x;
-                            dst.v[x]=pixel(now.low);
-                        }
-                        X.add(x,difference(now.x,before.x));
-                        Y.add(x,difference(now.y,before.y));
-                        XY.add(x,difference(now.xy,before.xy));
-                    }
-                    const U yy=y0/2+y,xx=x0/2,base=l*(w-k)+yy*w+xx;
-                    X.emit(lane.fragments,block.output,2*yy+1,yy*(w-k)+xx,depth);
-                    Y.emit(lane.fragments,block.output,2*(l+yy),base,depth);
-                    XY.emit(lane.fragments,block.output,2*(l+yy)+1,base+k,depth);
-                }
-                if (pitch==1 || depth==1) {
-                    const auto& low=lane.low[step&1][0];
-                    if (low.mask) block.average=low.v[0];
-                }
-                x0/=2;y0/=2;offset+=pitch*pitch;
-            }
-            if(!data.count) {
-                lane.release(block.detail);
-                block.detail=nullptr;
-            }
-        }
-    };
-    // One owner walks time for an affected stripe. Each level publishes
-    // only its changed low samples to the corresponding parent. Other
-    // stripes never inspect or wait for a particular display time.
-    struct Low {Low* next; U32 tick,x,value;};
-    struct Live {Live* next; U32 tick; int change;};
-    struct Band {
-        Low *first,*last;
-        Live *live;
-        RowChanges::Series stage[shift];
-        Work work;
-        U restored;
-    };
-    struct Owner {
-        tile::Arena records;
-        tile::Buffer<U32> index;
-        Owner(tile::Table& t):records(t),index(t) {}
-    };
-    struct Stripe {
-        const Shape& g;
-        Band& band;
-        Grid grid;
-        Lane lane;
-        RowChanges rows;
-        tile::Arena &records,&dest;
-        Stripe(const Shape& shape,U depth,U y,U32 seed,Band& item,Owner& work,
-               tile::Arena& output,tile::Table& storage):
-            g(shape),band(item),grid(g,depth,y,seed,storage),lane(storage),
-            rows(g,depth),records(work.records),dest(output) {}
-        void set(U left,U top,U right,U bottom,U32 v) {
-            ++band.work.rectangles;
-            band.work.painted+=(right-left)*(bottom-top);
-            grid.set(left,top,right,bottom,v);
-        }
-        void finish(U32 t) {
-            auto& active=grid.pending;
-            if(active.empty()) return;
-            const U before=lane.claimed;
-            std::sort(active.begin(),active.end());
-            for(U i:active) {
-                auto& b=grid[i];
-                grid.reduce(i,lane);
-                b.patch=nullptr;
-                rows.join(b.output);
-                if(b.average!=b.old) {
-                    auto* v=records.emit<Low>();
-                    *v={nullptr,t,U32(i),b.average};
-                    if(band.last) band.last->next=v;else band.first=v;
-                    band.last=v;
-                }
-            }
-            if(lane.claimed!=before) {
-                auto* v=records.emit<Live>();
-                *v={band.live,t,int(lane.claimed)-int(before)};
-                band.live=v;
-            }
-            rows.drain(band.stage,t,records,dest);
-            active.clear();
-            grid.patches.rewind();
-            lane.fragments.rewind();
-            band.work.lifted=lane.lifted;
-        }
-        void lower(std::span<const Band> children) {
-            const Low* next[side];
-            auto tick=UINT32_MAX;
-            for(U i=0;i<children.size();++i) {
-                next[i]=children[i].first;
-                if(next[i]) tick=std::min(tick,next[i]->tick);
-            }
-            while(tick!=UINT32_MAX) {
-                U32 later=UINT32_MAX;
-                for(U i=0;i<children.size();++i) {
-                    const auto y=(grid.band<<shift)+i;
-                    auto& p=next[i];
-                    while(p && p->tick==tick) {
-                        set(p->x,y,p->x+1,y+1,p->value);
-                        p=p->next;
-                    }
-                    if(p) later=std::min(later,p->tick);
-                }
-                finish(tick);
-                tick=later;
-            }
-        }
-    };
-    const Shape& g;
-    U32 seed;
-    Planes& out;
-    tile::Buffer<Band> bands;
-    tile::Buffer<U> offset;
-    std::vector<Owner> owners;
-    void root(const Band& top) {
-        const Low* p=top.first;
-        U32 last=neutral;
-        for(U32 t=0;t<g.n;) {
-            const bool changed=p&&p->tick==t;
-            const auto value=changed?p->value:seed;
-            const auto delta=decorrelate(difference(channels(value),channels(last)));
-            for(U c=0;c<4;++c) if(delta[c]) {
-                Pack pack;
-                pack.add(0,delta[c]);
-                auto w=pack.write(out.stores[0],0,t);
-                out.rows[c].push_back({});
-                out.rows[c].back().append(w);
-            }
-            if(changed) p=p->next;
-            if(!p) break;
-            last=value;
-            t=p->tick;
-        }
-    }
-    void assemble(U lane,U group) {
-        const auto depth=group/4,c=group%4;
-        const auto stage=(g.depth()-depth)/shift,step=(g.depth()-depth)%shift;
-        auto& row=out.rows[group];
-        auto& index=owners[lane].index;
-        if(index.empty()) std::fill_n(index.resize(g.n).data(),g.n,0);
-        for(U part=0;part<2;++part)
-            for(U a=offset[stage];a<offset[stage+1];++a)
-                for(auto p=bands[a].stage[step].first;p;p=p->next) {
-                    const auto& stripe=p->lanes[part][c];
-                    if(!stripe.head) continue;
-                    auto& j=index[p->tick];
-                    if(j>=row.size() || Planes::tick(row[j])!=p->tick) {
-                        j=U32(row.size());row.push_back({});
-                    }
-                    concatenate(row[j],stripe);
-                }
-        if(row.size()>1) std::sort(row.begin(),row.end(),[](const Track& a,const Track& b){
-            return Planes::tick(a)<Planes::tick(b);
-        });
-    }
-public:
-    Work work;
-    U restored=0,holds=0;
-    Pyramid(const Shape& shape,U32 background,Planes& dest):
-        g(shape),seed(background),out(dest),bands(*dest.table),offset(*dest.table) {
-        U n=0;
-        for(U d=g.depth();;d-=shift) {
-            offset.push_back(n);
-            n+=(g.ys[d]+side-1)>>shift;
-            if(d<=shift) break;
-        }
-        offset.push_back(n);
-        for(auto& b:bands.resize(n)) b={};
-        const auto count=tile::partitions(std::max<U>(offset[1],out.rows.size()-4));
-        owners.reserve(count);
-        for(U i=0;i<count;++i) owners.emplace_back(*dest.table);
-        while(dest.stores.size()<count) dest.stores.emplace_back(*dest.table);
-    }
-    template<class Source>
-    void map(Source source) {
-        for(U i=0;i+1<offset.size();++i) {
-            const auto depth=g.depth()-i*shift,n=offset[i+1]-offset[i];
-            tile::map_tiles({n,owners.size(),g.xs[depth]*side*sizeof(U32),sizeof(Stripe)},[&](U lane,U y) {
-                Stripe stripe(g,depth,y,seed,bands[offset[i]+y],owners[lane],out.stores[lane],*out.table);
-                if(!i) source(lane,y,stripe);
-                else {
-                    const U at=offset[i-1]+(y<<shift);
-                    stripe.lower({bands.data()+at,std::min(side,offset[i]-at)});
-                }
-            });
-        }
-        root(bands.back());
-        tile::map_tiles({out.rows.size()-4,owners.size(),sizeof(Track)*g.n},[&](U lane,U group) {
-            assemble(lane,group+4);
-        });
-        tile::Buffer<int> live(*out.table);
-        std::fill_n(live.resize(g.n).data(),g.n,0);
-        for(auto& b:bands) {
-            work.lifted+=b.work.lifted;
-            work.rectangles+=b.work.rectangles;
-            work.painted+=b.work.painted;
-            restored+=b.restored;
-            for(auto* p=b.live;p;p=p->next) live[p->tick]+=p->change;
-        }
-        int current=0;
-        for(auto& delta:live) {
-            current+=delta;
-            work.peak=std::max(work.peak,U(current));
-            delta=0;
-        }
-        for(const auto& r:out.rows) for(auto& t:r) {
-            out.words+=t.words;out.count+=t.digits;
-            out.bytes+=t.words*sizeof(Word)+t.digits+t.extra;
-            live[Planes::tick(t)]=1;
-        }
-        holds=std::count(live.begin()+1,live.end(),0);
-        work.live=current;
-        work.events=out.count;
-    }
-};
-
-// Exchange the time and block axes by merging occupied runs. The merge
-// compares one key per support word, never one key per coefficient.
+// Group an admitted view by the 64-rank intervals that actually occur.
+// The radix index has exactly one path per observed block. Each leaf
+// assigns its chronological entries consecutive positions without a sort.
 struct Blocks {
-    struct Job {
-        U begin,end,group;
-        Word* result;
-        U moving;
-    };
-    tile::Buffer<const Word*> input;
-    tile::Buffer<Job> jobs;
-    explicit Blocks(const Planes& src):input(*src.table),jobs(*src.table) {
-        input.reserve(src.words);
-        tile::Buffer<const Word*> heads(*src.table);
-        const auto later=[](auto x,auto y){return x->base>y->base;};
-        for(U g=0;g<src.rows.size();++g) {
-            for(auto& track:src.rows[g]) heads.push_back(track.head);
-            if(heads.empty()) continue;
-            std::make_heap(heads.begin(),heads.end(),later);
-            while (!heads.empty()) {
-                const U base=heads[0]->base,begin=input.size();
-                do {
-                    auto v=heads[0];
-                    input.push_back(v);
-                    const auto* next=v->next;
-                    if (!next) {
-                        next=heads.back();heads.resize(heads.size()-1);
-                        if (heads.empty()) break;
-                    }
-                    U i=0;
-                    while(2*i+1<heads.size()) {
-                        U j=2*i+1;
-                        if (j+1<heads.size() && later(heads[j],heads[j+1])) ++j;
-                        if (!later(next,heads[j])) break;
-                        heads[i]=heads[j];i=j;
-                    }
-                    heads[i]=next;
-                } while(heads[0]->base==base);
-                jobs.push_back({begin,input.size(),g,nullptr,0});
+    struct Job {U group,begin,count;Word* result;};
+    struct Branch {U live;void* next[64];};
+    struct Leaf {U count,offset;};
+    tiles::Storage store;
+    tiles::List<Job> jobs;
+    const Word** items;
+    static Leaf& locate(Branch& root,tiles::Arena& a,U rank,int high) {
+        auto* current=&root;
+        for(int k=high;k>0;k-=6) {
+            auto slot=(rank>>k)&63;
+            auto*& next=current->next[slot];
+            if(!next) {
+                next=a.make<Branch>();
+                current->live|=U(1)<<slot;
+            }
+            current=static_cast<Branch*>(next);
+        }
+        auto*& leaf=current->next[rank&63];
+        if(!leaf) {
+            leaf=a.make<Leaf>();
+            current->live|=U(1)<<(rank&63);
+        }
+        return *static_cast<Leaf*>(leaf);
+    }
+    void order(Branch& b,U group,U& pos,int high) {
+        for(U m=b.live;m;m&=m-1) {
+            auto v=b.next[std::countr_zero(m)];
+            if(high) order(*static_cast<Branch*>(v),group,pos,high-6);
+            else {
+                auto& p=*static_cast<Leaf*>(v);
+                jobs.push_back({group,pos,p.count,nullptr});
+                p.offset=pos;pos+=p.count;
             }
         }
     }
-    std::span<const Word* const> view(const Job& j) const {return {input.data()+j.begin,j.end-j.begin};}
+    explicit Blocks(const Planes& in):jobs{&store.arena(),nullptr,0,0} {
+        auto& a=store.arena();
+        items=a.array<const Word*>(in.words);
+        U pos=0;
+        tiles::Arena scratch;
+        scratch.bind(store.pages());
+        for(U group=0;group<in.rows.size();++group) {
+            const auto& row=in.rows[group];
+            if(row.empty()) continue;
+            U largest=0;
+            for(auto& t:row) largest=std::max(largest,t.tail->base>>6);
+            int high=6*((std::max<U>(1,std::bit_width(largest))-1)/6);
+            scratch.rewind();
+            Branch root{};
+            auto visit=[&](auto f) {
+                for(auto& r:row) for(auto* p=r.head;p;p=p->next)
+                    f(locate(root,scratch,p->base>>6,high),p);
+            };
+            visit([](Leaf& leaf,Word*){++leaf.count;});
+            order(root,group,pos,high);
+            visit([&](Leaf& leaf,Word* p){items[leaf.offset++]=p;});
+        }
+    }
+    std::span<const Word* const> view(const Job& j) const {return {items+j.begin,j.count};}
 };
 
-// Reduce into register groups instead of updating an array of sums on
-// every incidence. The dependency graph is the same in both directions.
-// A row stores its pivot and the list of arriving changes until consumed.
-struct Projection {
-    using Wide=ClockPlan::Wide;
+// Invert the triangular measurement relation from finer pivots upward.
+// Only a nonzero reconstructed change sends a contribution to ancestors.
+struct Recovery {
+    using Wide=__int128;
     struct Node {
-        U marks,own_mask,peak;
-        U32 link;
-        U taps;
-        int32_t own[64];
+        Node* next;
+        const Word* observed;
+        U32 tick;
+        U active;
+        Wide sum[64];
     };
-    struct Tap {U previous;U32 t;I64 weight;};
-    U products=0;
-    tile::Buffer<Node> nodes;
-    tile::Buffer<U32> head;
-    tile::Buffer<Tap> taps;
-    explicit Projection(tile::Table& table,const ClockPlan& p):nodes(table),head(table),taps(table) {
-        for(auto& node:nodes.resize(p.n)) node.marks=0;
-        auto h=head.resize(p.rows.size());
-        std::fill(h.begin(),h.end(),0);
-    }
-    // Binary64 exactly represents integers up through 2^53. Bound every
-    // product and every partial sum by the absolute row sum. The exact
-    // integer law includes decoding prefixes and wide arbitrary clocks.
-    bool fits(const Node& a) const {
-        Wide norm=0;
-        for(U j=a.taps;j;j=taps[j-1].previous) {
-            auto& tap=taps[j-1];
-            norm+=Wide(std::abs(tap.weight))*nodes[tap.t].peak;
+    const program::Geometry& g;
+    tiles::Arena& arena;
+    Node** by_tick;
+    Node** by_depth;
+    Node& get(U32 t) {
+        auto*& v=by_tick[t];
+        if(!v) {
+            auto& head=by_depth[g.pivot[g.position[t]].depth];
+            v=arena.make<Node>();v->tick=t;
+            v->next=head;head=v;
         }
-        return norm<=(Wide(1)<<53);
+        return *v;
     }
-    template<bool Inverse,class Acc>
-    void reduce(Node& a,Pack& pack) const {
-        constexpr U width=std::is_same_v<Acc,double>?16:2;
-        if constexpr(Inverse) a.peak=0;
-        for(U lo=0;lo<64;lo+=width) {
-            const U valid=(a.marks>>lo)&((U(1)<<width)-1);
-            if (!valid) continue;
-            Acc sum[width]{};
-            for(U j=a.taps;j;) {
-                const auto tap=taps[j-1];
-                j=tap.previous;
-                const auto& input=nodes[tap.t];
-                if (!((input.own_mask>>lo)&valid)) continue;
-                const auto w=Acc(tap.weight);
-                // Integer address generation and mask evaluation for
-                // the next row are independent of these accumulators.
-                for(U i=0;i<width;++i) sum[i]+=w*Acc(input.own[lo+i]);
-            }
-            for (U bits=valid;bits;bits&=bits-1) {
-                const auto i=std::countr_zero(bits);
-                I64 rounded;
-                if constexpr(std::is_same_v<Acc,double>)
-                    rounded=(I64(sum[i])+ClockPlan::scale/2)>>32;
-                else rounded=ClockPlan::nearest(sum[i]);
-                const I64 v=a.own[lo+i]+(Inverse?-rounded:rounded);
-                if (v<INT32_MIN || v>INT32_MAX) throw invalid_argument("temporal range");
-                if constexpr(Inverse) {
-                    a.own[lo+i]=int32_t(v);
-                    a.peak=std::max(a.peak,U(std::abs(v)));
-                }
-                if(v) pack.add(lo+i,int32_t(v));
-            }
-        }
-    }
-    template<bool Inverse>
-    void apply(const ClockPlan& p,std::span<const Word* const> x,Blocks::Job& job,tile::Arena& dst) {
-        const auto base=x.front()->base;
-        taps.clear();
-        auto touch=[&](U32 t,U lanes)->Node& {
-            auto& a=nodes[t];
-            if (!a.marks) {
-                auto& top=head[p.addresses[t].depth];
-                a.link=top;top=t;
-                a.own_mask=a.taps=a.peak=0;
-                std::fill_n(a.own,64,0);
-            }
-            a.marks|=lanes;
-            return a;
-        };
-        auto output=[&](Word* w){w->next=job.result;job.result=w;};
-        for(auto* w:x) {
+    Recovery(const program::Geometry& geometry,tiles::Arena& a):
+        g(geometry),arena(a),by_tick(program::zeros<Node*>(a,g.n)),
+        by_depth(program::zeros<Node*>(a,g.height+1)) {}
+    void invert(Blocks::Job& job,std::span<const Word* const> input,tiles::Arena& dest) {
+        auto saved=arena.mark();
+        const U base=input.front()->base;
+        auto commit=[&](Word* p) {p->next=job.result;job.result=p;};
+        for(auto* w:input) {
             if(!w->tick) {
-                auto* copy=dst.emit<Word>(w->size()+w->extra);
-                std::memcpy(copy,w,sizeof(Word)+w->size()+w->extra);
-                output(copy);
-                continue;
+                auto bytes=sizeof(Word)+w->size()+w->extra;
+                auto* copy=static_cast<Word*>(dest.get(bytes,alignof(Word)));
+                std::memcpy(copy,w,bytes);
+                commit(copy);
+            } else {
+                auto& p=get(w->tick);
+                p.observed=w;p.active|=w->mask;
             }
-            job.moving|=w->mask;
-            auto& a=touch(w->tick,w->mask);
-            a.own_mask=w->mask;
-            w->each([&](U i,int32_t v){
-                a.own[i]=v;
-                if constexpr(!Inverse) a.peak=std::max(a.peak,U(std::abs(I64(v))));
-            });
         }
-        Pack pack;
-        for(U level=head.size();level-->0;) {
-            for(U32 t=std::exchange(head[level],0);t;t=nodes[t].link) {
-                auto& a=nodes[t];
-                if(fits(a)) reduce<Inverse,double>(a,pack);
-                else reduce<Inverse,Wide>(a,pack);
-                if constexpr(Inverse) a.own_mask=pack.mask;
-                if(pack.mask) output(pack.write(dst,base,t));
-                a.marks=0;
-                if(!a.own_mask) continue;
-                for(U32 parent=p.addresses[t].parent;parent;parent=p.addresses[parent].parent) {
-                    const auto& addr=p.addresses[parent];
-                    const auto w=p.filters[addr.filter][t-addr.start-1-(addr.depth && t>parent)];
-                    if(!w) continue;
-                    products+=std::popcount(a.own_mask);
-                    auto& r=touch(parent,a.own_mask);
-                    taps.push_back({r.taps,t,w});
-                    r.taps=taps.size();
+        Pack out;
+        for(U32 d=g.height+1;d-->0;) {
+            for(auto* node=std::exchange(by_depth[d],nullptr);node;node=node->next) {
+                auto& v=*node;
+                const auto t=v.tick;
+                by_tick[t]=nullptr;
+                int32_t values[64];
+                if(v.observed) v.observed->each([&](U i,int32_t x){values[i]=x;});
+                for(U live=v.active;live;live&=live-1) {
+                    const auto i=std::countr_zero(live);
+                    Wide own=(v.observed && (v.observed->mask&(U(1)<<i)))?values[i]:0;
+                    const Wide x=own-((v.sum[i]+(Wide(1)<<31))>>32);
+                    if(x<INT32_MIN || x>INT32_MAX) throw invalid_argument("temporal range");
+                    if(x) out.add(i,values[i]=int32_t(x));
                 }
+                if(!out.mask) continue;
+                for(auto* edge=g.incoming[t];edge;edge=edge->next)
+                    for(auto m=edge->mask;m;m&=m-1) {
+                        auto i=std::countr_zero(m);
+                        auto& p=get(g.pivot[4*edge->group+i].tick);
+                        p.active|=out.mask;
+                        for(U live=out.mask;live;live&=live-1) {
+                            auto j=std::countr_zero(live);
+                            p.sum[j]+=Wide(values[j])*edge->weights[i];
+                        }
+                    }
+                commit(out.write(dest,base,t));
             }
         }
+        arena.restore(saved);
     }
 };
 
-// Finite products are packed by max(space depth, time depth), then
-// appearance before motion, then temporal support, color lane, y, x.
 struct Layout {
     Shape g;
-    ClockPlan time;
-    struct Part {U start,stop,sd,td;};
-    struct Layer {U size=0;std::vector<Part> parts;};
-    std::vector<Frontier> space;
-    std::vector<Layer> layers;
-    explicit Layout(const Shape& shape):g(shape),time(g.n),
-        layers(2*std::max(g.depth()+1,U(time.rows.size()))) {
-        for(U sd=0;sd<=g.depth();++sd) space.push_back(g.shell(sd));
-        for(U i=0;i<=time.rows.size();++i) {
-            U td=i ? i-1 : 0;
-            U ticks=i ? time.rows[td].size() : 1;
-            if(!ticks) continue;
-            for(U sd=0;sd<=g.depth();++sd) {
-                auto& layer=layers[2*std::max(td,sd)+bool(i)];
-                const U slice=space[sd].size*4;
-                if (ticks && slice>(kMaxExtent-layer.size)/ticks) throw invalid_argument("field outside site domain");
-                U extent=slice*ticks;
-                layer.parts.push_back({layer.size,layer.size+extent,sd,td});
-                layer.size+=extent;
-            }
-        }
+    tiles::Storage owner;
+    program::Geometry geometry{};
+    explicit Layout(const Shape& shape):g(shape) {
+        if(g.w>UINT32_MAX || g.h>UINT32_MAX) throw invalid_argument("HC01 spatial axis");
+        geometry.build(owner.arena(),U32(g.w),U32(g.h),U32(g.n));
     }
-    template<bool Inverse,class Input>
-    Planes transform(Input&& in,U* moving_rows=nullptr) const {
-        Blocks blocks(in);
-        constexpr U grain=16;
-        const U work=(blocks.jobs.size()+grain-1)/grain;
-        const U n=tile::partitions(work);
-        Planes out(g,in.table,n);
-        {
-            std::vector<Projection> maps;
-            maps.reserve(n);
-            for(U i=0;i<n;++i) maps.emplace_back(*in.table,time);
-            tile::map_tiles({work,n,grain*sizeof(Blocks::Job),time.n*sizeof(Projection::Node)},[&](U lane,U batch){
-                const auto stop=std::min<U>(blocks.jobs.size(),(batch+1)*grain);
-                for(U i=batch*grain;i<stop;++i) {
-                    auto& job=blocks.jobs[i];
-                    maps[lane].apply<Inverse>(time,blocks.view(job),job,out.stores[lane]);
+    Planes recover(const Planes& coded) const {
+        Blocks source(coded);
+        Planes out(g);
+        auto& team=tiles::Team::local();
+        auto& w=team.begin();
+        auto* buffers=w.output.array<tiles::Arena>(team.size());
+        for(U i=0;i<team.size();++i) buffers[i].bind(out.storage.pages());
+        const auto jobs=source.jobs.size();
+        const auto batch=std::max<U>(1,std::min<U>(16,tiles::ceil_div(jobs,team.size()*3)));
+        auto prefix=[&](U j){return j*batch<jobs?source.jobs[j*batch].begin:source.jobs.back().begin+source.jobs.back().count;};
+        tiles::map_tiles(w,{tiles::ceil_div(jobs,batch),2*g.n*sizeof(void*),0,1,sizeof(Word*)},
+            [&,batch,jobs](tiles::Worker& r,U j){
+                auto saved=r.temporary.mark();
+                Recovery op(geometry,r.temporary);
+                for(U i=batch*j;i<std::min<U>(batch*(j+1),jobs);++i) {
+                    auto& job=source.jobs[i];
+                    op.invert(job,source.view(job),buffers[r.id]);
                 }
-            },tile::Linear{},[&](U i){tile::retain(blocks.jobs.data()+i*grain);});
-            for (auto& map:maps) out.products+=map.products;
-        }
-        if constexpr(std::is_rvalue_reference_v<Input&&>) in.retire();
-        blocks.input.reset();
-        // The exclusive destinations below are in canonical order
-        // regardless of which lane completed first.
-        tile::Buffer<U32> index(*out.table);
-        index.resize(time.n);
-        std::fill(index.begin(),index.end(),0);
-        for(auto& job:blocks.jobs) {
-            if (moving_rows) *moving_rows+=std::popcount(job.moving);
-            auto& r=out.rows[job.group];
-            for(auto* w=job.result;w;) {
-                auto next=w->next;
-                auto& i=index[w->tick];
-                if(i>=r.size() || Planes::tick(r[i])!=w->tick) {i=U32(r.size());r.push_back({});}
-                out.record(r[i],w);
-                w=next;
+                r.temporary.restore(saved);
+            },[](tiles::Worker&){},prefix);
+        team.finish();
+        auto* tick=program::zeros<Track>(out.storage.arena(),g.n);
+        for(U i=0;i<jobs;) {
+            auto group=source.jobs[i].group;
+            U count=0;
+            do {
+                for(auto* h=source.jobs[i].result;h;) {
+                    auto* next=h->next;
+                    auto& dest=tick[h->tick];
+                    count+=!dest.head;
+                    out.record(dest,h);
+                    h=next;
+                }
+            } while(++i<jobs && source.jobs[i].group==group);
+            auto& tracks=out.rows[group];
+            tracks.reserve(count);
+            for(U t=0;t<g.n;++t) if(tick[t].head) {
+                tracks.push_back(tick[t]);tick[t]={};
             }
         }
-        for (auto& r:out.rows) if (r.size()>1)
-            std::sort(r.begin(),r.end(),[](const Track& a,const Track& b){return Planes::tick(a)<Planes::tick(b);});
         return out;
-    }
-    template<class Emit>
-    void ordered(Planes& p,U id,Emit emit) const {
-        for (auto part:layers.at(id).parts) {
-            // The four increasing tick streams can be merged directly.
-            // The rank within each temporal depth also increases by tick.
-            std::array<std::span<Track>,4> lanes;
-            for (U c=0;c<4;++c) lanes[c]=p.rows[part.sd*4+c];
-            for (;;) {
-                U32 first=UINT32_MAX;
-                for (auto& lane:lanes) {
-                    while (!lane.empty()) {
-                        auto t=p.tick(lane.front());
-                        if ((id&1) ? t && time.addresses[t].depth==part.td : !t) {
-                            first=std::min(first,t);
-                            break;
-                        }
-                        lane=lane.subspan(1);
-                    }
-                }
-                if (first==UINT32_MAX) break;
-                const auto k=time.addresses[first].rank;
-                for (U c=0;c<4;++c) {
-                    auto& lane=lanes[c];
-                    if (lane.empty() || p.tick(lane.front())!=first) continue;
-                    const U base=part.start+(4*U(k)+c)*space[part.sd].size;
-                    emit(base,lane.front());
-                    lane=lane.subspan(1);
-                }
-                if (!(id&1)) break;
-            }
-        }
-    }
-    void place(Planes& out,U layer,U ordinal,int32_t value) const {
-        const auto& p=layers.at(layer).parts;
-        auto it=std::lower_bound(p.begin(),p.end(),ordinal,[](const Part& p,U v){return p.stop<=v;});
-        if (it==p.end()) throw invalid_argument("support outside stage");
-        const U rank=ordinal-it->start, size=space[it->sd].size;
-        const U lane=rank/size;
-        const U32 t=(layer&1)?time.rows[it->td].at(lane/4):0;
-        out.push(4*it->sd+lane%4,t,rank%size,value);
     }
 };
 

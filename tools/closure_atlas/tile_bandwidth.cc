@@ -1,14 +1,15 @@
 // Sustained register loads, stores and paired transfers on the production
 // page mapping. Each worker uses its own disjoint, pre-touched region.
 // QoS is a placement request. macOS is free to migrate any worker.
-#include "cca/tile.h"
+#include "tile.h"
+#include <vector>
 #include "tile_cost.h"
 #include <barrier>
 #include <iomanip>
 #include <iostream>
 #include <numeric>
 #include <pthread.h>
-using namespace cca::tile;
+using namespace cca::tiles;
 using tile_cost::Sample;
 using namespace std::chrono_literals;
 
@@ -89,10 +90,10 @@ void run(Byte* pool,Size n,Size bytes,Op op,bool background,int samples) {
 }
 int main(int argc,char** argv) {
     const int samples=argc>1?std::stoi(argv[1]):5;
-    const Size lanes=concurrency();
-    Table memory(512UL<<20);
-    Buffer<Byte> work(memory);
-    auto data=work.resize(lanes*(32UL<<20));
+    const Size lanes=hardware().workers;
+    Pages memory(std::span<Byte>{});
+    const auto bytes=lanes*(32UL<<20);
+    auto data=std::span(memory.take(bytes),bytes);
     std::memset(data.data(),0x5a,data.size());
     std::cout<<"qos\tworkers\tresident_per_lane\toperation\tsample\tbytes\tns\tcore_cycles\tpcycles\tinstructions\tGBps\tcore_cycles_per_line\n"
              <<std::fixed<<std::setprecision(5);
