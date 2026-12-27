@@ -393,18 +393,24 @@ void Program::post(unsigned slot) {
 // H tensor O is the 16 by 16 linear part of the spatial lift. Each
 // intermediate is a sum of at most eight signed bytes, bounded by 2040.
 void load_basis(st_ane::StAneStreamLane& lane,Size spatial,Size ordinal) {
+    // Both endpoints remain consecutive. Splitting the physical plane
+    // into aligned rows changes no index and keeps each row within the
+    // supported convolution width as the number of sites grows.
+    const Size cols=std::min(2*spatial,std::bit_floor(std::max<Size>(32,
+                      option("CCCTOK_ANE_COLUMNS",hardware().l1/(16*8)))));
+    const Size rows=2*spatial/cols;
     auto program=[NSString stringWithFormat:
       @"program(1.3)\n"
        "[buildInfo = dict<string, string>({{\"coremlc-component-MIL\", \"3510.2.1\"}, {\"coremlc-version\", \"3505.4.1\"}})]\n"
        "{\n"
-       "  func main<ios18>(tensor<fp16, [1, 16, 1, %zu]> x) {\n"
+       "  func main<ios18>(tensor<fp16, [1, 16, %zu, %zu]> x) {\n"
        "    string pt = const()[name=string(\"pt\"), val=string(\"valid\")];\n"
        "    tensor<int32, [2]> st = const()[name=string(\"st\"), val=tensor<int32, [2]>([1, 1])];\n"
        "    tensor<int32, [4]> pd = const()[name=string(\"pd\"), val=tensor<int32, [4]>([0, 0, 0, 0])];\n"
        "    int32 gr = const()[name=string(\"gr\"), val=int32(1)];\n"
        "    tensor<fp16, [16, 16, 1, 1]> w = const()[name=string(\"w\"), val=tensor<fp16, [16, 16, 1, 1]>(BLOBFILE(path=string(\"@model_path/weights/c%zu.bin\"), offset=uint64(64)))];\n"
-       "    tensor<fp16, [1, 16, 1, %zu]> y = conv(dilations=st, groups=gr, pad=pd, pad_type=pt, strides=st, weight=w, x=x)[name=string(\"opponent\")];\n"
-       "  } -> (y);\n}\n",2*spatial,ordinal,2*spatial];
+       "    tensor<fp16, [1, 16, %zu, %zu]> y = conv(dilations=st, groups=gr, pad=pd, pad_type=pt, strides=st, weight=w, x=x)[name=string(\"opponent\")];\n"
+       "  } -> (y);\n}\n",rows,cols,ordinal,rows,cols];
     auto text=[program dataUsingEncoding:NSUTF8StringEncoding];
     _Float16 matrix[256];
     for(unsigned i=0;i<256;++i) matrix[i]=lift_entry(i/16,i%16);
