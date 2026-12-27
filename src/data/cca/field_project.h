@@ -98,7 +98,7 @@ struct Projector {
     Point* points=nullptr;
     ClockRow* clocks=nullptr;
     Part* part=nullptr;
-    Size nc=0,nr=0,np=0,work=0,capacity=0,packed=0;
+    Size nc=0,nr=0,np=0;
     mesh_tile x{},y{};
 
     static void fold(const Pages& slab,mesh_tile view,mesh_tile) {
@@ -243,7 +243,7 @@ struct Projector {
             rank->results={out.labels.array<ResultCell>(n),n};
             a.results=n?byte_offset(slab,rank->results.data()):0;
             a.column=columns;columns+=ceil_div(a.sources,16);
-            nr+=a.targets;np+=a.sources;work+=a.operations;packed+=a.quads;
+            nr+=a.targets;np+=a.sources;
             units+=n;
         }
         if(!units) {done(w);return;}
@@ -264,11 +264,19 @@ struct Projector {
                     auto& a=clocks[i];
                     a.column=first-a.first;
                     first+=a.sources;
-                    if(!a.storage) continue;
-                    auto& pages=part[i].owner->dest->pages;
-                    pages.enter(q.output);
-                    a.storage=byte_offset(slab,pages.get(a.storage,alignof(RankWord)));
-                    capacity+=a.capacity;
+                    if(a.storage) {
+                        auto& pages=part[i].owner->dest->pages;
+                        pages.enter(q.output);
+                        a.storage=byte_offset(slab,pages.get(a.storage,alignof(RankWord)));
+                    }
+                    // The count columns have no remaining local readers.
+                    // Reuse them as exact endpoints for ragged subviews.
+                    if(i) {
+                        const auto& prev=clocks[i-1];
+                        a.targets+=prev.targets;a.operations+=prev.operations;
+                        a.products+=prev.products;a.quads+=prev.quads;
+                        a.capacity+=prev.capacity;
+                    }
                 }
                 done(q);
             },nullptr,columns);

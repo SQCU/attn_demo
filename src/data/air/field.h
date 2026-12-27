@@ -783,7 +783,7 @@ inline void point_supports(Region& r) {
     V clocks=r.arg(0),points=r.arg(1),pitch=r.arg(3).load(0).u64(),plane=r.arg(4);
     V i=(r.gid()>>4).u64()*(sizeof(tiles::ClockRow)/8),lane=r.gid()&15;
     V first=clocks.load(i+5),n=clocks.load(i+6);
-    V column=clocks.load(i+17)+first+lane.u64()*pitch;
+    V column=clocks.load(i+17)+first+lane.u64()*pitch-r.arg(3).load(1).u64();
     r.loop(std::array{r.u64(0)},[&](auto x){return x[0]<n;},[&](auto x) {
         V bit=(points.load(2*(first+x[0]))>>(32+lane.u64()))&1;
         plane.store(column+x[0],bit.u16().convert(TY_F16));
@@ -803,7 +803,8 @@ template<bool Wide,bool Ranked=false> void project(Region& r) {
     V start=span.u32(),stop=start+(span>>32).u32();
     V initial=r.u64(1ULL<<31),origin;
     if constexpr(Ranked)
-        origin=slab.as(TY_GI64).load((output>>19)+2)+lane.u64()*r.arg(3).load(0).u64();
+        origin=slab.as(TY_GI64).load((output>>19)+2)+lane.u64()*r.arg(3).load(0).u64()
+               -r.arg(3).load(1).u64();
     constexpr unsigned width=Wide?8:4;
     std::array<V,width+1> seed;
     seed[0]=start;

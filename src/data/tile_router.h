@@ -41,7 +41,7 @@ struct Router {
         std::atomic<Tick> pending{};
         Size capacity=0;
         std::atomic<unsigned> admitted{};
-        std::atomic<Tick> probes{},occupied{};
+        std::atomic<Tick> probes{},occupied{},cuts{},sliced{};
         static unsigned bin(Tick n) {return (std::bit_width(n|1)-1)/4;}
         auto& estimate(Tick n) {return rate[bin(n)];}
     };
@@ -241,6 +241,32 @@ struct Router {
         best.issued=now();
         return best;
     }
+    // One arbitration rule for a whole grid, a ragged union of rows
+    // or a sequence of retained intervals. A producer supplies its legal
+    // cut and the corresponding quotient. Only a selected cut constructs
+    // another continuation. The full bid remains intact otherwise.
+    template<class View,class Price,class Fit,class Drop,class Issue>
+    void schedule(View work,Price price,Fit fit,Drop drop,Issue issue) {
+        for(;;) {
+            const Demand all=price(work);
+            if(all.shared && columns && all.columns>columns) {
+                auto part=fit(work,columns);
+                const Demand small=price(part);
+                if(small.lanes && small.columns) {
+                    auto r=route(all,&small);
+                    if(r.engine!=Engine::Ane) {issue(work,all,r,false);return;}
+                    auto& s=state[unsigned(Engine::Ane)].service[unsigned(all.kind)];
+                    s.cuts.fetch_add(1,relaxed);
+                    s.sliced.fetch_add(small.columns,relaxed);
+                    drop(work,part);
+                    issue(part,small,r,true);
+                    continue;
+                }
+            }
+            issue(work,all,route(all),false);
+            return;
+        }
+    }
     // Every engine publishes through the same continuation.
     // This boundary owns the credit up to, and only up to, publication.
     template<class Local,class Remote,class Done>
@@ -289,7 +315,11 @@ struct Router {
             emit("ns",s.elapsed.load(relaxed));
             emit("observed_ns",s.active.load(relaxed));
             emit("samples",s.probes.load(relaxed));
-            if(i==unsigned(Engine::Ane)) emit("columns",s.occupied.load(relaxed));
+            if(i==unsigned(Engine::Ane)) {
+                emit("columns",s.occupied.load(relaxed));
+                emit("cuts",s.cuts.load(relaxed));
+                emit("cut_columns",s.sliced.load(relaxed));
+            }
         }
         for(unsigned i=0;i<count;++i) {
             char key[80];

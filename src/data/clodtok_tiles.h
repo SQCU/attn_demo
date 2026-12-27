@@ -1011,29 +1011,19 @@ struct Sequence {
     }
     static void submit(Worker& w,Batch batch,Kind op) {
         auto& pool=tiles::devices().pool;
+        Size split=0;
         auto price=[&](const Batch& b){
             auto d=demand(w,*b.first->grid,op,b.steps,b.size);
             d.columns=b.columns;d.filled=b.filled;
             return d;
         };
-        for(;;) {
-            Size split=0;
-            Batch small{};
-            tiles::Demand bid{};
-            if(pool.columns && batch.columns>pool.columns) {
-                small=face(op,batch,pool.columns,split);
-                if(small.size) bid=price(small);
-            }
-            auto r=pool.route(price(batch),small.size?&bid:nullptr);
-            if(!small.size || r.engine!=tiles::Engine::Ane) {
-                dispatch(w,batch,r);
-                return;
-            }
-            auto& first=*batch.first->grid;
-            if(!batch.resident && batch.size==first.size) bind(w,first,op);
-            detach(w,batch,small,split);
-            dispatch(w,small,r);
-        }
+        pool.schedule(batch,price,
+            [&](const Batch& work,Size pitch){split=0;return face(op,work,pitch,split);},
+            [&](Batch& rest,Batch prefix) {
+                auto& g=*rest.first->grid;
+                if(!rest.resident && rest.size==g.size) bind(w,g,op);
+                detach(w,rest,prefix,split);
+            },[&](Batch view,tiles::Demand,tiles::Router::Route r,bool){dispatch(w,view,r);});
     }
     template<class T,class Run,class Join=Sum>
     static void route(Worker& w,tiles::BitGrid& g,Kind op,Range r,Run run,To<T> out,Join join={}) {

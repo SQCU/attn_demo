@@ -65,34 +65,31 @@ struct Vectors {
         const Size n=ceil_div(grid.size,band);
         auto* pending=w.output.make<Size>(n);
         for(Size k=0;k<n;++k) w.submit(w.id+k,[=](Worker& q) {
-            Size lo=k*band;
-            const Size hi=std::min(lo+band,grid.size);
-            const auto plan=[&](Size stop){
-                auto stripe=*view;
-                const Size start=lo*stripe.row_threads;
-                stripe.args.shape[4]=start;
-                stripe.threads=std::min(stop*stripe.row_threads,view->threads)-start;
-                auto sub=grid;
-                sub.size=stop-lo;
-                sub.group=std::min(sub.size,sub.group);
-                auto d=op.section(lo,stop,grid.size);
-                d.parallelism=std::min(sub.groups(),q.team->size());
-                d.columns=ceil_div(stripe.threads,32)*width;
-                return std::tuple{stripe,d,sub};
+            Range domain{k*band,std::min((k+1)*band,grid.size)};
+            auto span=[&](Range x){
+                return std::min(x.hi*view->row_threads,view->threads)-x.lo*view->row_threads;
             };
-            while(lo<hi) {
-                auto large=plan(hi);
-                auto end=std::min(lo+limit,hi);
-                auto small=plan(end);
-                auto r=devices().pool.route(std::get<1>(large),&std::get<1>(small));
-                const bool cut=r.engine==Engine::Ane && end!=hi;
-                auto& [stripe,d,sub]=cut?small:large;
+            auto rows=[&](Range x) {
+                auto sub=grid;
+                sub.size=x.hi-x.lo;
+                sub.group=std::min(sub.size,sub.group);
+                return sub;
+            };
+            devices().pool.schedule(domain,[&](Range x) {
+                auto d=op.section(x.lo,x.hi,grid.size);
+                d.parallelism=std::min(rows(x).groups(),q.team->size());
+                d.columns=ceil_div(span(x),32)*width;
+                return d;
+            },[&](Range x,Size){return Range{x.lo,std::min(x.lo+limit,x.hi)};},
+            [](Range& x,Range head){x.lo=head.hi;},
+            [&](Range x,Demand d,Router::Route r,bool cut) {
                 if(cut) std::atomic_ref<Size>(*pending).fetch_add(1,std::memory_order_relaxed);
-                stripe.dispatch(q,r,d,sub,[=](Worker& t,Size i){f(t,i+lo);},
+                auto stripe=*view;
+                stripe.args.shape[4]=x.lo*stripe.row_threads;
+                stripe.threads=span(x);
+                stripe.dispatch(q,r,d,rows(x),[=](Worker& t,Size i){f(t,i+x.lo);},
                     [=](Worker& t){t.arrived(*pending,done);});
-                if(!cut) return;
-                lo=end;
-            }
+            });
         });
     }
 };

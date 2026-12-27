@@ -196,29 +196,21 @@ struct RowPool {
         Window rest{{b.first},b.rows,b.parts,columns,b.columns?b.columns:columns};
         Size* pending=nullptr;
         Demand total{kind,b.size,b.bytes,b.ops};
+        Size offset=0;
         auto price=[&](Window v) {
-            const Size offset=b.rows-rest.rows;
             auto op=total.section(offset,offset+v.rows,b.rows);
             op.parallelism=std::max<Size>(1,std::min({product?v.parts:v.rows,w.team->size(),
                                                      ceil_div(op.bytes,hardware().l1)}));
             op.columns=v.columns;op.filled=v.used;
             return op;
         };
-        for(;;) {
-            Window prefix{};
-            Demand offer{};
-            if(rest.columns>pool.columns && pool.columns) {
-                prefix=rest.fit(w.team->pages(),kind,pool.columns);
-                if(prefix.columns) offer=price(prefix);
-            }
-            const auto all=price(rest);
-            auto r=pool.route(all,offer.lanes?&offer:nullptr);
-            const bool cut=offer.lanes && r.engine==Engine::Ane;
-            auto v=cut?prefix:rest;
+        pool.schedule(rest,price,
+            [&](Window v,Size pitch){return v.fit(w.team->pages(),kind,pitch);},
+            [&](Window& v,Window head){v.consume(head);offset+=head.rows;},
+            [&](Window v,Demand,Router::Route r,bool cut) {
             if(cut) {
                 if(!pending) pending=w.output.make<Size>(Size(1));
                 std::atomic_ref<Size>(*pending).fetch_add(1,std::memory_order_relaxed);
-                rest.consume(v);
             }
             auto send=[pending,first=b.first](Worker& q) {
                 if(!pending || std::atomic_ref<Size>(*pending).fetch_sub(1,std::memory_order_acq_rel)==1)
@@ -248,8 +240,7 @@ struct RowPool {
                     q.submit(q.near(i+1),run);
                 }
             },[v,input,r](Worker& q,Engine,auto publish){submit(q,v,input,r,publish);},send);
-            if(!cut) return;
-        }
+        });
     }
     // An irregular dependency graph need not know a future count of
     // operands. Combine just the currently ready descriptors. A flush
