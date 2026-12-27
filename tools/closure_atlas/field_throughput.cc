@@ -2,6 +2,7 @@
 // ccctok -> clodtok pipeline. File reads and comparison to stored tapes
 // are outside the encoder interval. No training or model timings.
 #include "homestuck_tape.h"
+#include "tile_cost.h"
 #include "cca/gif_field.h"
 #include <atomic>
 #include <chrono>
@@ -17,9 +18,10 @@ namespace {
 using namespace hs;
 using namespace cca::field;
 using Timer=std::chrono::steady_clock;
-using Stamp=Timer::time_point;
+using Stamp=tile_cost::Sample;
 
-double ms(Stamp a,Stamp b) {return std::chrono::duration<double,std::milli>(b-a).count();}
+double ms(Timer::time_point a,Timer::time_point b) {return std::chrono::duration<double,std::milli>(b-a).count();}
+double ms(Stamp a,Stamp b) {return ms(a.at,b.at);}
 struct Cost {
     Stamp start,after_read,after_source,after_time,after_write,after_parse,after_ids;
     U source=0,indices=0,displays=0,events=0,quads=0,mac=0,terms=0,wire=0,ids=0;
@@ -31,6 +33,12 @@ struct Cost {
            <<'\t'<<ms(after_source,after_time)<<'\t'<<ms(after_time,after_write)
            <<'\t'<<ms(after_write,after_parse)<<'\t'<<ms(after_parse,after_ids)
            <<'\t'<<ms(after_read,after_ids);
+        auto prev=after_read;
+        for (auto now:{after_source,after_time,after_write,after_parse,after_ids}) {
+            out<<'\t'<<now.cycles-prev.cycles<<'\t'<<now.instructions-prev.instructions;
+            prev=now;
+        }
+        out<<'\t'<<after_ids.cycles-after_read.cycles<<'\t'<<after_ids.instructions-after_read.instructions;
     }
 };
 Cost observe(const Vocab& v,const std::string& path,const fs::path& tapes) {
@@ -39,26 +47,26 @@ Cost observe(const Vocab& v,const std::string& path,const fs::path& tapes) {
     auto& table=*tile::local();
     table.reset_meter();
 #endif
-    c.start=Timer::now();
+    c.start=Stamp::now();
     auto raw=read(path);
-    c.after_read=Timer::now();
+    c.after_read=Stamp::now();
     auto a=GifReader(raw).analyze();
-    c.after_source=Timer::now();
+    c.after_source=Stamp::now();
     const Layout layout(a.clock.shape());
     Count count;
     auto wire=[&]{
         auto projected=layout.transform<false>(std::move(a.events));
-        c.after_time=Timer::now();
+        c.after_time=Stamp::now();
 #if __has_include("cca/tile.h")
         c.mac=projected.products;
 #endif
         return serialize(a.clock,layout,std::move(projected),count);
     }();
-    c.after_write=Timer::now();
+    c.after_write=Stamp::now();
     auto forest=Transducer::take_wire(std::move(wire),false);
-    c.after_parse=Timer::now();
+    c.after_parse=Stamp::now();
     auto ids=encode_ids(forest,v);
-    c.after_ids=Timer::now();
+    c.after_ids=Stamp::now();
     c.source=raw.size();
     c.indices=a.decoded;
     c.displays=layout.g.n*layout.g.row_size();
@@ -107,7 +115,9 @@ int main(int argc,char** argv) {
     const fs::path tapes=argv[5];
     std::cout<<"round\tpath\tgif_bytes\tindices\tbgra_bytes\tquads\tevents\tq32_terms\tcoefficients"
       "\tccc_bytes\tids\treference_ids\tunequal_ids\tlive_bytes\tpeak_bytes\tclaims"
-      "\tread_ms\tspatial_ms\ttemporal_ms\tserialize_ms\tparse_ms\tdictionary_ms\tencode_ms\n"
+      "\tread_ms\tspatial_ms\ttemporal_ms\tserialize_ms\tparse_ms\tdictionary_ms\tencode_ms"
+      "\tspatial_cycles\tspatial_insn\ttemporal_cycles\ttemporal_insn\tserialize_cycles\tserialize_insn"
+      "\tparse_cycles\tparse_insn\tdictionary_cycles\tdictionary_insn\tcycles\tinstructions\n"
       <<std::fixed<<std::setprecision(6);
     std::mutex output;
     for(U round=0;round<rounds;++round) {
