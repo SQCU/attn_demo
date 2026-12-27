@@ -14,7 +14,7 @@ struct Segment {
 };
 struct RunPair {Segment* front[2];};
 struct Band {
-    Size pending;
+    Size pending,lifting;
     U32 y,count;
     Slice* input;
     Band* parent;
@@ -162,14 +162,17 @@ struct Graph {
         }
     }
 
-    void sealed_row(Worker& w,U32 d,Band& row) {
-        for(U32 j=0;j<row.count;++j) row.stats+=row.live[j].tally;
+    void lifted(Worker& w,U32 d,Band& row) {
         // Promoted lows are disjoint from rank packets. A parent may
         // start while its children are draining the detail runs.
         if(auto* p=row.parent) w.arrived(p->pending,[=,this](Worker& r) {
             r.submit(p->y,[=,this](Worker& q){schedule(q,d-steps,*p);});
         });
         for(auto* s=row.input;s;s=s->previous) s->pages.retire(w.output);
+    }
+
+    void sealed_row(Worker& w,U32 d,Band& row) {
+        for(U32 j=0;j<row.count;++j) row.stats+=row.live[j].tally;
         drain(w,row,d);
         for(U32 k=0;k<=std::min(steps,d);++k) {
             if(k==steps && d>steps) break;
@@ -226,6 +229,9 @@ struct Graph {
             if(band->children) graph->promoted(r,tile,*band,region->column);
             else scan_paint(tile,paint,graph->source.background);
             tile.finish();
+            r.arrived(band->lifting,[self=*this](Worker& q) {
+                self.graph->lifted(q,self.depth,*self.band);
+            });
             if(colour && colour->used) {
                 colour->send(r.defer(r.id,[colour,data,self=*this](Worker& q) {
                     data->receive(*colour,self.region->tally);
@@ -260,7 +266,8 @@ struct Graph {
         U32 used=0;
         for(U32 x=0;x<nx;++x) if(active[x]) band.live[used++].column=x;
         const auto seed=source.head->outside(source.background);
-        if(!band.count) {sealed_row(w,d,band);return;}
+        band.lifting=band.count;
+        if(!band.count) {lifted(w,d,band);sealed_row(w,d,band);return;}
         auto* remaining=w.output.make<Size>(band.count);
         map_tiles(w,{band.count,sizeof(Resident)+sizeof(Patch),Size(g.n)*sizeof(Link),1,side*side*4},
           [=,this,&band](Worker& r,Size i) {

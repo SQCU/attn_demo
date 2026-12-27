@@ -29,6 +29,7 @@ struct GPURequest {
     id<MTL4CommandBuffer> command;
     id<MTL4ArgumentTable> table;
     MTL4CommitFeedbackHandler complete;
+    MTL4CommitOptions* registration;
     id<MTLBuffer> allocation;
     id<MTLResidencySet> pages;
     void open(id<MTLDevice> d,id<MTL4CommandQueue> q,id<MTLComputePipelineState> p,ProjectionSlot* slot) {
@@ -56,6 +57,7 @@ struct GPURequest {
         pages=[d newResidencySetWithDescriptor:[MTLResidencySetDescriptor new] error:&error];
         require(pages!=nil,@"projection residency set",error);
         [pages addAllocation:allocation];[pages commit];[queue addResidencySet:pages];
+        registration=[MTL4CommitOptions new];
         complete=^(id<MTL4CommitFeedback> info) {
             auto t=info.GPUEndTime-info.GPUStartTime;
             if(info.error) NSLog(@"tile projection %@",info.error);
@@ -75,9 +77,8 @@ struct GPURequest {
             [command endCommandBuffer];
             id<MTL4CommandBuffer> list[1]={command};
             // Feedback registration is consumed by the commit.
-            auto completion=[MTL4CommitOptions new];
-            [completion addFeedbackHandler:complete];
-            [queue commit:list count:1 options:completion];
+            [registration addFeedbackHandler:complete];
+            [queue commit:list count:1 options:registration];
         }
     }
 };

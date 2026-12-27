@@ -155,17 +155,23 @@ public:
         // stays mapped. No pointer in the old view survives retire().
         Page* free[8]{};
         Size returned=0,reused=0;
+        unsigned occupied=0;
         static Size bin(Size bytes) {return std::bit_width(bytes/page_size)-1;}
-        Page* take(Size bytes) {
-            Size i=bin(bytes);
-            if(bytes>128*page_size || i>=std::size(free) || !free[i]) return nullptr;
-            auto* p=free[i];free[i]=p->following;reused+=p->bytes;
+        Page* take(Size need) {
+            if(!occupied || need>128*page_size) return nullptr;
+            unsigned suitable=occupied & ~(unsigned(std::bit_ceil(ceil_div(need,page_size)))-1);
+            if(!suitable) return nullptr;
+            auto i=std::countr_zero(suitable);
+            auto* p=free[i];free[i]=p->following;
+            if(!free[i]) occupied&=~(1u<<i);
+            reused+=p->bytes;
             return p;
         }
         void give(Page* p) {
             auto i=bin(p->bytes);
             if(p->bytes>128*page_size || i>=std::size(free)) return;
             p->following=free[i];free[i]=p;returned+=p->bytes;
+            occupied|=1u<<i;
         }
     };
 private:
@@ -183,7 +189,7 @@ private:
             Size size=std::max(align(n+sizeof(Page),page_size),page?refill:page_size);
             auto* previous=block;
             if(size<=128*page_size) size=std::bit_ceil(size);
-            block=cache?cache->take(size):nullptr;
+            block=cache?cache->take(n+sizeof(Page)):nullptr;
             if(!block) block=::new(storage->take(size)) Page{nullptr,size};
             block->following=previous;
             *link=block;
