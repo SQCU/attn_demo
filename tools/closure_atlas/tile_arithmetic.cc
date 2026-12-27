@@ -81,4 +81,5 @@ int main(int argc,char** argv) {
             next.arrive_and_wait();
         }
     });
+    team.clear();
 }
