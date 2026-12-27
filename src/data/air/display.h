@@ -30,7 +30,7 @@ template<int Phase> void accumulate(Region& r) {
         hit[j]=(mask&bit[j])!=0;
         V rank=pop(mask&(bit[j]-1));
         digit[j]=bytes.load(min(rank,count-1)).u32();
-        escapes=escapes|(choose(hit[j]&(digit[j]==255),1u<<j,0));
+        escapes=escapes|(choose(hit[j]&(digit[j]==255),r.u32(1u<<j),0));
     }
     V begins=scan.sum(pop(escapes))-pop(escapes);
     if constexpr(Phase==1) return;
@@ -64,7 +64,7 @@ template<int Phase> void accumulate(Region& r) {
             return q.load(prior+pop(before&(bit[j]-1)));
         });
         value[j]=old+choose(hit[j],tiles::signed_unzigzag(z+1),0);
-        here=here|choose(value[j]!=0,1u<<j,0);
+        here=here|choose(value[j]!=0,r.u32(1u<<j),0);
     }
     V bits=unite(here<<((lane&15)*2)&choose(lane<16,r.u32(UINT32_MAX),0));
     V hi=unite(here<<((lane&15)*2)&choose(lane>=16,r.u32(UINT32_MAX),0));
