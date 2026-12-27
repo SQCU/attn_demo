@@ -29,9 +29,10 @@ class EngramKeys(NamedTuple):
     buckets_24head: bytes
 
 
-def field_tapes(root, *, dictionary="clodtok-768.ccv", holdout_mod=10, originals="", catalog=""):
+def field_tapes(root, *, dictionary="clodtok-768.ccv", holdout_mod=10, originals="", catalog="",
+                observation=""):
     """Open an original roster, a field library, or a mixed action catalog."""
-    return _native().CCAFieldTapes(str(root), dictionary, holdout_mod, str(originals), str(catalog))
+    return _native().CCAFieldTapes(str(root), dictionary, holdout_mod, str(originals), str(catalog), observation)
 
 
 def id_transducer(vocab):

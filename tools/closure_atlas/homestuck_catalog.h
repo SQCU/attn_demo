@@ -12,14 +12,14 @@
 
 namespace hs {
 struct ActionRow {
-    std::string path,parent,group,storage;
+    std::string path,parent,group,observation,storage;
+    bool packed=false;
     U64 source=0,offset=0,count=0,wire=0;
     std::vector<tape::Cut> cuts;
     Buffer runs;
     U64 changes=0;
     void observe(const fs::path& dir,const Vocab& book) {
-        const bool packed=!count;
-        tape::Reader input(dir/storage,offset,packed?UINT64_MAX:count);
+        tape::Reader input(dir/storage,offset,packed?UINT64_MAX:count,packed);
         count=input.left();
         IDs saved(std::min<U64>(count,ZSTD_DStreamOutSize()/sizeof(U16)));
         IDTransducer tx(&book,false);
@@ -87,8 +87,10 @@ inline void catalog(const fs::path& root,const fs::path& declarations,const Voca
                 e.parent="page/"+a[0];
                 e.path=e.parent+"/"+a[1];
                 e.group="text";
+                e.observation="markup";
             } else {
                 e.path=a[0];
+                e.observation=a[2];
                 std::tie(e.group,e.parent)=groups.at(e.path);
             }
             e.storage=(file.parent_path()/(file.stem().string()+".ccctok-clodtok.u16")).string();
@@ -105,6 +107,8 @@ inline void catalog(const fs::path& root,const fs::path& declarations,const Voca
     for (const auto& field:library.rows) {
         auto& e=rows.emplace_back();
         e.path="fields/"+field.path;
+        e.packed=true;
+        e.observation="field";
         e.parent=field.path;
         e.group=groups.at(e.parent).first;
         e.source=field.source_bytes;
@@ -121,10 +125,11 @@ inline void catalog(const fs::path& root,const fs::path& declarations,const Voca
     std::ofstream index(root/"actions.tsv.new"),runs(root/"actions.runs.new",std::ios::binary);
     index.exceptions(std::ios::badbit|std::ios::failbit);
     runs.exceptions(std::ios::badbit|std::ios::failbit);
-    index<<"path\tparent\tmodality\tbytes\tstorage\tid_offset\tids\twire_bytes\trun_offset\trun_bytes\truns\tstage_wire_id_prefixes\n";
+    index<<"path\tparent\tmodality\tobservation\tbytes\tstorage\tzstd\tid_offset\tids\twire_bytes\trun_offset\trun_bytes\truns\tstage_wire_id_prefixes\n";
     U64 offset=0;
     for (auto& e:rows) {
-        index<<e.path<<'\t'<<e.parent<<'\t'<<e.group<<'\t'<<e.source<<'\t'<<e.storage<<'\t'
+        index<<e.path<<'\t'<<e.parent<<'\t'<<e.group<<'\t'<<e.observation<<'\t'
+             <<e.source<<'\t'<<e.storage<<'\t'<<e.packed<<'\t'
              <<e.offset<<'\t'<<e.count<<'\t'<<e.wire<<'\t'<<offset<<'\t'<<e.runs.size()<<'\t'<<e.changes<<'\t';
         for (auto& cut:e.cuts) index<<cut.stage<<'/'<<cut.wire<<'/'<<cut.ids<<',';
         index<<'\n';
@@ -159,7 +164,7 @@ inline void windows(const fs::path& root,const fs::path& report,U64 capacity) {
             m.ids=e.total;
             m.run_bytes=e.runs.size();
             tape::Window w(source,e,0.5);
-            tape::Reader reader(root/e.storage,e.offset,e.total);
+            tape::Reader reader(root/e.storage,e.offset,e.total,e.compressed);
             U16 current=0;
             reader.read({&current,1});
             IDTransducer replay(&source.book,false);

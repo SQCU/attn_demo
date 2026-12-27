@@ -36,10 +36,11 @@ class Reader {
         input={block.data(),size_t(in.gcount()),0};
     }
 public:
-    Reader(const fs::path& path,U64 offset=0,U64 count=UINT64_MAX):in(path,std::ios::binary) {
+    Reader(const fs::path& path,U64 offset=0,U64 count=UINT64_MAX,bool compressed=true):
+        in(path,std::ios::binary) {
         if (!in) throw std::runtime_error("cannot open "+path.string());
         remaining=count;
-        if (path.extension()!=".zst") {
+        if (!compressed) {
             in.seekg(2*offset);
             return;
         }
@@ -136,6 +137,7 @@ struct ScopeCursor {
 struct Cut {U64 stage,wire,ids;};
 struct Entry {
     std::string path,parent,modality,storage;
+    bool compressed=false;
     U64 frames=0,source_bytes=0,offset=0,total=0,wire=0;
     std::span<const U8> runs;
     void read_cuts(std::istream& in) {
@@ -160,13 +162,14 @@ struct Library {
     bool originals;
     Mapping runs;
     explicit Library(const fs::path& dir,const std::string& name="clodtok-768.ccv",
-                     const fs::path& roster={},const fs::path& actions={}):root(dir),originals(!roster.empty()) {
+                     const fs::path& roster={},const fs::path& actions={},const std::string& observation={}):
+        root(dir),originals(!roster.empty()) {
         if (originals) {
             read_index(roster);
         } else {
             read_dictionary(root/name);
             if (actions.empty()) read_index(root/"fields/motion.tsv");
-            else read_actions(actions);
+            else read_actions(actions,observation);
         }
     }
     void read_dictionary(const fs::path& path) {
@@ -177,7 +180,7 @@ struct Library {
     }
     // The producer owns this roster. A storage location is in IDs,
     // scope offsets in bytes, and every cut is (stage, byte end, ID end).
-    void read_actions(fs::path input) {
+    void read_actions(fs::path input,const std::string& observation) {
         std::ifstream index(input);
         runs.open(input.replace_extension(".runs"));
         std::string line;
@@ -186,11 +189,14 @@ struct Library {
             std::istringstream row(line);
             Entry e;
             for(auto* col:{&e.path,&e.parent,&e.modality}) std::getline(row,*col,'\t');
+            std::string view;
+            std::getline(row,view,'\t');
+            if (!observation.empty() && observation!=view) continue;
             row>>e.source_bytes;
             row.get();
             std::getline(row,e.storage,'\t');
             U64 start,length,changes;
-            if (!(row>>e.offset>>e.total>>e.wire>>start>>length>>changes) || e.total<2)
+            if (!(row>>e.compressed>>e.offset>>e.total>>e.wire>>start>>length>>changes) || e.total<2)
                 throw std::runtime_error("invalid action record "+e.path);
             e.runs=runs.range(start,length);
             e.read_cuts(row);
@@ -244,7 +250,7 @@ struct Library {
     }
     IDs actions(const Entry& e,U64 end=UINT64_MAX) const {
         if (e.storage.empty()) return recover(root/"fields"/(e.path+".u16.zst"),end);
-        Reader input(root/e.storage,e.offset,e.total);
+        Reader input(root/e.storage,e.offset,e.total,e.compressed);
         IDs data(std::min(end,e.total));
         input.read(data);
         return data;
@@ -261,7 +267,7 @@ class Window {
 public:
     const U64 pairs,source_bytes;
     Window(const Library& owner,const Entry& e,double fraction):
-        stream(owner.root/e.storage,e.offset,e.total),scope{e.runs},
+        stream(owner.root/e.storage,e.offset,e.total,e.compressed),scope{e.runs},
         prompt(fraction<0?0:e.cuts[e.prompt(e.cuts.size(),fraction)].ids),
         pairs(e.total-1),source_bytes(e.source_bytes) {
         stream.read({&carry,1});
@@ -288,8 +294,8 @@ public:
 struct Source:Library {
     std::map<std::string,std::vector<size_t>> groups[2];
     Source(const std::string& dir,const std::string& book_name,U64 modulus,
-           const std::string& roster,const std::string& actions):
-        Library(dir,book_name,roster,actions) {
+           const std::string& roster,const std::string& actions,const std::string& observation={}):
+        Library(dir,book_name,roster,actions,observation) {
         if (!modulus) throw std::invalid_argument("Zero holdout modulus");
         for (size_t i=0;i<rows.size();++i) {
             const auto& e=rows[i];

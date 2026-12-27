@@ -26,7 +26,8 @@ native_build() {
       "$tools/homestuck_$name.cc" "$@" -o "$run/bin/hs$name"
 }
 build() {
-    cp "$book" "$tools/homestuck_works/fields.toml" "$tools/homestuck_works/actions.toml" private/
+    cp "$book" "$(dirname "$book")/mingram-768.ccv" private/
+    for name in fields actions spectral; do cp "$tools/homestuck_works/$name.toml" private/; done
     cp "$tools/homestuck_works/live-fields.toml" .
     if [ -n "${AV_PREFIX:-}" ]; then
         av="-I$AV_PREFIX/include -L$AV_PREFIX/lib -lavformat -lavcodec -lswresample -lavutil -lz -lm -liconv"

@@ -455,9 +455,9 @@ PYBIND11_MODULE(_enclosure, m) {
         w.copy(xs,ys,ss,ms);
       });
   py::class_<Tapes>(m,"CCAFieldTapes")
-      .def(py::init<const std::string&,const std::string&,uint64_t,const std::string&,const std::string&>(),
+      .def(py::init<const std::string&,const std::string&,uint64_t,const std::string&,const std::string&,const std::string&>(),
            py::arg("root"),py::arg("dictionary"),py::arg("modulus"),py::arg("originals"),
-           py::arg("catalog")="",py::call_guard<Unlock>())
+           py::arg("catalog")="",py::arg("observation")="",py::call_guard<Unlock>())
       .def("window",[](const Tapes& t,bool holdout,const std::string& modality,size_t ordinal,double fraction){
         const auto& e=t.row(holdout,modality,ordinal);
         if (e.storage.empty()) throw std::invalid_argument("Window reads require an action index");

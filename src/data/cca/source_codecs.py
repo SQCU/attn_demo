@@ -164,6 +164,7 @@ class IndexedCorpusSource(NamedTuple):
     stills_manifest: str = ""
     opus_media_names: tuple[str, ...] = ()
     subject: str = ""
+    observation: str = ""
 
 
 SourceSpec = (IndexedCorpusSource | FolderSource | ParquetSource | MemoryDBSource |
@@ -1339,8 +1340,10 @@ def field_source(cfg, src, state):
                     roster = src.index_tsv or Path(src.archive_dir) / "index/originals/sources.tsv"
                 elif src.kind == "action_tapes":
                     catalog = src.index_tsv or Path(src.archive_dir) / "actions.tsv"
-                state[key] = clodtok.field_tapes(src.archive_dir, holdout_mod=cfg.holdout_mod, catalog=catalog,
-                                                 dictionary=src.subject or "clodtok-768.ccv", originals=roster)
+                state[key] = clodtok.field_tapes(
+                    src.archive_dir, holdout_mod=cfg.holdout_mod, catalog=catalog, observation=src.observation,
+                    dictionary=src.subject or "clodtok-768.ccv", originals=roster,
+                )
     return state[key]
 
 
