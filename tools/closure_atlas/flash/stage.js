@@ -42,10 +42,10 @@ function refresh() {
 function saves() {
     const saved=ui("saved");
     saved.replaceChildren();
-    for (const [key,path] of library.saved) {
+    for (const [key,path,role] of library.saved) {
         if (ui("movies").value!==path) continue;
         const date=new Date(Number(key.split("-")[0]));
-        const opt=new Option(path.split("/").pop()+" · "+date.toLocaleTimeString("en-GB"),key);
+        const opt=new Option(role||date.toLocaleString(),key);
         opt.title=path+" · "+date.toLocaleString();
         opt.dataset.root=path;
         saved.add(opt);
@@ -177,7 +177,7 @@ window.atlasPlan=()=>{
         if (s.exercise?.fork) p[5]=press(s,s.n+1);
         return [...p.slice(0,6),p[6]||[],true];
     }
-    if (s.exercise) {
+    if (s.exercise && !s.exercise.browser) {
         const rate=s.api.metadata?.frameRate || 24;
         return [1000/rate,1,0,0,1,s.exercise.idle?[]:press(s,s.n+1),[],true];
     }
@@ -239,10 +239,27 @@ async function measure(command,root,ticks,at,key) {
         return handle;
     };
     window.cancelAnimationFrame=i=>callbacks.delete(i);
+    let stamp=0;
     port2.onmessage=({data})=>{
         const f=callbacks.get(data);
         callbacks.delete(data);
-        f?.(performance.now());
+        const s=current;
+        if (s?.exercise?.browser && !s.replay && !s.pending && s.n!==s.previous) {
+            s.previous=s.n;
+            const i=s.n+1;
+            if (i===s.exercise.at || i===s.exercise.at+2) {
+                const down=i===s.exercise.at;
+                s.player.dispatchEvent(new FocusEvent("focusin"));
+                if (key==="click") {
+                    const el=s.player.shadowRoot.querySelector("canvas");
+                    const r=el.getBoundingClientRect();
+                    for (const name of down?["pointerenter","pointermove","pointerdown"]:["pointerup","pointerleave"])
+                        el.dispatchEvent(new PointerEvent(name,{bubbles:true,button:0,pointerId:1,
+                            clientX:r.x+r.width/2,clientY:r.y+r.height/2}));
+                } else window.dispatchEvent(new KeyboardEvent(down?"keydown":"keyup",{key,code:key}));
+            }
+        }
+        f?.(stamp+=1000/60);
     };
     const opts={ticks:Number(ticks),at:Number(at),key};
     if (!(opts.ticks>0 && Number.isInteger(opts.ticks))) throw Error("Supply a positive step count");
@@ -261,8 +278,8 @@ async function measure(command,root,ticks,at,key) {
         await run(root,opts,a.saved);
         await run(root,opts,b.saved);
         await tapes("exit",JSON.stringify({firstChanged:b.first,session:a.saved,fork:b.saved}),0);
-    } else if (command==="capture") {
-        const a=await run(root,opts);
+    } else if (command==="capture" || command==="browser") {
+        const a=await run(root,{...opts,browser:command==="browser"});
         await run(root,opts,a.saved);
         await tapes("exit",JSON.stringify({session:a.saved}),0);
     } else throw Error("Expected capture or compare");

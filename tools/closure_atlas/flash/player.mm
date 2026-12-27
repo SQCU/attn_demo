@@ -26,6 +26,16 @@ struct Controller {
 
     NSDictionary *catalog() const {
         NSMutableArray *movies=[NSMutableArray array],*saved=[NSMutableArray array];
+        std::map<std::string,std::string> labels;
+        std::ifstream comparisons(sessions.parent_path()/"comparison.tsv");
+        std::string row;
+        std::getline(comparisons,row);
+        while (std::getline(comparisons,row)) {
+            auto cells=hs::cells(row);
+            if (cells.size()<5) continue;
+            labels[cells[2]]="Idle";
+            labels[cells[3]]=cells[4]=="0"?"Click · Same trace":"Click · Changed trace";
+        }
         for (auto& path:source.movies) {
             const auto& e=source.entry(path);
             [movies addObject:@[str(path),@(e.source_bytes),@(e.total)]];
@@ -34,8 +44,10 @@ struct Controller {
             if (!session.is_directory() || session.is_symlink()) continue;
             std::ifstream in(session.path()/"actions.tsv");
             std::string line;
-            if (std::getline(in,line) && std::getline(in,line))
-                [saved addObject:@[str(session.path().filename()),str(cells(line).at(1))]];
+            if (std::getline(in,line) && std::getline(in,line)) {
+                auto key=session.path().filename().string();
+                [saved addObject:@[str(key),str(cells(line).at(1)),str(labels[key])]];
+            }
         }
         return @{@"movies":movies,@"saved":saved,@"args":options};
     }
@@ -268,6 +280,17 @@ int main(int argc,const char **argv) {
                 dir=args[2];
                 args=[args subarrayWithRange:NSMakeRange(3,args.count-3)];
             } else args=@[];
+            if ([args.firstObject isEqual:@"trace"]) {
+                auto path=fs::path(dir.fileSystemRepresentation)/"flash"/"sessions"/bytes(args[1]);
+                tape::Library src(path,book_name,"",path/"actions.tsv","interaction");
+                std::cout<<"tick\tcontrol\tframe\tavm_records\tids\tresources\n";
+                for (U64 i=0;i<src.rows.size();++i) {
+                    auto t=Tick::read(src,i);
+                    std::cout<<i+1<<'\t'<<t.control<<'\t'<<t.frame<<'\t'<<t.avm.size()/20<<'\t'
+                             <<src.rows[i].total<<'\t'<<t.links<<'\n';
+                }
+                return 0;
+            }
             if ([args.firstObject isEqual:@"windows"]) {
                 auto path=fs::path(dir.fileSystemRepresentation)/"flash"/"sessions"/bytes(args[1]);
                 hs::windows(path,path/"windows.tsv",16384);
