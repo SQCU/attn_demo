@@ -101,7 +101,7 @@ struct Command {
     id<MTL4CommandAllocator> arena;
     id<MTL4CommandBuffer> command;
     id<MTL4ArgumentTable> args;
-    Allocation parameters;
+    id<MTL4ComputeCommandEncoder> enc;
     void open(id<MTLDevice> d,Queue q) {
         queue=q;
         command=[d newCommandBuffer];
@@ -111,19 +111,17 @@ struct Command {
         NSError* error=nil;
         args=[d newArgumentTableWithDescriptor:desc error:&error];
         require(q && command && arena && args,@"AIR argument table",error);
-        parameters.attach(d,[d newBufferWithLength:sizeof(Stripe) options:MTLResourceStorageModeShared]);
     }
     void begin(Allocation& slab) {
         [arena reset];
         [command beginCommandBufferWithAllocator:arena];
         [command useResidencySet:slab.resident];
-        [command useResidencySet:parameters.resident];
+        enc=[command computeCommandEncoder];
+        [enc setArgumentTable:args];
     }
     void encode(Pipeline p,std::initializer_list<MTLGPUAddress> bindings,Size n,Pipeline rank=nil) {
         NSUInteger i=0;
         for(auto address:bindings) [args setAddress:address atIndex:i++];
-        auto enc=[command computeCommandEncoder];
-        [enc setArgumentTable:args];
         [enc setComputePipelineState:p];
         [enc dispatchThreads:MTLSizeMake(n,1,1) threadsPerThreadgroup:MTLSizeMake(128,1,1)];
         if(rank) {
@@ -135,7 +133,10 @@ struct Command {
             [enc dispatchThreads:MTLSizeMake(ceil_div(n,1024)*32,1,1)
                 threadsPerThreadgroup:MTLSizeMake(128,1,1)];
         }
+    }
+    void end() {
         [enc endEncoding];
+        enc=nil;
         [command endCommandBuffer];
     }
     void commit(MTL4CommitOptions* opts=nil) {
@@ -146,13 +147,13 @@ struct Command {
 };
 struct Endpoint {
     Archive* library;
-    Launch* current=nullptr;
+    Launch *current=nullptr,*last=nullptr;
     Stream* pipe;
     Command out;
     MTL4CommitOptions* options;
     MTL4CommitFeedbackHandler finish;
     uint64_t since=0;
-    void landed(bool ok,uint64_t ns) {pipe->complete(*current,ok,ns);}
+    void landed(bool ok,uint64_t ns) {pipe->complete(*current,*last,ok,ns);}
     void submit_commands(){out.commit(options);}
     template<class T>
     void open(Archive& a,Queue queue,Stream& stream,T* op) {
@@ -171,7 +172,7 @@ struct Endpoint {
         stream.state=op;
         stream.issue=[](Stream& s,Launch& l) {
             auto& t=*static_cast<T*>(s.state);
-            t.current=&l;
+            t.current=t.last=&l;
             t.submit();
         };
     }
@@ -181,14 +182,33 @@ struct Endpoint {
             try {
                 auto& m=mapping(t.library->device,t.current->slab());
                 [t.options addFeedbackHandler:t.finish];
-                t.lower(*t.current,m);
+                t.record(m);
                 t.submit_commands();
             } catch(...) {
-                t.pipe->complete(*t.current,false,0);
+                t.pipe->complete(*t.current,*t.last,false,0);
             }
         }
     }
     void submit() {encode(*this);}
+    void record(Allocation& first) {
+        // Snapshot only the work already offered. An unlinked producer
+        // belongs to the next submission. Homogeneous groups let the
+        // feedback clock charge the kernel kind once per command.
+        auto* stop=pipe->tail.load(std::memory_order_acquire);
+        out.begin(first);
+        ++pipe->commands;
+        for(;;) {
+            auto& slab=last==current?first:mapping(library->device,last->slab());
+            if(&slab!=&first) [out.command useResidencySet:slab.resident];
+            lower(*last,slab);
+            ++pipe->operations;
+            if(last==stop) break;
+            auto* next=last->next.load(std::memory_order_acquire);
+            if(!next || next->op.kind!=current->op.kind) break;
+            last=next;
+        }
+        out.end();
+    }
     MTLGPUAddress address(Allocation& page,mesh_tile x,const void* remote,const void* mapping) {
         if(x.slab_idx==local_slab) return page.memory.gpuAddress+x.byte_off;
         auto& a=*static_cast<const Allocation*>(mapping);
@@ -199,10 +219,8 @@ struct Endpoint {
     // may cover many page sets, with a different base and origin each.
     // The only shared coordinate is a range of independent tensor columns.
     void planes(Launch& l,Allocation& slab,Command& cb,Allocation* plane,bool gather) {
-        cb.begin(slab);
         if(plane) [cb.command useResidencySet:plane->resident];
-        auto enc=[cb.command computeCommandEncoder];
-        [enc setArgumentTable:cb.args];
+        auto enc=cb.enc;
         for(auto* q=&l;q;q=q->peer) {
             if(gather && !q->op.tensor_sites) continue;
             auto& here=q==&l?slab:mapping(library->device,q->slab());
@@ -224,29 +242,25 @@ struct Endpoint {
                 run(library->spatial,Size(q->x.rows)-q->op.isolated_rows);
             }
         }
-        [enc endEncoding];
-        [cb.command endCommandBuffer];
     }
     void lower(Launch& l,Allocation& slab) {
         if(l.op.kind==Kernel::Lift) {planes(l,slab,out,nullptr,false);return;}
         auto base=slab.memory.gpuAddress;
-        out.begin(slab);
         if(l.op.kind==Kernel::Project) {
             out.encode(library->product,{base+l.x.byte_off,base+l.y.byte_off,base},Size(l.x.rows)*16);
             return;
         }
         if(l.op.kind==Kernel::Periodic) {
-            auto* shape=static_cast<Slot32*>(out.parameters.memory.contents);
+            auto* shape=l.shape;
             shape[0]=l.x.rows-1;shape[1]=Slot32(l.op.lanes/l.x.rows);
             out.encode(library->periodic,{base+l.x.byte_off,base+l.op.origin,
-                       out.parameters.memory.gpuAddress,base+l.y.byte_off},l.x.rows);
+                       slab.translate(shape),base+l.y.byte_off},l.x.rows);
             return;
         }
         auto& g=*l.op.dictionary;
         auto& b=*static_cast<const Book*>(g.table);
         [out.command useResidencySet:b.resident];
-        auto* shape=static_cast<Stripe*>(out.parameters.memory.contents);
-        *shape={g.size,g.words,Slot32(std::countr_zero(g.grain)),Slot32(g.reverse),Slot32(b.entries),
+        l.stripe={g.size,g.words,Slot32(std::countr_zero(g.grain)),Slot32(g.reverse),Slot32(b.entries),
                 Slot32(g.index!=nullptr),l.op.origin,g.planes};
         auto lut=b.memory.gpuAddress;
         auto ref=[&](const void* p){return p?slab.translate(p):lut;};
@@ -254,7 +268,7 @@ struct Endpoint {
         auto dst=address(slab,l.y,g.dst,g.views->destination);
         auto offsets=g.views->ranks?address(slab,g.views->rank_view,g.offsets,g.views->ranks):ref(g.offsets);
         out.encode(library->dict[unsigned(l.op.kind)],{
-            out.parameters.memory.gpuAddress,in,ref(g.parts),ref(g.index),lut,lut+b.arcs,
+            slab.translate(&l.stripe),in,ref(g.parts),ref(g.index),lut,lut+b.arcs,
             lut+b.children,ref(g.selection),offsets,lut+b.off,lut+b.pool,dst,ref(g.counts)
         },align(l.op.lanes,l.op.kind==Kernel::Measure||l.op.kind==Kernel::Expand?32:64),
             l.op.kind==Kernel::Measure?library->rank:nil);
@@ -394,13 +408,18 @@ struct Transform:Endpoint {
         if(!ok) answer(seq,false,error);
         arrive(2,ok);
     }
-    void lower(Launch& l,Allocation& slab) {
+    void record(Allocation& slab) {
+        auto& l=*current;
+        in.begin(slab);
         planes(l,slab,in,&x,true);
+        in.end();
         ++seq;
         pipe->resident_input=strided(surface_slab,0,16,2*l.shape[0],
                                      4*l.shape[0],2,TILE_F16,read_only);
         prepare_request();
+        out.begin(slab);
         planes(l,slab,out,&y,false);
+        out.end();
     }
 };
 

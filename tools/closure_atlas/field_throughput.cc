@@ -285,7 +285,14 @@ struct Run {
         field("mode",tapes=="-"?"stream":"stream_with_reference_comparison");
         field("document_count",results.size());field("distinct_list_entries",names.size());
         field("page_sets",requests.capacity());field("request_workers",requests.width());
-        field("air_streams",tiles::devices().air.depth);field("ane_surfaces",tiles::devices().ane.depth);
+        auto& air=tiles::devices().air;
+        field("air_streams",air.depth);field("ane_surfaces",tiles::devices().ane.depth);
+        U commands=0,operations=0;
+        for(size_t i=0;i<air.depth;++i) {
+            commands+=air.plane[i].commands;
+            operations+=air.plane[i].operations;
+        }
+        field("air_commands",commands);field("air_operations",operations);
         field("ane_sites_per_surface",tiles::devices().spatial);
         field("air_min_bytes",cca::clodtok::Sequence::resident_bytes());
         field("acquisition_and_binding_ms",mapped);

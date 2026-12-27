@@ -78,7 +78,9 @@ struct Launch {
     Launch *root=nullptr,*suffix=nullptr;
     std::atomic<Size> parts{1};
     Size count=0;
-    Slot32 shape[3]{};
+    // Owned through device publication. Multiple dispatches in one
+    // command never share the same writable set of scalar parameters.
+    union {Slot32 shape[3]{};Stripe stripe;};
     Pages& slab() const {return receive.team->pages();}
     Size cost() const {return count?count:op.lanes;}
     Launch* divide(Size n,Size sites) {
@@ -136,6 +138,7 @@ struct Stream {
     std::atomic<Size> pending{0};
     void* state=nullptr;
     mesh_tile resident_input{};
+    Size commands=0,operations=0;
     void (*issue)(Stream&,Launch&);
     void submit(Launch& item) {
         pending.fetch_add(item.cost(),std::memory_order_relaxed);
@@ -145,6 +148,20 @@ struct Stream {
             prev->publish();
             issue(*this,item);
         }
+    }
+    // A batch owns a prefix through last. Only that last link can
+    // race the next producer. Publish the interior directly, reading
+    // the successor before releasing the page containing each link.
+    void complete(Launch& first,Launch& last,bool ok,uint64_t ns) {
+        auto* p=&first;
+        for(;p!=&last;) {
+            auto* next=p->next.load(std::memory_order_relaxed);
+            p->op.complete=ok;
+            pending.fetch_sub(p->cost(),std::memory_order_relaxed);
+            p->publish();
+            p=next;
+        }
+        complete(last,ok,ns);
     }
     void complete(Launch& item,bool ok,uint64_t time) {
         item.op.ns=time;item.op.complete=ok;
