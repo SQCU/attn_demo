@@ -448,7 +448,7 @@ public:
         if (touched.empty()) return;
         std::sort(touched.begin(),touched.end());
         constexpr U grain=8;
-        tile::map((touched.size()+grain-1)/grain,out.stores.size(),[&](U lane,U job){
+        tile::map_tiles({(touched.size()+grain-1)/grain,out.stores.size(),grain*sizeof(Row),4*sizeof(Pack)},[&](U lane,U job){
             const U end=std::min<U>((job+1)*grain,touched.size());
             for(U i=job*grain;i<end;++i) pack(rows[touched[i]],tick,out.stores[lane]);
         });
@@ -721,7 +721,7 @@ public:
             auto& active=grid.pending;
             if (active.empty()) break;
             std::sort(active.begin(),active.end());
-            tile::map(active.size(),lanes.size(),[&](U worker,U i) {
+            tile::map_tiles({active.size(),lanes.size(),sizeof(Patch)+sizeof(Detail),sizeof(Lane)},[&](U worker,U i) {
                 grid.reduce(active[i],lanes[worker]);
             });
             for(U i:active) {
@@ -959,13 +959,13 @@ struct Layout {
             std::vector<Projection> maps;
             maps.reserve(n);
             for(U i=0;i<n;++i) maps.emplace_back(*in.table,time);
-            tile::map(work,n,[&](U lane,U batch){
+            tile::map_tiles({work,n,grain*sizeof(Blocks::Job),time.n*sizeof(Projection::Node)},[&](U lane,U batch){
                 const auto stop=std::min<U>(blocks.jobs.size(),(batch+1)*grain);
                 for(U i=batch*grain;i<stop;++i) {
                     auto& job=blocks.jobs[i];
                     maps[lane].apply<Inverse>(time,blocks.view(job),job,out.stores[lane]);
                 }
-            });
+            },tile::Linear{},[&](U i){tile::retain(blocks.jobs.data()+i*grain);});
             for (auto& map:maps) out.products+=map.products;
         }
         if constexpr(std::is_rvalue_reference_v<Input&&>) in.retire();

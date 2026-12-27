@@ -6,6 +6,8 @@
 #include <bit>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
+#include <unistd.h>
 #include <cstdlib>
 #include <cstring>
 #include <memory>
@@ -275,36 +277,169 @@ inline Size partitions(Size available=SIZE_MAX) {
     const auto cores=concurrency();
     return std::min(available,cores==1?1:cores*3);
 }
-template<class F>
-void map(Size count,Size lanes,F&& body) {
-    if (!count) return;
-    lanes=std::min(count,std::max<Size>(lanes,1));
-    if (lanes==1) {for(Size i=0;i<count;++i) body(0,i);return;}
+// Physical scheduling is independent of a source coordinate. A panel
+// estimates private live bytes, distinct streaming bytes per job, and
+// read-only bytes shared by its consumers. An ordered group is indivisible
+// for locality. A large logical job may stream through many L1 strips.
+struct Cache {
+    Size line=64,l1=32<<10,l2=256<<10,sharing=1,cpus=1;
+    static Cache machine() {
+        Cache out;
+        out.cpus=std::max(1u,std::thread::hardware_concurrency());
+#if defined(__APPLE__)
+        auto query=[](const char* key,Size def) {
+            uint64_t v=0;
+            size_t n=sizeof(v);
+            return sysctlbyname(key,&v,&n,nullptr,0)==0 && v ? Size(v) : def;
+        };
+        out.line=query("hw.cachelinesize",out.line);
+        out.l1=query("hw.l1dcachesize",out.l1);
+        out.l2=query("hw.l2cachesize",out.l2);
+        const auto levels=query("hw.nperflevels",1);
+        for(Size i=0;i<levels;++i) {
+            auto get=[i,query](const char* name,Size def) {
+                char key[96];
+                std::snprintf(key,sizeof(key),"hw.perflevel%zu.%s",i,name);
+                return query(key,def);
+            };
+            out.l1=std::min(out.l1,get("l1dcachesize",out.l1));
+            const auto l2=get("l2cachesize",out.l2);
+            const auto siblings=get("cpusperl2",1);
+            if(l2/siblings<=out.l2/out.sharing) {out.l2=l2;out.sharing=siblings;}
+        }
+#elif defined(__linux__) && defined(_SC_LEVEL1_DCACHE_SIZE)
+        auto find=[](int key,Size def){long x=sysconf(key);return x>0?Size(x):def;};
+        out.line=find(_SC_LEVEL1_DCACHE_LINESIZE,out.line);
+        out.l1=find(_SC_LEVEL1_DCACHE_SIZE,out.l1);
+        out.l2=find(_SC_LEVEL2_CACHE_SIZE,out.l2);
+#endif
+        return out;
+    }
+    Size align(Size n) const {return n+(line-n%line)%line;}
+    Size local(Size fixed,Size copies) const {
+        return std::max(line,(l1-std::min(l1,align(fixed)))/copies/line*line);
+    }
+    Size stripe(Size fixed,Size shared) const {
+        const auto available=(l2-std::min(l2,align(shared)))/sharing;
+        return std::max(line,available-std::min(available,align(fixed)));
+    }
+};
+inline const Cache& cache() {
+    static const auto observed=Cache::machine();
+    return observed;
+}
+
+struct Grid {
+    Size count;                         // occupied jobs only, already in reuse order
+    Size slots;                         // maximum live range owners
+    Size traffic=0;                     // distinct streamed bytes per job
+    Size fixed=0,shared=0,group=1;        // bytes per consumer, shared bytes, adjacent reuse
+};
+struct Linear {
+    Size operator()(Size i) const {return i;}
+};
+struct Range {Size begin,end;};
+
+// Any monotone prefix in traffic units supplies legal cuts. Cut only
+// between groups. Assign half-open ranges, irrespective of issue order.
+// The linear specialization never calls the weighted binary search.
+template<class Prefix=Linear>
+struct Schedule {
+    Grid g;
+    Prefix prefix;
+    Size groups,total,owners,window;
+    Schedule(Grid grid,Prefix p={}):g(grid),prefix(p),groups(g.count/g.group+bool(g.count%g.group)),
+        total(prefix(g.count)),owners(std::min(groups,g.slots)),
+        window(cache().stripe(g.fixed,g.shared)/std::max<Size>(1,g.traffic)) {
+        if constexpr(!std::is_same_v<Prefix,Linear>)
+            window=cache().stripe(g.fixed,g.shared);
+        window=std::max(window,g.group);
+    }
+    Size cut(Size i,Size parts) const {
+        if (!i) return 0;
+        if (i>=parts) return g.count;
+        if constexpr(std::is_same_v<Prefix,Linear>)
+            return g.group*((groups/parts)*i+std::min(i,groups%parts));
+        const auto at=(total/parts)*i+std::min(i,total%parts);
+        Size lo=0,hi=groups;
+        while(lo<hi) {
+            const Size mid=lo+(hi-lo)/2;
+            if(prefix(mid*g.group)<at) lo=mid+1;
+            else hi=mid;
+        }
+        return std::min(g.count,lo*g.group);
+    }
+    Range slice(Size lane) const {return {cut(lane,owners),cut(lane+1,owners)};}
+    // Bound advance by the shared cache allowance. An oversize single
+    // group stays whole and streams through the operator's private strips.
+    Size panel(Size lo,Size end) const {
+        if constexpr(std::is_same_v<Prefix,Linear>)
+            return lo+std::min(end-lo,window/g.group*g.group);
+        const Size start=prefix(lo);
+        if(prefix(end)-start<=window) return end;
+        Size l=lo/g.group+1,h=end/g.group;
+        while(l<h) {
+            const Size m=l+(h-l+1)/2;
+            if(prefix(m*g.group)-start<=window) l=m;
+            else h=m-1;
+        }
+        return std::min(end,l*g.group);
+    }
+};
+
+inline void retain(const void* address) {
+#if defined(__aarch64__) && (defined(__clang__) || defined(__GNUC__))
+    asm volatile("prfm pldl2keep, [%0]"::"r"(address));
+#elif defined(__clang__) || defined(__GNUC__)
+    __builtin_prefetch(address,0,2);
+#else
+    (void)address;
+#endif
+}
+struct NoHint {void operator()(Size) const {}};
+
+// A callback owns its entire panel. The same primitive handles a sparse
+// prefix, an affine grid, or a ready subset of a dependency graph.
+template<class F,class Prefix=Linear,class Hint=NoHint>
+void map_tiles(Grid g,F&& body,Prefix offset={},Hint hint={}) {
+    if (!g.count) return;
+    Schedule<Prefix> plan(g,offset);
+    const auto lanes=plan.owners;
     struct State {
         F& fn;
-        Size width,excess;
-        std::mutex fault;
+        const Schedule<Prefix>& plan;
+        Hint& hint;
+#if defined(__cpp_exceptions)
+        std::atomic_flag failed{};
         std::exception_ptr error;
+#endif
         void run(Size lane) noexcept {
 #if defined(__cpp_exceptions)
             try {
 #endif
-                const Size begin=lane*width+std::min(lane,excess);
-                const Size end=begin+width+(lane<excess);
-                for(Size i=begin;i<end;++i) fn(lane,i);
+                const auto [begin,end]=plan.slice(lane);
+                for(Size lo=begin;lo<end;) {
+                    const auto hi=plan.panel(lo,end);
+                    if constexpr(!std::is_same_v<Hint,NoHint>) {
+                        // Look ahead within this ownership interval only.
+                        if(hi<end) hint(hi);
+                    }
+                    for(Size i=lo;i<hi;++i) fn(lane,i);
+                    lo=hi;
+                }
 #if defined(__cpp_exceptions)
             } catch (...) {
-                std::lock_guard guard(fault);
-                if(!error) error=std::current_exception();
+                if(!failed.test_and_set(std::memory_order_relaxed)) error=std::current_exception();
             }
 #endif
         }
-    } state{body,count/lanes,count%lanes,{}, {}};
-#ifdef __APPLE__
-    dispatch_apply_f(lanes,dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0),&state,
+    } state{body,plan,hint};
+    if (lanes==1) state.run(0);
+#if defined(__APPLE__)
+    else dispatch_apply_f(lanes,dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0),&state,
         [](void* s,Size i){static_cast<State*>(s)->run(i);});
 #else
-    {
+    else {
         std::vector<std::jthread> pool;
         const auto workers=std::min(lanes,concurrency());
         auto run=[&](Size i){for(;i<lanes;i+=workers) state.run(i);};
@@ -315,29 +450,5 @@ void map(Size count,Size lanes,F&& body) {
 #if defined(__cpp_exceptions)
     if(state.error) std::rethrow_exception(state.error);
 #endif
-}
-// Divide a ragged map using its existing offsets. A cut moves to the
-// start of a record, so adjacent callbacks own disjoint complete records.
-// No second prefix table, permutation, shared counter or rank rewrite.
-template<class Position,class F>
-void map_weighted(Size count,Size parts,Position offset,F&& body) {
-    if (!count) return;
-    parts=std::min(count,std::max<Size>(1,parts));
-    const Size total=offset(count);
-    auto cut=[&](Size i) {
-        if(!i || i==parts) return i?count:Size(0);
-        const Size at=(total/parts)*i+std::min(i,total%parts);
-        Size lo=0,hi=count;
-        while(lo<hi) {
-            const Size mid=lo+(hi-lo)/2;
-            if(offset(mid)<at) lo=mid+1;
-            else hi=mid;
-        }
-        return lo;
-    };
-    map(parts,parts,[&](Size lane,Size i) {
-        const Size begin=cut(i),end=cut(i+1);
-        for(Size j=begin;j<end;++j) body(lane,j);
-    });
 }
 } // namespace cca::tile

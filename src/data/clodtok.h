@@ -672,13 +672,13 @@ struct Vocab {
       w.lanes[i].ring.resize(window());
     }
     std::atomic<bool> cross=false;
-    tile::map(n,lanes,[&](size_t,size_t i) {
+    tile::map_tiles({n,lanes,grain*3,window()*sizeof(State),pairs.size()*sizeof(U32)},[&](size_t,size_t i) {
       if(!cuts[i].lo) return;
       const auto k=cuts[i].piece;
       cuts[i]=boundary<Last>(pieces[k],k,cuts[i].lo);
       if(cuts[i].ports>1) cross.store(true,std::memory_order_relaxed);
     });
-    tile::map(width,lanes,[&](size_t lane,size_t i) {
+    tile::map_tiles({width,lanes,grain*3,window()*sizeof(State),pairs.size()*sizeof(U32)},[&](size_t lane,size_t i) {
       auto& dst=nodes[width+i];
       auto& worker=w.lanes[lane];
       if (i>=n) {
@@ -706,14 +706,14 @@ struct Vocab {
     });
     auto ascend=[&](auto f) {
       for(auto count=width/2;count;count/=2)
-        tile::map(count,lanes,[&](size_t lane,size_t j) {
+        tile::map_tiles({count,lanes,3*sizeof(Node)},[&](size_t lane,size_t j) {
           const size_t i=count+j;
           f(nodes[i],nodes[2*i],nodes[2*i+1],w.lanes[lane].memory);
         });
     };
     auto descend=[&](auto f) {
       for(size_t count=1;count<width;count*=2)
-        tile::map(count,lanes,[&](size_t,size_t j) {
+        tile::map_tiles({count,lanes,3*sizeof(Node)},[&](size_t,size_t j) {
           const size_t i=count+j;
           f(nodes[i],nodes[2*i],nodes[2*i+1]);
         });
@@ -722,7 +722,7 @@ struct Vocab {
     if(coupled) {
     ascend([](Node& p,Node& a,Node& b,tile::Arena& t){p.combine(a,b,t);});
     descend([](Node& p,Node& a,Node& b){p.distribute(a,b);});
-    tile::map(n,lanes,[&](size_t lane,size_t i) {
+    tile::map_tiles({n,lanes,grain*3,window()*sizeof(State),pairs.size()*sizeof(U32)},[&](size_t lane,size_t i) {
       const auto& cut=cuts[i];
       auto& dst=nodes[width+i];
       if(dst.cols==1) return;
@@ -738,7 +738,7 @@ struct Vocab {
     descend([](Node& p,Node& a,Node& b){p.enter(a,b);});
     const size_t base=ids.size(),total=nodes[1].jump[0].count;
     ids.resize(base+total);
-    tile::map(n,lanes,[&](size_t,size_t i) {
+    tile::map_tiles({n,lanes,grain*3,window()*sizeof(State),pairs.size()*sizeof(U32)},[&](size_t,size_t i) {
       const auto& c=cuts[i];
       const auto& leaf=nodes[width+i];
       const auto s=leaf.entry;

@@ -73,7 +73,7 @@ public:
             const auto& pos=j<n ? items[j].pos : end;
             return pos.bound*sizeof(U)+pos.value+pos.carry;
         };
-        tile::map_weighted(n,tile::partitions(1+(end.value>>15)),byte_offset,[&](U,U j) {
+        tile::map_tiles({n,tile::partitions(1+(end.value>>15))},[&](U,U j) {
             const auto& p=items[j];
             auto& support=masks[j];
             auto* buf=scratch.data()+p.pos.bound;
@@ -93,7 +93,7 @@ public:
                     extra+=w->extra;
                 }
             }
-        });
+        },byte_offset,[&](U j){tile::retain(items[j].row->head);});
         src.retire();
         items.reset();
     }
