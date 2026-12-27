@@ -182,7 +182,7 @@ struct TimeGrid {
                 r.arrived(p->pending,[this,p](Worker& lane){ready(lane,*p);});
             on_lift(context,r,square);
         };
-        auto* scan=ordered_scan(a,w,n,Interval{},compose_interval,use,release);
+        auto* scan=ordered_scan(a,w,n,Interval{},ComposeInterval{},use,release);
         map_tiles(w,{n,sizeof(Plane)*2,0,1,hardware().l1/2},
           [this,&square,scan,intervals](Worker& r,Size i) {
             intervals[i].summarize(r,square.owner,source->background,i+1<intervals.size(),

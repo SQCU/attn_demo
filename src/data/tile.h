@@ -1272,14 +1272,9 @@ struct Scan {
             cells[i].children=2;
             cells[i].ready=2;
         }
-        // All absent leaves are on the far right in scan order.
-        for(Size i=count;i<w;++i) {
-            cells[w+i].total=identity;
-            for(Size j=(w+i)/2;j;j/=2) {
-                if(--cells[j].children) break;
-                cells[j].total=identity;
-            }
-        }
+        // The right boundary has no consumer for a total. Every node
+        // strictly to its left has two real children. The tree contains
+        // no identity leaves, padded products or final reduction.
         s->enter(first,1,identity);
         return s;
     }
@@ -1303,8 +1298,8 @@ struct Scan {
             q.submit(q.id+1,[this,parent](Worker& lane) {
                 auto& c=nodes[2*parent+1];
                 c.prefix_pages.enter(lane.output);
-                T a=product(lane,c.prefix_pages,nodes[parent].prefix,nodes[2*parent].total);
-                enter(lane,2*parent+1,a);
+                product(lane,c.prefix_pages,nodes[parent].prefix,nodes[2*parent].total,
+                    [this,parent](Worker& r,T a){enter(r,2*parent+1,a);});
             });
         });
     }
@@ -1323,24 +1318,27 @@ struct Scan {
         nodes[i].prefix=value;
         leaf(w,i);
     }
-    void supply(Worker& w,Size ordinal,T value) {
-        Size i=width+ordinal;
+    // A token of lifetime credit follows each producer. The producer
+    // that completes a sibling pair carries its credit through the
+    // asynchronous product. No queue blocks on an unready sibling.
+    void ascend(Worker& w,Size i,T value) {
         nodes[i].total=value;
-        const auto terminal=i;
-        while(i>1) {
-            if(!(i&1)) pair(w,i/2);
-            auto& p=nodes[i/2];
-            if(std::atomic_ref<Size>(p.children).fetch_sub(1,std::memory_order_acq_rel)!=1) break;
-            i/=2;
-            if(!exists(2*i+1)) p.total=nodes[2*i].total;
-            else {
-                p.sum_pages.enter(w.output);
-                p.total=product(w,p.sum_pages,nodes[2*i].total,nodes[2*i+1].total);
-            }
+        if(i>=width) leaf(w,i);
+        if(i==1) {retire(w);return;}
+        const Size p=i/2;
+        if(!(i&1)) pair(w,p);
+        const auto level=std::bit_width(width)-std::bit_width(p);
+        if(((width+n-1)>>level)==p ||
+           std::atomic_ref<Size>(nodes[p].children).fetch_sub(1,std::memory_order_acq_rel)!=1) {
+            retire(w);
+            return;
         }
-        leaf(w,terminal);
-        retire(w);
+        auto& a=nodes[p].sum_pages;
+        a.enter(w.output);
+        product(w,a,nodes[2*p].total,nodes[2*p+1].total,
+            [this,p](Worker& q,T total){ascend(q,p,total);});
     }
+    void supply(Worker& w,Size ordinal,T value) {ascend(w,width+ordinal,value);}
 };
 template<class T,class Product,class Visit,class Done>
 auto ordered_scan(Arena& table,Worker& w,Size n,T identity,

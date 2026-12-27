@@ -200,10 +200,24 @@ struct Incidence {Slot64 step,output;Slot32 starts;Slot16 count,column;};
 // One cut through a 32-column display row. The map carries only view
 // offsets and register masks. The result is a ballot and one (mask,
 // offset) pair per retained run. Rank zero is the incoming display.
-struct TimelineMap {
+struct TimeView {
     Slot32 occupied,boundary,pieces,cuts;
     Slot64 times,runs,background,keep,restore;
     Slot32 seed,count;
+};
+struct PatchRow {
+    Slot32 mask,starts;
+    Slot64 colour;
+    Slot32 edges() const {return starts|((mask<<1)&~mask);}
+    Slot32 read(const uint8_t* base,Slot32 bit,Slot32 seed) const {
+        if(!(mask&bit)) return seed;
+        auto* values=reinterpret_cast<const Slot32*>(base+colour);
+        return values[std::popcount(starts&(bit|(bit-1)))-1];
+    }
+};
+struct BlendMap {Slot64 earlier,later,result;};
+struct EndpointMap {TimeView view;Slot64 carry,shown;};
+struct TimelineMap : TimeView {
     Slot32 shown,visible;
     Slot64 initial;
     Slot32 pass,carried;

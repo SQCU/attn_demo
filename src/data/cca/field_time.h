@@ -84,48 +84,61 @@ struct Claims {
 };
 
 struct Patch {
-    struct Row {
-        U32 mask,starts;
-        U32* colour;
-        U32 edges() const {return starts|((mask<<1)&~mask);}
-        U32 read(U32 bit,U32 seed) const {
-            return mask&bit?colour[std::popcount(starts&(bit|(bit-1)))-1]:seed;
-        }
-    };
+    using Row=PatchRow;
     Row row[side];
-    static Patch* overlay(Arena& a,Patch* earlier,Patch* later) {
-        if(!later || earlier==later) return earlier;
-        if(!earlier) return later;
-        auto* result=a.array<Patch>(1);
-        for(U32 y=0;y<side;++y) {
-            const auto l=earlier->row[y],r=later->row[y];
-            if(!r.mask) {result->row[y]=l;continue;}
-            if(!(l.mask&~r.mask)) {result->row[y]=r;continue;}
-            const U32 m=l.mask|r.mask;
-            // A later assignment occludes all interior cuts in the
-            // earlier run. At its end the earlier run can resume.
-            const U32 starts=r.starts|((l.starts|(r.mask<<1))&l.mask&~r.mask);
-            auto* dest=a.array<U32>(std::popcount(starts));
-            result->row[y]={m,starts,dest};
-            for(auto bits=starts;bits;bits&=bits-1) {
-                auto b=bits&-bits;
-                *dest++=(r.mask&b?r:l).read(b,0);
-            }
+    static void overlay(const Pages& slab,mesh_tile view,mesh_tile) {
+        const auto& a=*tiles::row<BlendMap>(slab,view,0);
+        auto* base=slab.data();
+        auto load=[&](U64 x)->Row& {return *reinterpret_cast<Row*>(base+x);};
+        const auto l=load(a.earlier),r=load(a.later);
+        auto& out=load(a.result);
+        // A later assignment occludes all interior cuts in the
+        // earlier run. At its end the earlier run can resume.
+        out.mask=l.mask|r.mask;
+        out.starts=r.starts|((l.starts|(r.mask<<1))&l.mask&~r.mask);
+        auto* dest=reinterpret_cast<U32*>(base+out.colour);
+        for(auto m=out.starts;m;m&=m-1) {
+            const auto b=m&-m;
+            *dest++=(r.mask&b?r:l).read(base,b,0);
         }
-        return result;
     }
 };
 struct Interval {
     Patch *shown=nullptr,*carry=nullptr;
     bool present=false;
 };
-inline Interval compose_interval(Worker&,Arena& a,Interval left,Interval right) {
-    if(!left.present) return right;
-    if(!right.present) return left;
-    auto* show=Patch::overlay(a,left.carry,right.shown);
-    auto* pass=right.shown==right.carry?show:Patch::overlay(a,left.carry,right.carry);
-    return {show,pass,true};
-}
+struct ComposeInterval {
+    template<class Publish>
+    void operator()(Worker& w,Arena& a,Interval left,Interval right,Publish publish) const {
+        if(!left.present || !right.present) {publish(w,left.present?left:right);return;}
+        auto* prior=left.carry;
+        if(!prior) {publish(w,right);return;}
+        auto& slab=w.team->pages();
+        auto offset=[&](auto* p){return byte_offset(slab,p);};
+        Size n=0,work=0;
+        auto* maps=a.array<BlendMap>(right.shown==right.carry?side:2*side);
+        auto merge=[&](Patch* patch) {
+            if(!patch || patch==prior) return prior;
+            auto* out=a.array<Patch>(1);
+            for(U32 y=0;y<side;++y) {
+                auto &l=prior->row[y],&r=patch->row[y],&d=out->row[y];
+                if(!r.mask) {d=l;continue;}
+                if(!(l.mask&~r.mask)) {d=r;continue;}
+                const auto capacity=std::popcount(l.starts|r.starts|((r.mask<<1)&l.mask));
+                d.colour=offset(a.array<U32>(capacity));
+                maps[n++]={offset(&l),offset(&r),offset(&d)};
+                work+=capacity;
+            }
+            return out;
+        };
+        auto* show=merge(right.shown);
+        auto* pass=right.shown==right.carry?show:merge(right.carry);
+        auto send=[=](Worker& q){publish(q,Interval{show,pass,true});};
+        if(!n) {send(w);return;}
+        auto x=borrow(slab,maps,n,sizeof(BlendMap)/8,8,TILE_I64);
+        RowPool::offer(w,Kernel::Overlay,Patch::overlay,x,work,n*(sizeof(BlendMap)+48)+work*8,work*10,send);
+    }
+};
 
 struct Timeline {
     U64 mask;
@@ -279,34 +292,18 @@ struct Panel {
                 out[std::popcount(a.starts&((m&-m)-1))].clear|=b;
         }
     }
-    struct Columns {
-        const Strip* strip;
-        const Byte* base;
-        U32 changes=0;
-        Columns(const Panel& panel,U32 y,U32 pieces):strip(panel.row[y]),base(panel.pages.backing()->data()) {
-            if(!strip) return;
-            const auto n=panel.events.size();
-            for(Size j=0;j<n;++j) {
-                const auto [a,b]=strip->step[j];
-                changes+=std::popcount(a&pieces);
-                if(j+1<n) changes+=std::popcount(pieces&(b|((panel.restore>>j)&1?a:0)));
-            }
+    U32 changes(U32 y,U32 pieces) const {
+        auto* s=row[y];
+        if(!s) return 0;
+        U32 amount=0;
+        for(Size j=0;j<events.size();++j) {
+            const auto [a,b]=s->step[j];
+            amount+=std::popcount(a&pieces);
+            if(j+1<events.size()) amount+=std::popcount(pieces&(b|((restore>>j)&1?a:0)));
         }
-        Site site(U32 x) const {
-            const U32 through=UINT32_MAX>>(31-x);
-            if(!strip || !((strip->mask.occupied>>x)&1)) return {0,0,nullptr,base,through};
-            const auto a=strip->step[0];
-            auto m=strip->temporal?
-                strip->temporal[std::popcount(strip->mask.boundary&strip->mask.occupied&through)-1]:
-                TimeBits{(a.draw>>x)&1u,(a.clear>>x)&1u};
-            return {m.draw,m.clear,strip->runs,base,through};
-        }
-    };
-    static U64 top(U64 m) {return std::bit_floor(m);}
-    U32 assignment(const Site& p,U64 bit) const {
-        return p.clear&bit?background[std::countr_zero(bit)]:p.literal(bit);
+        return amount;
     }
-    U64 assignments(const Site& p) const {return (p.draw&keep)|p.clear;}
+    static U64 top(U64 m) {return std::bit_floor(m);}
     void release_inputs(Worker& w) const {
         for(auto& e:events) if(e.paint) {
             auto* s=e.paint->owner;
@@ -323,7 +320,7 @@ struct Panel {
     template<class Send> void project(Worker& w,bool successor,Send send) {
         auto ready=[this,successor,send](Worker& r) {
             pages.enter(r.output);
-            send(r,conclude(successor));
+            conclude(r,successor,send);
         };
         U32 n=0;
         if(events.size()>1) for(auto* p:row) n+=p && p->mask.occupied;
@@ -346,67 +343,84 @@ struct Panel {
         const auto lanes=work*events.size();
         RowPool::offer(w,Kernel::Incidence,transpose,x,lanes,bytes,4*lanes,ready,nullptr,work*width);
     }
-    Interval conclude(bool successor) {
-        // The last panel has no outgoing prefix. Its own incoming
-        // prefix and local display events still participate in the lift.
-        if(!successor) return {};
-        auto* end=pages.make<Patch>();
-        const auto final=U64(1)<<(events.size()-1);
-        // Whether the two conclusions may share one row follows from
-        // the mode, never from a comparison of payload bytes.
-        const bool keeps=(keep&final)!=0;
-        auto* visible=keeps?end:pages.make<Patch>();
-        for(U32 y=0;y<side;++y) if(row[y]) {
-            U32 shown[side],carried[side],s=0,c=0,sm=0,cm=0,ss=0,cs=0;
-            const U32 cuts=row[y]->mask.boundary;
-            const Columns columns(*this,y,cuts&row[y]->mask.occupied);
-            for(auto m=cuts&row[y]->mask.occupied;m;m&=m-1) {
-                const U32 b=m&-m,next=cuts&-(b<<1);
-                const U32 span=(next&-next)-b;
-                auto p=columns.site(std::countr_zero(m));
-                auto last=top(assignments(p));
-                if(last) {carried[c++]=assignment(p,last);cm|=span;cs|=b;}
-                if(keeps) continue;
-                if(p.draw&final) {shown[s++]=p.literal(final);sm|=span;ss|=b;}
-                else if(auto prev=top(assignments(p)&(final-1))) {
-                    shown[s++]=assignment(p,prev);sm|=span;ss|=b;
-                }
+    static Site event_site(const TimeView& a,const Byte* base,U32 pos) {
+        const U32 through=pos|(pos-1);
+        TimeBits bits{};
+        if(pos&a.occupied) {
+            if(a.count>1) {
+                const auto* times=reinterpret_cast<const TimeBits*>(base+a.times);
+                bits=times[std::popcount(a.boundary&through)-1];
+            } else {
+                const auto x=std::countr_zero(pos);
+                const auto& step=*reinterpret_cast<const Step*>(base+a.times);
+                bits={(step.draw>>x)&1u,(step.clear>>x)&1u};
             }
-            auto save=[&](Patch* q,U32 mask,U32 starts,U32 n,U32* src) {
-                if(!n) return;
-                auto* dst=pages.array<U32>(n);
-                std::copy_n(src,n,dst);q->row[y]={mask,starts,dst};
-            };
-            save(end,cm,cs,c,carried);
-            if(!keeps) save(visible,sm,ss,s,shown);
         }
-        return {visible,end,true};
+        return {bits.draw,bits.clear,reinterpret_cast<const U64*>(base+a.runs),base,through};
+    }
+    static void endpoint(const Pages& slab,mesh_tile view,mesh_tile) {
+        const auto& item=*tiles::row<EndpointMap>(slab,view,0);
+        const auto& a=item.view;
+        auto* base=slab.data();
+        const auto* bg=reinterpret_cast<const U32*>(base+a.background);
+        const auto final=U64(1)<<(a.count-1);
+        auto write=[&](U64 off,U32 pos,U32 span,U32 value) {
+            auto& o=*reinterpret_cast<PatchRow*>(base+off);
+            reinterpret_cast<U32*>(base+o.colour)[std::popcount(o.starts)]=value;
+            o.mask|=span;o.starts|=pos;
+        };
+        for(auto m=a.pieces;m;m&=m-1) {
+            const U32 b=m&-m,next=a.cuts&-(b<<1),span=(next&-next)-b;
+            auto s=event_site(a,base,b);
+            auto assigned=(s.draw&a.keep)|s.clear;
+            auto value=[&](U64 bit) {return s.clear&bit?bg[std::countr_zero(bit)]:s.literal(bit);};
+            if(auto last=top(assigned)) write(item.carry,b,span,value(last));
+            if(!item.shown) continue;
+            if(s.draw&final) write(item.shown,b,span,s.literal(final));
+            else if(auto prev=top(assigned&(final-1))) write(item.shown,b,span,value(prev));
+        }
+    }
+    template<class Send> void conclude(Worker& w,bool successor,Send send) {
+        // An exclusive prefix has no consumer of the terminal patch.
+        if(!successor) {send(w,Interval{});return;}
+        auto& slab=w.team->pages();
+        auto offset=[&](auto* p){return byte_offset(slab,p);};
+        auto* end=pages.make<Patch>();
+        const bool keeps=(keep>>(events.size()-1))&1;
+        auto* visible=keeps?end:pages.make<Patch>();
+        auto* maps=pages.array<EndpointMap>(side);
+        Size n=0,work=0;
+        for(U32 y=0;y<side;++y) if(auto* s=row[y]) {
+            const auto occupied=s->mask.occupied,cuts=s->mask.boundary,pieces=occupied&cuts;
+            if(!pieces) continue;
+            const auto k=std::popcount(pieces);
+            end->row[y].colour=offset(pages.array<U32>(k));
+            if(!keeps) visible->row[y].colour=offset(pages.array<U32>(k));
+            maps[n++]={{occupied,pieces,pieces,cuts,s->temporal?offset(s->temporal):offset(s->step),
+                offset(s->runs),offset(background),keep,restore,0,U32(events.size())},
+                offset(&end->row[y]),keeps?0:offset(&visible->row[y])};
+            work+=k;
+        }
+        auto done=[=](Worker& q){send(q,Interval{visible,end,true});};
+        if(!n) {done(w);return;}
+        auto x=borrow(slab,maps,n,sizeof(EndpointMap)/8,8,TILE_I64);
+        RowPool::offer(w,Kernel::Endpoint,endpoint,x,work,sizeof(EndpointMap)*n+40*work,work*20,done);
     }
     static void emit_row(const Pages& slab,mesh_tile view,mesh_tile) {
         const auto& a=*tiles::row<TimelineMap>(slab,view,0);
         auto* base=slab.data();
         auto u32=[&](U64 off){return reinterpret_cast<U32*>(base+off);};
         auto* lines=reinterpret_cast<Timeline*>(base+a.heads);
-        const Patch::Row shown{a.shown,a.visible,u32(a.initial)},pass{a.pass,a.carried,u32(a.carry)};
+        const Patch::Row shown{a.shown,a.visible,a.initial},pass{a.pass,a.carried,a.carry};
         const auto valid=UINT64_MAX>>(64-a.count);
         const auto* bg=u32(a.background);
         U64 offset=a.values;
         U32 active=0,starts=0,footprint=0;
         U64 instants=0;
         for(U32 m=a.pieces;m;m&=m-1) {
-            const U32 pos=m&-m,through=pos|(pos-1);
-            TimeBits bits{};
-            if(pos&a.occupied) {
-                if(a.count>1) {
-                    const auto* times=reinterpret_cast<const TimeBits*>(base+a.times);
-                    bits=times[std::popcount(a.boundary&through)-1];
-                } else {
-                    const auto x=std::countr_zero(pos);
-                    bits={(u32(a.times)[0]>>x)&1u,(u32(a.times)[1]>>x)&1u};
-                }
-            }
-            const Site s{bits.draw,bits.clear,reinterpret_cast<const U64*>(base+a.runs),base,through};
-            const U32 initial=shown.read(pos,a.seed),carry=pass.read(pos,a.seed);
+            const U32 pos=m&-m;
+            const auto s=event_site(a,base,pos);
+            const U32 initial=shown.read(base,pos,a.seed),carry=pass.read(base,pos,a.seed);
             const U64 candidates=change_times(s.draw,s.clear,a.restore,U64(initial!=carry),U64(valid));
             auto* values=u32(offset);
             values[0]=initial;
@@ -453,14 +467,13 @@ struct Panel {
             const U32 cuts=edges|shown.edges()|pass.edges();
             const U32 pieces=(active|inherited)&cuts;
             if(!pieces) continue;
-            const Columns columns(*this,y,pieces);
-            const U32 changes=std::popcount(inherited&pieces)+columns.changes;
+            const U32 changes=std::popcount(inherited&pieces)+this->changes(y,pieces);
             auto* values=plane.reserve(scratch,y,pieces,changes);
             work+=std::popcount(pieces)+changes;
-            maps[n++]={active,edges&active,pieces,cuts,
+            maps[n++]={{active,edges&active,pieces,cuts,
                 strip?(strip->temporal?offset(strip->temporal):offset(strip->step)):0,
-                strip?offset(strip->runs):0,offset(background),keep,restore,seed,U32(events.size()),
-                shown.mask,shown.starts,offset(shown.colour),pass.mask,pass.starts,offset(pass.colour),
+                strip?offset(strip->runs):0,offset(background),keep,restore,seed,U32(events.size())},
+                shown.mask,shown.starts,shown.colour,pass.mask,pass.starts,pass.colour,
                 offset(plane.rows[y]),offset(values),offset(&plane.band[y])};
         }
         auto x=borrow(slab,maps,n,sizeof(TimelineMap)/8,8,TILE_I64);

@@ -242,7 +242,9 @@ struct Publication {
         layer=zeros<Layer>(w.output,n);
         table.enter(w.output);
         auto* offsets=ordered_scan(table,w,n+2,Extents{},
-            [](Worker&,Arena&,Extents x,Extents y){return Extents{x.bytes+y.bytes,x.ids+y.ids};},
+            [](Worker& r,Arena&,Extents x,Extents y,auto publish) {
+                publish(r,Extents{x.bytes+y.bytes,x.ids+y.ids});
+            },
             [this](Worker& q,Size i,Extents offset,auto done){publish(q,i,offset);done(q);},
             [this](Worker& q){table.retire(q.output);});
         for(Size i=0;i<n+2;++i) {

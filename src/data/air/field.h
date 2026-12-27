@@ -179,13 +179,35 @@ template<bool Gather> void bit_columns(Region& r) {
     });
 }
 
+inline void overlay(Region& r) {
+    r.init({TY_GI64,TY_GI64,TY_GI64},2);
+    V slab=r.arg(2),pixels=slab.as(TY_GI32),lane=r.lane(),bit=1<<lane;
+    V row=packed_row(r,r.gid()>>5,sizeof(tiles::BlendMap)/8);
+    V left=slab.load(row)>>3,right=slab.load(row+1)>>3,out=slab.load(row+2)>>3;
+    V l=slab.load(left),a=l.u32(),b=(l>>32).u32();
+    V t=slab.load(right),c=t.u32(),d=(t>>32).u32();
+    V mask=a|c,heads=d|((b|(c<<1))&a&(c^UINT32_MAX));
+    r.when((bit&heads)!=0,[&]{
+        V newer=(bit&c)!=0,source=choose(newer,right,left);
+        V i=(slab.load(source+1)>>2)+(pop(choose(newer,d,b)&((bit<<1)-1))-1).u64();
+        V j=(slab.load(out+1)>>2)+pop(heads&(bit-1)).u64();
+        pixels.store(j,pixels.load(i));
+    });
+    r.when(lane==0,[&]{slab.store(out,mask.u64()|(heads.u64()<<32));});
+}
+
+inline V latest(V events) {
+    for(unsigned d=1;d<64;d*=2) events=events|(events>>d);
+    return events^(events>>1);
+}
+
 // One warp owns one interval map. Each lane addresses its own predecessor
 // set. Allocate the value slice by exclusive rank, then compact only the
 // run heads selected by the output ballot.
-inline void display(Region& r) {
+template<bool Endpoint> void display(Region& r) {
     r.init({TY_GI64,TY_GI64,TY_GI64},2);
     V slab=r.arg(2),pixels=slab.as(TY_GI32);
-    V row=packed_row(r,r.gid()>>5,sizeof(tiles::TimelineMap)/8);
+    V row=packed_row(r,r.gid()>>5,(Endpoint?sizeof(tiles::EndpointMap):sizeof(tiles::TimelineMap))/8);
     auto at=[&](unsigned j){return slab.load(row+j);};
     V lane=r.lane(),bit=1<<lane,through=(bit<<1)-1;
     V columns=at(0),split=at(1),shape=at(7);
@@ -199,7 +221,6 @@ inline void display(Region& r) {
             return pixels.load((at(j+1)>>2)+(pop((map>>32).u32()&through)-1).u64());
         });
     };
-    V initial=read(8),carry=read(10);
     auto masks=r.where(present&((bit&start)!=0),std::array{r.u64(0),r.u64(0)},[&]{
         V col=at(2)>>3;
         return r.either(n>1,[&]{
@@ -211,16 +232,9 @@ inline void display(Region& r) {
         });
     });
     V draw=masks[0],clear=masks[1];
-    V live=tiles::change_times(draw,clear,restore,(initial!=carry).u64(),valid);
-    V offset=(at(13)>>2)+exclusive(choose(present,pop(live).u32()+1,0)).u64();
-    r.when(present,[&]{pixels.store(offset,initial);});
     V assigned=(draw&keep)|clear;
-    auto x=r.loop(std::array{live,r.u64(0),initial},[&](auto x){return x[0]!=0;},[&](auto x){
-        V rem=x[0],t=rem&(0-rem),prior=assigned&(t-1);
-        for(unsigned d=1;d<64;d*=2) prior=prior|(prior>>d);
-        V prev=prior^(prior>>1);
-        V shown=(draw&t)!=0,source=choose(shown,t,prev);
-        V value=r.where(source!=0,carry,[&]{
+    auto assignment=[&](V source,V shown,V carry) {
+        return r.where(source!=0,carry,[&]{
             V tick=pop(source-1);
             return r.either((shown==0)&((clear&source)!=0),[&]{
                 return std::array{pixels.load(bg+tick)};
@@ -229,6 +243,36 @@ inline void display(Region& r) {
                 return std::array{pixels.load(p+pop(pixels.load(p)&through).u64())};
             })[0];
         });
+    };
+    if constexpr(Endpoint) {
+        V final=(valid>>1)+1;
+        V next=cuts&(0-(bit<<1)),span=(next&(0-next))-bit;
+        auto emit=[&](V dest,V source,V visible) {
+            V retain=source!=0;
+            V active=unite(choose(retain,span,0)),starts=unite(choose(retain,bit,0));
+            V x=assignment(source,visible,r.u32(0));
+            r.when(retain,[&]{
+                V pixels_out=(slab.load(dest+1)>>2)+pop(starts&(bit-1)).u64();
+                pixels.store(pixels_out,x);
+            });
+            r.when(lane==0,[&]{slab.store(dest,active.u64()|(starts.u64()<<32));});
+        };
+        emit(at(8)>>3,latest(assigned),r.u32(0));
+        V show=at(9)>>3;
+        r.when(show!=0,[&]{
+            V visible=(draw&final)!=0;
+            emit(show,choose(visible,final,latest(assigned&(final-1))),visible);
+        });
+        return;
+    }
+    V initial=read(8),carry=read(10);
+    V live=tiles::change_times(draw,clear,restore,(initial!=carry).u64(),valid);
+    V offset=(at(13)>>2)+exclusive(choose(present,pop(live).u32()+1,0)).u64();
+    r.when(present,[&]{pixels.store(offset,initial);});
+    auto x=r.loop(std::array{live,r.u64(0),initial},[&](auto x){return x[0]!=0;},[&](auto x){
+        V rem=x[0],t=rem&(0-rem),prior=assigned&(t-1);
+        V shown=(draw&t)!=0,source=choose(shown,t,latest(prior));
+        V value=assignment(source,shown,carry);
         V changed=value!=x[2],mask=choose(changed,x[1]|t,x[1]);
         r.when(changed,[&]{pixels.store(offset+pop(mask),value);});
         return std::array{rem&(rem-1),mask,value};
