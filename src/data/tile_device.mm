@@ -60,7 +60,7 @@ using Pipeline=id<MTLComputePipelineState>;
 using Queue=id<MTL4CommandQueue>;
 struct Archive {
     id<MTLDevice> device;
-    Pipeline dict[4],rank,product,gather,spatial;
+    Pipeline dict[4],rank,product,gather,spatial,periodic;
     void open() {
         device=MTLCreateSystemDefaultDevice();
         require(device!=nil,@"AIR device");
@@ -81,6 +81,7 @@ struct Archive {
         dict[3]=pipeline(@"dictionary_expand");
         rank=pipeline(@"dictionary_rank");
         product=pipeline(@"sparse_q32");
+        periodic=pipeline(@"periodic_q32");
         gather=pipeline(@"plane_gather");
         spatial=pipeline(@"spatial_lift");
     }
@@ -199,6 +200,13 @@ struct Endpoint {
         out.begin(slab);
         if(l.op.kind==Kernel::Project) {
             out.encode(library->product,{base+l.x.byte_off,base+l.y.byte_off,base},Size(l.x.rows)*16);
+            return;
+        }
+        if(l.op.kind==Kernel::Periodic) {
+            auto* shape=static_cast<Slot32*>(out.parameters.memory.contents);
+            shape[0]=l.x.rows-1;shape[1]=Slot32(l.op.lanes/l.x.rows);
+            out.encode(library->periodic,{base+l.x.byte_off,base+l.op.origin,
+                       out.parameters.memory.gpuAddress,base+l.y.byte_off},l.x.rows);
             return;
         }
         auto& g=*l.op.dictionary;

@@ -94,6 +94,31 @@ template<bool Gather> void lift(Region& r) {
     }
 }
 
+// The packed signed product is shared by arbitrary sparse rows and by
+// the periodic rows used to calibrate the device at known reuse.
+inline auto mac4(const std::array<V,5>& x,V weight,V quad) {
+    std::array<V,4> result;
+    for(unsigned c=0;c<4;++c)
+        result[c]=x[c+1]+weight*(quad>>(16*c)).u16().i64();
+    return result;
+}
+
+// A circular row has no incidence lookup. Every coefficient contributes
+// to every output in its support. Keep all four sums observable.
+inline void periodic(Region& r) {
+    r.init({TY_GI64,TY_GI64,TY_GI32,TY_GI64},3);
+    V input=r.arg(0),filter=r.arg(1),shape=r.arg(2),out=r.arg(3);
+    V mask=shape.load(0),taps=shape.load(1),i=r.gid();
+    V initial=r.u64(1ULL<<31);
+    auto sum=r.loop(std::array{r.u32(0),initial,initial,initial,initial},
+        [&](auto x){return x[0]<taps;},[&](auto x){
+            V q=input.load((i+x[0])&mask);
+            auto y=mac4(x,filter.load(x[0]),q);
+            return std::array{x[0]+1,y[0],y[1],y[2],y[3]};
+        });
+    for(unsigned c=0;c<4;++c) out.store(i+((mask+1)*c),sum[c+1]);
+}
+
 // Contraction of a sparse incidence row with four signed channels.
 // Address rank, channel presence, digit and carry ranks remain in SSA.
 // No scratch output for absent lanes and no append counter.
@@ -116,10 +141,7 @@ inline void project(Region& r) {
                            std::array{x[1],x[2],x[3],x[4]},[&]{
                 V rank=pop((label>>32).u32()&((bit<<1)-1))-1;
                 V quad=slab.as(TY_GI64).load((src>>19)+rank.u64());
-                std::array<V,4> result;
-                for(unsigned c=0;c<4;++c)
-                    result[c]=x[c+1]+weight*(quad>>(16*c)).u16().i64();
-                return result;
+                return mac4(x,weight,quad);
             });
             return std::array{x[0]+1,y[0],y[1],y[2],y[3]};
         });

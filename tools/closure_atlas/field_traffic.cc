@@ -92,6 +92,79 @@ struct Meter {
         dictionary(graph.publication,v);
     }
 };
+// The GPU reference uses the same signed four-channel MAC as the
+// sparse projection. Sweep a periodic support over a power-of-two
+// prefix of one released value body, interpreted as packed lanes. This
+// measures arithmetic and transport alone. It never produces corpus IDs.
+struct Periodic {
+    tiles::mesh_tile x,y;
+    Size weights,taps;
+    void offer(tiles::Worker& w,U32 remaining) const {
+        tiles::devices().apply(w,x,y,{tiles::Kernel::Periodic,nullptr,weights,x.rows*taps},
+            [this,remaining](tiles::Worker& lane,const tiles::Operation&) {
+                if(remaining>1) offer(lane,remaining-1);
+            });
+    }
+};
+void ridge(const Vocab& v,const char* path,U32 rounds) {
+    tape::Mapping input(path);
+    auto& graph=program::encode({input.bytes(),&v},{program::Sink::BytesOnly});
+    const program::Role* body=nullptr;
+    graph.publication.visit([&](U,const program::Role& r){
+        if(r.kind==SPAN_VALUES && (!body || body->source.size<r.source.size)) body=&r;
+    });
+    auto ports=tiles::devices().air.depth;
+    if(!body || !ports) return;
+    tiles::Team team;
+    auto& first=team.begin();
+    auto& page=team.pages();
+    const Size n=std::bit_floor(std::min<Size>(body->source.size/8,page.reserved()/(64*ports)));
+    if(!n) return;
+    auto* data=first.output.array<U64>(n);
+    body->bytes([&](auto x) {
+        Size index=x.rank-body->wire_offset;
+        if(index<n*8) tiles::copy_bytes(reinterpret_cast<U8*>(data)+index,x.items.data(),
+                                        std::min(n*8-index,x.items.size()));
+    });
+    auto x=tiles::borrow(page,data,n,4,2,tiles::TILE_I16);
+    auto* requests=first.output.array<Periodic>(ports);
+    Geometry g{};
+    for(Size i=0;i<ports;++i) {
+        auto* dest=first.output.array<U64>(4*n);
+        requests[i].x=x;
+        requests[i].y=tiles::strided(tiles::target_slab,tiles::byte_offset(page,dest),
+                                    n,4,8,8*n,tiles::TILE_I64);
+    }
+    tile_cost::Controller bus;
+    std::cout<<"rows\tstreams\ttaps\trepeats\telapsed_s\tlogical_GB_s\tsigned_Gop_s"
+             <<"\tlogical_ops_B\tcontroller_GB_s_low\tcontroller_GB_s_high\tgpu_active\tgpu_top\n";
+    for(U32 k=1;k<=512;k*=2) {
+        auto* w=g.sample(first.output,nullptr,k,false)->coefficient;
+        for(Size i=0;i<ports;++i) {
+            requests[i].weights=tiles::byte_offset(page,w);
+            requests[i].taps=k;
+        }
+        auto stream=[&](U32 count) {
+            for(Size i=0;i<ports;++i)
+                first.submit(i,[&,i,count](tiles::Worker& p){requests[i].offer(p,count);});
+            team.finish();
+        };
+        if(k==1) stream(1);
+        auto count=U32(tiles::ceil_div(rounds,std::max(1u,k/16)));
+        bus.begin();
+        auto a=tile_cost::Sample::now();
+        stream(count);
+        auto b=tile_cost::Sample::now();
+        auto device=bus.end();
+        auto bw=device.bw[tile_cost::Traffic::Total];
+        double s=std::chrono::duration<double>(b.at-a.at).count();
+        double work=double(ports)*count*8*n*k, volume=double(ports)*count*(40*n+8*k);
+        std::cout<<n<<'\t'<<ports<<'\t'<<k<<'\t'<<count<<'\t'<<s<<'\t'<<volume/s*1e-9
+                 <<'\t'<<work/s*1e-9<<'\t'<<work/volume<<'\t'<<bw.low<<'\t'<<bw.high
+                 <<'\t'<<device.gpu_active<<'\t'<<device.gpu_top<<std::endl;
+    }
+}
+
 // One real value interval, including every interior physical boundary.
 // The source mapping, interval acquisition, observation counters and
 // byte-for-byte comparisons are outside the timed production operation.
@@ -216,6 +289,10 @@ int main(int argc,char** argv) {
     if(argc<3) {std::cerr<<"field-traffic BOOK SOURCE ...\n";return 2;}
     Vocab v;
     if(!v.load_ccv1(read(argv[1]))) throw invalid_argument("dictionary");
+    if(argc>=5 && std::string_view(argv[2])=="--ridge") {
+        ridge(v,argv[3],std::max(1,std::atoi(argv[4])));
+        return 0;
+    }
     if(argc>=6 && std::string_view(argv[2])=="--sequence") {
         sequence(v,argv[3],argv[4],std::max(1,std::atoi(argv[5])),argc>6?std::atoi(argv[6]):0);
         return 0;
