@@ -230,27 +230,28 @@ template<bool Reverse> struct Match {
 struct Word {
     U64 starts,crossed,changes;
     U64* choices;
-    U64 extended;
+    U64 extents[std::bit_width(kMaxPieceLen-2)];
     U16 reach;
-    template<bool R> void load(const Match<R>& x,Size s,const tiles::Coverage* words) {
+    template<bool R> void load(const Match<R>& x,Size s,const U32* words,U32 stride) {
         using namespace tiles;
-        auto a=words[0].mask,b=words[1].mask;
+        auto a=words,b=words+stride;
         auto stack=[&](unsigned p){return U64(a[p])|(U64(b[p])<<32);};
         starts=stack(Candidates);
         crossed=stack(Crossed)|(below(a[Overhang])<<32);
         changes=stack(Changes);
         reach=U16(std::max(32+a[Overhang],64+b[Overhang]));
         if(x.meter) {++x.meter->blocks;x.meter->starts+=std::min<Size>(64,x.x.size-s);}
-        extended=stack(Extended);
+        for(unsigned k=0;k<std::size(extents);++k)
+            extents[k]=Extent+k<stride?stack(Extent+k):0;
     }
-    template<bool R> U32 length(const Match<R>& x,Size base,U32 i) const {
-        if(!(extended&(U64(1)<<i))) return 2;
-        U32 best=2;
-        x.edges(base+i,x.root(base+i),[&](U16,U32 n){best=n;});
-        return best;
+    U32 length(U32 i) const {
+        U32 n=0;
+        for(unsigned k=0;k<std::size(extents);++k) n|=U32((extents[k]>>i)&1)<<k;
+        return n+2;
     }
     template<bool R> void map(const Match<R>& x,Size base,U32 width) {
-        starts=crossed=changes=extended=0;reach=0;
+        starts=crossed=changes=0;reach=0;
+        std::fill_n(extents,std::size(extents),0);
         if(x.meter) {++x.meter->blocks;x.meter->starts+=width;}
         if(!x.v.method || x.v.max_len==1) return;
         const U32 n=width-(base+width==x.x.size);
@@ -260,7 +261,7 @@ struct Word {
             x.edges(base+i,root,[&](U16,U32 m){longest=m;});
             if(!longest) return;
             starts|=U64(1)<<i;
-            extended|=U64(longest>2)<<i;
+            for(U32 v=longest-2;v;v&=v-1) extents[std::countr_zero(v)]|=U64(1)<<i;
             crossed|=bits(i+1,i+longest);
             reach=std::max(reach,U16(i+longest));
         };
@@ -362,7 +363,7 @@ struct Word {
             const U64 tail=cuts&~below(first);
             const U32 r=tail?std::countr_zero(tail):hi;
             overlap&=~below(r);
-            const auto n=length(x,base,l);
+            const auto n=length(l);
             if(n==r-l) continue;
             if(!(changes&bits(l,r-1))) {
                 const auto run=x.v.repeated[x.read(base+l)];
@@ -370,7 +371,7 @@ struct Word {
             } else if(!(starts&bits(first+1,r))) {
                 // Two competing starts. Either the first covers the
                 // second, or both use their longest compatible words.
-                const auto m=length(x,base,first);
+                const auto m=length(first);
                 U32 u=1;
                 U16 id=0;
                 if(first>l+1) x.edges(base+l,x.root(base+l),[&](U16 v,U32 k) {
@@ -416,7 +417,7 @@ struct Word {
         if(crossed&(U64(1)<<mid)) {
             for(U64 active=hits&below(mid);active;active&=active-1) {
                 auto i=U32(std::countr_zero(active));
-                far=std::max(far,i+length(x,base,i));
+                far=std::max(far,i+length(i));
             }
         }
         U32 ports=far-mid+1;
@@ -470,10 +471,11 @@ template<bool R> struct Block {
     U32 first,last;
 
     Block(const Vocab& b,const Input& in,Worker& w,Size start,Size limit,
-          const tiles::Coverage* packed,bool preceding):
+          const U32* packed,bool preceding):
         book(b),input(in),worker(w),lo(start),hi(limit),
         n(tiles::ceil_div(hi-lo,64)),words(w.temporary.array<Word>(n)),
         tree(w.temporary.array<Product>(2*n)),meter(in.meter(w)) {
+        const auto stride=tiles::relation_width(book.max_len);
         auto halo=Size(book.max_len-1);
         const Match<R> x(book,input,w,lo-std::min(lo,halo),std::min(hi+halo,in.size));
         // A crossing at the left edge is the maximum overhang of
@@ -482,7 +484,7 @@ template<bool R> struct Block {
         if(preceding) {
             first=0;
             for(U32 j=0;32*j<halo;++j) {
-                auto reach=packed[-1-int(j)].mask[tiles::Overhang];
+                auto reach=packed[-int((1+j)*stride)+int(tiles::Overhang)];
                 first=std::max(first,std::max(reach,32*j)-32*j);
             }
         } else first=x.reach(lo);
@@ -490,7 +492,7 @@ template<bool R> struct Block {
         if(meter) ++meter->tiles;
         for(Size i=0;i<n;++i) {
             const Size s=lo+64*i;
-            if(packed) words[i].load(x,s,packed+2*i);
+            if(packed) words[i].load(x,s,packed+2*i*stride,stride);
             else if(x.ptr) words[i].map(x,s,U32(std::min<Size>(64,hi-s)));
             else {
                 const Match<R> view(book,input,w,s,std::min<Size>(s+64,in.size));
@@ -775,7 +777,7 @@ template<bool R> struct Partition {
         if(interval.indexed) return *interval.indexed;
         return {interval.input,interval.input.size(),nullptr,nullptr,nullptr};
     }
-    Node* leaf(Worker& w,Size ordinal,const tiles::Coverage* packed=nullptr,Size origin=0) const {
+    Node* leaf(Worker& w,Size ordinal,const U32* packed=nullptr,Size origin=0) const {
         const auto x=source();
         const auto start=ordinal*book.grain;
         const auto end=std::min(x.size,start+book.grain);
@@ -783,7 +785,7 @@ template<bool R> struct Partition {
         auto* t=x.meter(w);
         if(t) t->local_cells=0;
         auto& grid=*interval.grid;
-        Block<R> local(book,x,w,start,end,packed?packed+((start-origin)>>5):nullptr,packed && start>origin);
+        Block<R> local(book,x,w,start,end,packed?packed+((start-origin)>>5)*grid.planes:nullptr,packed && start>origin);
         auto p=local.fold(0,local.n);
         auto* trace=local.retain(grid.selection+(start>>6),0,local.n);
         if(p.entries) {
@@ -813,6 +815,7 @@ template<bool R> struct Partition {
         auto& g=*(interval.grid=w.output.make<tiles::BitGrid>());
         g.table=book.device.get();g.source=x.linear.data();g.size=x.size;
         g.parts=x.parts;g.index=x.slot;g.reverse=R;g.grain=book.grain;
+        g.planes=tiles::relation_width(book.max_len);
         g.offsets=w.output.array<Size>(n);
         const auto words=tiles::ceil_div(x.size,64);
         g.selection=w.output.array<tiles::Selection>(words);
@@ -823,7 +826,7 @@ template<bool R> struct Partition {
         };
         auto middle=[op=*this](Worker& q,Node* l,Node* r){return op.product(q,l,r);};
         auto reduce=[op=*this,middle](Worker& q,Range band,To<Node*> out,
-                                      const tiles::Coverage* packed=nullptr) {
+                                      const U32* packed=nullptr) {
             tiles::adjacent(q,band,1,
                 [op,packed,origin=band.lo*op.book.grain](Worker& lane,Range r,To<Node*> emit) {
                     emit(lane,op.leaf(lane,r.lo,packed,origin));
@@ -843,8 +846,8 @@ template<bool R> struct Partition {
                 auto& arena=*q.output.make<Arena>();
                 arena.enter(q.output);
                 auto rows=2*tiles::ceil_div(bytes.hi-bytes.lo,64);
-                auto* packed=arena.array<tiles::Coverage>(rows);
-                auto y=tiles::borrow(q.team->pages(),packed,rows,tiles::CoverageRows,4,tiles::TILE_I32);
+                auto* packed=arena.array<U32>(rows*g.planes);
+                auto y=tiles::borrow(q.team->pages(),packed,rows,g.planes,4,tiles::TILE_I32);
                 auto release=To<Node*>::bind(q,[&arena,out](Worker& lane,Node* root) {
                     arena.retire(lane.output);
                     out(lane,root);

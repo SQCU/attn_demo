@@ -30,10 +30,13 @@ using Sites=Planes<Slot16,4>;
 using Register=Planes<Slot64,1>;
 using Halves=Planes<Slot32,2>;
 
-// The high word stores the exact overhang count. Extended is the set
-// of starts with a match strictly longer than the pair at that address.
-enum : unsigned { Candidates, Crossed, Changes, Overhang, Extended, CoverageRows };
-using Coverage=Planes<Slot32,CoverageRows>;
+// The first four rows of each 32-site ballot. Remaining rows are
+// the bit planes of max(0, longest matching length - 2). The count
+// depends only on the installed dictionary.
+enum : unsigned { Candidates, Crossed, Changes, Overhang, Extent };
+inline unsigned relation_width(unsigned longest) {
+    return Extent+std::bit_width(longest>2?longest-2:0u);
+}
 struct Selection {
     Slot64 starts;
     Slot32 rank;
@@ -80,5 +83,6 @@ struct Stripe {
     Slot64 length,words;
     Slot32 grain,reverse,entries,fragmented;
     Slot64 first;
+    Slot32 planes;
 };
 } }

@@ -41,6 +41,7 @@ struct BitGrid {
     Selection* selection=nullptr;
     Size *offsets=nullptr,*counts=nullptr;
     Size grain=0,words=0;
+    Slot32 planes=0;
     void* dst=nullptr;
     bool reverse=false;
     uint64_t map_ns=0,store_ns=0;

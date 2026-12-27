@@ -70,15 +70,20 @@ struct Dictionary {
         V crossed=unite(interior);
         V changes=unite(choose((pos+1<size)&(a!=b),bit,0));
         V over=intrinsic("air.simd_max.u.i32",TY_I32,max(end,r.u32(32)))-32;
-        V extended=unite(choose(m>2,bit,0));
+        V planes=shape.as(TY_GI32).load(10);
+        auto k=(r.gid()>>5)*planes;
+        auto out=dst.as(TY_GI32);
         r.when(lane==0,[&]{
-            auto k=(r.gid()>>5)*CoverageRows;
-            auto out=dst.as(TY_GI32);
             out.store(k+Candidates,hits);
             out.store(k+Crossed,crossed);
             out.store(k+Changes,changes);
             out.store(k+Overhang,over);
-            out.store(k+Extended,extended);
+        });
+        V extra=max(m,r.u32(2))-2;
+        r.loop(std::array{r.u32(Extent)},[&](auto p){return p[0]<planes;},[&](auto p){
+            V value=unite(choose(((extra>>(p[0]-Extent))&1)!=0,bit,0));
+            r.when(lane==0,[&]{out.store(k+p[0],value);});
+            return std::array{p[0]+1};
         });
     }
 

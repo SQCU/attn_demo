@@ -199,7 +199,7 @@ struct Endpoint {
         [out.command useResidencySet:b.resident];
         auto* shape=static_cast<Stripe*>(out.parameters.memory.contents);
         *shape={g.size,g.words,Slot32(g.grain),Slot32(g.reverse),Slot32(b.entries),
-                Slot32(g.index!=nullptr),l.op.origin};
+                Slot32(g.index!=nullptr),l.op.origin,g.planes};
         auto lut=b.memory.gpuAddress;
         auto ref=[&](const void* p){return p?slab.translate(p):lut;};
         auto in=g.index?base:address(slab,l.x,g.source,g.views->source);
