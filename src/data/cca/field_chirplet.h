@@ -392,7 +392,6 @@ inline U read_int(std::span<const U8>& b) {
     throw invalid_argument("incomplete source coordinate");
 }
 struct Track {
-    U32 tick=0;
     U next=0;
     std::vector<U8> data;
     void push(U rank,int32_t v) {
@@ -423,22 +422,31 @@ struct Planes {
     // before moving to the next. Transposition uses one clock index
     // shared across shells. It lives only while that transpose runs.
     std::vector<std::vector<Track>> rows;
-    U count=0;
-    explicit Planes(const Shape& g):rows(4*(g.depth()+1)) {}
+    U count=0,shift;
+    // A track is written in increasing spatial rank. Starting the cursor
+    // at tick << shift and adding that same offset to every rank leaves
+    // every gap unchanged, including the first. The low bits have room
+    // for the successor of the largest rank. No extra field per track.
+    // GIF inputs use at most 32 spatial bits. More generally each of
+    // the <128 legal product layers has at most 2^54 scalar sites.
+    explicit Planes(const Shape& g):rows(4*(g.depth()+1)),shift(std::bit_width(g.h*g.w)) {}
+    U32 tick(const Track& track) const {return U32(track.next>>shift);}
     void push(U group,U32 t,U rank,int32_t v) {
         auto& r=rows[group];
-        if (r.empty() || r.back().tick!=t) r.emplace_back().tick=t;
-        r.back().push(rank,v);
+        const U base=U(t)<<shift;
+        if (r.empty() || tick(r.back())!=t) r.emplace_back().next=base;
+        r.back().push(base+rank,v);
         ++count;
     }
     void scatter(std::span<U32> index,U group,U32 t,U rank,int32_t v) {
         auto& r=rows[group];
         U32& i=index[t];
-        if (i>=r.size() || r[i].tick!=t) {
+        const U base=U(t)<<shift;
+        if (i>=r.size() || tick(r[i])!=t) {
             i=U32(r.size());
-            r.emplace_back().tick=t;
+            r.emplace_back().next=base;
         }
-        r[i].push(rank,v);
+        r[i].push(base+rank,v);
         ++count;
     }
     // A comparison against allocating through the last occupied
@@ -447,7 +455,7 @@ struct Planes {
         U active=0,extent=0;
         for (const auto& r:rows) if (!r.empty()) {
             active+=r.size();
-            extent+=U(r.back().tick)+1;
+            extent+=U(tick(r.back()))+1;
         }
         return {active,extent};
     }
@@ -478,7 +486,7 @@ struct Planes {
                 history.clear();
                 do {
                     U32 t=heap.front();
-                    history.push_back({rank,r[t].tick,cursor[t].take()});
+                    history.push_back({rank,tick(r[t]),cursor[t].take()});
                     if (cursor[t].rank==UINT64_MAX) {
                         heap.front()=heap.back();
                         heap.pop_back();
@@ -548,7 +556,7 @@ struct Layout {
             time.project<Inverse>(x,scratch,[&](U32 t,int32_t v){out.scatter(index,group,t,rank,v);});
         });
         for (auto& r:out.rows) {
-            if (r.size()>1) std::sort(r.begin(),r.end(),[](const Track& a,const Track& b){return a.tick<b.tick;});
+            if (r.size()>1) std::sort(r.begin(),r.end(),[](const Track& a,const Track& b){return a.next<b.next;});
         }
         return out;
     }
@@ -563,7 +571,7 @@ struct Layout {
                 U32 first=UINT32_MAX;
                 for (auto& lane:lanes) {
                     while (!lane.empty()) {
-                        auto t=lane.front().tick;
+                        auto t=p.tick(lane.front());
                         if ((id&1) ? t && time.addresses[t].depth==part.td : !t) {
                             first=std::min(first,t);
                             break;
@@ -575,7 +583,7 @@ struct Layout {
                 const auto k=time.addresses[first].rank;
                 for (U c=0;c<4;++c) {
                     auto& lane=lanes[c];
-                    if (lane.empty() || lane.front().tick!=first) continue;
+                    if (lane.empty() || p.tick(lane.front())!=first) continue;
                     const U base=part.start+(4*U(k)+c)*space[part.sd].size;
                     for (Track::Cursor cur(lane.front());cur.rank!=UINT64_MAX;) {
                         const U site=base+cur.rank;
@@ -701,7 +709,7 @@ public:
         for (U group=0;group<p.rows.size();++group) {
             const auto& time=p.rows[group];
             auto& i=cursor[group];
-            if (i>=time.size() || time[i].tick!=tick) continue;
+            if (i>=time.size() || p.tick(time[i])!=tick) continue;
             dirty=true;
             const auto& delta=time[i++];
             U sd=group/4;

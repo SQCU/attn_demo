@@ -14,7 +14,7 @@ awk -F '\t' '
   function add(g, i) {
      n[g]++
      if ($2!="ok") {failed[g]++; return}
-     for(i=5; i<=41; i++) sum[g,i]+=$i
+     for(i=5; i<columns; i++) sum[g,i]+=$i
      if ($31>peak[g]) peak[g]=$31
      if ($42>err[g]) err[g]=$42
      uneven[g]+=($35!=$12)
@@ -26,11 +26,14 @@ awk -F '\t' '
      if (!n[g]) return
      printf "%s\t%.0f\t%.0f",g,n[g],failed[g]
      for(i=5;i<=41;i++) printf "\t%.0f",(i==31?peak[g]:sum[g,i])
-     printf "\t%.12g\t%.0f\t%.0f\t%.0f\t%.0f\n",err[g],uneven[g],different[g],mismatches[g],two[g]
+     printf "\t%.12g",err[g]
+     for(i=43;i<columns;i++) printf "\t%.0f",sum[g,i]
+     printf "\t%.0f\t%.0f\t%.0f\t%.0f\n",uneven[g],different[g],mismatches[g],two[g]
   }
   NR==1 {
      printf "group\tfiles\tfailed"
-     for(i=5;i<=42;i++) printf "\t%s",$i
+     columns=NF
+     for(i=5;i<columns;i++) printf "\t%s",$i
      print "\tmissing_cuts\twrong_movies\trole_count_errors\ttwo_display_motion_count_errors"
      next
   }
