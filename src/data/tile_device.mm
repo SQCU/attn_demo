@@ -131,7 +131,6 @@ struct Endpoint {
     Command out;
     MTL4CommitOptions* options;
     MTL4CommitFeedbackHandler finish;
-    Allocation foreign[2];
     uint64_t since=0;
     bool accepted=true;
     template<class T>
@@ -145,7 +144,6 @@ struct Endpoint {
             uint64_t ns=self->since?st_tile::now_ns()-self->since:
                         uint64_t(elapsed>0?elapsed*1e9:0);
             if(info.error) NSLog(@"AIR dispatch %@",info.error);
-            for(auto& page:self->foreign) if(page.memory) {page.memory=nil;page.resident=nil;}
             self->pipe->complete(*self->current,self->accepted && !info.error,ns);
         };
         stream.state=op;
@@ -166,10 +164,9 @@ struct Endpoint {
             }
         };
     }
-    MTLGPUAddress address(Allocation& page,mesh_tile x,const void* remote,Size index) {
+    MTLGPUAddress address(Allocation& page,mesh_tile x,const void* remote,const void* mapping) {
         if(x.slab_idx==local_slab) return page.memory.gpuAddress+x.byte_off;
-        auto& a=foreign[index];
-        a.borrow(library->device,remote,bytes(x));
+        auto& a=*static_cast<const Allocation*>(mapping);
         [out.command useResidencySet:a.resident];
         return a.translate(remote);
     }
@@ -188,8 +185,8 @@ struct Endpoint {
                 Slot32(g.index!=nullptr),l.op.origin};
         auto lut=b.memory.gpuAddress;
         auto ref=[&](const void* p){return p?slab.translate(p):lut;};
-        auto in=g.index?base:address(slab,l.x,g.source,0);
-        auto dst=address(slab,l.y,g.dst,1);
+        auto in=g.index?base:address(slab,l.x,g.source,g.views->source);
+        auto dst=address(slab,l.y,g.dst,g.views->destination);
         out.encode(library->dict[unsigned(l.op.kind)],{
             out.parameters.memory.gpuAddress,in,ref(g.parts),ref(g.index),lut,lut+b.arcs,
             lut+b.children,ref(g.selection),ref(g.offsets),lut+b.off,lut+b.pool,dst
@@ -323,6 +320,16 @@ struct Machine {
 } // namespace
 
 Devices& devices(){static Machine machine;return machine.product;}
+const void* bind(Worker& w,mesh_tile x,const void* src) {
+    if(x.slab_idx==local_slab) return nullptr;
+    @autoreleasepool {
+        auto d=MTLCreateSystemDefaultDevice();
+        if(auto* p=w.destination.backing();p && byte_offset(*p,src)<p->reserved()) return &mapping(d,*p);
+        auto* a=w.import_view<Allocation>();
+        a->borrow(d,src,bytes(x));
+        return a;
+    }
+}
 std::shared_ptr<void> compile_table(std::span<const Slot16> pairs,std::span<const Arc> arcs,
                                     std::span<const Successors> children,
                                     std::span<const Slot32> off,Bytes pool) {

@@ -225,6 +225,7 @@ private:
         page=block;pos=sizeof(Page);
     }
 public:
+    Pages* backing() const {return storage;}
     void bind(Pages& s,Cache* c=nullptr) {storage=&s;cache=c;first=page=nullptr;pos=0;}
     // A page cursor may move to a new worker only by dependency edge.
     void enter(Arena& local,Size pages=4) {
@@ -532,6 +533,26 @@ struct alignas(128) Worker {
     Size near(Size rank) const {return base+rank%width;}
     Arena output,temporary,destination;
     Arena::Cache cache;
+    // Register external storage once per borrowed span. Calls on native
+    // page tables have no imports. Their binding lives with the table.
+    struct Import {
+        void* address;
+        void (*drop)(void*);
+        Import* next;
+    };
+    Import* imports=nullptr;
+    template<class T> T* import_view() {
+        auto* x=::new(output.get(sizeof(T),alignof(T))) T{};
+        imports=output.make<Import>(x,[](void* p){static_cast<T*>(p)->~T();},imports);
+        return x;
+    }
+    void release() {
+        while(imports) {
+            auto* p=imports;
+            imports=p->next;
+            p->drop(p->address);
+        }
+    }
     std::atomic<Task*> ready{nullptr};
     std::atomic<bool> active{false};
 #ifndef __APPLE__
@@ -874,6 +895,7 @@ public:
         for(Size k;(k=events.load(std::memory_order_acquire));) events.wait(k);
 #endif
         open.store(false,std::memory_order_release);
+        for(Size i=0;i<n;++i) pool[i].release();
 #if defined(__cpp_exceptions)
         if(error) std::rethrow_exception(error);
 #endif

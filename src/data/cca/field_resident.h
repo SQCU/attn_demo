@@ -6,9 +6,6 @@ namespace cca::field::program {
 inline Quad unpack(U32 p) {
     return {U8(p),U8(p>>8),U8(p>>16),U8(p>>24)};
 }
-inline U32 pack(const Quad& p) {
-    return U32(p[0])|(U32(p[1])<<8)|(U32(p[2])<<16)|(U32(p[3])<<24);
-}
 inline Quad opponent(Quad q) {
     Quad out{};
     for(unsigned i=0;i<4;++i) for(unsigned j=0;j<4;++j)
@@ -19,23 +16,20 @@ inline Quad delta(Quad now,const Quad& prior) {
     for(int c=0;c<4;++c) now[c]-=prior[c];
     return now;
 }
-struct Bands {
-    Quad low,x,y,xy;
-    static Bands analyze(U32 a,U32 b,U32 c,U32 d) {
-        const auto tl=unpack(a),tr=unpack(b),bl=unpack(c),br=unpack(d);
-        Bands out;
-        for(int i=0;i<4;++i) {
-            const int left=(tl[i]+bl[i])>>1,right=(tr[i]+br[i])>>1;
-            const int l=tl[i]-bl[i],r=tr[i]-br[i];
-            out.low[i]=(left+right)>>1;
-            out.x[i]=left-right;
-            out.y[i]=(l+r)>>1;
-            out.xy[i]=l-r;
-        }
-        return out;
-    }
-};
-
+// Two endpoints by four channels in one SIMD register. Signed halving
+// reproduces the integer lift, including floor rounding of odd differences.
+using PixelPair=U8 __attribute__((vector_size(8)));
+using Channels=int16_t __attribute__((vector_size(16)));
+inline Channels endpoints(const Timeline& line,U64 time) {
+    const auto [before,after]=line.pair(time);
+    auto x=std::bit_cast<PixelPair>(std::array<U32,2>{before,after});
+    return __builtin_convertvector(x,Channels);
+}
+inline Quad change(Channels v) {
+    auto prior=__builtin_shufflevector(v,v,0,1,2,3);
+    auto current=__builtin_shufflevector(v,v,4,5,6,7);
+    return std::bit_cast<Quad>(current-prior);
+}
 struct Sample {
     Quad* values;
     U32 tick;
@@ -57,32 +51,34 @@ struct Signal {
         for(auto row:rows) for(auto& sample:row) visit(sample);
     }
 };
-struct Local {
-    // The initial low can precede all 64 observed changes in a panel.
-    U16 mask[65];
-    U32 times[65];
+// The candidate count comes from the occupied input mask. Only occupied
+// output values and their row headers touch storage. The published prefix
+// of each row is already the strided input of the basis change.
+struct Samples {
+    Sample* rows;
+    Quad* values;
     U32 entries=0,sites=0;
-    Quad values[16*64+1];
     void put(U32 time,U32 x,Quad q) {
-        if(!(q[0]|q[1]|q[2]|q[3])) return;
-        if(!entries || times[entries-1]!=time) {
-            mask[entries]=0;
-            times[entries++]=time;
-        }
-        mask[entries-1]|=U16(1u<<x);
+        if(!std::bit_cast<U64>(q)) return;
+        if(!entries || rows[entries-1].tick!=time)
+            rows[entries++]={values+sites,time,0,0};
+        rows[entries-1].mask|=U16(1u<<x);
         values[sites++]=q;
     }
-    void write(Signal& output,U32 slot) const {
-        if(!entries) return;
-        auto* data=output.pages.array<Quad>(sites);
-        std::memcpy(data,values,sites*sizeof(Quad));
-        auto* span=output.pages.array<Sample>(entries);
-        output.rows[slot]={span,entries};
+    void publish(Signal& output,U32 slot) const {
+        output.rows[slot]={rows,entries};
         output.present+=sites;
-        for(U32 j=0;j<entries;++j) {
-            span[j]={data,times[j],mask[j],0};
-            data+=std::popcount(mask[j]);
+    }
+    template<Size N> static void bind(Arena& pages,Samples (&out)[N],U32 ticks,U32 candidates) {
+        if(!candidates) {
+            for(auto& v:out) v={};
+            return;
         }
+        const auto quad_bytes=Size(candidates)*N*sizeof(Quad);
+        auto* mem=pages.get(quad_bytes+N*ticks*sizeof(Sample),alignof(Sample));
+        auto* values=::new(mem) Quad[N*candidates];
+        auto* rows=::new(values+N*candidates) Sample[N*ticks];
+        for(Size i=0;i<N;++i) out[i]={rows+ticks*i,values+candidates*i};
     }
 };
 
@@ -97,19 +93,18 @@ struct Cell {
                 a.array<U32>(std::popcount(active()))};
         used=0;
     }
-    void lift(U64 t,U32 x,U32 tick,Local* rows) {
-        const auto [a0,a1]=a.pair(t);
-        const auto [b0,b1]=b.pair(t);
-        const auto [c0,c1]=c.pair(t);
-        const auto [d0,d1]=d.pair(t);
-        const auto before=Bands::analyze(a0,b0,c0,d0);
-        const auto after=Bands::analyze(a1,b1,c1,d1);
-        rows[0].put(tick,x,delta(after.x,before.x));
-        rows[1].put(tick,x,delta(after.y,before.y));
-        rows[2].put(tick,x,delta(after.xy,before.xy));
-        if(after.low!=before.low) {
+    void lift(U64 t,U32 x,U32 tick,Samples* rows) {
+        const auto tl=endpoints(a,t),tr=endpoints(b,t),bl=endpoints(c,t),br=endpoints(d,t);
+        const auto left=(tl+bl)>>1,right=(tr+br)>>1;
+        const auto u=tl-bl,v=tr-br;
+        rows[0].put(tick,x,change(left-right));
+        rows[1].put(tick,x,change((u+v)>>1));
+        rows[2].put(tick,x,change(u-v));
+        const auto mean=__builtin_convertvector((left+right)>>1,PixelPair);
+        const auto low=std::bit_cast<std::array<U32,2>>(mean);
+        if(low[0]!=low[1]) {
             next.mask|=t;
-            next.value[used++]=pack(after.low);
+            next.value[used++]=low[1];
         }
     }
 };
@@ -138,6 +133,7 @@ inline void lift_changed_sites(Worker& w,Signal& output,const Geometry& g,Owner 
             Cell cell[16];
             U16 lanes[64]{};
             U64 mask=0;
+            U32 candidates=0;
             for(auto m=pairs;m;m&=m-1) {
                 const U32 i=std::countr_zero(m),right=i+(i+1<width),x=i/2;
                 auto& q=cell[x];
@@ -146,15 +142,17 @@ inline void lift_changed_sites(Worker& w,Signal& output,const Geometry& g,Owner 
                 q.start(tmp);
                 for(U64 p=q.active();p;p&=p-1) lanes[std::countr_zero(p)]|=U16(1u<<x);
                 mask|=q.active();
+                candidates+=std::popcount(q.active());
             }
-            Local rows[3];
+            Samples rows[3];
+            Samples::bind(output.pages,rows,std::popcount(mask),candidates);
+            output.tally.lifted+=candidates;
             // The set bits are independent evaluations of the same
             // difference, packed in local rank. No earlier evaluation
             // is needed to obtain a pixel or its prior value.
             for(U64 bits=mask;bits;bits&=bits-1) {
                 const auto i=std::countr_zero(bits);
                 auto tick=interval.events[i].tick;
-                output.tally.lifted+=std::popcount(lanes[i]);
                 for(U32 m=lanes[i];m;m&=m-1) {
                     auto x=std::countr_zero(m);
                     cell[x].lift(bits&-bits,x,tick,rows);
@@ -165,7 +163,7 @@ inline void lift_changed_sites(Worker& w,Signal& output,const Geometry& g,Owner 
                 auto& q=cell[x].next;
                 if(q.mask || q.initial!=seed) dst->set(tmp,x,y,q);
             }
-            for(U32 b=0;b<3;++b) rows[b].write(output,row_number(k,y,b));
+            for(U32 b=0;b<3;++b) rows[b].publish(output,row_number(k,y,b));
         }
         std::swap(src,dst);
     }
@@ -180,7 +178,10 @@ inline void lift_changed_sites(Worker& w,Signal& output,const Geometry& g,Owner 
         }
         output.lows={out,n};
     } else {
-        Local terminal;
+        Samples tail[1];
+        const U32 selected=std::popcount(low.mask)+initial;
+        Samples::bind(output.pages,tail,selected,selected);
+        auto& terminal=tail[0];
         if(initial) {
             U32 first=low.initial;
             if(!interval.events.front().tick && (low.mask&1)) first=low.value[0];
@@ -192,7 +193,7 @@ inline void lift_changed_sites(Worker& w,Signal& output,const Geometry& g,Owner 
             const auto [before,after]=low.pair(m&-m);
             terminal.put(tick,0,delta(unpack(after),unpack(before)));
         }
-        terminal.write(output,root_slot);
+        terminal.publish(output,root_slot);
     }
     tmp.restore(mark);
 }

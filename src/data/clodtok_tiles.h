@@ -596,7 +596,6 @@ struct Interval {
 // Only the immutable dictionary and the lookahead cross a physical cut.
 struct Sequence {
     using Kind=tiles::Kernel;
-    using View=tiles::mesh_tile;
     static Size band(Size period) {
         // Source plus two output octets, a 5-plane ballot and ranks.
         const auto group=tiles::hardware().share/(4*period);
@@ -605,8 +604,7 @@ struct Sequence {
     static bool external(const Vocab* v,Size n,Size element) {
         return v && v->device && n>tiles::hardware().l1/element;
     }
-    template<class Done>
-    static void apply(Worker& w,tiles::BitGrid& g,Kind op,Range r,Done done) {
+    static void bind(Worker& w,tiles::BitGrid& g,Kind op) {
         using namespace tiles;
         const auto& pages=w.team->pages();
         const bool inverse=op==Kind::Expand || op==Kind::Measure;
@@ -617,7 +615,17 @@ struct Sequence {
                op==Kind::Select?borrow(pages,g.dst,g.words,1,2,TILE_I16,target_slab):
                op==Kind::Measure?borrow(pages,g.dst,ceil_div(g.size,32),1,4,TILE_I32,target_slab):
                                  borrow(pages,g.dst,g.words,1,1,TILE_U8,target_slab);
-        Devices::apply(w,devices().sequence,x,y,{op,&g,r.lo,r.hi-r.lo},
+        if(!g.views) {
+            g.views=w.output.make<Arguments>();
+            g.views->source=tiles::bind(w,x,g.source);
+        }
+        g.views->x=x;g.views->y=y;
+        g.views->destination=tiles::bind(w,y,g.dst);
+    }
+    template<class Done>
+    static void apply(Worker& w,tiles::BitGrid& g,Kind op,Range r,Done done) {
+        using namespace tiles;
+        Devices::apply(w,devices().sequence,g.views->x,g.views->y,{op,&g,r.lo,r.hi-r.lo},
             [&g,done](Worker& q,const Operation& o) {
                 auto& time=o.kind==Kind::Match || o.kind==Kind::Measure?g.map_ns:g.store_ns;
                 std::atomic_ref<uint64_t>(time).fetch_add(o.ns,std::memory_order_relaxed);
@@ -626,6 +634,7 @@ struct Sequence {
     }
     template<class Done>
     static void map(Worker& w,tiles::BitGrid& g,Kind op,Done done) {
+        bind(w,g,op);
         auto join=[](Worker&,Size a,Size b){return a+b;};
         tiles::adjacent(w,{0,tiles::ceil_div(g.size,32)},band(32),
             [&g,op](Worker& q,Range r,To<Size> send) {
@@ -796,6 +805,7 @@ template<bool R> struct Partition {
             reduce(w,{0,n},To<Node*>::bind(w,finish));
             return;
         }
+        Sequence::bind(w,g,tiles::Kernel::Match);
         // Each strip starts its balanced product as soon as its own
         // ballots are visible. No document-wide relation barrier.
         tiles::adjacent(w,{0,n},Sequence::band(g.grain),
@@ -847,6 +857,7 @@ template<bool R> struct Partition {
             tiles::descend(w,interval.plan,Position{},divide,select,done);
             return;
         }
+        Sequence::bind(w,grid,tiles::Kernel::Select);
         const Size strip=Sequence::band(grid.grain)*grid.grain;
         tiles::descend(w,interval.plan,Position{},divide,
             [select,&grid](Worker& q,const Node* p,Position pos,To<Size> end) {

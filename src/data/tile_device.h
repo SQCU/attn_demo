@@ -20,6 +20,11 @@ struct RunStats {
     }
 };
 
+struct Arguments {
+    mesh_tile x,y;
+    const void* source=nullptr;
+    const void* destination=nullptr;
+};
 struct BitGrid {
     const void* table;
     const void* source;
@@ -33,6 +38,7 @@ struct BitGrid {
     void* dst=nullptr;
     bool reverse=false;
     uint64_t map_ns=0,store_ns=0;
+    Arguments* views=nullptr;
 };
 
 // The closure carries immutable operands. The two coordinate views
@@ -119,11 +125,13 @@ struct Devices {
 
 #if defined(__APPLE__) && defined(CCCTOK_DEVICE)
 Devices& devices();
+const void* bind(Worker&,mesh_tile,const void*);
 std::shared_ptr<void> compile_table(std::span<const Slot16>,std::span<const Arc>,
                     std::span<const Successors>,std::span<const Slot32>,Bytes);
 #else
 inline std::shared_ptr<void> compile_table(std::span<const Slot16>,std::span<const Arc>,
                     std::span<const Successors>,std::span<const Slot32>,Bytes){return {};}
+inline const void* bind(Worker&,mesh_tile,const void*) {return nullptr;}
 inline Devices& devices() {static Devices d;return d;}
 #endif
 } // namespace cca::tiles
