@@ -987,6 +987,7 @@ static inline void append_progressive_enclosure(std::vector<U8>& wire,U32 kind_t
   size_t active=0;
   tiles::Vectors pass{};
   pass.threads=32*n;
+  pass.repeats=tiles::ceil_div(grain,512);
   pass.args.shape[0]=dense.size();
   pass.args.shape[1]=grain;
   pass.args.shape[2]=min_plane;

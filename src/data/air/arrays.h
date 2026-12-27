@@ -1,5 +1,5 @@
 #pragma once
-#include "builder.h"
+#include "rows.h"
 
 namespace cca::air {
 // The three partial sums (27 + 27 + 10 bits) each fit an unsigned
@@ -68,15 +68,23 @@ inline void targets(Region& r) {
 // A 32-lane group keeps two bins per lane. The bit planes of the
 // first significant bit give both the membership of a bin and all
 // earlier sites in the same bin. No atomics or dense site directory.
-template<bool Scatter>
+template<bool Scatter,int Phase>
 void planes(Region& r) {
-    r.init({TY_GI64,TY_GI64,TY_GI64,TY_GI64,TY_GI64},Scatter?3:2);
+    r.array<Phase>({TY_GI64,TY_GI64,TY_GI64,TY_GI64,TY_GI64},Scatter?3:2);
+    Rank32<Phase> scan(r);
     V shape=r.arg(0),input=r.arg(1),counts=r.arg(2),sites=r.arg(3),values=r.arg(4);
-    V row=(r.gid()>>5).u64(),lane=r.lane(),bit=1<<lane;
+    V row=(r.gid().u64()+shape.load(4))>>5,lane=r.lane(),bit=1<<lane;
     V size=shape.load(0),grain=shape.load(1),left=row*grain,right=min(left+grain,size);
     V minimum=shape.load(2).u32();
+    V column=(r.gid()>>5).u64()*64*((grain+511)>>9)+lane.u64();
     auto end=r.loop(std::array{left,r.u32(0),r.u32(0)},
         [&](auto x){return x[0]<right;},[&](auto x) {
+            V item=x[0]-left;
+            if constexpr(Phase==2 && !Scatter) {
+                V j=min(right-left-1,item+511);
+                return std::array{x[0]+512,x[1]+scan.template included<64>(column,j),
+                                             x[2]+scan.template included<64>(column+32,j)};
+            }
             V i=x[0]+lane.u64();
             V v=r.where(i<right,r.u64(0),[&]{return input.load(i);});
             V sign=v.ashr(63),bits=(v^sign)-sign;
@@ -92,8 +100,21 @@ void planes(Region& r) {
                 if constexpr(Scatter)
                     peers=peers&choose(domain,occupancy,occupancy^0xffffffffu);
             }
+            V low=pop(bin&(high^0xffffffffu)),upper=pop(bin&high);
+            if constexpr(Phase==1) {
+                scan.template ballot<64>(column,item,low);
+                scan.template ballot<64>(column+32,item,upper);
+                return std::array{x[0]+32,x[1],x[2]};
+            }
             if constexpr(Scatter) {
-                V a=shuffle(x[1],level&31),b=shuffle(x[2],level&31);
+                V a=x[1],b=x[2];
+                if constexpr(Phase==2) {
+                    a=a+scan.template before<64>(column,item);
+                    b=b+scan.template before<64>(column+32,item);
+                    low=scan.template advance<64>(column,item);
+                    upper=scan.template advance<64>(column+32,item);
+                }
+                a=shuffle(a,level&31);b=shuffle(b,level&31);
                 V offset=choose(level<32,a,b)+pop(peers&(bit-1));
                 r.when((v!=0)&(level>=minimum),[&]{
                     V base=counts.load((63-level).u64()*shape.load(3)+row);
@@ -101,9 +122,9 @@ void planes(Region& r) {
                     sites.store(at,i);values.store(at,v);
                 });
             }
-            return std::array{x[0]+32,x[1]+pop(bin&(high^0xffffffffu)),x[2]+pop(bin&high)};
+            return std::array{x[0]+32,x[1]+low,x[2]+upper};
         });
-    if constexpr(!Scatter) {
+    if constexpr(!Scatter && Phase!=1) {
         V n=shape.load(3);
         counts.store((63-lane).u64()*n+row,choose(lane>=minimum,end[1],0).u64());
         counts.store((31-lane).u64()*n+row,choose(lane+32>=minimum,end[2],0).u64());

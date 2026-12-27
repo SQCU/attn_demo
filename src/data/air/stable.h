@@ -38,18 +38,15 @@ template<bool Place,int Phase> void stable(Region& r) {
     if constexpr(Phase==1) {
         r.loop(std::array{zero},[&](auto x){return x[0]<n;},[&](auto x){
             auto [live,id]=get(x[0]);
-            rank.send(column+(x[0]>>9).u64()*32,(x[0]>>5)&15,pop(same(live,id,lane)));
+            rank.template ballot<32>(column,x[0],pop(same(live,id,lane)));
             return std::array{x[0]+32};
         });
         return;
     }
-    auto included=[&](V item) {
-        return rank.read(column+((item>>9)*32).u64(),(item>>5)&15);
-    };
     auto count=[&] {
         if constexpr(Phase==2) {
             return r.loop(std::array{zero,zero},[&](auto x){return x[0]<n;},[&](auto x){
-                return std::array{x[0]+512,x[1]+included(min(n-1,x[0]+511))};
+                return std::array{x[0]+512,x[1]+rank.template included<32>(column,min(n-1,x[0]+511))};
             })[1];
         }
         return r.loop(std::array{zero,zero},[&](auto x){return x[0]<n;},[&](auto x) {
@@ -66,10 +63,8 @@ template<bool Place,int Phase> void stable(Region& r) {
             V peers=same(live,id,id);
             V subtotal=x[1],advance;
             if constexpr(Phase==2) {
-                V i=x[0].u32(),prefix=included(i);
-                V prev=r.where((i&511)!=0,zero,[&]{return included(i-32);});
-                subtotal=subtotal+prev.u64();
-                advance=choose((i&511)==480,prefix,0);
+                subtotal=subtotal+rank.template before<32>(column,x[0]).u64();
+                advance=rank.template advance<32>(column,x[0]);
             } else advance=pop(same(live,id,lane));
             V start=shuffle(subtotal.u32(),id).u64()|(shuffle((subtotal>>32).u32(),id).u64()<<32);
             V item=x[0]+lane.u64(),target=start+pop(peers&(flag-1)).u64();

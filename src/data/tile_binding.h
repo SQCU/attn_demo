@@ -90,6 +90,8 @@ struct Refinements {
         v.set(w,2,steps.data(),steps.size(),TILE_I64,true);
         v.set(w,3,out.data(),out.size(),TILE_I64,false);
         const auto grain=std::bit_floor(hardware().l1/(sizeof(int64_t)*4));
+        v.row_threads=grain;
+        v.repeats=steps.size();
         Size n=0;
         for(auto step:steps) n+=step.count;
         v.map(w,{Kernel::Refine,n,16*n+out.size_bytes()+steps.size_bytes(),n*8},

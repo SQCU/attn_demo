@@ -44,6 +44,20 @@ template<int Phase> struct Rank32 {
     V read(V index,V channel) const {
         return plane.load(column(index,channel)).convert(TY_I16).u32();
     }
+    // One column per bin per 512 sites. Every slot holds the number
+    // of hits in one 32-lane ballot. The inclusive sum is at most 512.
+    template<unsigned Bins> void ballot(V bin,V item,V count) const {
+        send(bin+(item.u64()>>9)*Bins,(item>>5)&15,count);
+    }
+    template<unsigned Bins> V included(V bin,V item) const {
+        return read(bin+(item.u64()>>9)*Bins,(item>>5)&15);
+    }
+    template<unsigned Bins> V before(V bin,V item) const {
+        return r.where((item&511)!=0,r.u32(0),[&]{return included<Bins>(bin,item-32);});
+    }
+    template<unsigned Bins> V advance(V bin,V item) const {
+        return choose((item&511)==480,included<Bins>(bin,item),0);
+    }
     // Lane j owns (2j,2j+1). A single prefix on the population
     // of the pair gives both byte ranks by a one-bit correction.
     V pair_begin(V mask) {

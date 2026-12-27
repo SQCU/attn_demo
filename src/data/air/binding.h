@@ -1,5 +1,5 @@
 #pragma once
-#include "builder.h"
+#include "rows.h"
 
 namespace cca::air {
 inline void binding_index(Region& r) {
@@ -41,10 +41,11 @@ inline void restore_values(Region& r) {
 // One warp owns 32 output addresses. A sorted support has at most 32
 // hits in this interval. One common lower bound and an OR ballot give
 // every output lane its value rank with no private rank buffer.
-inline void refinements(Region& r) {
-    r.init({TY_GI64,TY_GI64,TY_GI64,TY_GI64,TY_GI64},4);
+template<int Phase> void refinements(Region& r) {
+    r.array<Phase>({TY_GI64,TY_GI64,TY_GI64,TY_GI64,TY_GI64},4);
+    Rank32<Phase> rank(r);
     auto cfg=r.arg(0),sites=r.arg(1),values=r.arg(2),steps=r.arg(3),out=r.arg(4);
-    V i=r.gid().u64(),begin=i&(UINT64_MAX-31),limit=cfg.load(1);
+    V i=r.gid().u64()+cfg.load(4),begin=i&(UINT64_MAX-31),limit=cfg.load(1);
     V lane=r.lane(),bit=1<<lane,zero=r.u64(0);
     auto answer=r.loop(std::array{zero,zero},[&](auto x){return x[0]<limit;},[&](auto x){
         V rec=x[0]*4,start=steps.load(rec),count=steps.load(rec+2);
@@ -56,8 +57,15 @@ inline void refinements(Region& r) {
             V j=first+lane.u64();
             V pos=sites.load(start+min(j,count-1))-begin;
             V domain=unite(choose((j<count)&(pos<32),1<<(pos.u32()&31),0));
+            V ordinal;
+            if constexpr(!Phase) ordinal=pop(domain&(bit-1));
+            else {
+                V group=(r.gid()>>5).u64()*limit+x[0];
+                ordinal=rank.sum_at((domain>>lane)&1,2*group)-1;
+                if constexpr(Phase==1) return x[1];
+            }
             return r.where((domain&bit)!=0,x[1],[&]{
-                V k=steps.load(rec+1)+first+pop(domain&(bit-1)).u64();
+                V k=steps.load(rec+1)+first+ordinal.u64();
                 V code=steps.load(rec+3),mag=r.u64(1)<<(code>>1);
                 V set=values.load(k)!=0,neg=(x[1]>>63)!=0;
                 V delta=choose(neg,0-mag,mag);
@@ -66,6 +74,6 @@ inline void refinements(Region& r) {
         });
         return std::array{x[0]+1,value};
     });
-    r.when(i<cfg.load(0),[&]{out.store(i,answer[1]);});
+    if constexpr(Phase!=1) r.when(i<cfg.load(0),[&]{out.store(i,answer[1]);});
 }
 } // namespace cca::air
