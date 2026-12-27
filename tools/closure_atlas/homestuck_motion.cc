@@ -383,7 +383,7 @@ int main(int argc,char** argv) {
     stats<<"path\tstatus\twidth\theight\tframes\tbgra_bytes\tholds\tchange_events\tmoving_rows\timage_values\tmotion_values"
            "\tstages\tsections\twire_bytes\tsupport_bytes\tvalue_bytes\tids\texact_clock\texact_wire\texact_ids"
            "\tkey_only_wrong\twrong\texact_changes\tgif_bytes\tindices\ttransparent\trestored\truns"
-           "\tpainted\tlifted_quads\tpeak_quads\texcess_bytes\tzstd_id_bytes\tdirect_projections\tverified_cuts\tsparse_update_bytes"
+           "\tpainted\tlifted_quads\tpeak_mixed_tiles\texcess_bytes\tzstd_id_bytes\tdirect_projections\tverified_cuts\tsparse_update_bytes"
            "\tmotion_wire\tmotion_ids\tmetadata_ids\tplacement_ids\tvalue_ids\tmax_direct_error"
            "\tevent_tracks\tthrough_last_event\tcoefficient_tracks\tthrough_last_coefficient"
            "\tfilter_weights\tancestor_pairs\tstage_wire_id_prefixes\n";

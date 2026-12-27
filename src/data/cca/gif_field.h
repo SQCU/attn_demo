@@ -50,9 +50,7 @@ struct GifReader {
                        color(file->SColorMap,file->SBackGroundColor) : clear;
         std::optional<Pyramid> pyramid;
         Analysis a(g);
-        a.events.begin();
         a.clock.width=g.w; a.clock.height=g.h;
-        RowChanges display(g,plan.space);
         std::vector<GifPixelType> row;
         // Merge exactly equal runs in consecutive scanlines. The worklist
         // spans at most two rows, even when a descriptor covers the canvas.
@@ -85,7 +83,7 @@ struct GifReader {
             const auto& d=file->Image;
             const auto* colors=d.ColorMap?d.ColorMap:file->SColorMap;
             a.clock.delay.push_back(control.delay);
-            if (!pyramid) pyramid.emplace(g,control.transparent<0 ? background : clear);
+            if (!pyramid) pyramid.emplace(g,control.transparent<0 ? background : clear,a.events);
             auto& tree=*pyramid;
             // Disposal and the next update form one transition. The temporary
             // cleared state has no display time and contributes no coefficient.
@@ -151,14 +149,13 @@ struct GifReader {
             drain(0);
             if (control.disposal==2 && right>d.Left && bottom>d.Top)
                 erase={d.Left,d.Top,right-d.Left,bottom-d.Top,control.transparent<0?background:clear};
-            tree.finish(display);
-            if (tick && display.empty()) ++a.holds;
-            display.drain([&](U group,U rank,int value){a.events.push(group,tick,rank,value);});
+            const auto before=a.events.count;
+            tree.finish(a.events,tick);
+            if(tick && before==a.events.count) ++a.holds;
             control={};
             ++tick;
         }
         if (!tick) throw invalid_argument("missing GIF display");
-        a.events.finish();
         a.work=pyramid->work;
         a.work.events=a.events.count;
         return a;
