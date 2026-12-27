@@ -5,6 +5,14 @@
 namespace cca {
 static constexpr U32 kMaxPieceLen = 128; // longest published ctok v3 content piece
 
+namespace clodtok {
+struct Path {
+  __int128 score;
+  U64 value;                  // local start bits, or number of starts
+  U16 order,middle;
+};
+}
+
 // CCV1 dictionary methods:
 //   0 = Literal (byte atoms 0..255)
 //   1 = PathPiece-L (longest-last min-count)
@@ -142,8 +150,14 @@ struct Vocab {
       for(U8 b:word(id)) diff-=scores[b];
       credit[id]=diff;
     }
+    compile_powers();
     return true;
   }
+
+  struct Power {U32 offset,width;};
+  std::array<Power,256> repeated{};
+  std::vector<clodtok::Path> powers;
+  void compile_powers();
 
   // Measure a covering against spelling every byte literally. A literal
   // contributes exactly (0,0). A matching word v contributes |v|-1

@@ -72,11 +72,6 @@ struct Input {
 inline U64 below(Size n) {return n>=64?~U64(0):(U64(1)<<n)-1;}
 inline U64 bits(Size lo,Size hi) {return below(hi)&~below(lo);}
 constexpr U16 absent=UINT16_MAX;
-struct Path {
-    __int128 score;
-    U64 value;                  // local start bits, or number of starts
-    U16 order,middle;
-};
 struct Product {
     Path* entries;
     U64 only;
@@ -115,13 +110,14 @@ template<bool Local> inline void offer(Path& best,Path x) {
 // Both overhangs are fixed for a row/column pair. The left and right
 // ranks compare the two paths in the book's tie direction.
 template<bool Local>
-inline Product join(Arena& a,Product left,Product right,Traffic* t) {
+inline Product join(Arena& a,Product left,Product right,Traffic* t,Path* result=nullptr) {
     auto combine=[](U64 x,U64 y){return Local?(x|y):(x+y);};
     if(t) {++t->joins;t->triples+=U64(left.rows)*left.cols*right.cols;}
     if(!left.entries && !right.entries)
         return Product::forced(combine(left.only,right.only));
     const bool fixed=left.rows==1 && right.cols==1;
-    Product z=fixed?Product::forced(0):Product::table(a,left.rows,right.cols);
+    Product z=result?Product{result,0,left.rows,right.cols,0}:
+              fixed?Product::forced(0):Product::table(a,left.rows,right.cols);
     if(t && !fixed) t->local_cells+=z.rows*z.cols;
     for(U32 i=0;i<left.rows;++i) {
         for(U32 k=0;k<right.cols;++k) {
@@ -139,6 +135,47 @@ inline Product join(Arena& a,Product left,Product right,Traffic* t) {
     }
     return z;
 }
+
+// Compile the repeated-letter products for each symbol with a
+// compound power in the actual dictionary. One row for each possible
+// number of remaining starts in a register. No corpus statistics.
+} // namespace cca::clodtok
+inline void cca::Vocab::compile_powers() {
+    using namespace clodtok;
+    powers.clear();
+    repeated.fill({});
+    if(!method) return;
+    tiles::Arena scratch;
+    for(U32 c=0;c<256;++c) {
+        U16 id[kMaxPieceLen]={U16(c)};
+        U32 width=1;
+        auto p=U32(pairs[pair_key(c,c)]);
+        for(U32 i=1;p && i<max_len;++i,p=extend(p,c)) {
+            if((id[i]=arcs[p].id)) width=i+1;
+        }
+        if(width==1) continue;
+        auto& run=repeated[c];
+        run={U32(powers.size()),width};
+        powers.resize(run.offset+64*width);
+        std::vector<Path> edges(width*width,{0,0,absent,0});
+        Product step{edges.data(),0,U16(width),U16(width),0};
+        for(U32 k=0;k<width;++k) {
+            if(k) edges[k*width+k-1]={};
+            if(!k || id[k]) edges[k]={method==1?0:credit[id[k]],1,
+                U16(k && method>=3 && numeric[id[k]]?kMaxPieceLen+k+1:kMaxPieceLen-k-1),0};
+        }
+        step.ordinal(0);
+        auto* dst=powers.data()+run.offset;
+        std::copy_n(edges.data(),width,dst);
+        Product row{dst,0,1,U16(width),0};
+        for(U32 i=1;i<64;++i) {
+            for(U32 k=0;k<width;++k) edges[k].value=U64(1)<<i;
+            dst+=width;
+            row=join<true>(scratch,row,step,nullptr,dst);
+        }
+    }
+}
+namespace cca::clodtok {
 
 // A direction belongs to the vocabulary. Reverse views implement
 // longest-last precedence without reversing the data or allocating IDs.
@@ -187,12 +224,12 @@ template<bool Reverse> struct Match {
 };
 
 struct Word {
-    U64 starts,crossed;
+    U64 starts,crossed,changes;
     U64* choices;
     U8 length[64];
     U16 reach;
     template<bool R> void map(const Match<R>& x,Size base,U32 width) {
-        starts=crossed=0;reach=0;
+        starts=crossed=changes=0;reach=0;
         if(x.meter) {++x.meter->blocks;x.meter->starts+=width;}
         if(!x.v.method || x.v.max_len==1) return;
         const U32 n=width-(base+width==x.x.size);
@@ -222,16 +259,44 @@ struct Word {
                 auto flags=vcgtq_u16(vld1q_u16(index),vdupq_n_u16(0));
                 constexpr U8 bit[]={1,2,4,8,16,32,64,128};
                 any=vaddv_u8(vand_u8(vmovn_u16(flags),vld1_u8(bit)));
+                changes|=U64(vaddv_u8(vbic_u8(vld1_u8(bit),vceq_u8(first,second))))<<i;
             } else
 #endif
             for(U32 j=0;j<8;++j) {
                 index[j]=x.root(base+i+j);any|=U32(index[j]!=0)<<j;
+                changes|=U64(x.read(base+i+j)!=x.read(base+i+j+1))<<(i+j);
             }
             for(;any;any&=any-1) {auto j=std::countr_zero(any);hit(i+j,index[j]);}
         }
-        for(;i<n;++i) if(auto j=x.root(base+i)) hit(i,j);
+        for(;i<n;++i) {
+            changes|=U64(x.read(base+i)!=x.read(base+i+1))<<i;
+            if(auto j=x.root(base+i)) hit(i,j);
+        }
     }
 
+    template<bool R> Product power(Arena& a,const Match<R>& x,Size base,U32 lo,U32 hi,
+                                   U32 rows,U32 cols) const {
+        const auto c=x.read(base+lo);
+        const auto [offset,width]=x.v.repeated[c];
+        if(!width) return {};
+        for(U32 k=64;k<hi+cols-1;++k) if(x.read(base+k)!=c) return {};
+        auto* dst=x.v.powers.data()+offset;
+        if(rows==1 && cols==1)
+            return Product::forced(dst[(hi-lo-1)*width].value<<lo);
+        auto p=Product::table(a,rows,cols);
+        if(x.meter) x.meter->local_cells+=rows*cols;
+        for(U32 i=0;i<rows;++i) for(U32 j=0;j<cols;++j) {
+            Path y{0,0,absent,0};
+            if(lo+i>=hi) {
+                if(j==lo+i-hi) y={};
+            } else if(j<width) {
+                y=dst[(hi-lo-i-1)*width+j];
+                y.value<<=lo+i;
+            }
+            p.entries[i*cols+j]=y;
+        }
+        return p;
+    }
     // A subinterval with a single possible compound start can be
     // evaluated for all entrances by masking its covered literals.
     template<bool R> Product unit(Arena& a,const Match<R>& x,Size base,U32 lo,U32 hi,
@@ -264,12 +329,18 @@ struct Word {
         // Disjoint compounds with forced endpoints have a unique
         // minimum count. Every interior byte can be excluded at once.
         if(rows==1 && cols==1 && !(hits&crossed)) return Product::forced(domain&~crossed);
+        if(rows==1 && cols==1 && (hits&(U64(1)<<lo)) && length[lo]==hi-lo)
+            return Product::forced(U64(1)<<lo);
         if(!(hits&(hits-1))) return unit(a,x,base,lo,hi,rows,cols,hits);
+        if(!(changes&bits(lo,hi+cols-2))) {
+            auto result=power(a,x,base,lo,hi,rows,cols);
+            if(result.rows) return result;
+        }
         // Independent components split at an uncrossed byte boundary.
         // A connected overlap reduces by a middle-state product.
         U32 mid=(lo+hi)/2;
-        if(rows==1 && cols==1) {
-            const U64 cuts=bits(lo+1,hi)&~crossed;
+        {
+            const U64 cuts=bits(lo+std::max(1u,rows-1),hi)&~crossed;
             if(cuts) {
                 const U64 l=cuts&below(mid+1),r=cuts&~below(mid);
                 U32 u=l?std::bit_width(l)-1:lo,v=r?std::countr_zero(r):hi;
