@@ -1,0 +1,119 @@
+#!/bin/sh
+# Native collection run. Paths name local data, tools and an isolated
+# working directory. All generated payloads stay outside the repository.
+set -eu
+umask 077
+export LC_ALL=C
+src=$(cd "$(dirname "$0")/../.." && pwd)
+tools=$src/tools/closure_atlas
+book=$src/cmux-assets/main/closure-atlas/ccc/ccctok-clodtok/clodtok-768.ccv
+pack=$(cd "$1" && pwd -P)
+mkdir -p "$2"
+run=$(cd "$2" && pwd -P)
+mode=${3:-all}
+export RAYON_NUM_THREADS=${RAYON_NUM_THREADS:-6}
+cd "$run"
+if [ ! -e pack ]; then ln -s "$pack" pack; fi
+if [ "$(cd pack && pwd -P)" != "$pack" ]; then
+    echo "The run directory already points at another archive" >&2
+    exit 1
+fi
+mkdir -p bin index stats views private/media
+native_build() {
+    name=$1
+    shift
+    "${CXX:-c++}" -std=c++20 -O3 -mcpu=native -pthread -I"$src/src/data" \
+      "$tools/homestuck_$name.cc" "$@" -o "$run/bin/hs$name"
+}
+build() {
+    cp "$book" private/
+    if [ -n "${AV_PREFIX:-}" ]; then
+        av="-I$AV_PREFIX/include -L$AV_PREFIX/lib -lavformat -lavcodec -lswresample -lavutil -lz -lm -liconv"
+        if [ "$(uname)" = Darwin ]; then
+            av="$av -framework CoreFoundation -framework CoreVideo -framework CoreMedia -framework VideoToolbox -framework Security"
+        fi
+    else
+        av=$(pkg-config --cflags --libs libavformat libavcodec libavutil)
+    fi
+    if [ -n "${GIF_ROOT:-}" ]; then
+        gif="-I$GIF_ROOT/include $GIF_ROOT/lib/libgif.a"
+    else
+        gif=$(pkg-config --cflags --libs libgif)
+    fi
+    if [ -n "${ZSTD_ROOT:-}" ]; then
+        zstd="-I$ZSTD_ROOT/include $ZSTD_ROOT/lib/libzstd.a"
+    else
+        zstd=$(pkg-config --cflags --libs libzstd)
+    fi
+    native_build media $av & media_pid=$!
+    native_build replay $zstd & replay_pid=$!
+    native_build motion $av $gif $zstd & motion_pid=$!
+    # Patch a private source copy. A sparse Ruffle checkout works too.
+    ref=${RUFFLE_SRC:?Point RUFFLE_SRC at the local Ruffle checkout}
+    pin=dbc35ddbb30d7435cc85aa5f6bea50b1374b2975
+    if [ "$(git -C "$ref" rev-parse HEAD)" != "$pin" ]; then
+        echo "The ActionScript hook targets Ruffle $pin" >&2
+        exit 1
+    fi
+    stage=$run/build/collection
+    mkdir -p "$stage/engine"
+    cp "$tools"/homestuck_works/*.rs "$tools"/homestuck_works/Cargo.* "$stage/"
+    rsync -a --exclude .git --exclude target "$ref/" "$stage/engine/"
+    git -C "$ref" archive HEAD core/src/avm1/activation.rs core/src/avm2/activation.rs core/src/avm2/script.rs core/src/lib.rs | tar -xf - -C "$stage/engine"
+    (
+        cd "$stage/engine"
+        git apply "$tools/homestuck_works/ruffle.patch"
+        cp ../record.rs core/src/record.rs
+    )
+    export CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-"$run/build/target"}
+    cargo build --manifest-path "$stage/Cargo.toml" --release --locked --features ruffle_core --bins
+    cp "$CARGO_TARGET_DIR/release/hsindex" "$CARGO_TARGET_DIR/release/hsobserve" bin/
+    wait "$media_pid"
+    wait "$replay_pid"
+    wait "$motion_pid"
+    cp bin/hsreplay bin/hsmotion private/
+}
+
+declare_sources() {
+    bin/hsindex originals index/originals
+    bin/hsindex flash index/flash
+    if [ -n "${OWNED_TRACKS:-}" ]; then
+        bin/hsindex music index/music "$OWNED_TRACKS"
+    else
+        bin/hsindex music index/music
+    fi
+    awk -F '\t' '$2=="swf" {print $1}' index/originals/sources.tsv > index/live.lst
+    awk -F '\t' '$2=="gif-still"||$2=="gif-animated" {print substr($1,6)}' \
+      index/originals/sources.tsv >index/fields.lst
+    mkdir -p index/live
+    # These parameters define a finite observation, never a file cut.
+    set -- bin/hsobserve index/live.lst "${WARM:-24}" "${STEPS:-8}" index/live
+    if [ -x /usr/bin/sandbox-exec ]; then
+        /usr/bin/sandbox-exec -p '(version 1)(allow default)(deny network*)' "$@"
+    else
+        "$@"
+    fi
+}
+tapes() {
+    for batch in originals live flash music packets; do
+        folder=index/$batch
+        if [ "$batch" = packets ]; then folder=index/music/packets; fi
+        mkdir -p "stats/$batch"
+        bin/hsmedia . "$folder" "$book" private/media "stats/$batch" "$batch"
+    done
+}
+fields() {
+    bin/hsmotion encode "$book" "${ROSTER:-index/fields.lst}" index/originals/gif.tsv \
+        private/fields "${FIELD_WORKERS:-4}" direct
+}
+compare() {
+    bin/hsreplay private compare . index stats/replay.tsv
+}
+reference() {
+    sh "$tools/homestuck_reference_fields.sh" reference private/fields/motion.tsv
+}
+case "$mode" in
+    all) build; declare_sources; tapes; fields; compare ;;
+    build|declare_sources|tapes|fields|compare|reference) "$mode" ;;
+    *) echo 'modes: all, build, declare_sources, tapes, fields, compare, reference' >&2;exit 2 ;;
+esac

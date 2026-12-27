@@ -4,6 +4,11 @@
 # The public TSV directory is the only output intended for the repository.
 set -eu
 umask 077
+# Full native collection route, independent of the optional text reference.
+if [ "${1:-}" = "--works" ]; then
+    shift
+    exec sh "$(dirname "$0")/homestuck_works.sh" "$@"
+fi
 pack=$(cd "$1" && pwd)
 mkdir -p "$2"
 out=$(cd "$2" && pwd)

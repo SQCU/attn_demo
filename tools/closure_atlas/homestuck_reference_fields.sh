@@ -12,7 +12,7 @@ shift
 mkdir -p "$out"
 tab=$(printf '\t')
 awk -F "$tab" '
-  FNR>1 && $2=="ok" {
+  FNR>1 && $2=="ok" && $5>1 {
     group=$5<=5?$5:($5<=10?6:($5<=30?11:31))
     printf "%d\t%.17g\t%s\n",group,$25/($3*$4*$5),substr($1,6)
   }' "$@" | sort -t "$tab" -k1,1n -k2,2g -k3,3 > "$out/coverage.tsv"
