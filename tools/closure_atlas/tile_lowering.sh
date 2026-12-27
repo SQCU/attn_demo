@@ -37,8 +37,8 @@ $1==last {exit}
     cut -f3- "$out/window.arm64"
 } > "$out/window.s"
 xcrun clang -arch arm64 -c -x assembler "$out/window.s" -o "$tmp/window.o"
-dump "$tmp/window.o" > "$out/reassembled.arm64"
-bytes() { awk -F '\t' '/^[[:xdigit:]]+:/ {print $2}' "$1"; }
+dump "$tmp/window.o" | sed '1s|.*/|reassembled/|' > "$out/reassembled.arm64"
+bytes() { awk -F '\t' '/^[[:space:]]*[[:xdigit:]]+:/ {print $2}' "$1"; }
 bytes "$out/window.arm64" > "$tmp/old"
 bytes "$out/reassembled.arm64" > "$tmp/new"
 paste "$tmp/old" "$tmp/new" | awk -F '\t' '
