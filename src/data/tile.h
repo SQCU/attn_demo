@@ -599,22 +599,6 @@ inline void scatter_octets(std::span<Byte> dst,Bytes src,uint64_t mask) {
     }
 }
 
-// The returned count concerns payload alone. The caller assigns each
-// support word its final rank, possibly after an ordered offset scan.
-template<class Read,class Record>
-inline Size select_octets(Size size,Read read,Byte* output,Record record) {
-    Size used=0;
-    for(Size i=0;i<size;i+=64) {
-        auto x=read(i,std::min<Size>(64,size-i));
-        auto mask=ballot(x);
-        record(i/64,mask);
-        if(output) used+=gather(output+used,x,mask);
-    }
-    return used;
-}
-template<class Record> inline Size select_octets(Bytes input,Byte* output,Record record) {
-    return select_octets(input.size(),[&](Size i,Size n){return input.subspan(i,n);},output,record);
-}
 inline void prefetch(const void* p) {
 #if defined(__aarch64__) && (defined(__clang__) || defined(__GNUC__))
     asm volatile("prfm pldl2keep, [%0]"::"r"(p));

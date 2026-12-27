@@ -2,6 +2,35 @@
 #include "tile_cohort.h"
 
 namespace cca::tiles {
+// Compile the same relative support and literal representation for
+// every byte-valued child, including the variable-width carry stream.
+struct OctetsMap {
+    OctetRow* rows;
+    Size count=0,bytes=0;
+    void append(Arena& home,Byte* data,Size n) {
+        auto* bitmap=home.array<Slot64>(ceil_div(n,64));
+        const auto& s=*home.backing();
+        rows[count++]={byte_offset(s,data),n,byte_offset(s,bitmap),0};
+        bytes+=n;
+    }
+    static void apply(const Pages& s,mesh_tile x,mesh_tile) {
+        auto& a=*row<OctetRow>(s,x,0);
+        auto* data=s.data()+a.input;
+        auto* masks=reinterpret_cast<Slot64*>(s.data()+a.masks);
+        Size used=0;
+        for(Size i=0;i<a.count;i+=64) {
+            Bytes span{data+i,std::min<Size>(a.count-i,64)};
+            auto mask=masks[i>>6]=ballot(span);
+            used+=gather(data+used,span,mask);
+        }
+        a.used=used;
+    }
+    template<class Ready> void run(Worker& w,Ready ready) const {
+        if(!count) {ready(w);return;}
+        auto x=borrow(w.team->pages(),rows,count,sizeof(OctetRow)/8,8,TILE_I64,target_slab);
+        RowPool::offer(w,Kernel::Compact,apply,x,bytes,2*bytes+count*sizeof(OctetRow),3*bytes,ready);
+    }
+};
 struct MaskProjection {
     MaskColumn* first;
     Size count=0,lanes=0;

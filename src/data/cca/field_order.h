@@ -86,7 +86,7 @@ struct Track {
     U32 key;
     Fragment* channel[4];
     void disclose(Worker& w,MaskColumn*& level,U32 height,
-                  const Columns& x,Arena& pages,Readers& users) {
+                  const Columns& x,OctetRow*& extra,Readers& users) {
         auto* data=w.team->pages().data()+x.output;
         for(U32 c=0;c<4;++c) if(x.digits[c]) {
             auto& f=*(channel[c]=w.output.make<Fragment>());
@@ -97,9 +97,9 @@ struct Track {
             const Size bytes=x.more[c];
             if(!bytes) continue;
             auto n=ceil_div(bytes,64);
-            auto* occupancy=pages.array<U64>(n);
-            const auto used=select_octets({data,bytes},data,
-                [&](Size i,U64 m){occupancy[i]=m;});
+            const auto& row=*extra++;
+            const auto* occupancy=reinterpret_cast<const U64*>(w.team->pages().data()+row.masks);
+            const auto used=row.used;
             f.extra={tiles::Run<CarryMask>::published(w.output,{{occupancy,n},bytes,&users}),
                      ByteRun::published(w.output,{{data,used},&users})};
             data+=bytes;

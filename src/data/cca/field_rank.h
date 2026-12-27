@@ -19,6 +19,7 @@ struct Neighbourhood {
     Tracks result{};
     Columns* columns=nullptr;
     MaskColumn* levels=nullptr;
+    OctetsMap extra{};
     void combine(Worker&,mesh_tile,Size);
     void publish(Worker&);
     void summarize(Worker& w);
@@ -191,7 +192,7 @@ inline void Neighbourhood::combine(Worker& w,mesh_tile x,Size live) {
     const auto& slab=w.team->pages();
     const auto& g=*owner->geometry;
     const auto d=owner->depth;
-    Size total=0,n=0;
+    Size total=0,n=0,parts=0;
     for(Size i=0;i<result.size;++i) {
         auto& p=columns[i];
         const auto k=result.first[i].key;
@@ -201,12 +202,14 @@ inline void Neighbourhood::combine(Worker& w,mesh_tile x,Size live) {
         for(U32 c=0;c<4;++c) {
             bytes+=p.digits[c]+p.more[c];
             if(p.digits[c]) n+=h;
+            parts+=p.more[c]!=0;
         }
         p.output=byte_offset(slab,ranks.array<U8>(bytes));
         total+=bytes;
     }
     staging.enter(w.output);
     levels=staging.array<MaskColumn>(n);
+    extra.rows=staging.array<OctetRow>(parts);
     MaskProjection masks{levels};
     auto start=columns[0].input;
     for(Size i=0;i<result.size;++i) {
@@ -218,7 +221,11 @@ inline void Neighbourhood::combine(Worker& w,mesh_tile x,Size live) {
         const auto h=pyramid_height(extent);
         const auto domain=records(slab,p);
         const auto span=domain.back().base-domain.front().base+16;
+        auto* cursor=slab.data()+p.output;
         for(U32 c=0;c<4;++c) if(p.digits[c]) {
+            cursor+=p.digits[c];
+            if(p.more[c]) extra.append(ranks,cursor,p.more[c]);
+            cursor+=p.more[c];
             masks.append(ranks,extent,h,std::min<Size>(p.count*2,p.digits[c]),
                          ClaimSource::Channel,p.input-start,p.count,base+c*width,c,span);
         }
@@ -227,7 +234,7 @@ inline void Neighbourhood::combine(Worker& w,mesh_tile x,Size live) {
     auto done=[this](Worker& q){q.arrived(pending,[this](Worker& r){publish(r);});};
     RowPool::offer(w,Kernel::ChannelPlace,weave,x,total,
                    live*(sizeof(Ranked)+sizeof(RankWord))+result.size*sizeof(Columns)+2*total,
-                   16*live+2*total,done);
+                   16*live+2*total,[this,done](Worker& q){extra.run(q,done);});
     masks.run(w,{slab.data()+start,live*sizeof(Ranked)},done);
 }
 inline void Neighbourhood::publish(Worker& w) {
@@ -235,11 +242,12 @@ inline void Neighbourhood::publish(Worker& w) {
     const auto& g=*owner->geometry;
     const auto d=owner->depth;
     auto* level=levels;
+    auto* more=extra.rows;
     for(Size i=0;i<result.size;++i) {
         auto& x=result.first[i];
         const auto t=x.key?g.pivot[x.key-1].tick:0;
         const auto h=pyramid_height(g.domain[g.layer(d,t)].extent);
-        x.disclose(w,level,h,columns[i],ranks,readers);
+        x.disclose(w,level,h,columns[i],more,readers);
     }
     staging.retire(w.output);
     for(auto* row:rows) row->owner->users.drop(w);

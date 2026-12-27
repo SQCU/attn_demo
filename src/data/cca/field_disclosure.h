@@ -87,20 +87,23 @@ struct Disclosure {
         put(w,SPAN_META,meta);
         key.metadata(meta);
     }
-    void raw(Worker& w,std::span<U8> b,U64 parent,Bytes meta) {
-        const auto n=ceil_div(b.size(),64);
-        auto* bits=w.output.array<U64>(n);
-        const auto used=select_octets(b,b.data(),[&](Size i,U64 m){bits[i]=m;});
-        header(w,b.size(),parent,meta,parent!=0,used!=0);
-        auto h=pyramid_height(b.size());
-        MaskProjection op{w.output.array<MaskColumn>(h)};
-        op.append(w.output,b.size(),h,n,ClaimSource::Words,0,n);
+    void payload(Worker& w,std::span<U8> b) {
+        OctetsMap bytes{w.output.make<OctetRow>()};
+        bytes.append(w.output,b.data(),b.size());
         std::atomic_ref<Size>(pending).fetch_add(1,std::memory_order_relaxed);
-        op.run(w,{reinterpret_cast<Byte*>(bits),n*8},[=,this](Worker& q) {
-            auto mask=Placement{op.first,h}.release(Plain{q.output});
-            append(q,SPAN_SUPPORT,mask.expose(Plain{q.output},b.size(),used!=0));
-            put(q,SPAN_VALUES,b.first(used));
-            commit(q);
+        bytes.run(w,[=,this](Worker& q) {
+            const auto& entry=*bytes.rows;
+            const auto n=ceil_div(b.size(),64),used=entry.used;
+            auto* bits=q.team->pages().data()+entry.masks;
+            auto h=pyramid_height(b.size());
+            MaskProjection op{q.output.array<MaskColumn>(h)};
+            op.append(q.output,b.size(),h,n,ClaimSource::Words,0,n);
+            op.run(q,{bits,n*8},[=,this](Worker& r) {
+                auto mask=Placement{op.first,h}.release(Plain{r.output});
+                append(r,SPAN_SUPPORT,mask.expose(Plain{r.output},b.size(),used!=0));
+                put(r,SPAN_VALUES,b.first(used));
+                commit(r);
+            });
         });
     }
     void close(Worker& w) {put(w,SPAN_CLOSE,{&kClose,1});}

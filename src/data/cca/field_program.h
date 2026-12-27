@@ -28,7 +28,10 @@ struct Graph {
         static constexpr U8 tag[]={'H','C','0','1'};
         clock_size=Size(p-b);
         pub.root.put(w,SPAN_HEADER,{kMagic,4});
-        pub.root.raw(w,{b,clock_size},0,tag);
+        // The positive clock numerator already proves nonempty payload.
+        // Inherited scopes do not require the finished body.
+        pub.root.header(w,clock_size,0,tag,false,true);
+        pub.root.payload(w,{b,clock_size});
         for(Size i=1;i<=pub.n+1;++i) pub.at(i).key=pub.root.key;
         pub.end.close(w);
         pub.root.commit(w);

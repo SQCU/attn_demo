@@ -3,6 +3,28 @@
 #include "tile_bits.h"
 
 namespace cca::air {
+// The input and compact output overlap. Both 32-lane ballots are
+// complete before either half can store. A later word only reads
+// bytes to the right of the current word's last possible destination.
+inline void compact(Region& r) {
+    r.init({TY_GI64,TY_GI64,TY_GI64},2);
+    V slab=r.arg(2),a=packed_row(r,r.gid()>>5,sizeof(tiles::OctetRow)/8);
+    V data=slab.as(TY_GI8).addr(slab.load(a)),n=slab.load(a+1),words=slab.load(a+2)>>3;
+    V lane=r.lane(),bit=1<<lane,below=bit-1,zero=r.u64(0);
+    auto result=r.loop(std::array{zero,zero},[&](auto x){return x[0]<n;},[&](auto x) {
+        V i=x[0]+lane.u64(),j=x[1];
+        auto get=[&](V k){return r.where(k<n,r.u32(0).u8(),[&]{return data.load(k);});};
+        V p=get(i),q=get(i+32);
+        V lo=unite(choose(p!=0,bit,0)),hi=unite(choose(q!=0,bit,0));
+        V mask=lo.u64()|(hi.u64()<<32);
+        V next=j+pop(lo).u64();
+        r.when(lane==0,[&]{slab.store(words+(x[0]>>6),mask);});
+        r.when((lo&bit)!=0,[&]{data.store(j+pop(lo&below).u64(),p);});
+        r.when((hi&bit)!=0,[&]{data.store(next+pop(hi&below).u64(),q);});
+        return std::array{x[0]+64,next+pop(hi).u64()};
+    });
+    r.when(lane==0,[&]{slab.store(a+3,result[1]);});
+}
 // One warp per (ordered input span, support depth). A live lane names
 // one partial word. Lane zero retains the preceding open word. Distinct
 // words are independent and an empty lane contributes no destination.

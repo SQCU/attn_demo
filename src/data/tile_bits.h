@@ -90,6 +90,7 @@ struct MaskColumn {
     unsigned channel() const {return unsigned(format>>16);}
     unsigned shift() const {return unsigned(format&255);}
 };
+struct OctetRow {Slot64 input,count,masks,used;};
 struct ClaimPair {Slot64 site,bits;};
 struct RankItem {Slot32 tick,reserved;Slot64 base,word;};
 struct ChannelRow {

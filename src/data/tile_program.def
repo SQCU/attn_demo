@@ -30,6 +30,7 @@ CCC_TILE(Recover,   recover,    Rows64,     None,   undo_q32,            recover
 CCC_TILE(Presence,  presence,   Arrays,     None,   field_presence,      Section::presence)
 CCC_TILE(Pack,      pack,       Arrays,     None,   field_pack,          Section::pack)
 CCC_TILE(Unpack,    unpack,     Arrays,     None,   field_unpack,        Section::unpack)
+CCC_TILE(Compact,   compact,    Ranks32,    None,   occupied_bytes,      compact)
 CCC_TILE(Collapse,  collapse,   BorrowedRows,     None,   support_columns,    collapse)
 CCC_TILE(TreeRank,  tree_rank,  Arrays,     Population,   tree_rank,           Tree::inventory)
 CCC_TILE(TreeSites, tree_sites, Arrays,     None,   tree_sites,          Tree::sites)
