@@ -2,46 +2,57 @@
 
 ## What was measured
 
-Revision `e677b577` produced **5,569,650,857 clodtok indices in 15.9685 seconds** from 12,621 archive entries on one M5 Max. This is 348.79 million tokens/s. The whole machine used **59.52–91.52 GB/s** against 614 GB/s peak. The largest observed upper bound among the five rosters was 102.37 GB/s. None establishes full bandwidth or compute saturation.
+Revision `352a5d8d` produced **5,569,650,857 dictionary indices in 9.495 s** on one M5 Max. The [stream counters](ccc-m5-stream/352a5d8d/stream.tsv) give **586.61 million tokens/s** from admission through publication, 552.59 million/s including preparation. No run demonstrated full bandwidth or compute saturation. These are aggregate rates across variable-length inputs. One document can occupy multiple overlapping submissions.
 
 The [field program](ccc-end-to-end-tile-program.md) reads the indexed GIF stream, composes the displayed field and its clock, takes spatial lifts and temporal chirplet projections, discloses HC01 support and values, and assigns dictionary entries over every role. A sample here is a display or coefficient change inside that observation. Byte identity for this run concerns the 7,421,396,623 serialized CCC bytes. Recovering the original 921,917,461 compressed GIF bytes would require a separate observation of those files.
 
-[Stream counters](ccc-m5-stream/e677b577/stream.tsv) cover admission through publication, with 18 sets of pages, 12 AIR command slots and 4 ANE program slots. The timer excludes startup, mapping and read-ahead requests, external comparison and printing. It includes remaining faults and per-document accounting. For the full list engine startup took 116 ms and acquisition 118 ms. Compute the rate by dividing the sum of actual emitted lengths by elapsed wall time. Individual intervals overlap.
+The measurement uses 22 outstanding document page sets from one shared pool, two request workers per set, 12 AIR command slots, eight spatial ANE surfaces with 131,072 sites each and four rank surfaces with 8,192 columns each. The stream timer includes remaining faults and per-document accounting. It excludes initial device setup, read-ahead and binding, the separate comparison and printing. Independent programs were using this machine.
 
-| Roster | Documents | Million tokens/s | AMCC read + write GB/s | CPU instructions/token | AIR Q32 Gop/s | ANE nominal GFLOP/s |
+| Inputs | Documents | Million tokens/s | Controller GB/s | Active ANE GFLOP/s | ANE GFLOP/s with nonzero weights | AIR Q32 Gop/s |
 |---|---:|---:|---:|---:|---:|---:|
-| All entries in archive order | 12,621 | 348.79 | 59.52–91.52 | 607 | 2.36 | 1.62 |
-| Still | 6,343 | 182.80 | 62.11–94.11 | 1,014 | 0.65 | 1.03 |
-| Two to five displays | 3,724 | 265.60 | 50.33–82.33 | 710 | 1.09 | 1.43 |
-| Six or more displays | 2,554 | 417.04 | 50.47–82.47 | 467 | 3.59 | 1.78 |
-| Largest 24 by wire bytes, four rounds | 96 | 739.53 | 70.37–102.37 | 245 | 7.85 | 1.81 |
+| All | 12,621 | 586.61 | 176.30–208.30 | 79.75 | 29.91 | 3.09 |
+| One display | 6,343 | 325.56 | 169.38–201.38 | 54.72 | 20.52 | 0 |
+| Two to five | 3,724 | 541.02 | 178.30–210.30 | 78.72 | 29.53 | 1.11 |
+| Six or more | 2,554 | 706.85 | 165.38–197.38 | 86.88 | 32.58 | 5.44 |
+| Largest 24 by wire length, four passes | 96 | 881.10 | 150.36–182.36 | 86.20 | 32.35 | 9.30 |
 
-Rosters are separate runs. The largest 24 are selected using earlier recorded lengths. Their throughput substantially overstates that of the full collection. One pass of each roster measures this configuration and gives no confidence interval.
+## Which operations ran where
+
+The [paired run](ccc-m5-stream/352a5d8d/paired-routes.tsv) compares the new representation and its expansion against an earlier tape. The four dictionary operations received the following counts of logical inputs. Each row partitions its own domain. The first two count CCC bytes and the last two count indices. In the ANE column, AIR performs gather and scatter around a real integer-valued tensor product. The counts describe placement of a composite operation. A randomly placed occurrence on the accelerator cannot establish high utilization.
+
+| Operation | CPU SIMD | GPU AIR | AIR + ANE |
+|---|---:|---:|---:|
+| Match | 448,479,809 | 6,942,168,607 | 30,748,207 |
+| Select | 2,137,141,297 | 5,284,037,926 | 217,400 |
+| Measure widths | 3,051,337,719 | 2,518,101,961 | 211,177 |
+| Expand | 2,843,617,617 | 2,725,849,350 | 183,890 |
+
+The separate full-speed encoder placed 99.06% of spatial sites on the ANE. The rank path filled only 167,959 of 1,695,744 issued columns across 207 planes. The spatial path filled 739,412,656 of 739,508,224 sites across 5,642 planes. Mean outstanding spatial chains were 1.16 of eight. Column fill and chain concurrency are distinct.
 
 ## What sets the ridge
 
-* **Shared memory.** [Apple lists 614 GB/s for the 40-core GPU configuration](https://support.apple.com/en-us/148301). The [controller reader](../tools/closure_atlas/field_counters.h) weights the lower and upper edges of the IOReport DCS BW bins by residency. They bound the machine-wide average over the measured interval, with unrelated activity included. The total was 9.69–14.91% of peak. The observed AGX bin was 0–1 GB/s. The ANE L0 and L1 bins were 0–2 and 0.07–2.07 GB/s. Traffic between caches and processor registers need never reach those counters. Adding those bins to AMCC would double count.
-* **Useful endpoints.** Input, CCC wire and final 16-bit output rates were 0.058, 0.465 and 0.698 GB/s. The wire is a logical length over views. At least 11.14 GB of index values were produced. Even granting a full 614 GB/s exclusively to that output would take 18.1 ms if every output byte went to DRAM. That quotient omits intermediate accesses, parsing, arithmetic and the device handoffs.
-* **ANE.** Section 7 of `~/mesh/docs/ane_userspace_api_h17g_h18g.md` measured 15.81 TFLOP/s for a large FP16 convolution and 134.9 GB/s for streaming its weights on this SoC. Under that reference model the ridge is 15,810 / 134.9 = **117.2 FLOP/B**. The colour basis maps four FP16 inputs to four FP16 outputs. Counting 16 multiply-adds gives 32 nominal FLOPs for 16 interface bytes or **2 FLOP/B**. The corresponding roof is min(15,810, 134.9 × 2) = **269.8 GFLOP/s**. The measured 1.623 nominal GFLOP/s averaged across the whole pipeline is **0.60% of that roof**, or 0.0103% of the large-convolution reference. The reference uses a different shape and data path. There is no measured shape-specific hardware limit here. The same transform reduces algebraically to two subtractions and two retained channels, giving 101 million useful subtractions/s on ANE. Gathering and scattering add further traffic.
-* **AIR.** A fixed-point sum uses signed integer products and additions. 18,856,362,652 occupied channel products out of 69,762,249,664 rectangular slots give 27.03% occupancy. The reported 2.36 Gop/s counts two integer operations per occupied product. The sparse kernel reads a packed quad only under its presence bit and a nonzero filter. Trie lookup, rank, mask and scatter operations have different costs. GPU performance states showed 94.6% active time and zero time at the highest state. That says nothing about the percentage of lanes issuing useful work.
-* **CPU.** Process counters gave 16.27 cores on average and 211.69 billion retired instructions/s. Six Super cores have 128 KiB L1D each and share 16 MiB L2. Twelve Performance cores have 64 KiB L1D each and share 8 MiB L2 per six cores. The system schedules physical threads. Page table membership alone gives no cache hit guarantee.
+* **Shared memory.** [Apple lists 614 GB/s for the 40-core GPU configuration](https://support.apple.com/en-us/148301). The [controller reader](../tools/closure_atlas/field_counters.h) weights the lower and upper edges of the IOReport DCS bandwidth bins by residency. These bound the whole machine's average including unrelated traffic. The all-input interval reached **28.71–33.92%**. Adding the device counters to AMCC would double count.
+* **Useful endpoints.** Source input, CCC wire and final 16-bit output rates were 0.097, 0.782 and 1.173 GB/s. The wire is a logical length over views. At least 11.14 GB of index values were produced. Streaming those bytes alone at 614 GB/s takes 18.1 ms. That quotient omits intermediate accesses, parsing, arithmetic and handoffs.
+* **ANE.** A spatial site takes two columns. A rank projection takes one column per vector of 16 elements. A column uses 32 bytes of FP16 input and 32 bytes of output with 256 multiply-adds, giving 8 nominal FLOP/B. The counts with nonzero weights are 192 FLOPs per spatial column and 272 per rank column. Active rates exclude unused columns. Issued rates include them. The 15.81 TFLOP/s convolution in Mesh's `docs/ane_userspace_api_h17g_h18g.md` §7 and a separate 262,144-site streaming calibration of 145.919 GB/s imply a conditional ridge of 108.35 FLOP/B and roof of 1,167.35 GFLOP/s. The active rate reaches 6.83% of that roof. The [same-build isolated curve](ccc-m5-stream/352a5d8d/spatial.tsv) for 131,072 sites measured 57.09 GB/s and 456.69 nominal GFLOP/s at eight outstanding surfaces. The complete stream achieved 17.46% of that nominal rate. Interface bytes and controller traffic measure different things.
+* **AIR.** Count a signed multiply and add per occupied Q32 product. The measured intensity of 1.202 op/B uses the logical sparse operands. Separate calibration at 969.084 Gop/s and 506.097 GB/s yields 1.915 op/B at the ridge and a 608.08 Gop/s roof. The full-stream projection rate reached 0.51% of that roof. The [concurrent-build calibration](ccc-m5-stream/352a5d8d/q32.tsv) records how the periodic product varied on this machine. The GPU was active for 99.36% of the stream interval. This measures time in active power states. It gives no lane occupancy.
+* **CPU.** The process occupied an average of 15.89 of 18 cores. Six Super cores have 128 KiB L1D each and share 16 MiB L2. Twelve Performance cores have 64 KiB L1D each and share 8 MiB L2 per six cores. The system schedules physical threads. Page table membership alone gives no cache hit guarantee.
 
-There is no end-to-end hardware FLOP count in these observations. Integer Q32 operations, instructions, nominal convolution FLOPs and index counts have different units. For a streaming arithmetic kernel of peak P and bandwidth B the ridge is P/B. A measured peak of the same operation and a byte count at the same memory boundary are required for an efficiency claim.
+Integer Q32 operations, trie reads, bitwise operations, nominal convolution FLOPs and output indices are different units. These ratios use the whole stream duration for a specified operation. No device-wide FLOP count or attribution of all memory traffic to this process follows.
 
 ## Dictionary in isolation
 
-The [interval counters](ccc-m5-stream/e677b577/interval.tsv) cover 40 applications to 18,950,341 bytes of a single released value span from `ps1499_1.gif`. It produced 16,886,884 indices. There were 2,314 physical leaves of at most 8,192 bytes and 12 binary reduction levels. The interval includes every interior physical boundary. This measures one submitted interval at a time. The roster above overlaps inputs.
+The [interval counters](ccc-m5-stream/352a5d8d/interval.tsv) cover 40 applications to 18,950,341 bytes of a single released value span from `ps1499_1.gif`. It produced 16,886,884 indices. There were 2,314 physical leaves of at most 8,192 bytes and 12 binary reduction levels. Every interior physical boundary is included. This measures one submitted interval at a time.
 
-| Direction | Mean wall time | Billion indices/s | Logical input + output GB/s | Controller GB/s |
+| Direction | Mean ms | Billion indices/s | Logical endpoint GB/s | Controller GB/s |
 |---|---:|---:|---:|---:|
-| Assign | 8.192 ms | 2.06 | 6.44 | 6.82–38.82 |
-| Expand | 1.981 ms | 8.52 | 26.61 | 21.44–53.44 |
+| Spell | 8.144 | 2.074 | 6.47 | 6.04–38.04 |
+| Expand | 3.209 | 5.262 | 16.43 | 11.51–43.51 |
 
-Both directions transferred 52,724,109 logical endpoint bytes. A 293 µs budget implies 180 GB/s at the endpoints alone. Command times summed across streams overlap and cannot be added to estimate elapsed time.
+The [agreement table](ccc-m5-stream/352a5d8d/agreement.tsv) gives comparison denominators and differences for each consumer. The window run covered 358,971,150 targets and their scopes on 24 files. The full comparison covered every ID and every byte of the wire and the inverse expansion. [Natural media and closure evaluations](ccc-m5-stream/352a5d8d/algebra.txt) and [their actual routes](ccc-m5-stream/352a5d8d/algebra-routes.tsv) are separate.
 
 ## Reproduction
 
-Use the local Asset Pack, the earlier `motion.tsv` and the corresponding tree of saved indices. The invocation uses Mesh's direct AIR emitter, the driver command and event API, and the mapped ANE surfaces. The build takes its compiler snapshot from the pinned Mesh revision in [build_tile_device.sh](../src/data/build_tile_device.sh). Set `MESH_ROOT` if it lives outside `$HOME/mesh`. The runtime headers and generated `rdma/.build/mfx_wire.h` come from that installation.
+Use revision `352a5d8d`, the local Asset Pack, the earlier `motion.tsv` and the corresponding tree of saved indices. The invocation uses Mesh's direct AIR emitter, the driver command and event API, and the mapped ANE surfaces. The build takes its compiler snapshot from the pinned Mesh revision in [build_tile_device.sh](../src/data/build_tile_device.sh). Set `MESH_ROOT` if it lives outside `$HOME/mesh`. The runtime headers and generated `rdma/.build/mfx_wire.h` come from that installation.
 
 ```sh
 repo="$HOME/attn_demo"
@@ -50,7 +61,9 @@ ref="$data/tile-evidence/63476c0a/m6v10/complete"
 book="$data/clodtok-768.ccv"
 out="$data/tile-evidence/$(git -C "$repo" rev-parse --short=8 HEAD)/m5max"
 export AV_PREFIX=/opt/homebrew/opt/ffmpeg ZSTD_ROOT=/opt/homebrew/opt/zstd
-export CCCTOK_DRAM_GB_S=614 CCCTOK_ANE_GB_S=134.9 CCCTOK_ANE_TFLOPS=15.81
+export CCCTOK_DRAM_GB_S=614 CCCTOK_ANE_GB_S=145.919 CCCTOK_ANE_TFLOPS=15.81
+export CCCTOK_Q32_GB_S=506.097 CCCTOK_Q32_GOPS=969.084
+export CCCTOK_REQUEST_WORKERS=2 CCCTOK_AIR_STREAMS=12 CCCTOK_ANE_SITES=131072
 sh "$repo/tools/closure_atlas/homestuck_works.sh" "$data/pack" "$out" build_fields
 cd "$out"
 awk -F '\t' 'NR>1 && $2=="ok" {
@@ -60,7 +73,7 @@ awk -F '\t' 'NR>1 && $2=="ok" {
     print $1 > list
     print $14, $1
 }' "$ref/motion.tsv" | LC_ALL=C sort -rn | head -24 | cut -d' ' -f2- > heavy
-bin/field_throughput "$book" all.lst 18 1 - ids > full18.tsv 2> full18.rates
+bin/field_throughput "$book" all.lst 22 1 - ids > full22.tsv 2> full22.rates
 bin/field_throughput "$book" all.lst 12 1 "$ref" paired > paired-all.tsv 2> paired-all.log
 file=pack/advimgs/ps/ps1499_1.gif
 bin/field_traffic "$book" --sequence "$file" "$ref/$file.u16.zst" 40 18 > sequence.tsv

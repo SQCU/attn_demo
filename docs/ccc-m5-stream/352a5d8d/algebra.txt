@@ -1,0 +1,38 @@
+=== CCA3 Pure Void-Algebra Nested Closure Codec — Real Natural-Media E2E ===
+Compiled with -fno-exceptions -fno-rtti
+
+[1] Natural Images (Ghost in the Shell PNG stills -> 5-level 2D integer Haar)
+    stills=16  exact_roundtrip=16/16  causal_prefix_invariance=4/4  frag_invariance=1/1
+    raw_rgb=99.53 MB  wire=80.45 MB (80.83%)  occupied=46.00% (54.00% void omitted)
+    encode=360.1 MB/s (wire)  decode=709.6 MB/s (wire)  raw_decode=878.0 MB/s
+
+[2a Natural Audio Donor] opus_donor_packets.bin
+    bytes=49.46 MB  wire=55.40 MB  occupied=99.30%  exact=YES
+    encode=3406.7 MB/s  decode=558.9 MB/s
+
+[2b Natural Chirplet Tokens] tokens.bin
+    bytes=0.17 MB  wire=0.17 MB  occupied=91.91%  exact=YES
+    encode=83.3 MB/s  decode=1092.7 MB/s
+
+[3] Natural Language (64 docs/*.md files, 1.72 MB)
+    literal: wire=1.94 MB  exact=YES  frag_invariance=YES  encode=788.7 MB/s  decode=768.2 MB/s
+    tropical mingram.ccv (method=2, V=1024): ids=1063599 (1.61 B/id)  exact=YES  tile=329.6 MB/s  detok=151.4 MB/s
+    Engram heads=25526376 buckets=131072 disagreements serial=0 enclosure=0 mixed=0 addresses=0
+    tropical mingram-last.ccv (method=1, V=1024): ids=1063599 (1.61 B/id)  exact=YES  tile=572.1 MB/s  detok=196.2 MB/s
+    Engram heads=25526376 buckets=131071 disagreements serial=0 enclosure=0 mixed=0 addresses=0
+
+[4] Void Algebra: Zero-Edit Beams, Zero-Patch Q50, Single Causal Mask & 1B Bit-Planes
+    empty wire                             replay=OK frag=OK strict=no  lifted=0 intact_encs=0 -> PASS
+    raw natural prose (no CCA3)            replay=OK frag=OK strict=no  lifted=1 intact_encs=0 -> PASS
+    corrupt magic byte 0                   replay=OK frag=OK strict=no  lifted=1 intact_encs=0 -> PASS
+    corrupt root mark bit7                 replay=OK frag=OK strict=no  lifted=2 intact_encs=0 -> PASS
+    ZERO-PATCH Q50 bad st1 -> 5/6 live     replay=OK frag=OK strict=no  lifted=1 intact_encs=5 -> PASS
+    zero child mask in stage 2             replay=OK frag=OK strict=no  lifted=30 intact_encs=3 -> PASS
+    truncated mid-word in stage 2          replay=OK frag=OK strict=no  lifted=0 intact_encs=2 -> PASS
+    ZERO-EDIT beam + single causal mask    kept=4/7 bytes=1315918/5286642 mask=OK -> PASS
+    zero future leakage (drop stage5)      prefix_bytes=1699309 exact=YES -> PASS
+    1B-marked progressive bitplanes        1B_hdrs=15/15 mse=4.7/0.6/0.2/0.0 -> PASS
+    vocab out-of-range ID (65000)      strict=no  invalid=1 replay=OK lifted=0 wire_lifted=0 -> PASS
+    vocab altered stream magic         strict=no  lifted=1 -> PASS
+
+Summary: 12 / 12 algebraic closure & unenclosure checks passed.
