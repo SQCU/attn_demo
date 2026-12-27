@@ -27,6 +27,7 @@ native_build() {
 }
 build() {
     cp "$book" "$tools/homestuck_works/fields.toml" private/
+    cp "$tools/homestuck_works/live-fields.toml" .
     if [ -n "${AV_PREFIX:-}" ]; then
         av="-I$AV_PREFIX/include -L$AV_PREFIX/lib -lavformat -lavcodec -lswresample -lavutil -lz -lm -liconv"
         if [ "$(uname)" = Darwin ]; then

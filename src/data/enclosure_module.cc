@@ -441,7 +441,7 @@ PYBIND11_MODULE(_enclosure, m) {
 #ifdef CCCTOK_ZSTD
   using Tapes=cca::tape::Source;
   py::class_<Tapes>(m,"CCAFieldTapes")
-      .def(py::init<const std::string&,const std::string&,uint64_t>(),py::call_guard<Unlock>())
+      .def(py::init<const std::string&,const std::string&,uint64_t,const std::string&>(),py::call_guard<Unlock>())
       .def_property_readonly("dictionary",[](const Tapes& t){return to_bytes(t.book_bytes);})
       .def("count",[](const Tapes& t,bool holdout,const std::string& modality){
         return t.domain(holdout,modality).size();
@@ -449,25 +449,46 @@ PYBIND11_MODULE(_enclosure, m) {
       .def("read",[](const Tapes& t,bool holdout,const std::string& modality,size_t ordinal,
                      double fraction,bool actions) {
         const auto& row=t.rows.at(t.domain(holdout,modality).at(ordinal));
-        auto cut=fraction<0?cca::tape::Cut{}:row.prompt(fraction);
+        uint64_t end=0,source_bytes=row.source_bytes;
         cca::tape::IDs ids,scopes;
         std::vector<uint8_t> wire;
         {
           Unlock unlock;
-          ids=t.actions(row);
-          if (actions) {
-            scopes.resize(ids.size());
-            cca::replay_scopes(ids,scopes,t.book);
+          if (t.originals) {
+#ifdef CCCTOK_GIFLIB
+            if (actions) throw std::invalid_argument("Originals supply wire bytes");
+            const auto path=t.root/row.path;
+            source_bytes=std::filesystem::file_size(path);
+            std::vector<uint8_t> data(source_bytes);
+            std::ifstream file(path,std::ios::binary);
+            file.exceptions(std::ios::badbit|std::ios::failbit);
+            file.read(reinterpret_cast<char*>(data.data()),data.size());
+            cca::field::Count count;
+            wire=cca::field::tokenize_gif(data,count);
+            if (fraction>=0) end=count.cuts.empty()?wire.size()-1:
+                count.cuts[row.prompt(count.cuts.size(),fraction)].bytes;
+#else
+            throw std::invalid_argument("Original GIFs need a build with giflib");
+#endif
           } else {
-            wire=cca::detokenize_ids(ids,t.book,false).wire;
+            ids=t.actions(row);
+            if (actions) {
+              scopes.resize(ids.size());
+              cca::replay_scopes(ids,scopes,t.book);
+            } else {
+              wire=cca::detokenize_ids(ids,t.book,false).wire;
+            }
+            if (fraction>=0) {
+              if (row.cuts.empty()) end=(actions?ids.size():wire.size())-1;
+              else {
+                auto cut=row.cuts[row.prompt(row.cuts.size(),fraction)];
+                end=actions?cut.ids:cut.wire;
+              }
+            }
           }
         }
-        if (fraction>=0 && row.cuts.empty()) {
-          if (actions) cut.ids=ids.size()-1;
-          else cut.wire=wire.size()-1;
-        }
-        return py::make_tuple(row.path,row.frames==1?"image":"motion",row.source_bytes,
-                              actions?cut.ids:cut.wire,actions?to_u16_bytes(ids):to_bytes(wire),
+        return py::make_tuple(row.path,row.frames==1?"image":"motion",source_bytes,
+                              end,actions?to_u16_bytes(ids):to_bytes(wire),
                               to_u16_bytes(scopes));
       });
 #endif

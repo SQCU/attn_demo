@@ -55,11 +55,9 @@ struct Entry {
 
     // A cut is a boundary after both the spatial and temporal parts.
     // A singleton stage still has its closing root in the continuation.
-    Cut prompt(double fraction) const {
-        if (cuts.empty()) return {};
-        const auto n=cuts.size();
-        const auto k=std::clamp<size_t>(size_t(std::nearbyint(std::clamp(fraction,0.,1.)*n)),1,n>1?n-1:n);
-        return cuts[k-1];
+    static size_t prompt(size_t n,double fraction) {
+        const auto count=size_t(std::nearbyint(std::clamp(fraction,0.,1.)*n));
+        return std::clamp<size_t>(count,1,n>1?n-1:1)-1;
     }
 };
 struct Library {
@@ -67,13 +65,24 @@ struct Library {
     std::vector<Entry> rows;
     Vocab book;
     std::vector<U8> book_bytes;
-    explicit Library(const fs::path& dir,const std::string& name="clodtok-768.ccv"):root(dir) {
-        const auto path=root/name;
+    bool originals;
+    explicit Library(const fs::path& dir,const std::string& name="clodtok-768.ccv",
+                     const fs::path& roster={}):root(dir),originals(!roster.empty()) {
+        if (originals) {
+            read_index(roster);
+        } else {
+            read_dictionary(root/name);
+            read_index(root/"fields/motion.tsv");
+        }
+    }
+    void read_dictionary(const fs::path& path) {
         book_bytes.resize(fs::file_size(path));
         std::ifstream b(path,std::ios::binary);
         if (!b.read(reinterpret_cast<char*>(book_bytes.data()),book_bytes.size()) ||
             !book.load_ccv1(book_bytes)) throw std::runtime_error("Missing tape vocabulary");
-        std::ifstream index(root/"fields/motion.tsv");
+    }
+    void read_index(const fs::path& input) {
+        std::ifstream index(input);
         std::string line;
         std::getline(index,line);
         // Resolve column names once. Offset, shape and support are declared
@@ -87,16 +96,20 @@ struct Library {
             return i-cols.begin();
         };
         const auto path_col=col("path"),ok=col("status"),n=col("frames");
-        const auto source=col("gif_bytes"),cuts=col("stage_wire_id_prefixes");
+        const auto source=originals ? col("kind") : col("gif_bytes");
+        const auto cuts=originals ? cols.size() : col("stage_wire_id_prefixes");
         while (std::getline(index,line)) {
             std::istringstream in(line);
             Entry e;
             std::string s;
             for (size_t i=0;std::getline(in,s,'\t');++i) {
-                if (i==ok && s!="ok") throw std::runtime_error("Unencoded field "+e.path);
+                if (i==ok && s!=(originals?"parsed":"ok")) throw std::runtime_error("Unencoded field "+e.path);
                 if (i==path_col) e.path=s;
                 if (i==n) e.frames=std::stoull(s);
-                if (i==source) e.source_bytes=std::stoull(s);
+                if (i==source) {
+                    if (!originals) e.source_bytes=std::stoull(s);
+                    else if (s!="gif-animated" && s!="gif-still") { e.path.clear();break; }
+                }
                 if (i==cuts) {
                     std::istringstream tail(s);
                     Cut c;
@@ -104,10 +117,10 @@ struct Library {
                     while (tail>>c.stage>>sep>>c.wire>>sep>>c.ids>>sep) e.cuts.push_back(c);
                 }
             }
-            rows.push_back(std::move(e));
+            if (!e.path.empty()) rows.push_back(std::move(e));
         }
         std::sort(rows.begin(),rows.end(),[](const Entry& a,const Entry& b){return a.path<b.path;});
-        if (rows.empty()) throw std::runtime_error("No field records in fields/motion.tsv");
+        if (rows.empty()) throw std::runtime_error("No field records in "+input.string());
     }
     IDs actions(const Entry& e,U64 end=UINT64_MAX) const {
         return recover(root/"fields"/(e.path+".u16.zst"),end);
@@ -118,7 +131,8 @@ struct Library {
 // document always refer to the same row. Never split by stage or tick.
 struct Source:Library {
     std::vector<size_t> groups[2][3];
-    Source(const std::string& dir,const std::string& book_name,U64 modulus):Library(dir,book_name) {
+    Source(const std::string& dir,const std::string& book_name,U64 modulus,const std::string& roster):
+        Library(dir,book_name,roster) {
         if (!modulus) throw std::invalid_argument("Zero holdout modulus");
         for (size_t i=0;i<rows.size();++i) {
             const auto& e=rows[i];

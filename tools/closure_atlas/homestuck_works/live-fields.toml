@@ -1,0 +1,10 @@
+title = "Original image and motion fields"
+
+[vocab]
+vocab_size = 768
+
+[[sources]]
+name = "archive-fields"
+kind = "gif_fields"
+archive_dir = "."
+index_tsv = "index/originals/sources.tsv"

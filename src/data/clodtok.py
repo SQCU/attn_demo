@@ -29,9 +29,9 @@ class EngramKeys(NamedTuple):
     buckets_24head: bytes
 
 
-def field_tapes(root, *, dictionary="clodtok-768.ccv", holdout_mod=10):
-    """Open saved field actions, their joint cuts and source vocabulary. Requires libzstd."""
-    return _native().CCAFieldTapes(str(root), dictionary, holdout_mod)
+def field_tapes(root, *, dictionary="clodtok-768.ccv", holdout_mod=10, originals=""):
+    """Open saved field actions or an original GIF roster in the same document order."""
+    return _native().CCAFieldTapes(str(root), dictionary, holdout_mod, str(originals))
 
 
 def id_transducer(vocab):
