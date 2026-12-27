@@ -4,8 +4,7 @@
 #include "field_flow.h"
 
 namespace cca::field::program {
-struct RankWord:tiles::Sites {
-    U8 more[4];
+struct RankWord:tiles::RankHeader {
     const U8* payload() const {return reinterpret_cast<const U8*>(this+1);}
     template<class F> inline void channels(F emit) const {
         auto* p=payload();

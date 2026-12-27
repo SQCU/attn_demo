@@ -9,7 +9,7 @@ template<unsigned MaxShift=28>
 inline V emit_digits(Region& r,V bytes,const std::array<V,4>& values) {
     V lane=r.gid()&15,bit=1<<lane,first=r.lane()&16;
     std::array<V,4> mask,digit,carry,extra,prefix,position;
-    V size=r.u32(12);
+    V size=r.u32(sizeof(tiles::RankHeader));
     for(unsigned c=0;c<4;++c) {
         V v=values[c];
         V zz=(v<<1)^v.ashr(31);
@@ -26,7 +26,7 @@ inline V emit_digits(Region& r,V bytes,const std::array<V,4>& values) {
         prefix[c]=size;
         size=size+pop(mask[c])+extra[c];
     }
-    r.when((lane==0)&(size>12),[&]{
+    r.when((lane==0)&(size>sizeof(tiles::RankHeader)),[&]{
         for(unsigned c=0;c<4;++c) {
             bytes.as(TY_GI16).store(r.u32(c),mask[c].u16());
             bytes.store(r.u32(8+c),extra[c].u8());
@@ -147,7 +147,7 @@ template<Band B> void lift(Region& r) {
             V scan=exclusive(count);
             V channels=shuffle(scan+count,half+15)-shuffle(scan,half);
             if constexpr(B==Band::Isolated) {
-                V dest=output+(12*(1+pop(columns))*b).u64();
+                V dest=output+(tiles::spatial_stride(pop(columns))*b).u64();
                 r.when(lane==0,[&]{
                     field.store(header,layout.u32().u64()|(channels.u64()<<48));
                     field.store(header+1,(dest<<16)|mask.u64());
@@ -225,7 +225,7 @@ inline void project(Region& r) {
     std::array<V,4> values;
     for(unsigned c=0;c<4;++c) values[c]=(sum[c+1]>>32).u32();
     auto size=emit_digits(r,slab.addr(output>>16),values);
-    r.when((lane==0)&(size==12),[&]{
+    r.when((lane==0)&(size==sizeof(tiles::RankHeader)),[&]{
         V cell=tasks.load(row*4+3);
         slab.addr(cell).as(TY_GI64).store(r.u32(0),r.u64(0));
     });

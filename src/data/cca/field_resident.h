@@ -34,7 +34,7 @@ struct LiftInput {
         U64 offset;
         U32 tick;
         U16 starts,columns;
-        Size digit_bytes() const {return 3*(sizeof(Sites)+12*std::popcount(columns));}
+        Size digit_bytes() const {return 3*spatial_stride(std::popcount(columns));}
     };
     LiftInput* next;
     std::span<Row> runs;

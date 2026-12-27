@@ -28,6 +28,11 @@ template<class T, unsigned N> struct Planes {
     }
 };
 using Sites=Planes<Slot16,4>;
+struct RankHeader:Sites {uint8_t more[4];};
+// Four channels, one digit and at most two excess bytes per channel.
+template<class T> inline auto spatial_stride(T columns) {
+    return sizeof(RankHeader)+12*columns;
+}
 using Register=Planes<Slot64,1>;
 using Halves=Planes<Slot32,2>;
 
