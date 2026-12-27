@@ -109,6 +109,19 @@ struct MaskColumn {
 };
 struct OctetRow {Slot64 input,count,masks,used,column;};
 struct ClaimPair {Slot64 site,bits;};
+// Persistent display state contains ranked values for live sites.
+// Offsets in the cursor slab are measured in bytes. The source word
+// lives on the separate immutable pages of the temporal decoder.
+struct DisplayCell {Slot64 mask,values,spare,room;};
+struct DisplayLayer {Slot64 width,height,channel[4];};
+struct DisplayDelta {Slot64 source,cell,prior;};
+template<class T> inline T half_floor(T x) {return (x>>1)|(x&0x80000000u);}
+template<class T> inline T haar_side(T delta,T odd) {
+    return (delta&(odd-1))-half_floor(delta);
+}
+template<class T> inline std::array<T,4> opponent(std::array<T,4> c) {
+    return {c[1]+c[0],c[0],c[2]+c[0],c[3]};
+}
 struct LowPoint {Slot32 tick,site,colour;};
 struct LowBand {
     Slot64 mask,values,ticks,target,quads,receipt;

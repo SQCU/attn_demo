@@ -7,6 +7,7 @@
 #include "field.h"
 #include "channels.h"
 #include "engram.h"
+#include "display.h"
 #include "product.h"
 #include "pyramid.h"
 #include "section.h"

@@ -97,24 +97,6 @@ struct Shape {
     }
 };
 
-using Color=std::array<int,4>;
-inline Color channels(U32 pixel) {
-    return {U8(pixel),U8(pixel>>8),U8(pixel>>16),U8(pixel>>24)};
-}
-inline U32 pixel(const Color& x) {
-    U32 p=0;
-    for (int c=0;c<4;++c) p |= U32(std::clamp(x[c],0,255))<<(8*c);
-    return p;
-}
-inline auto expand(Color s,Color d) {
-    Color a,b;
-    for(int c=0;c<4;++c) {
-        b[c]=s[c]-(d[c]>>1);
-        a[c]=b[c]+d[c];
-    }
-    return std::pair(a,b);
-}
-inline Color correlate(Color c) {return {c[1]+c[0],c[0],c[2]+c[0],c[3]};}
 constexpr U32 neutral=0xff808080;
 inline U read_int(std::span<const U8>& b) {
     U v=0;
@@ -546,153 +528,178 @@ struct Layout {
     }
 };
 
-struct LiveTrack {
-    U next=0;
-    std::vector<U8> data;
-    void push(U rank,int32_t v) {
-        append_varint(rank-next,data);
-        append_varint(zigzag_nz_encode(v),data);
-        next=rank+1;
-    }
-    struct Cursor {
-        std::span<const U8> more;
-        U rank=UINT64_MAX;
-        Cursor()=default;
-        explicit Cursor(const LiveTrack& t):more(t.data) {advance();}
-        void advance() {
-            if (!more.empty()) rank+=1+read_int(more);
-            else rank=UINT64_MAX;
-        }
-        int32_t take() {
-            auto v=int32_t(zigzag_nz_decode(read_int(more)));
-            advance();
-            return v;
-        }
-    };
-    bool operator==(const LiveTrack&) const=default;
-};
-
-// Temporal updates and the active spatial coefficients are signed
-// sparse streams. Merge an update without a width x height accumulator.
-// Split the ordered spatial shell into horizontal and bottom strips so
-// the inverse Haar pass needs only one row pair per admitted depth.
+// A display cursor keeps only the live words. Each newly touched
+// group of 4096 ranks gets a directory. An occupied word has two
+// compact value views, so no thread can replace a still-needed input.
+// The requested BGRA surface is the only raster in this computation.
 class Renderer {
-    struct Live {
-        LiveTrack held;
-        U bottom_bytes=0,bottom_next=0;
-        LiveTrack::Cursor x,bottom;
-        void apply(const Track& delta,U split,LiveTrack& scratch) {
-            LiveTrack::Cursor before(held);
-            Track::Cursor change(delta);
-            scratch.next=0;
-            scratch.data.clear();
-            bottom_bytes=bottom_next=0;
-            while (before.rank!=UINT64_MAX || change.rank!=UINT64_MAX) {
-                const U rank=std::min(before.rank,change.rank);
-                int v=before.rank==rank ? before.take() : 0;
-                if (change.rank==rank) v+=change.take();
-                if (v) {
-                    scratch.push(rank,v);
-                    if (rank<split) {
-                        bottom_bytes=scratch.data.size();
-                        bottom_next=scratch.next;
-                    }
-                }
-            }
-            std::swap(held,scratch);
+    using Cell=tiles::DisplayCell;
+    using Layer=tiles::DisplayLayer;
+    using Delta=tiles::DisplayDelta;
+    using Quad=std::array<U32,4>;
+    using W=tiles::Worker;
+    using Slab=tiles::Pages;
+    using Size=tiles::Size;
+    using View=tiles::mesh_tile;
+    struct State {
+        tiles::Team team;
+        Layer* layers;
+        Size* cursor;
+        Delta* space=nullptr;
+        Size extent=0;
+        Delta* updates(W& w,Size n) {
+            if(n>extent) space=w.output.array<Delta>(extent=std::bit_ceil(n));
+            return space;
         }
-        void rewind() {
-            x=LiveTrack::Cursor(held);
-            bottom.more=std::span(held.data).subspan(bottom_bytes);
-            bottom.rank=bottom_next-1;
-            bottom.advance();
+        State(Slab& src,U width,U height,U depth) {
+            Shape g(height,width,1);
+            auto& a=team.begin(&src).output;
+            cursor=program::zeros<Size>(a,4*(depth+1));
+            layers=a.array<Layer>(depth+1);
+            for(U d=0;d<=depth;++d) {
+                auto& l=layers[d];
+                l.width=g.xs[d];l.height=g.ys[d];
+                const auto n=l.width*l.height-(d?g.xs[d-1]*g.ys[d-1]:0);
+                for(auto& x:l.channel) x=tiles::byte_offset(team.pages(),
+                        program::zeros<U>(a,tiles::ceil_div(n,4096)));
+            }
+        }
+        Delta write(const Slab& src,U group,const Word* change) {
+            auto& mem=team.pages();
+            auto& a=team.resume().output;
+            const auto pos=change->base;
+            auto* pages=reinterpret_cast<U*>(mem.data()+layers[group>>2].channel[group&3]);
+            auto& page=pages[pos>>12];
+            if(!page) page=tiles::byte_offset(mem,program::zeros<Cell>(a,64));
+            auto& cell=reinterpret_cast<Cell*>(mem.data()+page)[(pos>>6)&63];
+            const U n=std::popcount(cell.mask|change->mask);
+            const U prior=cell.values;
+            if(n>cell.room) {
+                cell.room=std::bit_ceil(n);
+                cell.values=tiles::byte_offset(mem,a.array<U32>(2*cell.room));
+                cell.spare=cell.values+4*cell.room;
+            } else std::swap(cell.values,cell.spare);
+            return {tiles::byte_offset(src,change),tiles::byte_offset(mem,&cell),prior};
         }
     };
-    struct Pair {
-        std::array<Live,4> lanes;
-        struct Detail {Color x,y,xy;};
-        std::vector<Detail> row;
-        std::vector<Color> a,b;
-        U split;
-        Pair(const Shape& g,U d):row(g.xs[d-1]),a(g.xs[d]),b(g.xs[d]),
-            split(g.ys[d-1]*(g.xs[d]-g.xs[d-1])) {}
-    };
-    Shape g;
-    Color low{};
-    std::vector<Pair> levels;
-    LiveTrack scratch;
-    std::vector<U32> cursor;
-    void expand_rows(U d,U y,std::span<const Color> src,std::span<U8> pixels) {
-        if (d>levels.size()) {
-            // An unrefined region is a single inherited color. Emit the
-            // requested pixels directly, including ragged right/bottom edges.
-            const U side=U(1)<<(g.depth()-levels.size());
-            auto* base=pixels.data()+(g.w*y*side)*4;
-            for (U x=0;x<src.size();++x) {
-                const U32 value=pixel(src[x]);
-                for(U i=x*side;i<std::min(g.w,(x+1)*side);++i) store_le32(base+i*4,value);
-            }
-            for(U j=1;j<std::min(side,g.h-y*side);++j)
-                std::memcpy(base+g.w*j*4,base,g.w*4);
-            return;
+    std::unique_ptr<State> view;
+    U width,height,depth;
+    static void accumulate(const Slab& s,View x,View bound) {
+        const auto& delta=*tiles::row<Delta>(s,x,0);
+        const auto& w=*reinterpret_cast<const Word*>(tiles::RowPool::source(s,bound)+delta.source);
+        auto& c=*reinterpret_cast<Cell*>(s.data()+delta.cell);
+        auto* prior=reinterpret_cast<const U32*>(s.data()+delta.prior);
+        auto* target=reinterpret_cast<U32*>(s.data()+c.values);
+        Word::Values incoming(w);
+        U mask=0;
+        for(U m=w.mask|c.mask;m;m&=m-1) {
+            auto bit=m&-m;
+            U32 value=(c.mask&bit)?*prior++:0;
+            if(w.mask&bit) value+=U32(incoming.take());
+            if(value) {mask|=bit;*target++=value;}
         }
-        auto& level=levels[d-1];
-        auto& row=level.row;
-        const U w=g.xs[d],k=g.xs[d-1], offset=y*(w-k),under=level.split+y*w;
-        const bool bottom=2*y+1<g.ys[d];
-        std::fill(row.begin(),row.end(),Pair::Detail{});
-        for (U c=0;c<4;++c) {
-            auto& side=level.lanes[c].x;
-            auto& down=level.lanes[c].bottom;
-            while (side.rank<offset+(w-k)) {
-                const U i=side.rank-offset;
-                row[i].x[c]=side.take();
-            }
-            if (bottom) {
-                while (down.rank<under+k) {
-                    const U i=down.rank-under;
-                    row[i].y[c]=down.take();
+        c.mask=mask;
+    }
+    static Quad read(const Slab& s,const Layer& l,U site) {
+        Quad v{};
+        const auto bit=U(1)<<(site&63);
+        for(unsigned c=0;c<4;++c) {
+            auto page=reinterpret_cast<const U*>(s.data()+l.channel[c])[site>>12];
+            if(!page) continue;
+            auto& cell=reinterpret_cast<const Cell*>(s.data()+page)[(site>>6)&63];
+            if(cell.mask&bit) v[c]=reinterpret_cast<const U32*>(s.data()+cell.values)[
+                std::popcount(cell.mask&(bit-1))];
+        }
+        return tiles::opponent(v);
+    }
+    static U32 clip(U32 v) {return std::clamp(int32_t(v),0,255);}
+    // A coefficient is the difference between the first and second
+    // child. The parent's mean therefore contributes with unit weight
+    // at every depth. Only the side correction depends on the branch.
+    void render(const Slab& s,Size j,U8* out) const {
+        auto* layers=view->layers;
+        const U end=std::min<U>(32*(j+1),width*((height+1)>>1));
+        auto root=read(s,layers[0],0);
+        for(unsigned c=0;c<4;++c) root[c]+=U8(neutral>>(8*c));
+        for(U i=j*32;i<end;++i) {
+            const U x=i%width,y=2*(i/width);
+            auto a=root;
+            Quad vertical{};
+            for(U d=1;d<=depth;++d) {
+                auto& l=layers[d];
+                auto& p=layers[d-1];
+                auto u=x>>(depth-d),v=y>>(depth-d),k=u>>1,t=v>>1;
+                auto pitch=l.width-p.width,bottom=p.height*pitch+t*l.width;
+                bool east=k<pitch,south=2*t+1<l.height;
+                auto h=east?read(s,l,t*pitch+k):Quad{};
+                auto low=south?read(s,l,bottom+k):Quad{};
+                auto cross=east && south?read(s,l,bottom+p.width+k):Quad{};
+                for(unsigned c=0;c<4;++c) {
+                    a[c]+=tiles::haar_side(h[c],U32(u&1));
+                    auto b=low[c]+tiles::haar_side(cross[c],U32(u&1));
+                    if(d==depth) vertical[c]=b;
+                    else a[c]+=tiles::haar_side(b,U32(v&1));
                 }
-                while (down.rank<under+w) {
-                    const U i=down.rank-under-k;
-                    row[i].xy[c]=down.take();
-                }
             }
+            U32 top=0,bottom=0;
+            for(unsigned c=0;c<4;++c) {
+                auto b=a[c]-tiles::half_floor(vertical[c]);
+                top|=clip(b+vertical[c])<<(8*c);
+                bottom|=clip(b)<<(8*c);
+            }
+            store_le32(out+4*(y*width+x),top);
+            if(y+1<height) store_le32(out+4*((y+1)*width+x),bottom);
         }
-        for(U x=0;x<k;++x) {
-            const auto& q=row[x];
-            auto [l,r]=expand(src[x],correlate(q.x));
-            auto [u,v]=expand(correlate(q.y),correlate(q.xy));
-            std::tie(level.a[2*x],level.b[2*x])=expand(l,u);
-            if (2*x+1<w) std::tie(level.a[2*x+1],level.b[2*x+1])=expand(r,v);
-        }
-        expand_rows(d+1,2*y,level.a,pixels);
-        if (bottom) expand_rows(d+1,2*y+1,level.b,pixels);
+    }
+    void surface(W& w,std::span<U8> out) const {
+        const Size n=width*((height+1)>>1);
+        tiles::Vectors v{};
+        v.threads=tiles::align(n,32);
+        const auto& s=w.team->pages();
+        v.args.shape[0]=width;v.args.shape[1]=height;
+        v.args.shape[2]=depth;v.args.shape[3]=tiles::byte_offset(s,view->layers);
+        v.input(w,0,s.data(),sizeof(Layer));
+        v.output(w,1,out.data(),out.size());
+        v.map(w,{tiles::Kernel::Display,n,n*(8+48*depth),n*(8+64*depth)},
+              {tiles::ceil_div(n,32),0,0,32,256},[this,out](W& q,Size j) {
+                render(q.team->pages(),j,out.data());
+              },[](W&){});
     }
 public:
-    explicit Renderer(const Shape& shape):g(shape),cursor(4*(g.depth()+1)) {levels.reserve(g.depth());}
+    explicit Renderer(const Shape& shape):width(shape.w),height(shape.h),depth(shape.depth()) {}
     void display(const Planes& p,U32 tick,std::span<U8> out) {
-        bool dirty=!tick;
-        for (U group=0;group<p.rows.size();++group) {
-            const auto& time=p.rows[group];
-            auto& i=cursor[group];
-            if (i>=time.size() || p.tick(time[i])!=tick) continue;
-            dirty=true;
-            const auto& delta=time[i++];
-            U sd=group/4;
-            if (!sd) {
-                low[group]+=Track::Cursor(delta).take();
-                continue;
-            }
-            while(levels.size()<sd) levels.emplace_back(g,levels.size()+1);
-            auto& l=levels[sd-1];
-            l.lanes[group%4].apply(delta,l.split,scratch);
+        if(!view) view=std::make_unique<State>(p.storage.pages(),width,height,depth);
+        auto& team=view->team;
+        auto& w=team.resume();
+        // The source cursor enumerates only packets issued at this
+        // tick. One result cell has at most one producer at the tick.
+        Size n=0,live=0;
+        auto current=[&](U g)->const Track* {
+            const auto& list=p.rows[g];
+            const auto j=view->cursor[g];
+            return j<list.size() && p.tick(list[j])==tick?&list[j]:nullptr;
+        };
+        for(U g=0;g<p.rows.size();++g) if(auto* t=current(g)) {n+=t->words;live+=t->digits;}
+        if(!n && tick) return;
+        auto& src=p.storage.pages();
+        auto* rows=view->updates(w,n);
+        Size j=0;
+        for(U g=0;g<p.rows.size();++g) if(auto* t=current(g)) {
+            for(auto* b=t->head;b;b=b->next) rows[j++]=view->write(src,g,b);
+            ++view->cursor[g];
         }
-        if (!dirty) return;
-        for(auto& l:levels) for(auto& lane:l.lanes) lane.rewind();
-        auto a=correlate(low),base=channels(neutral);
-        for(int i=0;i<4;++i) a[i]+=base[i];
-        expand_rows(1,0,std::span(&a,1),out);
+        tiles::Team::Scratch scratch(team);
+        if(!n) surface(w,out);
+        else {
+            auto& s=team.pages();
+            auto input=tiles::strided(tiles::source_slab,0,src.reserved()/tiles::page_size,
+                tiles::page_size,tiles::page_size,1,tiles::TILE_U8,tiles::read_only);
+            auto* remote=w.output.make<tiles::Port>(input,src.data(),nullptr);
+            auto grid=tiles::borrow(s,rows,n,sizeof(Delta)/8,8,tiles::TILE_I64);
+            tiles::RowPool::offer(w,tiles::Kernel::Accumulate,accumulate,grid,live,
+                n*(sizeof(Delta)+sizeof(Word)+sizeof(Cell))+live*9,live*12,[this,out](W& q){surface(q,out);},remote);
+        }
+        team.finish();
     }
 };
 } // namespace cca::field
