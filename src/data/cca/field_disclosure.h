@@ -14,6 +14,7 @@ struct Role {
     Size wire_offset;
     U16 scope;
     const U16* header_scopes;
+    mutable Bytes decoded{};
     template<class F> void bytes(F f) const {source.visit(wire_offset,f);}
     template<class F> void scoped(const Vocab& v,F f) const {
         U64 off=0;
@@ -155,13 +156,13 @@ struct Layer {
 };
 
 struct Sink {
-    enum Kind {BytesOnly,DictionaryIDs,Paired,TrainingWindow,ByteDestination,IDDestination};
+    enum Kind {BytesOnly,DictionaryIDs,Paired,Replay,TrainingWindow,ByteDestination,IDDestination};
     Kind kind=Paired;
     ActionViews* window=nullptr;
     std::span<U8> bytes{};
     std::span<U16> ids{},scopes{};
     bool spelling() const {return kind!=BytesOnly && kind!=ByteDestination;}
-    bool keep_wire() const {return kind==Paired || kind==BytesOnly;}
+    bool keep_wire() const {return kind==Paired || kind==Replay || kind==BytesOnly;}
     void send(Worker& w,const Role& role,Size i,Size slots,const Vocab* v) const {
         if(kind==ByteDestination) {
             if(bytes.empty()) return; // owner supplies storage after sizing
@@ -181,6 +182,7 @@ struct Sink {
             dst=ids.data()+x.dst;
         }
         auto done=[sink=*this,&role,i,slots,v](Worker& q,Size) {
+            if(sink.kind==Replay) clodtok::Expansion{role.words.encoded,v}.into(q,role.decoded);
             if(!sink.keep_wire()) role.transfer(q);
             if(sink.kind!=TrainingWindow && sink.scopes.empty()) return;
             role.scoped(*v,[&](auto z,U16 scope) {

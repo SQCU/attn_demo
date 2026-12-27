@@ -157,6 +157,19 @@ stateful storage is owned by its constructing module or allocator. Do not add
 `dataclasses.dataclass`, `dataclasses.replace`, or generated dataclass
 serialization.
 
+## Tile routing
+
+> “write a scheduler and tile router and use it literally everywhere uniformly and never write anything tileable 'cpu targeted' again instead of to the pool of all scheduleable compute that can solve tile operations.”
+>
+> — User, 2026-12-27
+
+Use the shared scheduler in `src/data/tile_router.h` and the borrowed Mesh
+views in `src/data/tile_views.h` for tileable work. Callers supply the
+operation, its shape, and its operands. Implement the runnable lowerings
+at the pool boundary. The router chooses among them. A local C++ loop
+alone does not give the other engines an implementation. Preserve the
+same logical ranks, dependency edges and page lifetimes across routes.
+
 ## Canonical bytes and declared closures
 
 [Q23](docs/metadata-access-SPEC.md#q23--the-byte-contract) supersedes the

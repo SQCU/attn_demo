@@ -31,7 +31,7 @@ struct Output {
         using S=pipe::Sink;
         if(mode=="ids") sink={S::DictionaryIDs};
         else if(mode=="bytes") sink={S::BytesOnly};
-        else if(mode=="paired") sink={S::Paired};
+        else if(mode=="paired") sink={S::Replay};
         else if(mode=="window") sink={S::TrainingWindow,&live.emplace()};
         else if(mode=="id-dst" && !saved.empty()) {
             ids.resize(saved.size());scopes.resize(ids.size());
@@ -123,27 +123,23 @@ struct Cost {
             }
         };
         if(out.sink.kind==S::ByteDestination) check(0,out.wire);
-        else if(out.sink.kind==S::Paired) {
+        else if(out.sink.kind==S::Replay) {
             pub.visit([&](U layer,const pipe::Role& r) {
                 const auto actual=r.words.encoded;
                 const auto ref_lo=k;
                 const auto before=expansion_errors;
-                Bytes rest;
-                size_t at=0;
+                // The literal reference expansion above remains independent.
+                // The bytes here came from the scheduled dictionary inverse.
+                auto rest=r.decoded;
+                expanded+=rest.size();
                 r.bytes([&](auto z) {
                     check(z.rank,z.items);
-                    for(auto c:z.items) {
-                        if(rest.empty() && at<actual.size()) rest=v.word(actual[at++]);
-                        if(rest.empty()) {++expansion_errors;continue;}
-                        expansion_errors+=rest.front()!=c;
-                        ++expanded;rest=rest.subspan(1);
-                    }
+                    const auto n=std::min(z.items.size(),rest.size());
+                    expansion_errors+=z.items.size()-n;
+                    for(size_t i=0;i<n;++i) expansion_errors+=z.items[i]!=rest[i];
+                    rest=rest.subspan(n);
                 });
-                expansion_errors+=rest.size();expanded+=rest.size();
-                while(at<actual.size()) {
-                    const auto n=v.word(actual[at++]).size();
-                    expansion_errors+=n;expanded+=n;
-                }
+                expansion_errors+=rest.size();
                 affected_roles+=before!=expansion_errors;
                 auto ref=std::span<const U16>(saved).subspan(ref_lo,k-ref_lo);
                 auto first=std::mismatch(actual.begin(),actual.end(),ref.begin(),ref.end());

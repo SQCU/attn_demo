@@ -926,39 +926,34 @@ struct Expansion {
             } else {store_le16(y,id);y+=2;}
         }
     }
-    void apply(Directory& d,std::vector<U8>& y) const {
+    // All callers, including the borrowed page reader, use one inverse.
+    // Output is obtained from its owner after the block bases are known.
+    template<class Reserve,class Done>
+    void enqueue(Worker& lane,Size* offsets,U32* malformed,Reserve reserve,Done done) const {
         const auto groups=tiles::ceil_div(ids.size(),width);
-        d.ranks.resize(groups+1);
-        d.malformed.resize(groups);
-        d.device_ns=0;
-        auto count=[this,&d](Size i){return measure(i,d.malformed[i]);};
-        if(!groups) {d.ranks[0]=0;y.clear();return;}
-        auto& team=Team::local();
-        Team::Scratch scratch(team);
-        auto& lane=team.resume();
-        auto* offsets=d.ranks.data();
+        if(!groups) {offsets[0]=0;done(lane,Bytes{},0);return;}
         const auto blocks=tiles::ceil_div(groups,width);
         auto* counts=lane.output.array<Size>(blocks+1);
-        tiles::BitGrid grid{};
+        auto& grid=*lane.output.make<tiles::BitGrid>();
         grid.table=book?book->device.get():nullptr;
         grid.source=ids.data();grid.size=ids.size();grid.offsets=offsets;
-        grid.counts=counts;grid.dst=d.malformed.data();
+        grid.counts=counts;grid.dst=malformed;
+        auto count=[op=*this,malformed](Size i){return op.measure(i,malformed[i]);};
         // Each block owns a base and 32 relative ranks. Either consumer
         // can place the absolute ranks, including the short final block.
-        auto produce=[&,offsets,counts,groups](Worker& q,Size total) {
+        auto produce=[=,&grid,op=*this](Worker& q,Size total) {
             offsets[groups]=total;
-            y.resize(total);
-            grid.words=total;grid.dst=y.data();
-            constexpr auto op=tiles::Kernel::Expand;
-            Sequence::inverse(q,grid,op,
-                [this,offsets,counts,groups,dst=y.data()](Worker& r,Range part,auto done) {
+            U8* dst=reserve(q,total);
+            grid.words=total;grid.dst=dst;
+            Sequence::inverse(q,grid,tiles::Kernel::Expand,
+                [=](Worker& r,Range part,auto ready) {
                     const auto first=part.lo*width,stop=std::min(part.hi*width,groups);
-                    tiles::map_tiles(r,{stop-first},[=,this](Worker&,Size j) {
+                    tiles::map_tiles(r,{stop-first},[=](Worker&,Size j) {
                         const Size i=first+j;
                         offsets[i]+=counts[i/width];
-                        write(i,dst+offsets[i]);
-                    },done);
-                },[&](Worker&){d.device_ns=grid.map_ns+grid.store_ns;});
+                        op.write(i,dst+offsets[i]);
+                    },ready);
+                },[=,&grid](Worker& r){done(r,Bytes{dst,total},grid.map_ns+grid.store_ns);});
         };
         Sequence::inverse(lane,grid,tiles::Kernel::Measure,
             [=](Worker& q,Range part,auto ready) {
@@ -969,6 +964,24 @@ struct Expansion {
             },[=](Worker& q) {
                 tiles::ranks(q,blocks,counts,[counts](Size i){return counts[i];},produce);
             });
+    }
+    void into(Worker& lane,Bytes& output) const {
+        const auto groups=tiles::ceil_div(ids.size(),width);
+        auto* offsets=lane.output.array<Size>(groups+1);
+        auto* malformed=groups?lane.output.array<U32>(groups):nullptr;
+        enqueue(lane,offsets,malformed,[](Worker& q,Size n){return q.output.array<U8>(n);},
+                [&output](Worker&,Bytes x,uint64_t){output=x;});
+    }
+    void apply(Directory& d,std::vector<U8>& y) const {
+        const auto groups=tiles::ceil_div(ids.size(),width);
+        d.ranks.resize(groups+1);
+        d.malformed.resize(groups);
+        if(!groups) {d.ranks[0]=0;d.device_ns=0;y.clear();return;}
+        auto& team=Team::local();
+        Team::Scratch scratch(team);
+        enqueue(team.resume(),d.ranks.data(),d.malformed.data(),
+            [&y](Worker&,Size n){y.resize(n);return y.data();},
+            [&d](Worker&,Bytes,uint64_t ns){d.device_ns=ns;});
         team.finish();
     }
 };
