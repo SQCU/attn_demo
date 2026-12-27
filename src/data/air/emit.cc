@@ -12,6 +12,7 @@ int main() {
         {"dictionary_relation",dictionary<&Dictionary::relation>},
         {"dictionary_select",dictionary<&Dictionary::select>},
         {"dictionary_measure",dictionary<&Dictionary::expand<true>>},
+        {"dictionary_rank",dictionary<&Dictionary::rank>},
         {"dictionary_expand",dictionary<&Dictionary::expand<false>>},
     };
     constexpr mesh_air_abi_t abi={{2,8},{4,0},{26,0},0x8001,{2,9},0x8100};

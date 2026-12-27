@@ -7,19 +7,19 @@ namespace cca::air {
 // or the direction of the tie rule. All offsets are relative to a slab.
 struct Dictionary {
     Region& r;
-    V shape,src,parts,index,pairs,arcs,children,selection,offsets,off,pool,dst;
+    V shape,src,parts,index,pairs,arcs,children,selection,offsets,off,pool,dst,blocks;
     V size,count,grain,reverse,entries,fragmented,pos;
     explicit Dictionary(Region& k):r(k),
         shape(k.arg(0)),src(k.arg(1)),parts(k.arg(2)),index(k.arg(3)),
         pairs(k.arg(4)),arcs(k.arg(5)),children(k.arg(6)),selection(k.arg(7)),
-        offsets(k.arg(8)),off(k.arg(9)),pool(k.arg(10)),dst(k.arg(11)),
+        offsets(k.arg(8)),off(k.arg(9)),pool(k.arg(10)),dst(k.arg(11)),blocks(k.arg(12)),
         size(shape.load(0)),count(shape.load(1)),grain(shape.as(TY_GI32).load(4)),
         reverse(shape.as(TY_GI32).load(5)!=0),entries(shape.as(TY_GI32).load(6)),
         fragmented(shape.as(TY_GI32).load(7)!=0),pos(shape.load(4)+r.gid().u64()) {}
 
     static void init(Region& r) {
         r.init({TY_GI64,TY_GI8,TY_GI64,TY_GI64,TY_GI16,TY_GI32,
-                TY_GI32,TY_GI64,TY_GI64,TY_GI32,TY_GI8,TY_GI8},8);
+                TY_GI32,TY_GI64,TY_GI64,TY_GI32,TY_GI8,TY_GI8,TY_GI64},8);
     }
     V byte(V logical) {
         const V i=choose(reverse,size-1-logical,logical);
@@ -105,6 +105,17 @@ struct Dictionary {
         });
     }
 
+    // Every 32 x 32 block contracts to one count. Read and replace
+    // the same row on the same lane, with no threadgroup scratch.
+    void rank() {
+        V row=(shape.load(4)>>5)+r.gid().u64();
+        V occupied=(row<<5)<size;
+        V width=r.where(occupied,r.u32(0),[&]{return offsets.load(row).u32();});
+        V local=exclusive(width);
+        r.when(occupied,[&]{offsets.store(row,local.u64());});
+        r.when(r.lane()==31,[&]{blocks.store(row>>5,(local+width).u64());});
+    }
+
     // The inverse reduces widths by 32. A missing dictionary entry
     // contributes exactly its two literal octets and one provenance bit.
     template<bool Measure> void expand() {
@@ -122,7 +133,13 @@ struct Dictionary {
                 offsets.store(row,total.u64());
             });
         } else {
-            V where=offsets.load(row)+exclusive(n).u64();
+            // Only the owning lane reads and updates the row, including
+            // a partial last row. The local sum cannot exceed 1024*128.
+            V first=r.lane()==0;
+            V local=r.where(first,r.u32(0),[&]{return offsets.load(row).u32();});
+            V origin=blocks.load(row>>5)+shuffle(local,r.u32(0)).u64();
+            V where=origin+exclusive(n).u64();
+            r.when(first,[&]{offsets.store(row,origin);});
             r.loop(std::array{r.u32(0)},[&](auto x){return x[0]<n;},[&](auto x){
                 V k=x[0];
                 V b=r.where(present,(id>>((8*k)&31)).u8(),[&]{return pool.load(start+k);});

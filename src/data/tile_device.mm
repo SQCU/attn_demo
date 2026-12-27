@@ -60,7 +60,7 @@ using Pipeline=id<MTLComputePipelineState>;
 using Queue=id<MTL4CommandQueue>;
 struct Archive {
     id<MTLDevice> device;
-    Pipeline dict[4],product,gather,scatter;
+    Pipeline dict[4],rank,product,gather,scatter;
     void open() {
         device=MTLCreateSystemDefaultDevice();
         require(device!=nil,@"AIR device");
@@ -79,6 +79,7 @@ struct Archive {
         dict[1]=pipeline(@"dictionary_select");
         dict[2]=pipeline(@"dictionary_measure");
         dict[3]=pipeline(@"dictionary_expand");
+        rank=pipeline(@"dictionary_rank");
         product=pipeline(@"sparse_q32");
         gather=pipeline(@"plane_gather");scatter=pipeline(@"plane_scatter");
     }
@@ -96,7 +97,7 @@ struct Command {
         command=[d newCommandBuffer];
         arena=[d newCommandAllocator];
         auto desc=[MTL4ArgumentTableDescriptor new];
-        desc.maxBufferBindCount=12;
+        desc.maxBufferBindCount=13;
         NSError* error=nil;
         args=[d newArgumentTableWithDescriptor:desc error:&error];
         require(q && command && arena && args,@"AIR argument table",error);
@@ -108,13 +109,22 @@ struct Command {
         [command useResidencySet:slab.resident];
         [command useResidencySet:parameters.resident];
     }
-    void encode(Pipeline p,std::initializer_list<MTLGPUAddress> bindings,Size n) {
+    void encode(Pipeline p,std::initializer_list<MTLGPUAddress> bindings,Size n,Pipeline rank=nil) {
         NSUInteger i=0;
         for(auto address:bindings) [args setAddress:address atIndex:i++];
         auto enc=[command computeCommandEncoder];
         [enc setComputePipelineState:p];
         [enc setArgumentTable:args];
         [enc dispatchThreads:MTLSizeMake(n,1,1) threadsPerThreadgroup:MTLSizeMake(128,1,1)];
+        if(rank) {
+            // The next dispatch only consumes the row widths of this
+            // command. Other strips continue independently on the queue.
+            [enc barrierAfterEncoderStages:MTLStageDispatch beforeEncoderStages:MTLStageDispatch
+                          visibilityOptions:MTL4VisibilityOptionDevice];
+            [enc setComputePipelineState:rank];
+            [enc dispatchThreads:MTLSizeMake(ceil_div(n,1024)*32,1,1)
+                threadsPerThreadgroup:MTLSizeMake(128,1,1)];
+        }
         [enc endEncoding];
         [command endCommandBuffer];
     }
@@ -190,8 +200,9 @@ struct Endpoint {
         auto offsets=g.views->ranks?address(slab,g.views->rank_view,g.offsets,g.views->ranks):ref(g.offsets);
         out.encode(library->dict[unsigned(l.op.kind)],{
             out.parameters.memory.gpuAddress,in,ref(g.parts),ref(g.index),lut,lut+b.arcs,
-            lut+b.children,ref(g.selection),offsets,lut+b.off,lut+b.pool,dst
-        },align(l.op.lanes,l.op.kind==Kernel::Measure||l.op.kind==Kernel::Expand?32:64));
+            lut+b.children,ref(g.selection),offsets,lut+b.off,lut+b.pool,dst,ref(g.counts)
+        },align(l.op.lanes,l.op.kind==Kernel::Measure||l.op.kind==Kernel::Expand?32:64),
+            l.op.kind==Kernel::Measure?library->rank:nil);
     }
 };
 

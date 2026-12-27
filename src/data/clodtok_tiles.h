@@ -653,9 +653,10 @@ struct Sequence {
     static void map(Worker& w,tiles::BitGrid& g,Kind op,Done done) {
         bind(w,g,op);
         auto join=[](Worker&,Size a,Size b){return a+b;};
-        tiles::adjacent(w,{0,tiles::ceil_div(g.size,32)},band(32),
+        constexpr Size block=32*32;
+        tiles::adjacent(w,{0,tiles::ceil_div(g.size,block)},tiles::hardware().group_size*band(block),
             [&g,op](Worker& q,Range r,To<Size> send) {
-                Range ids{32*r.lo,std::min(g.size,32*r.hi)};
+                Range ids{block*r.lo,std::min(g.size,block*r.hi)};
                 apply(q,g,op,ids,[send,r](Worker& lane){send(lane,r.hi-r.lo);});
             },join,To<Size>::bind(w,[done](Worker& q,Size){done(q);}));
     }
@@ -735,8 +736,14 @@ struct Expansion {
             }
         };
         if(issue) {
+            const auto blocks=tiles::ceil_div(groups,width);
+            auto* counts=grid.counts=lane.output.array<Size>(blocks+1);
             Sequence::map(lane,grid,tiles::Kernel::Measure,[=](Worker& q) {
-                tiles::ranks(q,groups,offsets,[offsets](Size i){return offsets[i];},produce);
+                tiles::ranks(q,blocks,counts,[counts](Size i){return counts[i];},
+                    [=](Worker& w,Size total) {
+                        offsets[groups]=total;
+                        produce(w,total);
+                    });
             });
         } else {
             tiles::ranks(lane,groups,offsets,count,produce);
