@@ -279,7 +279,9 @@ struct Word {
         const auto c=x.read(base+lo);
         const auto [offset,width]=x.v.repeated[c];
         if(!width) return {};
-        for(U32 k=64;k<hi+cols-1;++k) if(x.read(base+k)!=c) return {};
+        // Producer interiors can leave a short physical word even at
+        // an internal seam. Its equality ballot covers only owned bytes.
+        for(U32 k=hi;k<hi+cols-1;++k) if(x.read(base+k)!=c) return {};
         auto* dst=x.v.powers.data()+offset;
         auto p=Product::table(a,rows,cols);
         if(x.meter) x.meter->local_cells+=rows*cols;
@@ -366,7 +368,7 @@ struct Word {
         if(rows==1 && cols==1) return Product::forced(closed(a,x,base,lo,hi));
         const auto hits=starts&bits(lo,hi);
         if(!(hits&(hits-1))) return unit(a,x,base,lo,hi,rows,cols,hits);
-        if(!(changes&bits(lo,hi+cols-2))) {
+        if(!(changes&bits(lo,hi-1))) {
             auto result=power(a,x,base,lo,hi,rows,cols);
             if(result.rows) return result;
         }
