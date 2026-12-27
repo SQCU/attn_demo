@@ -18,7 +18,8 @@ struct Meter {
     }
     void dictionary(const program::Publication& pub,const Vocab& v) const {
         U n=0,total=0,longest=0,marked=0,body=0,support=0,pairs=0,dp=0;
-        std::bitset<2048> live;
+        const auto entries=tiles::hardware().line/sizeof(v.pairs[0]);
+        std::bitset<65536> live;
         pub.visit([&](U,const program::Role& role) {
             auto size=role.length;
             if(role.kind==SPAN_VALUES) body+=size;
@@ -29,7 +30,7 @@ struct Meter {
             bool first=true;U8 prev=0;
             role.bytes([&](auto view) {
                 for(auto b:view.items) {
-                    if(!first) live.set((v.method==1?Vocab::pair_key(b,prev):Vocab::pair_key(prev,b))/32);
+                    if(!first) live.set((v.method==1?Vocab::pair_key(b,prev):Vocab::pair_key(prev,b))/entries);
                     first=false;prev=b;
                 }
             });
@@ -44,9 +45,9 @@ struct Meter {
         add(g,"atoms",total);add(g,"marked",marked);add(g,"dp",dp);
         add(g,"longest",longest);add(g,"longest_id",maxlen);
         add(g,"ids",pub.id_count);add(g,"pair_queries",pairs);
-        add(g,"distinct_aligned_pair_lines",live.count());add(g,"pair_bytes",4*v.pairs.size());
+        add(g,"distinct_aligned_pair_lines",live.count());add(g,"pair_bytes",sizeof(v.pairs[0])*v.pairs.size());
         add(g,"edge_bytes",sizeof(Vocab::Edge)*v.arcs.size());
-        add(g,"pool_bytes",v.pool.size());add(g,"window_bytes",sizeof(Vocab::State)*v.window());
+        add(g,"pool_bytes",v.pool.size());add(g,"window_bytes",(sizeof(Vocab::State)+sizeof(size_t))*v.window());
         add(g,"vocabulary",v.size);add(g,"maxlen",v.max_len);
     }
     void run(const Vocab& v) const {

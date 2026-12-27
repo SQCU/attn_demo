@@ -367,12 +367,12 @@ struct Vocab {
   // The first two symbols index a dense LUT. Descendants exist only
   // for observed extensions. Zero is never a compound dictionary ID.
   struct Edge {U32 child=0, sibling=0; U16 id=0; U8 label=0;};
-  std::vector<U32> pairs;
+  std::vector<U16> pairs;
   std::vector<Edge> arcs;
   // The immutable pair dispatch is installed at dictionary load. Each
   // cache group reads one copy. Deep, sparse edges stay shared.
-  std::vector<U32> cache_pairs;
-  const U32* table(size_t group) const {
+  std::vector<U16> cache_pairs;
+  const U16* table(size_t group) const {
     return group && group*pairs.size()<=cache_pairs.size()?
            cache_pairs.data()+(group-1)*pairs.size():pairs.data();
   }
@@ -386,15 +386,6 @@ struct Vocab {
     while(j && arcs[j].label!=c) j=arcs[j].sibling;
     return j;
   }
-  U32 lookup(const U8* p, U32 len) const noexcept {
-    if (len==1) return p[0];
-    if (len<2 || len>max_len) return UINT32_MAX;
-    const auto at=[&](U32 k){return p[method==1?len-1-k:k];};
-    U32 j=pairs[pair_key(at(0),at(1))];
-    for (U32 k=2;j && k<len;++k) j=extend(j,at(k));
-    return arcs[j].id?U32(arcs[j].id):UINT32_MAX;
-  }
-
   bool load_ccv1(std::span<const U8> raw) {
     if (raw.size() < 9 || std::memcmp(raw.data(), "CCV1", 4) != 0) return false;
     const U8 m = raw[4];
@@ -446,14 +437,20 @@ struct Vocab {
       const I64 weight=shift>=64?0:I64((mantissa<<9)>>shift);
       new_scores[i]=(bits>>63)?-weight:weight;
     }
-    std::vector<U32> starts(65536);
-    std::vector<Edge> nodes(1);
+    // Number the two-byte roots before any descendants. At most n-256
+    // roots exist, even in a book with 65,536 entries.
+    std::vector<U16> starts(65536);
+    U32 roots=0;
+    for(U32 id=256;id<n;++id) {
+      auto* p=new_pool.data()+(m==1?new_off[id+1]-2:new_off[id]);
+      auto& root=starts[m==1?pair_key(p[1],p[0]):pair_key(p[0],p[1])];
+      if(!root) root=U16(++roots);
+    }
+    std::vector<Edge> nodes(roots+1);
     for (U32 id=256;id<n;++id) {
       const auto a=new_off[id], b=new_off[id+1];
       const auto at=[&](U32 k){return new_pool[m==1?b-1-k:a+k];};
-      auto& top=starts[pair_key(at(0),at(1))];
-      if (!top) {top=U32(nodes.size());nodes.emplace_back();}
-      auto i=top;
+      U32 i=starts[pair_key(at(0),at(1))];
       for(U32 k=2;k<b-a;++k) {
         const auto x=at(k);
         U32 j=nodes[i].child;
@@ -563,20 +560,56 @@ struct Vocab {
     Step at(U32 i) const {return size>1?exits[i]:size?only:Step{0,i};}
     Step& operator[](U32 i) {return size>1?exits[i]:only;}
   };
-  struct Action {U16 id,length;};
+  // A literal has zero gain. At an arbitrary entrance, the suffix
+  // therefore has the state of the first winning compound at or after
+  // it, or the appropriate boundary state. Ring slots are consumed
+  // only by those winners. At most max_len subsequent starts are live.
+  struct Cover {
+    struct Entry {U16 offset,id;};
+    struct Group {
+      Group* next;
+      size_t base;
+      U32 count;
+      // One 128-byte group. A high offset starts a new group even
+      // when the previous group still has space. No interval limit.
+      Entry entries[(128-2*sizeof(size_t)-sizeof(U32))/sizeof(Entry)];
+    };
+    Group* first=nullptr;
+    void push(tiles::Arena& storage,size_t start,U16 id) {
+      auto* p=first;
+      if(!p || p->count==std::size(p->entries) || p->base-start>UINT16_MAX) {
+        p=storage.array<Group>(1);
+        p->next=first;p->base=start;p->count=0;first=p;
+      }
+      p->entries[p->count++]={U16(p->base-start),id};
+    }
+    template<class F> void each(F visit) const {
+      for(auto* p=first;p;p=p->next) for(size_t k=p->count;k-->0;) {
+        auto e=p->entries[k];
+        visit(p->base-e.offset,e.id);
+      }
+    }
+  };
   struct Ring {
     State* value;
-    U8* latest;
-    size_t mask;
-    explicit Ring(tiles::Arena& a,size_t n)
-      :value(a.array<State>(n)),latest(a.array<U8>(n)),mask(n-1) {}
-    State at(size_t i) const {return value[latest[i&mask]];}
+    size_t* site;
+    size_t mask,cursor=0;
+    Ring(tiles::Arena& a,size_t n)
+      :value(a.array<State>(n)),site(a.array<size_t>(n)),mask(n-1) {}
+    void push(size_t i,State s) {
+      cursor=(cursor-1)&mask;
+      site[cursor]=i;value[cursor]=s;
+    }
+    State at(size_t i,size_t& slot) const {
+      while(site[slot]<i) slot=(slot+1)&mask;
+      return value[slot];
+    }
   };
   struct Part {
     size_t start,end;
     U32 inputs,outputs;
     U16* words;
-    Action* deferred;
+    Cover path;
     tiles::Arena work;
   };
 
@@ -611,11 +644,11 @@ struct Vocab {
     const Vocab* book;
     tiles::Bytes bytes;
     size_t origin,extent;
-    const U32* dispatch;
+    const U16* dispatch;
     U8 operator[](size_t i) const {return bytes[(Reverse?extent-i-1:i)-origin];}
     static Reader view(const Vocab* book,const Piece& piece,size_t k,tiles::Worker& worker) {
       auto& a=worker.temporary;
-      const U32* dispatch=book->table(worker.group);
+      const U16* dispatch=book->table(worker.group);
       const auto n=piece.bytes();
       if(!piece.source) return {book,piece.input,0,n,dispatch};
       const auto halo=size_t(book->max_len-1);
@@ -624,9 +657,8 @@ struct Vocab {
       if(Reverse) {auto end=n-lo;lo=n-hi;hi=end;}
       return {book,piece.window(a,lo,hi),lo,n,dispatch};
     }
-    template<class F> [[gnu::always_inline]] void edges(size_t i,F match) const {
-      if(i+1>=extent || book->max_len==1 || !book->method) return;
-      U32 j=dispatch[pair_key((*this)[i],(*this)[i+1])];
+    U16 root(size_t i) const {return dispatch[pair_key((*this)[i],(*this)[i+1])];}
+    template<class F> [[gnu::always_inline]] void edges(size_t i,U32 j,F match) const {
       for(U32 n=2;j;++n) {
         const auto& e=book->arcs[j];
         if(e.id) match(e.id,n);
@@ -635,9 +667,10 @@ struct Vocab {
       }
     }
     U32 exits(size_t s) const {
+      if(!book->method) return 1;
       U32 ports=1;
       for(size_t i=s-(book->max_len-1);i<s;++i)
-        edges(i,[&](U16,U32 n){if(i+n>s) ports=std::max(ports,U32(i+n-s+1));});
+        if(i+1<extent) edges(i,root(i),[&](U16,U32 n){if(i+n>s) ports=std::max(ports,U32(i+n-s+1));});
       return ports;
     }
     // Any token covering a seam begins within max_len-1 bytes before it.
@@ -659,29 +692,43 @@ struct Vocab {
     Part span(size_t k) const {
       auto [a,m]=seam(k);
       auto [b,n]=seam(k+1);
-      return {a,b,m,n,nullptr,nullptr,{}};
+      return {a,b,m,n,nullptr,{},{}};
     }
 
-    // The ring and the optional decisions live for one tile. Only an
-    // ambiguous entrance needs to retain its decisions past this call.
-    void reduce(const Part& p,Ring ring,Matrix suffix,U32 target,Action* decisions) const {
-      // Literal edges leave both scores and the exit unchanged. Keep a
-      // one-byte selector at these sites. The ring advances only on a
-      // winning compound, at most once per byte of lookahead.
-      const auto mask=ring.mask;
-      for(U32 k=0;k<p.outputs;++k) {
+    // Look up independent pairs together. A missing edge neither writes
+    // a DP cell nor allocates a literal action. Descending starts and
+    // ascending lengths give the original recurrence and tie order.
+    template<class F> void candidates(size_t lo,size_t hi,F visit) const {
+      if(!book->method || book->max_len==1) return;
+      hi=std::min(hi,extent-1);
+      while(hi>=lo+8) {
+        hi-=8;
+        U16 key[8];
+        U32 mask=0;
+        for(U32 j=0;j<8;++j) {
+          key[j]=root(hi+7-j);
+          mask|=U32(key[j]!=0)<<j;
+        }
+        for(;mask;mask&=mask-1) {
+          U32 j=std::countr_zero(mask);
+          visit(hi+7-j,key[j]);
+        }
+      }
+      while(hi>lo) {--hi;if(auto j=root(hi)) visit(hi,j);}
+    }
+    void reduce(Part& p,Ring& ring,Matrix suffix,U32 target,tiles::Arena* storage) const {
+      for(U32 k=p.outputs;k-->0;) {
         Gain tail=target==UINT32_MAX ? suffix.at(k,0) :
           (k==target?Gain{}:Gain{0,UINT64_MAX});
-        ring.latest[(p.end+k)&mask]=k;
-        ring.value[k]={tail,k};
+        ring.push(p.end+k,{tail,k});
       }
-      U32 cursor=0;
-      State best=ring.value[0];
+      State best=ring.value[ring.cursor];
       const bool marked=book->method>=3;
-      for(size_t i=p.end;i-->p.start;) {
-        Action action{(*this)[i],1};
-        edges(i,[&](U16 id,U32 length){
-          State option=ring.at(i+length);
+      candidates(p.start,p.end,[&](size_t i,U16 root_id) {
+        size_t slot=ring.cursor;
+        U16 word=0;
+        edges(i,root_id,[&](U16 id,U32 length) {
+          State option=ring.at(i+length,slot);
           if(option.gain.saved==UINT64_MAX) return;
           option.gain.saved+=length-1;
           if(best.gain.saved!=UINT64_MAX && option.gain.saved<best.gain.saved) return;
@@ -689,23 +736,31 @@ struct Vocab {
           if(best.gain.saved==option.gain.saved &&
              (option.gain.score<best.gain.score ||
               (option.gain.score==best.gain.score && marked && book->numeric[id]))) return;
-          best=option;action={id,U16(length)};
+          best=option;word=id;
         });
-        if(action.length>1) {
-          cursor=(cursor-1)&mask;
-          ring.value[cursor]=best;
-        }
-        ring.latest[i&mask]=U8(cursor);
-        if(decisions) decisions[i-p.start]=action;
-      }
+        if(!word) return;
+        ring.push(i,best);
+        if(storage) p.path.push(*storage,i,word);
+      });
     }
-    static void trace(const Part& p,const Action* path,U32 start,Step step,U16* out) {
-      size_t i=start;
-      for(size_t j=0;j<step.count;++j) {
-        const auto word=path[i];
-        out[Reverse?step.count-1-j:j]=word.id;
-        i+=word.length;
-      }
+
+    void trace(const Part& p,U32 entry,Step step,U16* out) const {
+      size_t i=p.start+entry,j=0;
+      auto literals=[&](size_t end) {
+        if(i>=end) return;
+        auto n=end-i;
+        auto* src=bytes.data()+((Reverse?extent-end:i)-origin);
+        auto* dst=out+(Reverse?step.count-j-n:j);
+        std::copy_n(src,n,dst);
+        i=end;j+=n;
+      };
+      p.path.each([&](size_t start,U16 id) {
+        if(start<i) return;
+        literals(start);
+        out[Reverse?step.count-j-1:j]=id;
+        ++j;i+=book->off[id+1]-book->off[id];
+      });
+      literals(p.end);
     }
     Matrix transfer(tiles::Worker& w,Part& p) const {
       auto mark=w.temporary.mark();
@@ -714,8 +769,9 @@ struct Vocab {
       auto* costs=p.work.array<Gain>(p.inputs*p.outputs);
       for(U32 col=0;col<p.outputs;++col) {
         reduce(p,dp,{},col,nullptr);
+        auto slot=dp.cursor;
         for(U32 row=0;row<p.inputs;++row)
-          costs[row*p.outputs+col]=dp.at(p.start+row).gain;
+          costs[row*p.outputs+col]=dp.at(p.start+row,slot).gain;
       }
       w.temporary.restore(mark);
       return {costs,p.inputs,p.outputs};
@@ -725,18 +781,19 @@ struct Vocab {
       Ring ring(w.temporary,book->window());
       const auto size=p.end-p.start;
       if(p.inputs>1) p.work.enter(w.output);
-      auto* path=(p.inputs==1?w.temporary:p.work).array<Action>(size);
-      reduce(p,ring,right,UINT32_MAX,path);
+      reduce(p,ring,right,UINT32_MAX,p.inputs==1?&w.temporary:&p.work);
       Route steps{p.inputs>1?p.work.array<Step>(p.inputs):nullptr,p.inputs};
+      auto slot=ring.cursor;
       for(U32 i=0;i<p.inputs;++i) {
-        const auto v=ring.at(p.start+i);
+        const auto v=ring.at(p.start+i,slot);
         const auto savings=v.gain.saved-right.at(v.out,0).saved;
         steps[i]={size+v.out-i-savings,v.out};
       }
       if(p.inputs==1) {
         p.words=w.destination.array<U16>(steps[0].count);
-        trace(p,path,0,steps[0],p.words);
-      } else p.deferred=path;
+        trace(p,0,steps[0],p.words);
+        p.path={};
+      }
       w.temporary.restore(mark);
       return steps;
     }
@@ -797,13 +854,15 @@ struct Vocab {
         done(q);
       });
     };
-    auto write=[=](W& lane,size_t i,Route prefix) {
+    auto write=[=,this](W& lane,size_t i,Route prefix) {
       auto& p=parts[i];
       const auto enter=prefix.at(0),step=routes[i].at(enter.next);
       auto* words=p.words;
       if(p.inputs!=1) {
         words=lane.destination.array<U16>(step.count);
-        R::trace(p,p.deferred,enter.next,step,words);
+        auto mark=lane.temporary.mark();
+        R::view(this,*result,i,lane).trace(p,enter.next,step,words);
+        lane.temporary.restore(mark);
       }
       views[Backward?n-i-1:i]={enter.count,{words,step.count}};
       if(i+1==n) result->count=enter.count+step.count;
@@ -818,7 +877,7 @@ struct Vocab {
       offsets->supply(w,i,routes[i]);
     };
     auto* costs=tiles::ordered_scan<true>(*table,origin,n,Matrix{},compose,local,retire);
-    tiles::map_tiles(origin,{n,window()*sizeof(State),pairs.size()*sizeof(U32),1,grain*3},
+    tiles::map_tiles(origin,{n,window()*sizeof(State),pairs.size()*sizeof(pairs[0]),1,grain*3},
       [=,this](W& w,size_t i) {
         auto mark=w.temporary.mark();
         auto reader=R::view(this,*result,i,w);
@@ -861,7 +920,7 @@ struct Vocab {
         }
         send(q,row(i));
       },[](W&){});
-    tiles::map_tiles(w,{n,window()*sizeof(State),pairs.size()*sizeof(U32),1,stride*sizeof(Piece)},
+    tiles::map_tiles(w,{n,window()*sizeof(State),pairs.size()*sizeof(pairs[0]),1,stride*sizeof(Piece)},
       [=,this](W& lane,size_t i) {
         auto run=row(i);
         auto* pending=lane.output.make<size_t>(run.size());
@@ -889,15 +948,11 @@ struct Vocab {
       },[](tiles::Worker&){});
     team.finish();
   }
-  void append(tiles::Bytes bytes,Scratch& work,std::vector<U16>& ids) const {
-    if(bytes.empty()) return;
+  std::vector<U16> tile(tiles::Bytes bytes) const {
+    if(bytes.empty()) return {};
+    std::vector<U16> ids;
     Piece p{bytes};
     spell({&p,1},ids);
-  }
-  std::vector<U16> tile(tiles::Bytes bytes) const {
-    std::vector<U16> ids;
-    Scratch work;
-    append(bytes,work,ids);
     return ids;
   }
 };

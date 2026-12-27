@@ -1,6 +1,6 @@
 # From a released field to CCC bytes, dictionary IDs and training windows
 
-The [verbatim assignment](ccc-tile-assignment-verbatim.md) gives the algorithm. Its input here is a borrowed indexed source. The existing HC01 observation is the original display clock and the composited colour field. An archive can also describe the original file bytes and their parser-declared spans. Those are separate observations of the same work. Reconstruct the file from the latter and the displays from the former.
+The [verbatim assignment](ccc-tile-assignment-verbatim.md) gives the algorithm. The [dictionary cost analysis](ccc-dictionary-tile-algorithm.md) specifies the literal input, output, recurrence and workspace. Its input here is a borrowed indexed source. The existing HC01 observation is the original display clock and the composited colour field. An archive can also describe the original file bytes and their parser-declared spans. Those are separate observations of the same work. Reconstruct the file from the latter and the displays from the former.
 
 ## Where each operation lives
 
