@@ -57,13 +57,17 @@ struct Cell {
         if(!mask) storage[0]=U32(mean8(mean8(top.l->initial(),bottom.l->initial()),
                                        mean8(top.r->initial(),bottom.r->initial())));
     }
-    void stage(U64 t,LiftSite& site) {
+    bool stage(U64 t,LiftSite& site) {
         auto tl=endpoint(*top.l,t),tr=endpoint(*top.r,t);
         auto bl=endpoint(*bottom.l,t),br=endpoint(*bottom.r,t);
-        site={{tl,tr,bl,br}};
-        auto low=mean8(mean8(tl,bl),mean8(tr,br));
+        // At both endpoints H sends a constant square entirely into
+        // its low band. The inherited change survives this omission.
+        const bool detail=((tl^tr)|(bl^br)|(tl^bl))!=0;
+        const auto low=detail?mean8(mean8(tl,bl),mean8(tr,br)):tl;
         if(!(mask&(t-1))) next.data[0]=U32(low);
         if(U32(low)!=U32(low>>32)) next.put(t,U32(low>>32),used);
+        if(detail) site={{tl,tr,bl,br}};
+        return detail;
     }
 };
 
@@ -120,7 +124,6 @@ inline void lift_changed_sites(Worker& w,Signal& output,const Geometry& g,Owner 
                 q.bind(low);low+=1+std::popcount(q.mask);
             }
             output.tally.lifted+=candidates;
-            output.tally.representatives+=representatives;
             // Only active time rows own output. Inside each row the
             // tensor engines choose occupied runs by warp-local rank.
             if(mask) {
@@ -129,28 +132,34 @@ inline void lift_changed_sites(Worker& w,Signal& output,const Geometry& g,Owner 
                 auto* input=::new(output.inputs.get(bytes,alignof(LiftInput))) LiftInput;
                 auto* desc=::new(input+1) LiftRun[ticks];
                 auto* data=::new(desc+ticks) LiftSite[representatives];
-                output.runs+=ticks;
-                *input={output.groups,{desc,ticks}};
-                output.groups=input;
                 auto* mem=output.pages.get(3*(ticks*sizeof(Sample)+representatives*sizeof(Quad)),alignof(Sample));
                 auto* labels=::new(mem) Sample[3*ticks];
                 auto* values=::new(labels+3*ticks) Quad[3*representatives];
-                for(U32 b=0;b<3;++b)
-                    output.rows[row_number(k,y,b)]={labels+b*ticks,ticks};
                 U32 j=0,index=0;
-                for(U64 bits=mask;bits;bits&=bits-1,++j) {
+                for(U64 bits=mask;bits;bits&=bits-1) {
                     const auto i=std::countr_zero(bits);
                     const auto first=index;
-                    U32 columns=0;
+                    U32 columns=0,starts=0;
                     for(U32 m=lanes[i];m;m&=m-1) {
                         auto& c=cell[std::countr_zero(m)];
+                        if(!c.stage(bits&-bits,data[index])) continue;
+                        ++index;
                         columns|=c.span;
-                        c.stage(bits&-bits,data[index++]);
+                        starts|=m&-m;
                     }
+                    if(!starts) continue;
                     auto target=byte_offset(slab,labels+j);
                     auto skip=(byte_offset(slab,values+3*first)-target)/sizeof(Quad);
-                    desc[j]={byte_offset(slab,data+first),first,lanes[i],U16(columns),target,
-                             interval.events[i].tick,U16(ticks),U16(skip)};
+                    desc[j++]={byte_offset(slab,data+first),first,U16(starts),U16(columns),target,
+                               interval.events[i].tick,U16(ticks),U16(skip)};
+                }
+                if(j) {
+                    output.tally.representatives+=index;
+                    output.runs+=j;
+                    *input={output.groups,{desc,j}};
+                    output.groups=input;
+                    for(U32 b=0;b<3;++b)
+                        output.rows[row_number(k,y,b)]={labels+b*ticks,j};
                 }
             }
             for(auto m=pairs;m;m&=m-1) {
