@@ -69,7 +69,11 @@ public:
         scratch.resize(end.bound);
         digits.resize(end.value);
         excess.resize(end.carry);
-        tile::map(n,tile::partitions(1+(end.value>>15)),[&](U,U j) {
+        const auto byte_offset=[&](U j){
+            const auto& pos=j<n ? items[j].pos : end;
+            return pos.bound*sizeof(U)+pos.value+pos.carry;
+        };
+        tile::map_weighted(n,tile::partitions(1+(end.value>>15)),byte_offset,[&](U,U j) {
             const auto& p=items[j];
             auto& support=masks[j];
             auto* buf=scratch.data()+p.pos.bound;

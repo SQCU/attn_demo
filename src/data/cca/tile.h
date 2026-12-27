@@ -316,4 +316,28 @@ void map(Size count,Size lanes,F&& body) {
     if(state.error) std::rethrow_exception(state.error);
 #endif
 }
+// Divide a ragged map using its existing offsets. A cut moves to the
+// start of a record, so adjacent callbacks own disjoint complete records.
+// No second prefix table, permutation, shared counter or rank rewrite.
+template<class Position,class F>
+void map_weighted(Size count,Size parts,Position offset,F&& body) {
+    if (!count) return;
+    parts=std::min(count,std::max<Size>(1,parts));
+    const Size total=offset(count);
+    auto cut=[&](Size i) {
+        if(!i || i==parts) return i?count:Size(0);
+        const Size at=(total/parts)*i+std::min(i,total%parts);
+        Size lo=0,hi=count;
+        while(lo<hi) {
+            const Size mid=lo+(hi-lo)/2;
+            if(offset(mid)<at) lo=mid+1;
+            else hi=mid;
+        }
+        return lo;
+    };
+    map(parts,parts,[&](Size lane,Size i) {
+        const Size begin=cut(i),end=cut(i+1);
+        for(Size j=begin;j<end;++j) body(lane,j);
+    });
+}
 } // namespace cca::tile
