@@ -239,30 +239,49 @@ struct Panel {
             steps+=events.size();runs+=events.size();
         }
     }
-    Site site(U32 x,U32 y) const {
-        if(!row[y]) return {};
-        const auto& r=*row[y];
-        const auto* s=r.step;
-        U64 draw=0,clear=0;
-        U32 i=0;
-#if defined(__aarch64__)
-        // Interleaved loads supply the two coordinates at once. Four
-        // independent comparisons become one nibble in each timeline.
-        auto bit=vdupq_n_u32(1u<<x);
-        const uint32x4_t place={1u,2u,4u,8u};
-        for(;i+4<=events.size();i+=4) {
-            auto columns=vld2q_u32(&s[i].draw);
-            auto mask=[&](uint32x4_t m){return U64(vaddvq_u32(vandq_u32(vtstq_u32(m,bit),place)));};
-            draw|=mask(columns.val[0])<<i;
-            clear|=mask(columns.val[1])<<i;
+    // Transpose a 64-tick by 32-column view by its incidences. Each
+    // nonempty coordinate contributes one bit. The first row remains a
+    // bit vector, so a single claim has no transpose scratch traffic.
+    struct Columns {
+        struct Axis {
+            U32 active=0;
+            U64 time[side];
+            void add(U32 m,U64 t) {
+                const auto old=active;
+                active|=m;
+                for(;m;m&=m-1) {
+                    auto x=std::countr_zero(m);
+                    time[x]=t|((old&(m&-m))?time[x]:0);
+                }
+            }
+            U64 get(U32 x,U32 first) const {
+                const auto more=(active>>x)&1?time[x]:0;
+                return more|((first>>x)&1);
+            }
+        };
+        Axis draw,clear;
+        Step first{};
+        const U32* const* runs=nullptr;
+        U32 changes=0;
+        Columns(const Panel& panel,U32 y,U32 pieces) {
+            auto* r=panel.row[y];
+            if(!r) return;
+            runs=r->runs;
+            first=r->step[0];
+            const Size n=panel.events.size();
+            for(Size t=0;t<n;++t) {
+                const auto bit=U64(1)<<t;
+                const auto& q=r->step[t];
+                const auto a=pieces&q.draw,b=pieces&q.clear;
+                if(t) {draw.add(a,bit);clear.add(b,bit);}
+                changes+=std::popcount(a);
+                if(t+1<n) changes+=std::popcount(b|(panel.restore&bit?a:0));
+            }
         }
-#endif
-        for(;i<events.size();++i) {
-            draw|=U64((s[i].draw>>x)&1)<<i;
-            clear|=U64((s[i].clear>>x)&1)<<i;
+        Site site(U32 x) const {
+            return {draw.get(x,first.draw),clear.get(x,first.clear),runs,UINT32_MAX>>(31-x)};
         }
-        return {draw,clear,r.runs,U32(UINT32_MAX>>(31-x))};
-    }
+    };
     static U64 top(U64 m) {return std::bit_floor(m);}
     U32 assignment(const Site& p,U64 bit) const {
         return p.clear&bit?background[std::countr_zero(bit)]:p.literal(bit);
@@ -332,10 +351,11 @@ struct Panel {
         for(U32 y=0;y<side;++y) if(row[y]) {
             U32 shown[side],carried[side],s=0,c=0,sm=0,cm=0,ss=0,cs=0;
             const U32 cuts=row[y]->boundary;
+            const Columns columns(*this,y,cuts&row[y]->occupied);
             for(auto m=cuts&row[y]->occupied;m;m&=m-1) {
                 const U32 b=m&-m,next=cuts&-(b<<1);
                 const U32 span=(next&-next)-b;
-                auto p=site(std::countr_zero(m),y);
+                auto p=columns.site(std::countr_zero(m));
                 auto last=top(assignments(p));
                 if(last) {carried[c++]=assignment(p,last);cm|=span;cs|=b;}
                 if(keeps) continue;
@@ -367,20 +387,12 @@ struct Panel {
             const U32 cuts=(row[y]?row[y]->boundary:0)|shown.edges()|pass.edges();
             const U32 pieces=(active|inherited)&cuts;
             if(!pieces) continue;
-            // Count in the input orientation before transposing. One
-            // first assignment per inherited position, one event per
-            // draw and at most one successor to each temporary display.
-            U32 changes=std::popcount(inherited&pieces);
-            if(auto* strip=row[y]) for(Size t=0;t<events.size();++t) {
-                const auto step=strip->step[t];
-                changes+=std::popcount(pieces&step.draw);
-                if(t+1<events.size())
-                    changes+=std::popcount(pieces&(step.clear|(restore&(U64(1)<<t)?step.draw:0)));
-            }
+            const Columns columns(*this,y,pieces);
+            const U32 changes=std::popcount(inherited&pieces)+columns.changes;
             auto* values=plane.reserve(scratch,y,pieces,changes);
             for(U32 m=pieces;m;m&=m-1) {
                 U32 x=std::countr_zero(m),pos=1u<<x;
-                auto s=site(x,y);
+                auto s=columns.site(x);
                 const U32 initial=shown.read(pos,seed),carry=pass.read(pos,seed);
                 U64 candidates=(s.draw|((s.clear|(s.draw&restore))<<1)|U64(initial!=carry))&valid;
                 Timeline line{0,values};
