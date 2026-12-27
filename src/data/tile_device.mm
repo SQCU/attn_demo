@@ -447,18 +447,18 @@ struct Machine {
             const Size lanes=std::max<Size>(1,hw.num_anes);
             const Size programs=option("CCCTOK_ANE_PROGRAMS",2*lanes),depth=Program::slots*programs;
             const Size banks=hardware().groups(hardware().workers);
-            const Size slots=2*std::max<Size>(1,banks);
+            const Size slots=option("CCCTOK_AIR_STREAMS",4*std::max<Size>(1,banks));
             // A pair of spatial planes occupies 128 bytes per representative.
             // A full tile has two 16-channel columns for each occupied site.
             const Size spatial=std::bit_floor(std::max<Size>(16,
                 option("CCCTOK_ANE_SITES",hardware().share/4)));
-            engines.reset(new Stream[2*slots+depth]);
-            dispatch.reset(new Endpoint[2*slots]);
-            product.air={engines.get(),2*slots};
-            product.ane={engines.get()+2*slots,depth};
+            engines.reset(new Stream[slots+depth]);
+            dispatch.reset(new Endpoint[slots]);
+            product.air={engines.get(),slots};
+            product.ane={engines.get()+slots,depth};
             product.spatial=spatial;
             auto d=archive.device;
-            for(Size i=0;i<2*slots;++i)
+            for(Size i=0;i<slots;++i)
                 dispatch[i].open(archive,[d newMTL4CommandQueue],engines[i],dispatch.get()+i);
             models.reset(new Program[programs]);
             surfaces.reset(new Transform[depth]);

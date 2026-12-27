@@ -1057,21 +1057,24 @@ inline void Ticket::post(bool event) const {
     if(event) team->release();
 }
 
-// Separate source lifetimes. Every active document can use the whole
-// system queue when peers have only asynchronous work remaining.
+// Separate source lifetimes. Size the runnable CPU lanes across the
+// entire roster independently of the AIR and ANE issue resources.
 class Requests {
     Team queue;
     std::unique_ptr<std::unique_ptr<Team>[]> teams;
 public:
     explicit Requests(Size count):queue(count),teams(new std::unique_ptr<Team>[queue.size()]) {
 #ifdef __APPLE__
-        const Size width=hardware().workers;
+        const Size workers=hardware().workers;
+        const Size width=option("CCCTOK_REQUEST_WORKERS",
+                                std::min(workers,ceil_div(3*workers,queue.size())));
 #else
         const Size width=std::max<Size>(1,hardware().workers/queue.size());
 #endif
         for(Size i=0;i<queue.size();++i) teams[i]=std::make_unique<Team>(width);
     }
     Size capacity() const {return queue.size();}
+    Size width() const {return teams[0]->size();}
     // Each physical page set has one outstanding admission. No cursor
     // and no host thread is held by a document between publications.
     template<class Launch,class Consume>

@@ -284,7 +284,9 @@ struct Run {
         auto field=[](std::string_view name,auto value){std::cerr<<name<<'\t'<<value<<'\n';};
         field("mode",tapes=="-"?"stream":"stream_with_reference_comparison");
         field("document_count",results.size());field("distinct_list_entries",names.size());
-        field("page_sets",requests.capacity());field("source_map_ms",mapped);
+        field("page_sets",requests.capacity());field("request_workers",requests.width());
+        field("air_streams",tiles::devices().air.depth);field("ane_surfaces",tiles::devices().ane.depth);
+        field("ane_sites_per_surface",tiles::devices().spatial);field("source_map_ms",mapped);
         field("elapsed_s",wall);field("cpu_core_seconds",used);field("mean_cpu_cores",used/wall);
         field("cpu_instructions_s",(stop.instructions-start.instructions)/wall);
         field("input_bytes",input);field("ccc_bytes",wire);field("tokens",tokens);
