@@ -93,7 +93,7 @@ struct Disclosure {
         std::atomic_ref<Size>(pending).fetch_add(1,std::memory_order_relaxed);
         bytes.run(w,[=,this](Worker& q) {
             const auto& entry=*bytes.rows;
-            const auto n=ceil_div(b.size(),64),used=entry.used;
+            const Size n=ceil_div(b.size(),64),used=entry.used;
             auto* bits=q.team->pages().data()+entry.masks;
             auto h=pyramid_height(b.size());
             MaskProjection op{q.output.array<MaskColumn>(h)};
