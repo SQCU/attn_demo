@@ -29,7 +29,10 @@ struct Router {
     }
     struct alignas(128) Service {
         std::atomic<Tick> lanes{},calls{},elapsed{},active{},rate[16]{};
-        auto& estimate(Tick n) {return rate[(std::bit_width(n|1)-1)/4];}
+        std::atomic<unsigned> admitted{};
+        std::atomic<Tick> probes{};
+        static unsigned bin(Tick n) {return (std::bit_width(n|1)-1)/4;}
+        auto& estimate(Tick n) {return rate[bin(n)];}
     };
     struct alignas(128) EngineState {
         std::atomic<Tick> queued{},delivery{},active{},high{};
@@ -69,7 +72,7 @@ struct Router {
         s.active.fetch_add(ns,relaxed);
         auto& rate=s.estimate(lanes);
         auto prior=rate.load(relaxed);
-        const Tick sample=ns*parallel*256/lanes;
+        const Tick sample=std::max<Tick>(1,ns*parallel*256/lanes);
         // Recover from temporary contention quickly when it clears.
         // One descheduled callback can be longer than an entire slab of
         // work. Keep a single observation from multiplying the forecast
@@ -109,7 +112,8 @@ struct Router {
     Route route(Demand op) {
         Route best{};
         Tick finish=~Tick(0);
-        bool reserved=false;
+        unsigned priority=0;
+        const unsigned bin=1u<<Service::bin(op.lanes);
         for(unsigned i=0;i<count;++i) {
             auto& p=state[i];
             const auto e=Engine(i);
@@ -125,13 +129,23 @@ struct Router {
             const Tick debt=e==Engine::Vector && parallel==1?0:p.queued.load(relaxed)/p.slots;
             const Tick overhead=std::max(p.issue,p.delivery.load(relaxed)/p.slots);
             const Tick ns=debt+overhead+ceil_div(cost,parallel);
-            const bool free=whole && p.active.load(relaxed)<p.slots;
-            if(free==reserved?ns>=finish:!free) continue;
-            reserved=free;
+            const bool available=p.active.load(relaxed)<p.slots;
+            // A fresh size class takes one service observation on a free
+            // eligible resource, using the original job exactly once.
+            // A tensor sample needs the real contracted plane shape.
+            auto& record=p.service[unsigned(op.kind)];
+            const bool sample=available && !rate && (!plane || whole) &&
+                              !(record.admitted.load(relaxed)&bin);
+            const unsigned rank=sample?2:whole && available?1:0;
+            if(rank==priority?ns>=finish:rank<priority) continue;
+            priority=rank;
             finish=ns;
             best={this,e,op.kind,op.lanes,cost+overhead,0,debt,parallel};
         }
         auto& p=state[unsigned(best.engine)];
+        auto& record=p.service[unsigned(op.kind)];
+        if(priority==2 && !(record.admitted.fetch_or(bin,relaxed)&bin))
+            record.probes.fetch_add(1,relaxed);
         p.queued.fetch_add(best.charge,relaxed);
         auto live=p.active.fetch_add(1,relaxed)+1;
         auto peak=p.high.load(relaxed);
@@ -165,6 +179,7 @@ struct Router {
             emit("lanes",s.lanes.load(relaxed));
             emit("ns",s.elapsed.load(relaxed));
             emit("observed_ns",s.active.load(relaxed));
+            emit("samples",s.probes.load(relaxed));
         }
         for(unsigned i=0;i<count;++i) {
             char key[80];
