@@ -48,7 +48,7 @@ struct Meter {
         add(g,"longest",longest);add(g,"longest_id",maxlen);
         add(g,"ids",pub.id_count);add(g,"pair_queries",pairs);
         add(g,"distinct_aligned_pair_lines",live.count());add(g,"pair_bytes",sizeof(v.pairs[0])*v.pairs.size());
-        add(g,"edge_bytes",sizeof(Vocab::Edge)*v.arcs.size());
+        add(g,"edge_bytes",sizeof(Vocab::Edge)*v.arcs.size()+sizeof(tiles::Successors)*v.children.size());
         add(g,"pool_bytes",v.pool.size());add(g,"word_bytes",sizeof(clodtok::Word));
         add(g,"tile_node_bytes",sizeof(clodtok::Node));add(g,"path_bytes",sizeof(clodtok::Path));
         add(g,"vocabulary",v.size);add(g,"maxlen",v.max_len);
@@ -67,8 +67,9 @@ struct Meter {
         add("time","nonzero_products",tally.products);
         add("time","weight_count",g.filter_words);add("time","depths",g.height+1);
         U links=0,edges=0;
-        for(U i=0;i<g.n;++i) for(auto* e=g.incoming[i];e;e=e->next) {
-            ++links;edges+=std::popcount(e->mask);
+        for(U i=0;i<g.n;++i) {
+            links+=!g.incoming[i].empty();
+            edges+=g.incoming[i].size();
         }
         add("time","links",links);add("time","edges",edges);
         add("projection","records",tally.packets);
@@ -82,7 +83,7 @@ struct Meter {
         add("engines","cpu_colour",m.cpu_color);add("engines","ane_colour",m.ane_color);
         add("engines","ane_rows",m.ane_lanes);add("engines","ane_requests",m.ane_calls);
         add("engines","cpu_terms",m.cpu_products);add("engines","gpu_terms",m.gpu_products);
-        add("engines","fp64_lanes",m.cpu_fma_lanes);add("engines","i64_lanes",m.gpu_lanes);
+        add("engines","i128_lanes",m.cpu_wide_lanes);add("engines","i64_lanes",m.gpu_lanes);
         add("engines","gpu_requests",m.gpu_calls);
         add("all","retired_bytes",tiles::Team::local().retired());
         add("all","reused_bytes",tiles::Team::local().reused());
@@ -121,7 +122,7 @@ void sequence(const Vocab& v,const char* path,const char* reference,U32 rounds,
         "\tinput_GBs\tendpoint_GBs\tGIPS\tleaf_tiles\ttree_levels\tlocal_evaluations\tword_evaluations"
         "\tstart_evaluations\thalo_starts\tjoins\tstate_triples\tcomplex_words\tpermanent_nodes"
         "\tpermanent_cells\tpermanent_bytes\tmax_local_cells_computed\tpage_bytes"
-        "\tdecoded_bytes\tbyte_differences\treference_ids\tid_differences\tmetal_match_ns\tmetal_select_ns\texpand_ns\tmetal_expand_ns\texpand_differences\n";
+        "\tdecoded_bytes\tbyte_differences\treference_ids\tid_differences\tair_match_ns\tair_select_ns\texpand_ns\tair_expand_ns\texpand_differences\n";
     for(Size workers:{Size(1),Size(2),Size(4),Size(6),hw.workers}) {
         if(workers>hw.workers || (requested && requested!=workers)) continue;
         tiles::Team team(workers);

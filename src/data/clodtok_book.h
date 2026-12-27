@@ -35,6 +35,7 @@ struct Vocab {
   U16 extended=0;
   std::vector<U16> pairs;
   std::vector<Edge> arcs;
+  std::vector<tiles::Successors> children;
   // The immutable pair dispatch is installed at dictionary load. Each
   // cache group reads one copy. Deep, sparse edges stay shared.
   std::vector<U16> cache_pairs;
@@ -49,9 +50,11 @@ struct Vocab {
   }
   static inline U32 pair_key(U8 a,U8 b) {return (U32(a)<<8)|b;}
   U32 extend(U32 parent,U8 c) const noexcept {
-    auto j=arcs[parent].child;
-    while(j && arcs[j].label!=c) j=arcs[j].sibling;
-    return j;
+    const auto a=arcs[parent];
+    const U32 g=1u<<(c>>5),b=1u<<(c&31);
+    if(!(a.groups&g)) return 0;
+    const auto e=children[a.child+std::popcount(a.groups&(g-1))];
+    return e.bits&b?e.first+std::popcount(e.bits&(b-1)):0;
   }
   bool load_ccv1(std::span<const U8> raw) {
     if (raw.size() < 9 || std::memcmp(raw.data(), "CCV1", 4) != 0) return false;
@@ -116,7 +119,8 @@ struct Vocab {
       }
       if(deep) extended=U16(roots);
     }
-    std::vector<Edge> nodes(roots+1);
+    struct Branch {U32 child,sibling;U16 id;U8 label;};
+    std::vector<Branch> nodes(roots+1);
     for (U32 id=256;id<n;++id) {
       const auto a=new_off[id], b=new_off[id+1];
       const auto at=[&](U32 k){return new_pool[m==1?b-1-k:a+k];};
@@ -136,7 +140,32 @@ struct Vocab {
       nodes[i].id=U16(id);
     }
     pairs=std::move(starts);
-    arcs=std::move(nodes);
+    // Compile only occupied byte groups. The linked construction trie
+    // dies here. A dictionary step needs two indexed loads and ranks.
+    std::vector<U32> queue(roots+1);
+    for(U32 i=1;i<=roots;++i) queue[i]=i;
+    arcs.resize(nodes.size());children.assign(1,{});
+    for(U32 j=1;j<queue.size();++j) {
+      const auto& p=nodes[queue[j]];
+      Edge out{0,p.id,0};
+      if(p.child) {
+        U32 masks[8]{},child[256];
+        for(U32 k=p.child;k;k=nodes[k].sibling) {
+          const U32 c=nodes[k].label;
+          child[c]=k;
+          masks[c>>5]|=1u<<(c&31);
+          out.groups|=U16(1u<<(c>>5));
+        }
+        out.child=U32(children.size());
+        for(U32 g=out.groups;g;g&=g-1) {
+          const U32 i=std::countr_zero(g);
+          children.push_back({masks[i],U32(queue.size())});
+          for(auto bits=masks[i];bits;bits&=bits-1)
+            queue.push_back(child[32*i+std::countr_zero(bits)]);
+        }
+      }
+      arcs[j]=out;
+    }
     const auto replicas=tiles::hardware().groups(tiles::hardware().workers)-1;
     cache_pairs.resize(replicas*pairs.size());
     for(size_t j=0;j<replicas;++j)
@@ -156,7 +185,7 @@ struct Vocab {
       credit[id]=diff;
     }
     compile_powers();
-    device=tiles::compile_table(pairs,arcs,off,pool);
+    device=tiles::compile_table(pairs,arcs,children,off,pool);
     return true;
   }
 

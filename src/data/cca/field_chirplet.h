@@ -402,16 +402,14 @@ struct Recovery {
                     if(x) out.add(i,values[i]=int32_t(x));
                 }
                 if(!out.mask) continue;
-                for(auto* edge=g.incoming[t];edge;edge=edge->next)
-                    for(auto m=edge->mask;m;m&=m-1) {
-                        auto i=std::countr_zero(m);
-                        auto& p=get(g.pivot[4*edge->group+i].tick);
-                        p.active|=out.mask;
-                        for(U live=out.mask;live;live&=live-1) {
-                            auto j=std::countr_zero(live);
-                            p.sum[j]+=Wide(values[j])*edge->weights[i];
-                        }
+                for(auto edge:g.incoming[t]) {
+                    auto& p=get(g.pivot[edge.target].tick);
+                    p.active|=out.mask;
+                    for(U live=out.mask;live;live&=live-1) {
+                        auto j=std::countr_zero(live);
+                        p.sum[j]+=Wide(values[j])*edge.weight;
                     }
+                }
                 commit(out.write(dest,base,t));
             }
         }

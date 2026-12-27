@@ -1,35 +1,22 @@
 // Shared ABI for occupied lanes. Plane k is one machine word, independent
 // of the number of live lanes. Mask and ordinal are always in logical order.
 #pragma once
-#ifdef __METAL_VERSION__
-#include <metal_stdlib>
-#define CCC_BITS(x) metal::popcount(x)
-#else
 #include <bit>
 #include <cstdint>
-#define CCC_BITS(x) std::popcount(x)
-#endif
 
 namespace cca { namespace tiles {
-#ifdef __METAL_VERSION__
-using Slot16=ushort;
-using Slot32=uint;
-using Slot64=ulong;
-#else
 using Slot16=uint16_t;
 using Slot32=uint32_t;
 using Slot64=uint64_t;
-#endif
 
 template<class T, unsigned N> struct Planes {
     T mask[N];
     enum : unsigned { width=8*sizeof(T) };
     static inline T below(unsigned n) {return n>=width ? T(~T(0)) : T((T(1)<<n)-1);}
     static inline unsigned rank(T occupied,unsigned i) {
-        return CCC_BITS(T(occupied&below(i)));
+        return std::popcount(T(occupied&below(i)));
     }
     static inline T lane(unsigned i) {return T(T(1)<<i);}
-#ifndef __METAL_VERSION__
     template<class F> inline void each(F emit) const {
         for(unsigned p=0;p<N;++p) {
             unsigned k=0;
@@ -38,35 +25,50 @@ template<class T, unsigned N> struct Planes {
             }
         }
     }
-#endif
 };
 using Sites=Planes<Slot16,4>;
 using Register=Planes<Slot64,1>;
 using Halves=Planes<Slot32,2>;
 
-// Plane 0 contains candidate starts, 1 contains crossed boundaries,
-// 2 contains value changes and 3 contains the carry across the high cut.
-// Only a rank and a selection mask survive after resolving the overlap.
-enum : unsigned { Candidates, Crossed, Changes, Overhang };
-using Coverage=Planes<Slot32,4>;
+// The high word stores the exact overhang count. Extended is the set
+// of starts with a match strictly longer than the pair at that address.
+enum : unsigned { Candidates, Crossed, Changes, Overhang, Extended, CoverageRows };
+using Coverage=Planes<Slot32,CoverageRows>;
 struct Selection {
     Slot64 starts;
     Slot32 rank;
     Slot32 overhang;
 };
-struct Arc {Slot32 child,sibling; Slot16 id; unsigned char label;};
-struct SpanView {Slot64 address,begin,end;};
-struct Measurement {Slot32 start,count,own,mask;};
+// The first bitmap ranks a group of 32 octets. Its second bitmap
+// selects the child in constant work regardless of the branch degree.
+struct Arc {Slot32 child; Slot16 id,groups;};
+struct Successors {Slot32 bits,first;};
+template<class Word,class Pop>
+inline auto rank_before(Word mask,Word bit,Pop pop) {return pop(mask & (bit-1));}
+struct SpanView {Slot64 byte_off,begin,end;};
+// Shape and strides of a physical view follow Mesh section 2.
+// All offsets are byte offsets relative to the named storage, even when
+// a smaller physical row is a slice of the original.
+enum mesh_tile_dtype : uint8_t {TILE_U8,TILE_I16,TILE_I32,TILE_I64,TILE_F32,TILE_F64,TILE_BIT1};
+struct mesh_tile {
+    Slot32 slab_idx,base_page;
+    Slot64 byte_off;
+    Slot32 rows,cols,stride_r,stride_c;
+    uint8_t dtype,owner_rank;
+    Slot16 flags;
+};
+// One sparse CSR row. The upper 48 bits address the slab. The lower
+// 16 bits describe occupied columns. Result is the cell of the reader.
+struct Measurement {Slot32 start,count; Slot64 own,output,result;};
+constexpr int8_t opponent_matrix[16]={0,1,0,0, 1,-1,0,0, 0,-1,1,0, 0,0,0,1};
+struct SurfaceRun {Slot64 byte_off; Slot32 first,count;};
 struct Stripe {
-    Slot64 cpuBase,length,words;
-    Slot32 grain,reverse,entries;
+    Slot64 length,words;
+    Slot32 grain,reverse,entries,fragmented;
+    Slot64 first;
 };
 struct Incidence {
-#ifdef __METAL_VERSION__
-    long weight;
-#else
     int64_t weight;
-#endif
-    Slot32 offset,mask;};
+    Slot64 source;
+};
 } }
-#undef CCC_BITS

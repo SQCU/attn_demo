@@ -1,0 +1,103 @@
+#pragma once
+#include "builder.h"
+
+namespace cca::air {
+// Map each occupied run between its strided four-channel view and the
+// exact planar spatial axis of the ANE. Both producers own disjoint sites.
+template<bool Gather> void planar(Region& r) {
+    r.init({TY_GI64,TY_GI32,TY_GI16,TY_GF16},2);
+    V run=r.gid()>>5;
+    V directory=r.arg(0),view=r.arg(1),field=r.arg(2),plane=r.arg(3);
+    V offset=directory.load(run*2)>>1;
+    V row=directory.load(run*2+1);
+    V first=row.u32(),n=(row>>32).u32();
+    V stride=view.load(6)>>1;
+    r.loop(std::array{r.lane()},[&](auto x){return x[0]<n;},[&](auto x){
+        auto sample=offset+x[0].u64()*4;
+        auto pos=first+x[0];
+        for(unsigned c=0;c<4;++c) {
+            auto at=pos+stride*c;
+            if constexpr(Gather) plane.store(at,field.load(sample+c).convert(TY_F16));
+            else field.store(sample+c,plane.load(at).convert(TY_I16));
+        }
+        return std::array{x[0]+32};
+    });
+}
+
+// Contraction of a sparse incidence row with four signed channels.
+// Address rank, channel presence, digit and carry ranks remain in SSA.
+// No scratch output for absent lanes and no append counter.
+inline void project(Region& r) {
+    r.init({TY_GI64,TY_GI64,TY_GI8},2);
+    V tasks=r.arg(0),edges=r.arg(1),slab=r.arg(2);
+    V row=r.gid()>>4,lane=r.gid()&15,bit=1<<lane,first=r.lane()&16;
+    V span=tasks.load(row*4),own=tasks.load(row*4+1),output=tasks.load(row*4+2);
+    V start=span.u32(),stop=start+(span>>32).u32();
+    auto source=[&](V packed){
+        auto rank=pop(packed.u32()&(bit-1));
+        return slab.addr((packed>>16)+rank.u64()*8).as(TY_GI16);
+    };
+    V initial=r.u64(1ULL<<31);
+    auto sum=r.loop(std::array{start,initial,initial,initial,initial},
+        [&](auto x){return x[0]<stop;},[&](auto x){
+            V j=x[0]*2;
+            V src=edges.load(j+1);
+            V live=(src.u32()&bit)!=0;
+            V weight=choose(live,edges.load(j),0);
+            // A masked lane can share the row's first valid input.
+            V values=source(choose(live,src,src&r.u64(~65535ULL)));
+            for(unsigned c=0;c<4;++c)
+                x[c+1]=x[c+1]+weight*values.load(c).i64();
+            x[0]=x[0]+1;
+            return x;
+        });
+    V local=(own.u32()&bit)!=0;
+    V pivot=source(choose(local,own,own&r.u64(~65535ULL)));
+    std::array<V,4> mask,digit,carry,extra,prefix,position;
+    V size=r.u32(12);
+    for(unsigned c=0;c<4;++c) {
+        V base=r.where(local,r.u32(0),[&]{return pivot.load(c).i32();});
+        V v=(sum[c+1]>>32).u32()+base;
+        V zz=(v<<1)^v.ashr(31);
+        V y=zz-1;
+        digit[c]=min(y,r.u32(255));
+        carry[c]=zz-256;
+        V n=(zz>=256).u32();
+        for(unsigned k=7;k<=28;k+=7) n=n+(zz>=((1u<<k)+256u)).u32();
+        V ballot=unite(choose(zz!=0,1<<r.lane(),0));
+        mask[c]=(ballot>>first)&65535;
+        V rank=exclusive(n);
+        position[c]=rank-shuffle(rank,first);
+        extra[c]=shuffle(position[c]+n,first+15);
+        prefix[c]=size;
+        size=size+pop(mask[c])+extra[c];
+    }
+    V bytes=slab.addr(output>>16);
+    r.when(lane==0,[&]{
+        r.when(size==12,[&]{
+            V cell=tasks.load(row*4+3);
+            slab.addr(cell).as(TY_GI64).store(r.u32(0),r.u64(0));
+        });
+        r.when(size>12,[&]{
+            for(unsigned c=0;c<4;++c) {
+                bytes.as(TY_GI16).store(r.u32(c),mask[c].u16());
+                bytes.store(r.u32(8+c),extra[c].u8());
+            }
+        });
+    });
+    for(unsigned c=0;c<4;++c) {
+        r.when((mask[c]&bit)!=0,[&]{
+            V j=pop(mask[c]&(bit-1));
+            bytes.store(prefix[c]+j,digit[c].u8());
+            r.when(digit[c]==255,[&]{
+                V at=prefix[c]+pop(mask[c])+position[c];
+                auto state=r.loop(std::array{at,carry[c]},[](auto x){return x[1]>=128;},[&](auto x){
+                    bytes.store(x[0],(x[1]|128).u8());
+                    return std::array{x[0]+1,x[1]>>7};
+                });
+                bytes.store(state[0],state[1].u8());
+            });
+        });
+    }
+}
+} // namespace cca::air

@@ -10,9 +10,10 @@ inline U32 pack(const Quad& p) {
     return U32(p[0])|(U32(p[1])<<8)|(U32(p[2])<<16)|(U32(p[3])<<24);
 }
 inline Quad opponent(Quad q) {
-    const auto green=q[1];
-    q[1]=q[0]-green;q[0]=green;q[2]-=green;
-    return q;
+    Quad out{};
+    for(unsigned i=0;i<4;++i) for(unsigned j=0;j<4;++j)
+        out[i]+=opponent_matrix[4*i+j]*q[j];
+    return out;
 }
 inline Quad delta(Quad now,const Quad& prior) {
     for(int c=0;c<4;++c) now[c]-=prior[c];

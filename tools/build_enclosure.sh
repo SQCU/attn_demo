@@ -29,7 +29,7 @@ elif [ -f /opt/homebrew/opt/zstd/include/zstd.h ]; then
 fi
 build=$(mktemp -d)
 trap 'rm -rf -- "$build"' EXIT
-if [ "$(uname -sm)" = "Darwin arm64" ] && [ "${CCCTOK_ENGINES:-}" != cpu ]; then
+if [ "$(uname -sm)" = "Darwin arm64" ]; then
     sh "$root/src/data/build_tile_device.sh" "$build"
     set -- "$@" -DCCCTOK_DEVICE "$build/tile_device.o" -framework Metal -framework Foundation -framework IOSurface
 fi

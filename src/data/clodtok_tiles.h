@@ -21,12 +21,13 @@ struct alignas(128) Traffic {
 // first contributing view, even if that view starts on a previous page.
 // No dictionary operation concatenates the pages.
 struct Input {
-    struct Part {const U8* bytes;Size begin,end;};
+    using Part=tiles::SpanView;
     Bytes linear;
     Size size;
     Part* parts;
     Size* slot;
     Traffic* traffic;
+    const U8* slab=nullptr;
     Traffic* meter(Worker& w) const {return traffic?traffic+w.id:nullptr;}
 
     const Part& at(Size i) const {
@@ -37,20 +38,21 @@ struct Input {
     const U8* contiguous(Size lo,Size hi) const {
         if(!slot) return linear.data()+lo;
         const auto& p=at(lo);
-        return hi<=p.end?p.bytes+(lo-p.begin):nullptr;
+        return hi<=p.end?slab+p.byte_off+(lo-p.begin):nullptr;
     }
     U8 byte(Size i) const {
         if(!slot) return linear[i];
         const auto& p=at(i);
-        return p.bytes[i-p.begin];
+        return slab[p.byte_off+i-p.begin];
     }
     void index(Worker& w,tiles::ByteRun run,To<Size> done) {
         size=run.size;
+        slab=w.team->pages().data();
         parts=w.output.array<Part>(run.leaves());
         slot=w.output.array<Size>(tiles::ceil_div(size,64));
         run.distribute(w,[this](Worker&,Size j,Size lo,tiles::Octets x) {
             auto& p=parts[j];
-            p={x.bytes.data(),lo,lo+x.bytes.size()};
+            p={uintptr_t(x.bytes.data())-uintptr_t(slab),lo,lo+x.bytes.size()};
             std::fill(slot+tiles::ceil_div(lo,64),slot+tiles::ceil_div(p.end,64),j);
         },done);
     }
@@ -228,7 +230,7 @@ template<bool Reverse> struct Match {
 struct Word {
     U64 starts,crossed,changes;
     U64* choices;
-    U8 length[64];
+    U64 extended;
     U16 reach;
     template<bool R> void load(const Match<R>& x,Size s,const tiles::Coverage* words) {
         using namespace tiles;
@@ -239,25 +241,26 @@ struct Word {
         changes=stack(Changes);
         reach=U16(std::max(32+a[Overhang],64+b[Overhang]));
         if(x.meter) {++x.meter->blocks;x.meter->starts+=std::min<Size>(64,x.x.size-s);}
-        if(!starts) return;
-        for(auto m=starts;m;m&=m-1) {
-            const auto i=std::countr_zero(m);
-            x.edges(s+i,x.root(s+i),[&](U16,U32 n){length[i]=U8(n);});
-        }
+        extended=stack(Extended);
+    }
+    template<bool R> U32 length(const Match<R>& x,Size base,U32 i) const {
+        if(!(extended&(U64(1)<<i))) return 2;
+        U32 best=2;
+        x.edges(base+i,x.root(base+i),[&](U16,U32 n){best=n;});
+        return best;
     }
     template<bool R> void map(const Match<R>& x,Size base,U32 width) {
-        starts=crossed=changes=0;reach=0;
+        starts=crossed=changes=extended=0;reach=0;
         if(x.meter) {++x.meter->blocks;x.meter->starts+=width;}
         if(!x.v.method || x.v.max_len==1) return;
         const U32 n=width-(base+width==x.x.size);
-        std::memset(length,2,sizeof(length));
         U64 direct=0;
         auto hit=[&](U32 i,U16 root) {
             U32 longest=0;
             x.edges(base+i,root,[&](U16,U32 m){longest=m;});
             if(!longest) return;
             starts|=U64(1)<<i;
-            length[i]=U8(longest);
+            extended|=U64(longest>2)<<i;
             crossed|=bits(i+1,i+longest);
             reach=std::max(reach,U16(i+longest));
         };
@@ -359,14 +362,15 @@ struct Word {
             const U64 tail=cuts&~below(first);
             const U32 r=tail?std::countr_zero(tail):hi;
             overlap&=~below(r);
-            if(length[l]==r-l) continue;
+            const auto n=length(x,base,l);
+            if(n==r-l) continue;
             if(!(changes&bits(l,r-1))) {
                 const auto run=x.v.repeated[x.read(base+l)];
                 selected|=x.v.powers[run.offset+(r-l-1)*run.width].value<<l;
             } else if(!(starts&bits(first+1,r))) {
                 // Two competing starts. Either the first covers the
                 // second, or both use their longest compatible words.
-                const auto n=length[l],m=length[first];
+                const auto m=length(x,base,first);
                 U32 u=1;
                 U16 id=0;
                 if(first>l+1) x.edges(base+l,x.root(base+l),[&](U16 v,U32 k) {
@@ -412,7 +416,7 @@ struct Word {
         if(crossed&(U64(1)<<mid)) {
             for(U64 active=hits&below(mid);active;active&=active-1) {
                 auto i=U32(std::countr_zero(active));
-                far=std::max(far,i+length[i]);
+                far=std::max(far,i+length(x,base,i));
             }
         }
         U32 ports=far-mid+1;
@@ -587,6 +591,50 @@ struct Interval {
     template<class F> void emit(F f) const {tiles::emit(dst,encoded,f);}
 };
 
+// At a physical split the logical positions remain relative to the whole
+// disclosure. Each dispatch owns complete rows of the packed relation.
+// Only the immutable dictionary and the lookahead cross a physical cut.
+struct Sequence {
+    using Kind=tiles::Kernel;
+    using View=tiles::mesh_tile;
+    static Size band(Size period) {
+        // Source plus two output octets, a 5-plane ballot and ranks.
+        const auto group=tiles::hardware().share/(4*period);
+        return std::max<Size>(group,1);
+    }
+    static bool external(const Vocab* v,Size n,Size element) {
+        return v && v->device && n>tiles::hardware().l1/element;
+    }
+    template<class Done>
+    static void apply(Worker& w,tiles::BitGrid& g,Kind op,Range r,Done done) {
+        using namespace tiles;
+        const auto& pages=w.team->pages();
+        const bool inverse=op==Kind::Expand || op==Kind::Measure;
+        auto x=g.index?strided(local_slab,0,ceil_div(g.size,64),64,64,1,TILE_U8,read_only):
+               inverse?borrow(pages,g.source,g.size,1,2,TILE_I16):
+                       borrow(pages,g.source,g.size,1,1,TILE_U8);
+        auto y=op==Kind::Match?borrow(pages,g.relation,2*ceil_div(g.size,64),CoverageRows,4,TILE_I32,target_slab):
+               op==Kind::Select?borrow(pages,g.dst,g.words,1,2,TILE_I16,target_slab):
+               op==Kind::Measure?borrow(pages,g.dst,ceil_div(g.size,32),1,4,TILE_I32,target_slab):
+                                 borrow(pages,g.dst,g.words,1,1,TILE_U8,target_slab);
+        Devices::apply(w,devices().sequence,x,y,{op,&g,r.lo,r.hi-r.lo},
+            [&g,done](Worker& q,const Operation& o) {
+                auto& time=o.kind==Kind::Match || o.kind==Kind::Measure?g.map_ns:g.store_ns;
+                std::atomic_ref<uint64_t>(time).fetch_add(o.ns,std::memory_order_relaxed);
+                done(q);
+            });
+    }
+    template<class Done>
+    static void map(Worker& w,tiles::BitGrid& g,Kind op,Done done) {
+        auto join=[](Worker&,Size a,Size b){return a+b;};
+        tiles::adjacent(w,{0,tiles::ceil_div(g.size,32)},band(32),
+            [&g,op](Worker& q,Range r,To<Size> send) {
+                Range ids{32*r.lo,std::min(g.size,32*r.hi)};
+                apply(q,g,op,ids,[send,r](Worker& lane){send(lane,r.hi-r.lo);});
+            },join,To<Size>::bind(w,[done](Worker& q,Size){done(q);}));
+    }
+};
+
 // Inverse of a tile of selected entries. A rank is charged once per 32
 // entries. No per-ID offset array or list of separately expanded strings.
 struct Expansion {
@@ -630,35 +678,36 @@ struct Expansion {
         d.malformed.resize(groups);
         d.device_ns=0;
         if(!groups) {d.ranks[0]=0;y.clear();return;}
-        auto measure=[this,&d](Size i){return this->measure(i,d.malformed[i]);};
-        // Single register groups are a leaf of the same ragged map.
-        if(groups==1) {
-            d.ranks[0]=0;y.resize(d.ranks[1]=measure(0));write(0,y.data());return;
-        }
         auto& team=Team::local();
         Team::Scratch scratch(team);
         auto& lane=team.resume();
         auto* offsets=lane.output.array<Size>(groups+1);
-        auto produce=[&,offsets,groups](Worker& q,Size total){
+        const bool issue=Sequence::external(book,ids.size(),sizeof(U16));
+        tiles::BitGrid grid{};
+        grid.table=book?book->device.get():nullptr;
+        grid.source=ids.data();grid.size=ids.size();grid.offsets=offsets;
+        grid.dst=d.malformed.data();
+        auto produce=[&,offsets,groups,issue](Worker& q,Size total){
             y.resize(total);
-            if(book && book->device && ids.size()>=tiles::hardware().l1 && ids.size()<=UINT32_MAX-63)
-                if(auto* slot=tiles::devices().bit_grid(q.id)) {
-                    auto* grid=q.output.make<tiles::BitGrid>();
-                    grid->table=book->device.get();
-                    grid->source=ids.data();grid->size=ids.size();
-                    grid->offsets=offsets;grid->words=total;grid->dst=y.data();
-                    slot->send(q.defer(q.id,[slot,&d](Worker&){
-                        tiles::SlotLease<tiles::BitSlot> use{slot};
-                        if(!slot->success) tiles::extent_error("Metal expansion");
-                        d.device_ns=slot->nanos;
-                    }),q.team->pages(),tiles::Kernel::Expand,*grid);
-                    return;
-                }
-            tiles::map_tiles(q,{groups},[this,offsets,dst=y.data()](Worker&,Size i){
-                write(i,dst+offsets[i]);
-            },[](Worker&){});
+            if(issue) {
+                grid.words=total;grid.dst=y.data();
+                Sequence::map(q,grid,tiles::Kernel::Expand,[&](Worker&){
+                    d.device_ns=grid.map_ns+grid.store_ns;
+                });
+            } else {
+                tiles::map_tiles(q,{groups},[this,offsets,dst=y.data()](Worker&,Size i){
+                    write(i,dst+offsets[i]);
+                },[](Worker&){});
+            }
         };
-        tiles::ranks(lane,groups,offsets,measure,produce);
+        if(issue) {
+            Sequence::map(lane,grid,tiles::Kernel::Measure,[=](Worker& q) {
+                tiles::ranks(q,groups,offsets,[offsets](Size i){return offsets[i];},produce);
+            });
+        } else {
+            tiles::ranks(lane,groups,offsets,
+                [this,&d](Size i){return measure(i,d.malformed[i]);},produce);
+        }
         team.finish();
         std::copy_n(offsets,groups+1,d.ranks.data());
     }
@@ -712,56 +761,49 @@ template<bool R> struct Partition {
         w.temporary.restore(mark);
         return w.output.make<Node>(p,nullptr,nullptr,start,end,trace);
     }
-    bool device() const {
-        static const auto cutoff=tiles::option("CCCTOK_DEVICE_BYTES",tiles::hardware().l1);
-        return book.device && book.method && interval.size()>=cutoff && interval.size()<=UINT32_MAX-63;
+    Node* product(Worker& q,Node* l,Node* r) const {
+        auto* t=source().meter(q);
+        auto p=join<false>(q.output,l->summary,r->summary,t);
+        if(t) {++t->tree_nodes;t->tree_cells+=p.entries?Size(p.rows)*p.cols:0;}
+        return q.output.make<Node>(p,l,r,l->start,r->stop);
     }
     void build(Worker& w,To<Size> done) const {
         auto x=source();
         const auto n=tiles::ceil_div(x.size,book.grain);
         if(!n) {interval.count=0;done(w,0);return;}
+        auto& g=*(interval.grid=w.output.make<tiles::BitGrid>());
+        g.table=book.device.get();g.source=x.linear.data();g.size=x.size;
+        g.parts=x.parts;g.index=x.slot;g.reverse=R;g.grain=book.grain;
+        g.offsets=w.output.array<Size>(n);
         const auto words=tiles::ceil_div(x.size,64);
-        auto& grid=*(interval.grid=w.output.make<tiles::BitGrid>());
-        grid.table=book.device.get();
-        grid.source=x.linear.data();
-        grid.size=x.size;
-        grid.parts=reinterpret_cast<const tiles::SpanView*>(x.parts);
-        grid.index=x.slot;
-        grid.reverse=R;
-        grid.grain=book.grain;
-        grid.offsets=w.output.array<Size>(n);
-        grid.selection=w.output.array<tiles::Selection>(words);
-        if(device()) if(auto* slot=tiles::devices().bit_grid(w.id)) {
-            grid.relation=w.output.array<tiles::Coverage>(2*words);
-            slot->send(w.defer(w.id,[op=*this,slot,done](Worker& q) {
-                tiles::SlotLease<tiles::BitSlot> use{slot};
-                if(!slot->success) tiles::extent_error("Metal relation");
-                op.interval.grid->map_ns=slot->nanos;
-                use.release();
-                op.reduce(q,done);
-            }),w.team->pages(),tiles::Kernel::Match,grid);
-            return;
-        }
-        reduce(w,done);
-    }
-    void reduce(Worker& w,To<Size> done) const {
-        auto n=tiles::ceil_div(interval.size(),book.grain);
+        g.selection=w.output.array<tiles::Selection>(words);
+        if(book.method && Sequence::external(&book,x.size,1))
+            g.relation=w.output.array<tiles::Coverage>(2*words);
         auto finish=[op=*this,done](Worker& q,Node* root) {
             op.interval.plan=root;
             op.interval.count=root->summary.only;
             done(q,op.interval.count);
         };
-        if(n==1) {finish(w,leaf(w,0));return;}
-        tiles::adjacent(w,{0,n},1,
-            [op=*this](Worker& q,Range r,To<Node*> forward) {
-                forward(q,op.leaf(q,r.lo));
-            },
-            [op=*this](Worker& q,Node* l,Node* r) {
-                auto* t=op.source().meter(q);
-                auto p=join<false>(q.output,l->summary,r->summary,t);
-                if(t) {++t->tree_nodes;t->tree_cells+=p.entries?Size(p.rows)*p.cols:0;}
-                return q.output.make<Node>(p,l,r,l->start,r->stop);
-            },To<Node*>::bind(w,finish));
+        auto middle=[op=*this](Worker& q,Node* l,Node* r){return op.product(q,l,r);};
+        auto reduce=[op=*this,middle](Worker& q,Range band,To<Node*> out) {
+            tiles::adjacent(q,band,1,
+                [op](Worker& lane,Range r,To<Node*> emit) {
+                    emit(lane,op.leaf(lane,r.lo));
+                },middle,out);
+        };
+        if(!g.relation) {
+            if(n==1) {finish(w,leaf(w,0));return;}
+            reduce(w,{0,n},To<Node*>::bind(w,finish));
+            return;
+        }
+        // Each strip starts its balanced product as soon as its own
+        // ballots are visible. No document-wide relation barrier.
+        tiles::adjacent(w,{0,n},Sequence::band(g.grain),
+            [&g,reduce](Worker& q,Range r,To<Node*> out) {
+                Range bytes{r.lo*g.grain,std::min(g.size,r.hi*g.grain)};
+                Sequence::apply(q,g,tiles::Kernel::Match,bytes,
+                    [reduce,r,out](Worker& lane){reduce(lane,r,out);});
+            },middle,To<Node*>::bind(w,finish));
     }
     void emit(Worker& w,Range r,U16* dst) const {
         const auto in=source();
@@ -791,34 +833,31 @@ template<bool R> struct Partition {
         interval.encoded={dst,interval.count};
         auto& grid=*interval.grid;
         grid.dst=dst;grid.words=interval.count;
-        const bool dispatch=device();
-        auto finish=[op=*this,dst,done](Worker& q,Size count){
-            auto& g=*op.interval.grid;
-            if(auto* slot=tiles::devices().bit_grid(q.id)) {
-                slot->send(q.defer(q.id,[slot,&g,done,count](Worker& a){
-                    tiles::SlotLease<tiles::BitSlot> use{slot};
-                    if(!slot->success) tiles::extent_error("Metal selection");
-                    g.store_ns=slot->nanos;
-                    use.release();
-                    done(a,count);
-                }),q.team->pages(),tiles::Kernel::Select,g);
-                return;
-            }
-            tiles::map_tiles(q,{tiles::ceil_div(g.size,g.grain)},[op,dst,&g](Worker& a,Size k){
-                op.emit(a,{k*g.grain,std::min((k+1)*g.grain,g.size)},dst);
-            },[done,count](Worker& a){done(a,count);});
+        auto select=[op=*this,dst,&grid](Worker& q,const Node* p,Position pos,To<Size> end){
+            auto [a,b,base]=pos;
+            grid.offsets[p->start/grid.grain]=base;
+            if(p->trace) p->trace->choose(grid.selection+(p->start>>6),0,
+                                         tiles::ceil_div(p->stop-p->start,64),a,b,0);
+            const auto count=p->summary.at(a,b).value;
+            if(auto t=op.source().meter(q)) t->output+=count;
+            if(!grid.relation) op.emit(q,{p->start,p->stop},dst);
+            end(q,count);
         };
+        if(!grid.relation) {
+            tiles::descend(w,interval.plan,Position{},divide,select,done);
+            return;
+        }
+        const Size strip=Sequence::band(grid.grain)*grid.grain;
         tiles::descend(w,interval.plan,Position{},divide,
-            [op=*this,dst,dispatch,&grid](Worker& q,const Node* p,Position pos,To<Size> end){
-                auto [a,b,base]=pos;
-                grid.offsets[p->start/grid.grain]=base;
-                if(p->trace) p->trace->choose(grid.selection+(p->start>>6),0,
-                                             tiles::ceil_div(p->stop-p->start,64),a,b,0);
-                const auto count=p->summary.at(a,b).value;
-                if(auto t=op.source().meter(q)) t->output+=count;
-                if(!dispatch) op.emit(q,{p->start,p->stop},dst);
-                end(q,count);
-            },dispatch?To<Size>::bind(w,finish):done);
+            [select,&grid](Worker& q,const Node* p,Position pos,To<Size> end) {
+                // Position.base already accounts for all preceding strips.
+                // Only the physical rows selected here are read by this launch.
+                tiles::descend(q,p,pos,divide,select,To<Size>::bind(q,
+                    [&grid,p,end](Worker& r,Size n) {
+                        Sequence::apply(r,grid,tiles::Kernel::Select,{p->start,p->stop},
+                            [end,n](Worker& lane){end(lane,n);});
+                    }));
+            },done,[strip](const Node& p){return p.stop-p.start<=strip;});
     }
 };
 

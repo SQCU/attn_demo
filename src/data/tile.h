@@ -28,9 +28,7 @@
 #endif
 #ifdef __APPLE__
 #include <sys/sysctl.h>
-#include <mach/mach.h>
-#include <mach/thread_policy.h>
-#include <pthread.h>
+#include <dispatch/dispatch.h>
 #endif
 #ifdef CCCTOK_MESH
 #include <mesh-call.h>
@@ -128,7 +126,7 @@ class Pages {
     std::unique_ptr<uint32_t[]> mesh_pages;
 #endif
 public:
-    std::atomic<Mapping*> metal{nullptr};
+    std::atomic<Mapping*> binding{nullptr};
     explicit Pages(std::span<Byte> borrowed={}):base(borrowed.data()),
             capacity(borrowed.size()),owned(borrowed.empty()) {
         if(!owned) return;
@@ -155,7 +153,7 @@ public:
         base=static_cast<Byte*>(p);
     }
     ~Pages() {
-        delete metal.load(std::memory_order_relaxed);
+        delete binding.load(std::memory_order_relaxed);
         if(!owned) return;
 #ifdef CCCTOK_MESH
         if(mesh_pages) {
@@ -518,22 +516,15 @@ inline void prefetch(const void* p) {
 
 class Team;
 struct Worker;
-struct Retained {
-    Retained* next;
-    void (*recycle)(Retained*);
-};
 struct Task {
     Task* next;
     void (*run)(Task*,Worker&);
-    void* resource=nullptr;
-    void (*cancel)(void*)=nullptr;
 };
 struct Ticket {
     Team* team;
     Task* task;
     Size owner;
-    void post() const;
-    static void complete(void* p) {static_cast<Ticket*>(p)->post();}
+    void post(bool event=true) const;
 };
 struct alignas(128) Worker {
     Team* team;
@@ -541,25 +532,18 @@ struct alignas(128) Worker {
     Size near(Size rank) const {return base+rank%width;}
     Arena output,temporary,destination;
     Arena::Cache cache;
-    Retained* held=nullptr;
-    void retain(Retained* p) {p->next=held;held=p;}
-    void release_all() {
-        while(held) {
-            auto* p=held;
-            held=p->next;
-            p->recycle(p);
-        }
-    }
     std::atomic<Task*> ready{nullptr};
-    std::atomic<Size> generation{0};
+    std::atomic<bool> active{false};
+#ifndef __APPLE__
     std::jthread thread;
+#endif
     Task* pop() {
         auto p=ready.load(std::memory_order_acquire);
         while(p && !ready.compare_exchange_weak(p,p->next,std::memory_order_acquire)) {}
         return p;
     }
-    template<class F> Ticket defer(Size owner,F fn);
-    template<class F> void submit(Size owner,F fn){defer(owner,fn).post();}
+    template<bool Event=true,class F> Ticket defer(Size owner,F fn);
+    template<class F> void submit(Size owner,F fn){defer<false>(owner,fn).post(false);}
     // The fan-in continuation belongs to the final producer. It sees
     // all predecessor writes via the release sequence on this one cell.
     template<class F> void arrived(Size& remaining,F resume) {
@@ -623,14 +607,17 @@ void adjacent(Worker& w,Range x,Size grain,Leaf leaf,Join join,To<T> out) {
     leaf(w,x,out);
 }
 
-template<class Node,class State,class Split,class Send>
-void descend(Worker& w,const Node* node,State state,Split split,Send send,To<Size> out) {
-    while(node->left) {
+struct AtLeaf {
+    template<class T> bool operator()(const T&) const {return false;}
+};
+template<class Node,class State,class Split,class Send,class Stop=AtLeaf>
+void descend(Worker& w,const Node* node,State state,Split split,Send send,To<Size> out,Stop stop={}) {
+    while(node->left && !stop(*node)) {
         auto next=split(*node,state);
         auto* right=node->right;
         auto pair=out.fork(w,[](Worker&,Size a,Size b){return a+b;});
         w.submit(w.near(right->start),[=](Worker& q) {
-            descend(q,right,next.second,split,send,pair.second);
+            descend(q,right,next.second,split,send,pair.second,stop);
         });
         node=node->left;state=next.first;out=pair.first;
     }
@@ -648,7 +635,7 @@ template<class Width,class Ready>
 void ranks(Worker& w,Size n,Size* output,Width measure,Ready ready) {
     auto leaf=[=](Worker& q,Range r,To<Counts*> push) {
         Size total=0;
-        for(auto i=r.lo;i<r.hi;++i) {output[i]=total;total+=measure(i);}
+        for(auto i=r.lo;i<r.hi;++i) {auto width=measure(i);output[i]=total;total+=width;}
         push(q,q.output.make<Counts>(nullptr,nullptr,r.lo,r.hi,total));
     };
     auto add=[](Worker& q,Counts* a,Counts* b){
@@ -737,31 +724,47 @@ class Team {
     friend struct Ticket;
     std::unique_ptr<Worker[]> pool;
     const Size n;
-    std::atomic<Size> live{0},epoch{0};
-    alignas(128) std::atomic<Size> signal{0};
-    void publish(bool last=false) {
-        signal.fetch_add(1,std::memory_order_release);
-        if(last) signal.notify_all();else signal.notify_one();
-    }
-    std::atomic<bool> stopping{false},cancelled{false};
+    std::atomic<bool> open{false},cancelled{false};
     std::exception_ptr error;
     Pages storage;
-    void consume(Worker& w) noexcept {
-        for(;;) {
-            auto observed=signal.load(std::memory_order_acquire);
-            auto t=w.pop();
-            if(!t) {
-                for(Size i=1;!t&&i<w.width;++i) t=pool[w.near(w.id-w.base+i)].pop();
-                for(Size i=w.width;!t&&i<n;++i) t=pool[(w.base+i)%n].pop();
-            }
-            if(!t) {
-                if(!live.load(std::memory_order_acquire)) return;
-                // An armed device event counts as live until its callback
-                // posts the continuation. Sleep on the publication epoch.
-                signal.wait(observed,std::memory_order_acquire);
-                continue;
-            }
-            if(!cancelled.load(std::memory_order_relaxed)) {
+#ifdef __APPLE__
+    dispatch_group_t events=dispatch_group_create();
+    dispatch_queue_t queue=dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0);
+    void retain() {dispatch_group_enter(events);}
+    void release() {dispatch_group_leave(events);}
+#else
+    std::atomic<Size> events{0};
+    void retain() {events.fetch_add(1,std::memory_order_relaxed);}
+    void release() {
+        if(events.fetch_sub(1,std::memory_order_acq_rel)==1) events.notify_one();
+    }
+#endif
+    // One callback owns a page cursor. A completion can post to the
+    // cursor during a drain. The exchange pairs with the closing exchange
+    // below. In particular an idle GPU never occupies a CPU thread.
+    void activate(Worker& w) {
+#ifdef __APPLE__
+        if(w.active.exchange(true,std::memory_order_acq_rel)) return;
+        dispatch_group_async_f(events,queue,&w,[](void* slot) {
+            auto& lane=*static_cast<Worker*>(slot);
+            lane.team->drain(lane);
+        });
+#else
+        retain();
+        if(w.active.exchange(true,std::memory_order_acq_rel)) {release();return;}
+        w.active.notify_one();
+#endif
+    }
+    Task* next(Worker& w) {
+        auto* t=w.pop();
+        for(Size i=1;!t && i<w.width;++i) t=pool[w.near(w.id-w.base+i)].pop();
+        for(Size i=w.width;!t && i<n;++i) t=pool[(w.base+i)%n].pop();
+        return t;
+    }
+    void drain(Worker& w) noexcept {
+        do {
+            while(auto* t=next(w)) {
+                if(cancelled.load(std::memory_order_relaxed)) continue;
                 w.temporary.rewind();
 #if defined(__cpp_exceptions)
                 try {
@@ -772,53 +775,40 @@ class Team {
                     if(!cancelled.exchange(true)) error=std::current_exception();
                 }
 #endif
-            } else if(t->cancel) t->cancel(t->resource);
-            if(live.fetch_sub(1,std::memory_order_acq_rel)==1) {publish(true);return;}
-        }
-    }
-    void assist(Worker& w) {
-#ifdef __APPLE__
-        // CPU placement remains a scheduler decision. Equal tags request
-        // shared caches. Local queues continue to work if tags are ignored.
-        pthread_set_qos_class_self_np(QOS_CLASS_USER_INITIATED,0);
-        thread_affinity_policy_data_t a{integer_t(1+w.group)};
-        (void)thread_policy_set(pthread_mach_thread_np(pthread_self()),THREAD_AFFINITY_POLICY,
-              reinterpret_cast<thread_policy_t>(&a),THREAD_AFFINITY_POLICY_COUNT);
-#endif
-        Size prev=0;
-        for(;;) {
-            epoch.wait(prev,std::memory_order_acquire);
-            prev=epoch.load(std::memory_order_acquire);
-            if(stopping.load(std::memory_order_acquire)) return;
-            consume(w);
-            w.generation.store(prev,std::memory_order_release);
-            w.generation.notify_one();
-        }
+            }
+            w.active.exchange(false,std::memory_order_acq_rel);
+        } while(w.ready.load(std::memory_order_acquire) &&
+                !w.active.exchange(true,std::memory_order_acq_rel));
     }
 public:
     explicit Team(Size workers=hardware().workers,std::span<Byte> borrowed={}):
         pool(new Worker[std::max<Size>(workers,1)]),n(std::max<Size>(workers,1)),storage(borrowed) {
-#if defined(__cpp_exceptions)
-        try {
+        for(Size i=0;i<n;++i) {
+            auto& w=pool[i];
+            w.team=this;w.id=i;
+            w.group=i/hardware().group_size;
+            w.base=w.group*hardware().group_size;
+            w.width=std::min(n-w.base,hardware().group_size);
+#ifndef __APPLE__
+            w.thread=std::jthread([this,&w](std::stop_token stop){
+                std::stop_callback quit(stop,[&w]{w.active.store(true);w.active.notify_one();});
+                for(;;) {
+                    w.active.wait(false,std::memory_order_acquire);
+                    if(stop.stop_requested()) return;
+                    drain(w);
+                    release();
+                }
+            });
 #endif
-            for(Size i=0;i<n;++i) {
-                pool[i].team=this;pool[i].id=i;
-                pool[i].group=i/hardware().group_size;
-                pool[i].base=pool[i].group*hardware().group_size;
-                pool[i].width=std::min(n-pool[i].base,hardware().group_size);
-                if(i) pool[i].thread=std::jthread([this,i]{assist(pool[i]);});
-            }
-#if defined(__cpp_exceptions)
-        } catch(...) {stop();throw;}
+        }
+    }
+#ifdef __APPLE__
+    ~Team() {
+#if !OS_OBJECT_USE_OBJC
+        dispatch_release(events);
 #endif
     }
-    void stop() {
-        stopping.store(true,std::memory_order_release);
-        epoch.fetch_add(1,std::memory_order_release);
-        epoch.notify_all();
-        for(Size i=1;i<n;++i) if(pool[i].thread.joinable()) pool[i].thread.join();
-    }
-    ~Team() {stop();for(Size i=0;i<n;++i) pool[i].release_all();}
+#endif
     Size size() const {return n;}
     Size used() const {return storage.used();}
     Pages& pages() {return storage;}
@@ -832,7 +822,6 @@ public:
     }
     // Returned views live through the next call to begin() on this team.
     Worker& begin(Pages* destination=nullptr) {
-        for(Size i=0;i<n;++i) pool[i].release_all();
         storage.clear();
         for(Size i=0;i<n;++i) {
             pool[i].cache={};
@@ -841,7 +830,7 @@ public:
             pool[i].destination.bind(destination?*destination:storage,destination?nullptr:&pool[i].cache);
             pool[i].ready.store(nullptr,std::memory_order_relaxed);
         }
-        error=nullptr;cancelled=false;live=0;
+        error=nullptr;cancelled=false;
         return pool[0];
     }
     // The inverse can read views still owned by a finished producer
@@ -872,16 +861,19 @@ public:
     };
     // Continue from published pages without opening a new document.
     Worker& resume() {return pool[0];}
+    // The synchronous public boundary owns the sole wait. New event
+    // continuations enter the group before submitting an external command.
+    // Each command leaves it only after posting its continuation.
     void finish() {
-        if(live.load(std::memory_order_relaxed)) {
-            const auto current=epoch.fetch_add(1,std::memory_order_release)+1;
-            epoch.notify_all();
-            consume(pool[0]);
-            for(Size i=1;i<n;++i) {
-                auto& done=pool[i].generation;
-                done.wait(current-1,std::memory_order_acquire);
-            }
-        }
+        open.store(true,std::memory_order_seq_cst);
+        for(Size i=0;i<n;++i)
+            if(pool[i].ready.load(std::memory_order_seq_cst)) activate(pool[i]);
+#ifdef __APPLE__
+        dispatch_group_wait(events,DISPATCH_TIME_FOREVER);
+#else
+        for(Size k;(k=events.load(std::memory_order_acquire));) events.wait(k);
+#endif
+        open.store(false,std::memory_order_release);
 #if defined(__cpp_exceptions)
         if(error) std::rethrow_exception(error);
 #endif
@@ -903,7 +895,7 @@ public:
     }
 };
 
-template<class F>
+template<bool Event,class F>
 Ticket Worker::defer(Size owner,F body) {
     struct Call : Task {
         F body;
@@ -912,25 +904,35 @@ Ticket Worker::defer(Size owner,F body) {
         }},body(fn) {}
     };
     auto t=output.make<Call>(body);
-    team->live.fetch_add(1,std::memory_order_relaxed);
+    if constexpr(Event) team->retain();
     return {team,t,owner%team->n};
 }
-inline void Ticket::post() const {
-    auto& head=team->pool[owner].ready;
+inline void Ticket::post(bool event) const {
+    auto& owner_lane=team->pool[owner];
+    auto& head=owner_lane.ready;
     task->next=head.load(std::memory_order_relaxed);
-    while(!head.compare_exchange_weak(task->next,task,std::memory_order_release,std::memory_order_relaxed)) {}
-    team->publish();
+    // An event may already be complete while the caller is opening the
+    // graph. The release and acquire on the ready stack cover internal
+    // children. External posts also order against the initial roster.
+    const auto order=event?std::memory_order_seq_cst:std::memory_order_release;
+    while(!head.compare_exchange_weak(task->next,task,order,std::memory_order_relaxed)) {}
+    if(team->open.load(event?std::memory_order_seq_cst:std::memory_order_acquire))
+        team->activate(owner_lane);
+    if(event) team->release();
 }
 
-// Independent documents have different view lifetimes. Reuse a set of
-// teams across rosters, keeping the caller as worker zero in each team.
-// CCCTOK_WORKERS explicitly sets the number of workers per document.
+// Separate source lifetimes. Every active document can use the whole
+// system queue when peers have only asynchronous work remaining.
 class Requests {
     Team queue;
     std::unique_ptr<std::unique_ptr<Team>[]> teams;
 public:
     explicit Requests(Size count):queue(count),teams(new std::unique_ptr<Team>[queue.size()]) {
-        const Size width=option("CCCTOK_WORKERS",std::max<Size>(1,hardware().workers/queue.size()));
+#ifdef __APPLE__
+        const Size width=hardware().workers;
+#else
+        const Size width=std::max<Size>(1,hardware().workers/queue.size());
+#endif
         for(Size i=0;i<queue.size();++i) teams[i]=std::make_unique<Team>(width);
     }
     template<class F> void map(Size n,F fn) {

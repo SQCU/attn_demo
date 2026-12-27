@@ -28,17 +28,12 @@ struct Metrics {
     }
 };
 
-// The supports of a row are dyadic time intervals. Their nonpivot
-// weights act on successive differences. Each interval has one free
-// coordinate with coefficient one. A group contracts four pivots.
+// Contiguous source incidence. Forward and inverse read the same
+// sparse columns. A pivot's unit diagonal is implicit.
 struct Pivot {
     U32 tick,lo,hi,depth,rank;
 };
-struct Link {
-    Link* next;
-    U32 group,mask;
-    I64 weights[4];
-};
+struct Link {I64 weight;U32 target;};
 struct Axis {
     U32 x,y;
     U64 width;
@@ -55,11 +50,11 @@ struct Domain {
     U32 slots;
 };
 struct Geometry {
-    U32 n,depth,height,groups;
+    U32 n,depth,height;
     Axis* axis;
     U32* position;
     Pivot* pivot;
-    Link** incoming;
+    std::span<Link>* incoming;
     Domain* domain;
     Section** basis;
     U32 layer(U32 d,U32 tick) const {
@@ -71,11 +66,10 @@ struct Geometry {
         return basis[p.depth*(depth+1)+d]->base+4*axis[d].width*p.rank;
     }
     Size layers,filter_words;
-    bool large,wide_gpu;
+    bool wide;
     U32 tick(const Section& p,U32 j,U32 id) const {
         return id&1 ? pivot[p.first+j].tick : 0;
     }
-    U32 visible(U32 g) const {return std::min<U32>(4,n-1-4*g);}
     static constexpr I64 unit=I64(1)<<32;
 
     // One table per distinct (interval length, smooth or contrast).
@@ -109,17 +103,11 @@ struct Geometry {
             k=j==split?0:std::llround(unit*(integral/norm));
             magnitude+=k<0?-__int128(k):__int128(k);
         }
-        // Every add and product of integer-valued operands is exact
-        // in binary64 when the sum of absolute products fits 53 bits.
-        large|=magnitude*2040>(__int128(1)<<53);
-        // Include the final half-unit bias and the pivot term in the
-        // bound on the GPU's signed long accumulator and int result.
-        wide_gpu|=magnitude*2040+__int128(unit)*2040+unit/2>INT64_MAX;
+        wide|=magnitude*2040+__int128(unit)*2040+unit/2>INT64_MAX;
         return f;
     }
     void build(Arena& a,U32 width,U32 rows,U32 frames) {
         n=frames;depth=std::bit_width(std::max(width,rows)-1);
-        groups=U32(ceil_div(n-1,4));
         axis=a.array<Axis>(depth+1);
         U64 old=0;
         for(U32 d=0;d<=depth;++d) {
@@ -129,7 +117,7 @@ struct Geometry {
             axis[d]={x,y,size-old};
             old=size;
         }
-        incoming=zeros<Link*>(a,n);
+        incoming=zeros<std::span<Link>>(a,n);
         position=a.array<U32>(n);
         pivot=a.array<Pivot>(n-1);
         height=n>2?std::bit_width(n-2):0;
@@ -148,19 +136,25 @@ struct Geometry {
             if(end-t>=2) insert(t,end,d+1);
         }
         Kernel* known=nullptr;
+        auto** filters=zeros<Kernel*>(a,used);
+        auto* degree=zeros<U32>(a,n);
+        Size terms=0;
         for(U32 i=0;i<used;++i) {
             const auto [t,begin,end,d,r]=pivot[i];
             if(end-begin<=1+bool(d)) continue;
-            auto* filter=sample(a,known,end-begin,d!=0);
-            if(filter->next==known) known=filter;
-            for(U32 j=begin+1;j<end;++j) if(auto k=filter->coefficient[j-begin]) {
-                auto*& p=incoming[j];
-                if(!p || p->group!=i/4) {
-                    auto* q=a.make<Link>();
-                    q->next=p;q->group=i/4;p=q;
-                }
-                p->weights[i%4]=k;p->mask|=1u<<(i%4);
-            }
+            auto* f=filters[i]=sample(a,known,end-begin,d!=0);
+            if(f->next==known) known=f;
+            for(U32 j=begin+1;j<end;++j) if(f->coefficient[j-begin]) {++degree[j];++terms;}
+        }
+        auto* edge=a.array<Link>(terms);
+        for(U32 i=0;i<n;++i) if(degree[i]) {
+            incoming[i]={edge,degree[i]};
+            edge+=degree[i];
+        }
+        for(U32 i=0;i<used;++i) if(auto* f=filters[i]) {
+            const auto [t,begin,end,d,r]=pivot[i];
+            for(U32 j=begin+1;j<end;++j) if(auto k=f->coefficient[j-begin])
+                incoming[j][--degree[j]]={k,i};
         }
         layers=2*(1+std::max(height,depth));
         domain=zeros<Domain>(a,layers);

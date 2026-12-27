@@ -12,7 +12,7 @@ c++ -c "$out.s" -o "$out.o"
 c++ $CFLAGS "$tools/tile_mix_counts.cc" "$out.o" $LFLAGS -o "$out"
 (
 cd "$D"
-CCCTOK_WORKERS=1 CCCTOK_ENGINES=cpu "$out" "$BOOK" "$roster" 1 1 "$@"
+"$out" "$BOOK" "$roster" 1 1 "$@"
 ) >"$out.population" 2>"$out.visits"
 awk 'NR==FNR{if($1=="block")q[$2]=$3;next}
 {key=$2"\t"$4"\t"$3;instructions[key]+=q[$1];ops[key]+=q[$1]*$5}

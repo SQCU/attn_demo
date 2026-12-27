@@ -1,16 +1,15 @@
-// Apple Silicon physical lowering for the shared tile operations.
-// Compile the AIR library at build time. Buffers, command allocators,
-// argument tables and mapped MIL requests survive document boundaries.
+// Runtime bindings for the binary AIR archive. The driver submits already
+// emitted functions. Only this translation unit imports the Apple APIs.
 #import <Foundation/Foundation.h>
 #import <Metal/Metal.h>
 #import <IOSurface/IOSurface.h>
 #import <objc/message.h>
 #include <dlfcn.h>
-#include <chrono>
+#include <st_tile_sched.hpp>
 #include <string>
-#include <string_view>
+
 #include "tile_device.h"
-#include "tile_projection.inc"
+#include "ccctok_air.inc"
 
 namespace cca::tiles {
 namespace {
@@ -44,315 +43,280 @@ struct Allocation {
     }
 };
 Allocation& mapping(id<MTLDevice> d,Pages& store) {
-    auto* p=store.metal.load(std::memory_order_acquire);
+    auto* p=store.binding.load(std::memory_order_acquire);
     if(!p) {
         auto value=std::make_unique<Allocation>();
         value->borrow(d,store.data(),store.reserved());
         auto* offered=new Mapping{value.release(),[](void* ptr){delete static_cast<Allocation*>(ptr);}};
-        if(store.metal.compare_exchange_strong(p,offered,std::memory_order_acq_rel)) p=offered;
+        if(store.binding.compare_exchange_strong(p,offered,std::memory_order_acq_rel)) p=offered;
         else delete offered;
     }
     return *static_cast<Allocation*>(p->buffer);
 }
 struct Book:Allocation {
-    Size arcs,off,pool,entries;
+    Size arcs,children,off,pool,entries;
 };
-struct Command {
+using Pipeline=id<MTLComputePipelineState>;
+using Queue=id<MTL4CommandQueue>;
+struct Archive {
     id<MTLDevice> device;
-    id<MTL4CommandQueue> queue;
-    id<MTL4CommandAllocator> allocator;
-    id<MTL4CommandBuffer> command;
-    id<MTL4ArgumentTable> table;
-    MTL4CommitFeedbackHandler complete;
-    MTL4CommitOptions* registration;
-    id<MTLBuffer> allocation;
-    id<MTLResidencySet> pages;
-    Allocation extra[2];
-    void setup(id<MTLDevice> d,id<MTL4CommandQueue> q,DeviceSlot* slot,Size bytes) {
-        device=d;queue=q;
-        command=[d newCommandBuffer];
-        allocator=[d newCommandAllocator];
-        auto desc=[MTL4ArgumentTableDescriptor new];
-        desc.maxBufferBindCount=11;
+    Pipeline dict[4],product,gather,scatter;
+    void open() {
+        device=MTLCreateSystemDefaultDevice();
+        require(device!=nil,@"AIR device");
         NSError* error=nil;
-        table=[d newArgumentTableWithDescriptor:desc error:&error];
-        require(command && allocator && table,@"Metal 4 tile arguments",error);
-        allocation=[d newBufferWithLength:bytes options:MTLResourceStorageModeShared];
-        require(allocation!=nil,@"shared tile argument pages");
-        pages=[d newResidencySetWithDescriptor:[MTLResidencySetDescriptor new] error:&error];
-        require(pages!=nil,@"tile residency set",error);
-        [pages addAllocation:allocation];[pages commit];[queue addResidencySet:pages];
-        registration=[MTL4CommitOptions new];
-        Command* self=this;
-        complete=^(id<MTL4CommitFeedback> info) {
-            auto t=info.GPUEndTime-info.GPUStartTime;
-            if(info.error) NSLog(@"tile result %@",info.error);
-            for(auto& page:self->extra) if(page.memory) {page.memory=nil;page.resident=nil;}
-            slot->finish(!info.error,uint64_t(t>0?t*1e9:0));
+        auto data=dispatch_data_create(ccctok_air,sizeof(ccctok_air),
+                  dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0),^{});
+        auto library=[device newLibraryWithData:data error:&error];
+        require(library!=nil,@"Mesh AIR archive",error);
+        auto pipeline=[&](NSString* name) {
+            auto p=[device newComputePipelineStateWithFunction:[library newFunctionWithName:name]
+                                                        error:&error];
+            require(p && p.threadExecutionWidth==32,name,error);
+            return p;
+        };
+        dict[0]=pipeline(@"dictionary_relation");
+        dict[1]=pipeline(@"dictionary_select");
+        dict[2]=pipeline(@"dictionary_measure");
+        dict[3]=pipeline(@"dictionary_expand");
+        product=pipeline(@"sparse_q32");
+        gather=pipeline(@"plane_gather");scatter=pipeline(@"plane_scatter");
+    }
+};
+
+// Persistent command memory is bound once per in-flight stream.
+struct Command {
+    Queue queue;
+    id<MTL4CommandAllocator> arena;
+    id<MTL4CommandBuffer> command;
+    id<MTL4ArgumentTable> args;
+    Allocation parameters;
+    void open(id<MTLDevice> d,Queue q) {
+        queue=q;
+        command=[d newCommandBuffer];
+        arena=[d newCommandAllocator];
+        auto desc=[MTL4ArgumentTableDescriptor new];
+        desc.maxBufferBindCount=12;
+        NSError* error=nil;
+        args=[d newArgumentTableWithDescriptor:desc error:&error];
+        require(q && command && arena && args,@"AIR argument table",error);
+        parameters.attach(d,[d newBufferWithLength:sizeof(Stripe) options:MTLResourceStorageModeShared]);
+    }
+    void begin(Allocation& slab) {
+        [arena reset];
+        [command beginCommandBufferWithAllocator:arena];
+        [command useResidencySet:slab.resident];
+        [command useResidencySet:parameters.resident];
+    }
+    void encode(Pipeline p,std::initializer_list<MTLGPUAddress> bindings,Size n) {
+        NSUInteger i=0;
+        for(auto address:bindings) [args setAddress:address atIndex:i++];
+        auto enc=[command computeCommandEncoder];
+        [enc setComputePipelineState:p];
+        [enc setArgumentTable:args];
+        [enc dispatchThreads:MTLSizeMake(n,1,1) threadsPerThreadgroup:MTLSizeMake(128,1,1)];
+        [enc endEncoding];
+        [command endCommandBuffer];
+    }
+    void commit(MTL4CommitOptions* opts=nil) {
+        id<MTL4CommandBuffer> list[1]={command};
+        if(opts) [queue commit:list count:1 options:opts];
+        else [queue commit:list count:1];
+    }
+};
+struct Endpoint {
+    Archive* library;
+    Launch* current=nullptr;
+    Stream* pipe;
+    Command out;
+    MTL4CommitOptions* options;
+    MTL4CommitFeedbackHandler finish;
+    Allocation foreign[2];
+    uint64_t since=0;
+    bool accepted=true;
+    template<class T>
+    void open(Archive& a,Queue queue,Stream& stream,T* op) {
+        library=&a;pipe=&stream;
+        out.open(a.device,queue);
+        options=[MTL4CommitOptions new];
+        auto* self=this;
+        finish=^(id<MTL4CommitFeedback> info) {
+            auto elapsed=info.GPUEndTime-info.GPUStartTime;
+            uint64_t ns=self->since?st_tile::now_ns()-self->since:
+                        uint64_t(elapsed>0?elapsed*1e9:0);
+            if(info.error) NSLog(@"AIR dispatch %@",info.error);
+            for(auto& page:self->foreign) if(page.memory) {page.memory=nil;page.resident=nil;}
+            self->pipe->complete(*self->current,self->accepted && !info.error,ns);
+        };
+        stream.state=op;
+        stream.issue=[](Stream& s,Launch& l) {
+            @autoreleasepool {
+                auto& t=*static_cast<T*>(s.state);
+                t.current=&l;
+                t.accepted=true;
+                t.since=0;
+                try {
+                    auto& m=mapping(t.library->device,l.slab());
+                    [t.options addFeedbackHandler:t.finish];
+                    t.lower(l,m);
+                    t.out.commit(t.options);
+                } catch(...) {
+                    s.complete(l,false,0);
+                }
+            }
         };
     }
-    void begin() {
-        [allocator reset];
-        [command beginCommandBufferWithAllocator:allocator];
+    MTLGPUAddress address(Allocation& page,mesh_tile x,const void* remote,Size index) {
+        if(x.slab_idx==local_slab) return page.memory.gpuAddress+x.byte_off;
+        auto& a=foreign[index];
+        a.borrow(library->device,remote,bytes(x));
+        [out.command useResidencySet:a.resident];
+        return a.translate(remote);
     }
-    void commit(id<MTLComputePipelineState> pipeline,Size n) {
-        id<MTL4ComputeCommandEncoder> encoder=[command computeCommandEncoder];
-        [encoder setComputePipelineState:pipeline];
-        [encoder setArgumentTable:table];
-        [encoder dispatchThreads:MTLSizeMake(n,1,1) threadsPerThreadgroup:MTLSizeMake(128,1,1)];
-        [encoder endEncoding];
-        [command endCommandBuffer];
-        id<MTL4CommandBuffer> list[1]={command};
-        [registration addFeedbackHandler:complete];
-        [queue commit:list count:1 options:registration];
-    }
-};
-struct GPURequest:Command {
-    id<MTLComputePipelineState> pipeline;
-    void open(id<MTLDevice> d,id<MTL4CommandQueue> q,id<MTLComputePipelineState> p,ProjectionSlot* slot,
-              id<MTLBuffer> output,OutputDeck* deck,Size hint) {
-        pipeline=p;
-        constexpr Size a=ProjectionSlot::sites*sizeof(I16x4);
-        constexpr Size b=a+ProjectionSlot::taps*sizeof(Incidence);
-        constexpr Size c=b+ProjectionSlot::rows*sizeof(Measurement);
-        constexpr Size e=c+ProjectionSlot::rows*sizeof(uint32_t);
-        constexpr Size bytes=e+ProjectionSlot::directory*sizeof(uint32_t);
-        setup(d,q,slot,bytes);
-        auto* base=static_cast<Byte*>(allocation.contents);
-        slot->values=reinterpret_cast<I16x4*>(base);
-        slot->factors=reinterpret_cast<Incidence*>(base+a);
-        slot->row=reinterpret_cast<Measurement*>(base+b);
-        slot->result=reinterpret_cast<decltype(slot->result)>(base+c);
-        slot->payload=reinterpret_cast<uint32_t*>(base+e);
-        slot->deck=deck;slot->hint=hint;
-        NSUInteger i=0;
-        for(Size offset:{Size(0),a,b,c,e}) [table setAddress:allocation.gpuAddress+offset atIndex:i++];
-        [table setAddress:output.gpuAddress atIndex:5];
-        slot->backend=this;
-    }
-    void submit(Size n) {@autoreleasepool {begin();commit(pipeline,n*16);}}
-};
-
-struct BitCommand:Command {
-    id<MTLComputePipelineState> kernels[3];
-    void submit(Pages& store,Kernel op,BitGrid& g) {
-        @autoreleasepool {
-            auto& a=mapping(device,store);
-            auto& b=*static_cast<const Book*>(g.table);
-            begin();
-            [command useResidencySet:a.resident];
-            [command useResidencySet:b.resident];
-            auto address=[&](const void* p,Size n,Size h) {
-                if(!p) return a.memory.gpuAddress;
-                if(uintptr_t(p)-uintptr_t(store.data())<store.reserved()) return a.translate(p);
-                extra[h].borrow(device,p,n);
-                [command useResidencySet:extra[h].resident];
-                return extra[h].translate(p);
-            };
-            auto* shape=static_cast<Stripe*>(allocation.contents);
-            *shape={g.index?uintptr_t(store.data()):0,g.size,g.words,Slot32(g.grain),
-                    Slot32(g.reverse),Slot32(b.entries)};
-            const auto lut=b.memory.gpuAddress;
-            const auto out=op==Kernel::Match?a.translate(g.relation):
-                    address(g.dst,g.words*(op==Kernel::Expand?1:2),1);
-            MTLGPUAddress bindings[]={allocation.gpuAddress,address(g.source,g.size*(op==Kernel::Expand?2:1),0),
-                g.parts?a.translate(g.parts):lut,g.index?a.translate(g.index):lut,lut,lut+b.arcs,
-                g.selection?a.translate(g.selection):lut,a.translate(g.offsets),out,lut+b.off,lut+b.pool};
-            for(Size i=0;i<std::size(bindings);++i) [table setAddress:bindings[i] atIndex:i];
-            commit(kernels[int(op)],align(g.size,64));
+    void lower(Launch& l,Allocation& slab) {
+        auto base=slab.memory.gpuAddress;
+        out.begin(slab);
+        if(l.op.kind==Kernel::Project) {
+            out.encode(library->product,{base+l.x.byte_off,base+l.y.byte_off,base},Size(l.x.rows)*16);
+            return;
         }
+        auto& g=*l.op.dictionary;
+        auto& b=*static_cast<const Book*>(g.table);
+        [out.command useResidencySet:b.resident];
+        auto* shape=static_cast<Stripe*>(out.parameters.memory.contents);
+        *shape={g.size,g.words,Slot32(g.grain),Slot32(g.reverse),Slot32(b.entries),
+                Slot32(g.index!=nullptr),l.op.origin};
+        auto lut=b.memory.gpuAddress;
+        auto ref=[&](const void* p){return p?slab.translate(p):lut;};
+        auto in=g.index?base:address(slab,l.x,g.source,0);
+        auto dst=address(slab,l.y,g.dst,1);
+        out.encode(library->dict[unsigned(l.op.kind)],{
+            out.parameters.memory.gpuAddress,in,ref(g.parts),ref(g.index),lut,lut+b.arcs,
+            lut+b.children,ref(g.selection),ref(g.offsets),lut+b.off,lut+b.pool,dst
+        },align(l.op.lanes,l.op.kind==Kernel::Measure||l.op.kind==Kernel::Expand?32:64));
     }
 };
 
-struct GPU {
-    id<MTLBuffer> output;
-    id<MTLResidencySet> residency;
-    OutputDeck deck;
-    std::unique_ptr<BitSlot[]> words;
-    std::unique_ptr<BitCommand[]> commands;
-    std::unique_ptr<GPURequest[]> queue;
-    std::unique_ptr<ProjectionSlot[]> slots;
-    void open(Devices& engines,Size depth) {
-        auto d=MTLCreateSystemDefaultDevice();
-        require(d!=nil,@"Metal device");
-        NSError* error=nil;
-        auto data=dispatch_data_create(tile_projection_metallib,tile_projection_metallib_len,
-            dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0),^{});
-        auto library=[d newLibraryWithData:data error:&error];
-        require(library!=nil,@"AIR tile library",error);
-        auto f=[library newFunctionWithName:@"sparse_q32"];
-        auto p=[d newComputePipelineStateWithFunction:f error:&error];
-        require(p!=nil,@"sparse_q32 pipeline",error);
-        auto q=[d newMTL4CommandQueue];
-        require(q!=nil,@"Metal 4 queue");
-        require(p.threadExecutionWidth==32,@"32-lane Metal rank contraction");
-        const Size maximum=std::min<Size>(UINT32_MAX,d.maxBufferLength)/CCC_PAGE_BYTES;
-        const Size pages=std::min(maximum,option("CCCTOK_GPU_PAGES",
-                 std::max<Size>(depth*CCC_SLOT_PAGES,d.recommendedMaxWorkingSetSize/32/CCC_PAGE_BYTES)));
-        output=[d newBufferWithLength:pages*CCC_PAGE_BYTES options:MTLResourceStorageModeShared];
-        require(output!=nil,@"shared rank pages");
-        deck.bind(static_cast<Byte*>(output.contents),pages);
-        residency=[d newResidencySetWithDescriptor:[MTLResidencySetDescriptor new] error:&error];
-        require(residency!=nil,@"rank page residency",error);
-        [residency addAllocation:output];[residency commit];[q addResidencySet:residency];
-        slots.reset(new ProjectionSlot[depth]);queue.reset(new GPURequest[depth]);
-        for(Size i=0;i<depth;++i) queue[i].open(d,q,p,slots.get()+i,output,&deck,i*deck.words/depth);
-        engines.projections=slots.get();engines.projection_count=depth;
-        const Size count=option("CCCTOK_BIT_SLOTS",depth);
-        words.reset(new BitSlot[count]);commands.reset(new BitCommand[count]);
-        for(Size i=0;i<count;++i) {
-            auto& cmd=commands[i];
-            cmd.setup(d,q,words.get()+i,sizeof(Stripe));
-            words[i].backend=&cmd;
-        }
-        int k=0;
-        for(NSString* name in @[@"dictionary_relation",@"dictionary_select",@"dictionary_expand"]) {
-            auto pi=[d newComputePipelineStateWithFunction:[library newFunctionWithName:name] error:&error];
-            require(pi && pi.threadExecutionWidth==32,name,error);
-            for(Size i=0;i<count;++i) commands[i].kernels[k]=pi;
-            ++k;
-        }
-        engines.bits=words.get();engines.bit_count=count;
-    }
-};
-
-// The MIL program is a 4x4 integer change of basis. h18g operates on
-// four planar f16 channel strips. All live operands and results are exact.
 template<class Result=id,class... A>
 Result message(id object,const char* selector,A... args) {
     return reinterpret_cast<Result(*)(id,SEL,A...)>(objc_msgSend)
         (object,sel_registerName(selector),args...);
 }
-IOSurfaceRef surface(Size bytes) {
-    auto n=align(bytes,16384);
-    return IOSurfaceCreate((__bridge CFDictionaryRef)@{
-        (id)kIOSurfaceWidth:@(n),(id)kIOSurfaceHeight:@1,
-        (id)kIOSurfaceBytesPerElement:@1,(id)kIOSurfaceBytesPerRow:@(n),
-        (id)kIOSurfaceAllocSize:@(n),(id)kIOSurfacePixelFormat:@0});
-}
-struct ColorRequest {
-    dispatch_queue_t queue;
-    IOSurfaceRef input=nullptr,output=nullptr;
-    id model,request;
-    ColorSlot* slot=nullptr;
-    void open(id compiled,dispatch_queue_t lane,ColorSlot* s) {
-        queue=lane;model=compiled;slot=s;
-        const Size size=4*ColorSlot::span*sizeof(_Float16);
-        input=surface(size);output=surface(size);
-        require(input && output,@"ANE colour pages");
-        slot->x=static_cast<_Float16*>(IOSurfaceGetBaseAddress(input));
-        slot->y=static_cast<_Float16*>(IOSurfaceGetBaseAddress(output));
-        auto wrap=[](IOSurfaceRef memory) {
-            return message(NSClassFromString(@"_ANEIOSurfaceObject"),"objectWithIOSurface:",memory);
+
+struct Transform:Endpoint {
+    st_tile::StTileRing ring;
+    st_ane::StAneSurfaceBank result;
+    st_ane::StAneStreamLane* ane=nullptr;
+    Command in;
+    Allocation x,y;
+    id mapping_request;
+    uint64_t seq=0;
+    void bind(Archive& a,Stream& stream,st_ane::StAneStreamLane& lane,Size spatial) {
+        ane=&lane;
+        auto d=a.device;
+        auto q=[d newMTL4CommandQueue];
+        open(a,q,stream,this);
+        in.open(d,q);
+        Size n=spatial*4*sizeof(_Float16);
+        require(ring.init(d,1,n)&&result.init(d,1,n),@"ANE surface pair");
+        auto& input=ring.slot_for(1);
+        auto& output=result.slots.front();
+        x.attach(d,input.mtl_buf);y.attach(d,output.mtl_buf);
+        mapping_request=message(NSClassFromString(@"_ANERequest"),
+                "requestWithInputs:inputIndices:outputs:outputIndices:procedureIndex:",
+                @[input.ane_obj],@[@0],@[output.ane_obj],@[@0],@0);
+        require(lane.premap_request(mapping_request),@"ANE DART mappings");
+    }
+    ~Transform(){if(ane && mapping_request) ane->unmap_request(mapping_request);}
+    void lower(Launch& l,Allocation& slab) {
+        auto base=slab.memory.gpuAddress;
+        auto fill=[&](Command& cmd,Allocation& view,Pipeline p){
+            cmd.begin(slab);
+            [cmd.command useResidencySet:view.resident];
+            *static_cast<mesh_tile*>(cmd.parameters.memory.contents)=l.y;
+            cmd.encode(p,{base+l.x.byte_off,cmd.parameters.memory.gpuAddress,base,
+                          view.memory.gpuAddress},Size(l.x.rows)*32);
         };
-        request=message(NSClassFromString(@"_ANERequest"),
-          "requestWithInputs:inputIndices:outputs:outputIndices:procedureIndex:",
-          @[wrap(input)],@[@0],@[wrap(output)],@[@0],@0);
-        NSError* error=nil;
-        const BOOL ok=message<BOOL>(model,"mapIOSurfacesWithRequest:cacheInference:error:",request,YES,&error);
-        require(ok,@"map colour request",error);
-        slot->backend=this;
-    }
-    static void execute(void* ptr) {
-        @autoreleasepool {
-            auto& s=*static_cast<ColorRequest*>(ptr);
-            using C=std::chrono::steady_clock;
-            NSError* error=nil;
-            auto t=C::now();
-            auto ok=message<BOOL>(s.model,"evaluateWithQoS:options:request:error:",21u,@{},s.request,&error);
-            const auto dt=std::chrono::duration_cast<std::chrono::nanoseconds>(C::now()-t).count();
-            if(!ok) NSLog(@"tile colour %@",error);
-            s.slot->finish(ok,dt);
+        fill(in,x,library->gather);
+        since=st_tile::now_ns();
+        in.commit();
+        ++seq;
+        [in.queue signalEvent:ring.produced_ev value:seq];
+        accepted=ring.enqueue_ane_consumer(*ane,seq,result.slots[0].ane_obj);
+        if(accepted) {
+            [out.queue waitForEvent:ring.consumed_ev value:seq];
+            fill(out,y,library->scatter);
+        } else {
+            // Retire the gather in queue order without touching the input
+            // when the ANE request could not be submitted.
+            out.begin(slab);
+            [out.command endCommandBuffer];
         }
-    }
-    ~ColorRequest() {
-        if(request && model) message<void>(model,"unmapIOSurfacesWithRequest:",request);
-        if(input) CFRelease(input);
-        if(output) CFRelease(output);
     }
 };
 
-struct ANE {
-    std::unique_ptr<ColorSlot[]> slots;
-    std::unique_ptr<ColorRequest[]> requests;
-    NSMutableArray* models;
-    void open(Devices& d,Size depth) {
-        auto lib=dlopen("/System/Library/PrivateFrameworks/AppleNeuralEngine.framework/AppleNeuralEngine",RTLD_NOW);
-        require(lib && NSClassFromString(@"_ANEInMemoryModel"),@"Apple Neural Engine runtime");
-        auto program=[NSString stringWithFormat:
-          @"program(1.3)\n"
-           "[buildInfo = dict<string, string>({{\"coremlc-component-MIL\", \"3510.2.1\"}, {\"coremlc-version\", \"3505.4.1\"}})]\n"
-           "{\n"
-           "  func main<ios18>(tensor<fp16, [1, 4, 1, %zu]> x) {\n"
-           "    string pt = const()[name=string(\"pt\"), val=string(\"valid\")];\n"
-           "    tensor<int32, [2]> st = const()[name=string(\"st\"), val=tensor<int32, [2]>([1, 1])];\n"
-           "    tensor<int32, [4]> pd = const()[name=string(\"pd\"), val=tensor<int32, [4]>([0, 0, 0, 0])];\n"
-           "    int32 gr = const()[name=string(\"gr\"), val=int32(1)];\n"
-           "    tensor<fp16, [4, 4, 1, 1]> w = const()[name=string(\"w\"), val=tensor<fp16, [4, 4, 1, 1]>(BLOBFILE(path=string(\"@model_path/weights/c.bin\"), offset=uint64(64)))];\n"
-           "    tensor<fp16, [1, 4, 1, %zu]> y = conv(dilations=st, groups=gr, pad=pd, pad_type=pt, strides=st, weight=w, x=x)[name=string(\"opponent\")];\n"
-           "  } -> (y);\n}\n",ColorSlot::span,ColorSlot::span];
-        auto text=[program dataUsingEncoding:NSUTF8StringEncoding];
-        constexpr _Float16 matrix[16]={0,1,0,0, 1,-1,0,0, 0,-1,1,0, 0,0,0,1};
-        Byte blob[128+sizeof(matrix)]{};
-        blob[0]=1;blob[4]=2;blob[64]=0xef;blob[65]=0xbe;blob[66]=0xad;blob[67]=0xde;blob[68]=1;
-        blob[72]=sizeof(matrix);blob[80]=128;
-        std::memcpy(blob+128,matrix,sizeof(matrix));
-        auto coefficients=[NSData dataWithBytes:blob length:sizeof(blob)];
-        auto weights=@{@"@model_path/weights/c.bin":@{@"offset":@0,@"data":coefficients}};
-        requests.reset(new ColorRequest[depth]);slots.reset(new ColorSlot[depth]);
-        // Each slot owns its mapped request and model handle. An
-        // independent request must never queue behind another handle.
-        auto lane=dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0);
-        models=[NSMutableArray new];
-        for(Size i=0;i<depth;++i) {
-            id desc=message(NSClassFromString(@"_ANEInMemoryModelDescriptor"),
-                            "modelWithMILText:weights:optionsPlist:",text,weights,nil);
-            id model=message(NSClassFromString(@"_ANEInMemoryModel"),
-                             "inMemoryModelWithDescriptor:",desc);
-            NSString* name=message(model,"hexStringIdentifier");
-            require(name!=nil,@"MIL colour descriptor");
-            auto root=[NSTemporaryDirectory() stringByAppendingPathComponent:name];
-            auto dir=[root stringByAppendingPathComponent:@"weights"];
-            NSError* error=nil;
-            if(i==0) {
-                auto ok=[[NSFileManager defaultManager] createDirectoryAtPath:dir
-                        withIntermediateDirectories:YES attributes:nil error:&error];
-                require(ok,@"MIL weight directory",error);
-                require([text writeToFile:[root stringByAppendingPathComponent:@"model.mil"] atomically:YES],
-                        @"write colour program");
-                require([coefficients writeToFile:[dir stringByAppendingPathComponent:@"c.bin"] atomically:YES],
-                        @"write colour coefficients");
-            }
-            auto ok=message<BOOL>(model,"compileWithQoS:options:error:",21u,@{},&error);
-            require(ok,@"compile colour transform",error);
-            ok=message<BOOL>(model,"loadWithQoS:options:error:",21u,@{},&error);
-            require(ok,@"load colour transform",error);
-            [models addObject:model];
-            requests[i].open(model,lane,&slots[i]);
-        }
-        d.colors=slots.get();d.color_count=depth;
-    }
-    ~ANE() {
-        @autoreleasepool {
-            requests.reset();
-            for(id model in models) {
-                NSError* error=nil;
-                message<BOOL>(model,"unloadWithQoS:error:",21u,&error);
-            }
-        }
-    }
-};
+// One distinct program identity per ANE lane. The signed 4x4 basis
+// has integral entries. |delta(Haar)| <= 1020, hence every partial
+// and every final value is representable exactly in binary16.
+void load_basis(st_ane::StAneStreamLane& lane,Size spatial,Size ordinal) {
+    auto program=[NSString stringWithFormat:
+      @"program(1.3)\n"
+       "[buildInfo = dict<string, string>({{\"coremlc-component-MIL\", \"3510.2.1\"}, {\"coremlc-version\", \"3505.4.1\"}})]\n"
+       "{\n"
+       "  func main<ios18>(tensor<fp16, [1, 4, 1, %zu]> x) {\n"
+       "    string pt = const()[name=string(\"pt\"), val=string(\"valid\")];\n"
+       "    tensor<int32, [2]> st = const()[name=string(\"st\"), val=tensor<int32, [2]>([1, 1])];\n"
+       "    tensor<int32, [4]> pd = const()[name=string(\"pd\"), val=tensor<int32, [4]>([0, 0, 0, 0])];\n"
+       "    int32 gr = const()[name=string(\"gr\"), val=int32(1)];\n"
+       "    tensor<fp16, [4, 4, 1, 1]> w = const()[name=string(\"w\"), val=tensor<fp16, [4, 4, 1, 1]>(BLOBFILE(path=string(\"@model_path/weights/c%zu.bin\"), offset=uint64(64)))];\n"
+       "    tensor<fp16, [1, 4, 1, %zu]> y = conv(dilations=st, groups=gr, pad=pd, pad_type=pt, strides=st, weight=w, x=x)[name=string(\"opponent\")];\n"
+       "  } -> (y);\n}\n",spatial,ordinal,spatial];
+    auto text=[program dataUsingEncoding:NSUTF8StringEncoding];
+    _Float16 matrix[16];
+    for(unsigned i=0;i<16;++i) matrix[i]=opponent_matrix[i];
+    Byte blob[128+sizeof(matrix)]{};
+    blob[0]=1;blob[4]=2;blob[64]=0xef;blob[65]=0xbe;blob[66]=0xad;blob[67]=0xde;blob[68]=1;
+    blob[72]=sizeof(matrix);blob[80]=128;
+    std::memcpy(blob+128,matrix,sizeof(matrix));
+    auto coefficients=[NSData dataWithBytes:blob length:sizeof(blob)];
+    auto path=[NSString stringWithFormat:@"@model_path/weights/c%zu.bin",ordinal];
+    auto weights=@{path:@{@"offset":@0,@"data":coefficients}};
+    require(lane.load_mil(text,weights,-1,false),@"ANE field basis");
+}
 
 struct Machine {
     Devices product;
-    GPU gpu;
-    ANE ane;
+    Archive archive;
+    std::unique_ptr<Stream[]> engines;
+    std::unique_ptr<Endpoint[]> dispatch;
+    std::unique_ptr<st_ane::StAneStreamLane[]> models;
+    std::unique_ptr<Transform[]> surfaces;
     Machine() {
         @autoreleasepool {
-            const char* env=std::getenv("CCCTOK_ENGINES");
-            std::string_view mode=env?env:"cpu,gpu,ane";
-            if(mode.find("gpu")!=mode.npos) gpu.open(product,option("CCCTOK_GPU_SLOTS",6));
-            if(mode.find("ane")!=mode.npos) ane.open(product,option("CCCTOK_ANE_SLOTS",4));
+            archive.open();
+            const auto hw=st_tile::HwProfile::probe();
+            const Size lanes=std::max<Size>(1,hw.num_anes);
+            const Size depth=4*lanes;
+            const Size banks=hardware().groups(hardware().workers);
+            const Size slots=2*std::max<Size>(1,banks);
+            // One pair of four-channel planes per active command.
+            // Strides are multiples of 64 bytes, including a ragged tail.
+            const Size spatial=std::bit_floor(std::max<Size>(32,hardware().share/(2*sizeof(I16x4))));
+            engines.reset(new Stream[2*slots+depth]);
+            dispatch.reset(new Endpoint[2*slots]);
+            product.sequence={engines.get(),slots};
+            product.projection={engines.get()+slots,slots};
+            product.colour={engines.get()+slots*2,depth};
+            product.spatial=spatial;
+            auto d=archive.device;
+            auto dict=[d newMTL4CommandQueue],fields=[d newMTL4CommandQueue];
+            for(Size i=0;i<2*slots;++i)
+                dispatch[i].open(archive,i<slots?dict:fields,engines[i],dispatch.get()+i);
+            models.reset(new st_ane::StAneStreamLane[lanes]);
+            surfaces.reset(new Transform[depth]);
+            for(Size i=0;i<lanes;++i) load_basis(models[i],spatial,i);
+            for(Size i=0;i<depth;++i)
+                surfaces[i].bind(archive,product.colour.plane[i],models[i%lanes],spatial);
         }
     }
 };
@@ -360,35 +324,25 @@ struct Machine {
 
 Devices& devices(){static Machine machine;return machine.product;}
 std::shared_ptr<void> compile_table(std::span<const Slot16> pairs,std::span<const Arc> arcs,
+                                    std::span<const Successors> children,
                                     std::span<const Slot32> off,Bytes pool) {
     @autoreleasepool {
-        if(!devices().bit_count) return {};
+        devices();
         auto d=MTLCreateSystemDefaultDevice();
         auto b=std::make_shared<Book>();
         b->arcs=pairs.size_bytes();
-        b->off=align(b->arcs+arcs.size_bytes(),16);
+        b->children=align(b->arcs+arcs.size_bytes(),16);
+        b->off=align(b->children+children.size_bytes(),16);
         b->pool=align(b->off+off.size_bytes(),16);
         b->entries=off.size()-1;
         b->attach(d,[d newBufferWithLength:b->pool+pool.size_bytes() options:MTLResourceStorageModeShared]);
         auto* p=static_cast<Byte*>(b->memory.contents);
         std::memcpy(p,pairs.data(),pairs.size_bytes());
         std::memcpy(p+b->arcs,arcs.data(),arcs.size_bytes());
+        std::memcpy(p+b->children,children.data(),children.size_bytes());
         std::memcpy(p+b->off,off.data(),off.size_bytes());
         std::memcpy(p+b->pool,pool.data(),pool.size_bytes());
         return b;
     }
-}
-void BitSlot::send(Ticket ticket,Pages& pages,Kernel op,BitGrid& g) {
-    arm(ticket,this);
-    static_cast<BitCommand*>(backend)->submit(pages,op,g);
-}
-void ColorSlot::send(Ticket ticket) {
-    arm(ticket,this);
-    auto* p=static_cast<ColorRequest*>(backend);
-    dispatch_async_f(p->queue,p,ColorRequest::execute);
-}
-void ProjectionSlot::send(Ticket ticket) {
-    arm(ticket,this);
-    static_cast<GPURequest*>(backend)->submit(outputs);
 }
 } // namespace cca::tiles

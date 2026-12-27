@@ -37,12 +37,10 @@ struct Projected {
     Arena pages,labels;
     Size fragments;
     Readers users;
-    Readers* external;
     void init() {
         users={fragments,this,[](void* ctx,Worker& w) {
             auto* p=static_cast<Projected*>(ctx);
             p->pages.retire(w.output);
-            if(p->external) p->external->drop(w);
         }};
     }
 };
@@ -63,47 +61,15 @@ struct Digits:tiles::Sites {
         if(z>=255) extra[c]=U8(number(carry[c]+extra[c],z-255)-carry[c]);
     }
 
-#if defined(__aarch64__)
-    // Four independent lanes per site. RSHRN implements floor((x +
-    // 2^31)/2^32) even for negative inputs. The bound on this tile
-    // makes the rounded values smaller than 2^22 including the pivot.
-    inline void rounded(double (&sum)[16][4],const Sample* own) {
-        alignas(64) U32 code[16*4];
-        const auto* q=own?own->values:nullptr;
-        U32 raw=own?own->mask:0;
-        for(U32 x=0;x<16;++x) {
-            auto lo=vcvtq_s64_f64(vld1q_f64(sum[x]));
-            auto hi=vcvtq_s64_f64(vld1q_f64(sum[x]+2));
-            auto v=vrshrn_high_n_s64(vrshrn_n_s64(lo,32),hi,32);
-            if(raw&(1u<<x)) v=vaddw_s16(v,vld1_s16((q++)->data()));
-            const auto zz=veorq_s32(vshlq_n_s32(v,1),vshrq_n_s32(v,31));
-            vst1q_u32(code+4*x,vreinterpretq_u32_s32(zz));
-        }
-        // Deinterleave in registers. The predicate for a present -1
-        // is taken before subtracting one from its unsigned code.
-        auto a=vld4q_u32(code),b=vld4q_u32(code+16);
-        auto d=vld4q_u32(code+32),e=vld4q_u32(code+48);
-        const auto zero=vdupq_n_u16(0),one=vdupq_n_u16(1);
-        for(U32 c=0;c<4;++c) {
-            auto lo=vqmovn_high_u32(vqmovn_u32(a.val[c]),b.val[c]);
-            auto hi=vqmovn_high_u32(vqmovn_u32(d.val[c]),e.val[c]);
-            auto active=vmovn_high_u16(vmovn_u16(vcgtq_u16(lo,zero)),vcgtq_u16(hi,zero));
-            auto octets=vqmovn_high_u16(vqmovn_u16(vqsubq_u16(lo,one)),vqsubq_u16(hi,one));
-            mask[c]=tiles::mask16(active);
-            size[c]=std::popcount(mask[c]);
-            tiles::compact16(digit[c],octets,mask[c]);
-            auto* end=carry[c];
-            auto high=tiles::mask16(vceqq_u8(octets,vdupq_n_u8(255)));
-            for(U32 m=high;m;m&=m-1) end=number(end,code[4*std::countr_zero(m)+c]-256u);
-            extra[c]=U8(end-carry[c]);
-        }
-    }
-#endif
     const Byte* compact(Arena& a) const {
         Size n=0;
         for(U32 c=0;c<4;++c) n+=size[c]+extra[c];
         if(!n) return nullptr;
-        auto* out=::new(a.get(sizeof(RankWord)+n,alignof(RankWord))) RankWord;
+        return pack(static_cast<Byte*>(a.get(sizeof(RankWord)+n,alignof(RankWord))));
+    }
+    const Byte* pack(Byte* dst) const {
+        if(!(mask[0]|mask[1]|mask[2]|mask[3])) return nullptr;
+        auto* out=::new(dst) RankWord;
         auto* p=reinterpret_cast<U8*>(out+1);
         for(U32 c=0;c<4;++c) {
             out->mask[c]=mask[c];out->more[c]=extra[c];
@@ -122,176 +88,127 @@ struct Digits:tiles::Sites {
     }
 };
 
+// One sparse matrix for a set of independent spatial owners. The lanes
+// of both the identity and the weighted columns refer to the original
+// occupied bytes. Reordering a row never copies a channel value.
 struct Projector {
-    struct Input {const Sample* sample;U32 offset;};
-    struct Tap {Tap* next;Input* input;const Link* link;};
-    struct PivotSet {
-        U32 index;
-        PivotSet* collision;
-        Tap* taps;
-        Input* own[4];
-        U16 active[4];
-    };
-    const Geometry& g;
-    Worker& w;
-    Square& square;
-    Projected& out;
-    bool observe;
-    ProjectionSlot* slot;
+    struct Term {U32 tick; U16 mask; const Sample* sample; I64 weight;};
+    Measurement* rows=nullptr;
+    Incidence* edges=nullptr;
+    Size nr=0,ne=0,work=0;
+    mesh_tile x{},y{};
 
-    template<class Acc> void cpu(const PivotSet& group,Result*& end) const {
-        // Four incident weights share the same input load. Empty
-        // positions never read a coefficient from memory.
-        alignas(64) Acc sum[4][16][4]{};
-        for(auto* tap=group.taps;tap;tap=tap->next) {
-            const auto& s=*tap->input->sample;
-            const auto& e=*tap->link;
-            const auto* v=s.values;
-            for(U32 bits=s.mask;bits;bits&=bits-1,++v) {
-                const auto x=std::countr_zero(bits);
-#if defined(__aarch64__)
-                if constexpr(std::is_same_v<Acc,double>) {
-                    const auto q=vmovl_s16(vld1_s16(v->data()));
-                    const auto lo=vcvtq_f64_s64(vmovl_s32(vget_low_s32(q)));
-                    const auto hi=vcvtq_f64_s64(vmovl_high_s32(q));
-                    for(auto m=e.mask;m;m&=m-1) {
-                        const auto p=std::countr_zero(m);
-                        auto* a=sum[p][x];
-                        const double weight=e.weights[p];
-                        vst1q_f64(a,vfmaq_n_f64(vld1q_f64(a),lo,weight));
-                        vst1q_f64(a+2,vfmaq_n_f64(vld1q_f64(a+2),hi,weight));
-                    }
-                    continue;
-                }
-#endif
-                for(auto m=e.mask;m;m&=m-1) {
-                    const auto p=std::countr_zero(m);
-                    for(U32 c=0;c<4;++c) sum[p][x][c]+=Acc(e.weights[p])*Acc((*v)[c]);
-                }
-            }
-        }
-        for(U32 p=0;p<g.visible(group.index);++p) {
-            if(!group.active[p]) continue;
-            auto* own=group.own[p]?group.own[p]->sample:nullptr;
-            Digits d;
-#if defined(__aarch64__)
-            if constexpr(std::is_same_v<Acc,double>) d.rounded(sum[p],own);
-            else
-#endif
-            {
-                d.begin();
-                const auto* q=own?own->values:nullptr;
-                for(U32 bits=group.active[p];bits;bits&=bits-1) {
-                    const auto x=std::countr_zero(bits);
-                    const Quad v=own && (own->mask&(1u<<x))?*q++:Quad{};
-                    for(U32 c=0;c<4;++c) {
-                        const auto z=(__int128(sum[p][x][c])+(__int128(1)<<31))>>32;
-                        d.add(x,c,I64(z)+v[c]);
-                    }
-                }
-            }
-            const auto t=g.pivot[4*group.index+p].tick;
-            *end++={d.compact(out.pages),t};
-        }
+    static U64 location(const Pages& p,const Sample& s) {
+        return (byte_offset(p,s.values)<<16)|s.mask;
     }
-
-    void metal(const PivotSet& group,Result*& end) const {
-        for(U32 p=0;p<g.visible(group.index);++p) {
-            const U32 active=group.active[p];
-            if(!active) continue;
-            auto first=U32(slot->terms);
-            for(auto* tap=group.taps;tap;tap=tap->next) {
-                const auto& e=*tap->link;
-                if(!(e.mask&(1u<<p))) continue;
-                auto* input=tap->input;
-                slot->factors[slot->terms++]={e.weights[p],input->offset,input->sample->mask};
-            }
-            const auto* own=group.own[p];
-            const U32 here=own?own->sample->mask:0;
-            auto i=slot->outputs++;
-            slot->row[i]={first,U32(slot->terms-first),own?own->offset:0,here|(active<<16)};
-            *end={nullptr,g.pivot[4*group.index+p].tick};
-            slot->target[i]=&end->bytes;
-            ++end;
-        }
+    static void count(const Geometry& g,Square& a,Size& rows,Size& terms) {
+        for(auto& signal:a.signals) signal.each([&](Sample& s){
+            s.count();
+            a.tally.changes+=s.channels;
+            const Size n=g.incoming[s.tick].size();
+            rows+=n;
+            terms+=n;
+            a.tally.products+=s.channels*n;
+        });
     }
-
-    void row(U32 ordinal,RankRow& rank) {
-        auto saved=w.temporary.mark();
-        auto& a=w.temporary;
-        Size n=0;
-        for(auto& s:square.signals) n+=s.rows[ordinal].size();
-        if(!n) return;
-        auto& m=square.tally;
-        auto* inputs=a.array<Input>(n);
-        // Index only activated pivot groups. Incoming edges are shared
-        // with the inverse, including the triangular free coordinate.
-        const auto limit=std::min<Size>(g.groups,n*(1+g.height));
-        const auto buckets=std::bit_ceil(std::max<Size>(limit,1));
-        auto** index=zeros<PivotSet*>(a,buckets);
-        auto** live=a.array<PivotSet*>(limit);
-        Size groups=0,cells=0,used=0,terms=0,lanes=0,products=0,results=0,sites=0;
-        auto set=[&](U32 j)->PivotSet& {
-            auto*& first=index[j&(buckets-1)];
-            for(auto* p=first;p;p=p->collision) if(p->index==j) return *p;
-            auto* p=a.make<PivotSet>();
-            p->index=j;p->collision=first;first=p;
-            live[groups++]=p;
-            return *p;
-        };
-        const Sample* appearance=nullptr;
-        if(observe) rank.observed={w.output.array<Result>(n),n};
-        Size audit=0;
-        for(auto& view:square.signals) for(auto& s:view.rows[ordinal]) {
-            m.changes+=s.channels;
-            if(observe) rank.observed[audit++]={Digits::direct(w.output,s),s.tick};
-            if(!s.tick) {appearance=&s;continue;}
-            const auto j=g.position[s.tick];
-            auto* input=&inputs[used++];
-            *input={&s,U32(cells)};
-            cells+=s.size();
-            auto& pivot=set(j/4);
-            pivot.own[j%4]=input;pivot.active[j%4]|=s.mask;
-            for(auto* edge=g.incoming[s.tick];edge;edge=edge->next) {
-                auto& r=set(edge->group);
-                r.taps=a.make<Tap>(r.taps,input,edge);
-                for(auto bits=edge->mask;bits;bits&=bits-1)
-                    r.active[std::countr_zero(bits)]|=s.mask;
-                const auto k=std::popcount(edge->mask);
-                products+=k*s.channels;terms+=k;lanes+=4*k*s.size();
-            }
-        }
-        for(Size i=0;i<groups;++i) for(auto mask:live[i]->active) {
-            results+=mask!=0;sites+=std::popcount(mask);
-        }
-        auto* dest=out.labels.array<Result>(results+bool(appearance));
-        rank.results={dest,results+bool(appearance)};
-        if(appearance) *dest++={Digits::direct(out.pages,*appearance),0};
-        m.products+=products;
-        const bool gpu=slot && terms && slot->room(cells,terms,results,sites);
-        if(gpu) {
-            for(Size i=0;i<used;++i) {
-                auto& input=inputs[i];
-                input.offset+=U32(slot->cells);
-                std::memcpy(slot->values+input.offset,input.sample->values,input.sample->size()*sizeof(Quad));
-            }
-            slot->cells+=cells;
-            for(Size i=0;i<groups;++i) metal(*live[i],dest);
-            m.device.gpu_products+=products;m.device.gpu_lanes+=lanes;
-        } else {
-            for(Size i=0;i<groups;++i) {
-                if(g.large) cpu<__int128>(*live[i],dest);
-                else cpu<double>(*live[i],dest);
-            }
-            m.device.cpu_products+=products;
-            if(!g.large) m.device.cpu_fma_lanes+=lanes;
-        }
-        a.restore(saved);
+    void begin(Worker& w,const Geometry& g,std::span<Square*> input,Arena& table) {
+        Size signals=0,taps=0;
+        for(auto* s:input) count(g,*s,signals,taps);
+        auto& slab=w.team->pages();
+        // A contraction row needs at least one non-diagonal term.
+        // Pure diagonal observations are already complete.
+        auto bytes=align(taps*sizeof(Incidence),64)+align(signals*sizeof(Measurement),64);
+        if(!bytes) return;
+        auto* mem=table.get(bytes,64);
+        auto buf=borrow(slab,mem,bytes,1,1,TILE_U8,target_slab);
+        auto [a,rem]=carve(buf,signals,4,8,TILE_I64);
+        auto [b,last]=carve(rem,taps,2,8,TILE_I64);
+        x=a;y=b;
+        rows=row<Measurement>(slab,x,0);
+        edges=row<Incidence>(slab,y,0);
     }
-    void apply() {
+    void collect(Worker& w,const Geometry& g,Square& square,bool observe) {
+        auto& slab=w.team->pages();
+        auto& out=*square.dest;
         out.pages.enter(w.output);out.labels.enter(w.output);
-        for(U32 j=0;j<=root_slot;++j) if(auto* p=out.row[j]) row(j,*p);
-        square.consumed(w);
+        auto& tmp=w.temporary;
+        for(U32 ordinal=0;ordinal<=root_slot;++ordinal) {
+            auto* rank=out.row[ordinal];
+            if(!rank) continue;
+            Size n=0,k=0;
+            for(auto& signal:square.signals) for(auto& s:signal.rows[ordinal]) {
+                ++n;k+=g.incoming[s.tick].size();
+            }
+            if(!n) continue;
+            auto mark=tmp.mark();
+            auto* term=tmp.array<Term>(k+n);
+            if(observe) rank->observed={w.output.array<Result>(n),n};
+            Size next=0,observed=0;
+            for(auto& signal:square.signals) for(auto& s:signal.rows[ordinal]) {
+                if(observe) rank->observed[observed++]={Digits::direct(w.output,s),s.tick};
+                term[next++]={s.tick?g.position[s.tick]+1:0,s.mask,&s,0};
+                for(auto e:g.incoming[s.tick])
+                    term[next++]={e.target+1,s.mask,&s,e.weight};
+            }
+            Claims::order(tmp,term,next);
+            Size targets=1;
+            for(Size i=1;i<next;++i) targets+=term[i].tick!=term[i-1].tick;
+            auto* dest=out.labels.array<Result>(targets);
+            rank->results={dest,targets};
+            for(Size i=0;i<next;) {
+                const auto p=term[i].tick;
+                const auto start=ne;
+                U32 mask=0;
+                const Sample* own=nullptr;
+                do {
+                    const auto& e=term[i++];
+                    mask|=e.mask;
+                    if(e.weight) {
+                        edges[ne++]={e.weight,location(slab,*e.sample)};
+                        work+=4*e.sample->size();
+                    } else own=e.sample;
+                } while(i<next && term[i].tick==p);
+                dest->tick=p?g.pivot[p-1].tick:0;
+                if(ne==start) dest->bytes=Digits::direct(out.pages,*own);
+                else {
+                    // Only touched sites need space for a digit and
+                    // at most five base-128 bytes per signed channel.
+                    const auto cap=sizeof(RankWord)+(g.wide?44:24)*std::popcount(mask);
+                    dest->bytes=static_cast<const Byte*>(out.pages.get(cap,alignof(RankWord)));
+                    rows[nr++]={U32(start),U32(ne-start),own?location(slab,*own):0,
+                        (byte_offset(slab,dest->bytes)<<16)|mask,byte_offset(slab,&dest->bytes)};
+                }
+                ++dest;
+            }
+            tmp.restore(mark);
+        }
+    }
+    // Exact integer lowering over the same two CSR views for a host
+    // target or a coefficient bound exceeding the signed AIR accumulator.
+    static void contract(Worker& w,mesh_tile a,mesh_tile b) {
+        auto& slab=w.team->pages();
+        const auto m=*row<Measurement>(slab,a,0);
+        const auto* links=row<Incidence>(slab,b,0);
+        auto value=[&](U64 at,U32 bit)->const Quad& {
+            auto* p=reinterpret_cast<const Quad*>(slab.data()+(at>>16));
+            return p[std::popcount(U32(at)&(bit-1))];
+        };
+        Digits digits;
+        digits.begin();
+        for(U32 bits=U16(m.output);bits;bits&=bits-1) {
+            const U32 bit=bits&-bits;
+            __int128 sum[4]={};
+            for(auto e:std::span(links+m.start,m.count)) if(e.source&bit) {
+                const auto& v=value(e.source,bit);
+                for(unsigned c=0;c<4;++c) sum[c]+=__int128(e.weight)*v[c];
+            }
+            for(unsigned c=0;c<4;++c) {
+                auto p=m.own&bit?value(m.own,bit)[c]:0;
+                digits.add(std::countr_zero(bit),c,I64((sum[c]+(__int128(1)<<31))>>32)+p);
+            }
+        }
+        auto** slot=reinterpret_cast<const Byte**>(slab.data()+m.result);
+        *slot=digits.pack(reinterpret_cast<Byte*>(slab.data()+(m.output>>16)));
     }
 };
 } // namespace cca::field::program

@@ -16,7 +16,6 @@ struct Square {
     Size readers;
     Metrics tally;
     Size index,lanes;
-    Square* ready_link;
     Projected* dest;
     void consumed(Worker& w) {
         w.arrived(readers,[this](Worker& lane) {
