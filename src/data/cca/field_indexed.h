@@ -118,7 +118,7 @@ struct Source {
         width=le(file+6);height=le(file+8);
         if(!width || !height) throw std::invalid_argument("empty canvas");
         const auto global=r.table(a,file[10]);
-        background=file[11]<global.count?global[file[11]]:transparent_white;
+        background=file[11]<global.count?global.base[file[11]]:transparent_white;
         U32 transparent=256,dispose=0,delay=0;
         auto** link=&head;
         for(;;) {
