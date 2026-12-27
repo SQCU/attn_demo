@@ -10,14 +10,13 @@ using I16x4=std::array<int16_t,4>;
 struct RunStats {
     uint64_t cpu_color=0,ane_color=0,ane_calls=0,ane_lanes=0,ane_ns=0;
     uint64_t q32_slots=0;
-    uint64_t air_color=0,air_color_calls=0,air_color_ns=0,ane_submit_ns=0;
+    uint64_t air_color=0,ane_submit_ns=0;
     uint64_t cpu_products=0,cpu_wide_lanes=0,gpu_products=0,gpu_lanes=0,gpu_calls=0,gpu_ns=0;
     RunStats& operator+=(const RunStats& s) {
         cpu_color+=s.cpu_color;ane_color+=s.ane_color;ane_calls+=s.ane_calls;
         ane_lanes+=s.ane_lanes;ane_ns+=s.ane_ns;
         q32_slots+=s.q32_slots;
-        air_color+=s.air_color;air_color_calls+=s.air_color_calls;
-        air_color_ns+=s.air_color_ns;ane_submit_ns+=s.ane_submit_ns;
+        air_color+=s.air_color;ane_submit_ns+=s.ane_submit_ns;
         cpu_products+=s.cpu_products;cpu_wide_lanes+=s.cpu_wide_lanes;
         gpu_products+=s.gpu_products;gpu_lanes+=s.gpu_lanes;
         gpu_calls+=s.gpu_calls;gpu_ns+=s.gpu_ns;
@@ -51,8 +50,7 @@ struct BitGrid {
 // The closure carries immutable operands. The two coordinate views
 // denote the actual backing memory. Readers see a result only after
 // publication of the associated command or event chain.
-enum class Engine : unsigned { Cpu, Air, Ane };
-enum class Kernel : unsigned { Match, Select, Measure, Expand, Project, Basis };
+enum class Kernel : unsigned { Match, Select, Measure, Expand, Project };
 struct Operation {
     Kernel kind;
     const BitGrid* dictionary=nullptr;
@@ -60,7 +58,7 @@ struct Operation {
     Size lanes=0;
     uint64_t ns=0,submit_ns=0;
     bool complete=false;
-    Engine engine=Engine::Air;
+    Size tensor_sites=0;
 };
 struct Launch {
     mesh_tile x,y;
@@ -144,25 +142,6 @@ struct Devices {
         });
         if(port) port->submit(*item,true);
         else air.submit(*item);
-    }
-    // The fixed RHS contracts the same 4 input channels for every
-    // occupied row. Dispatch to a free tensor plane, a free AIR plane,
-    // or the issuing SIMD lane. Projection and trie work share those
-    // AIR ports and bring no eligible static RHS to the tensor unit.
-    template<class Host,class F>
-    Engine contract(Worker& w,mesh_tile x,mesh_tile y,Size lanes,Host host,F done) const {
-        Operation op{Kernel::Basis,nullptr,0,lanes};
-        auto* port=lanes==spatial?ane.acquire(w.id,lanes):nullptr;
-        if(port) op.engine=Engine::Ane;
-        else if((port=air.acquire(w.id,lanes))) op.engine=Engine::Air;
-        else {
-            op.engine=Engine::Cpu;
-            op.complete=true;
-            map_rows(w,x,y,host,[op,done](Worker& q){done(q,op);});
-            return op.engine;
-        }
-        apply(w,x,y,op,done,port);
-        return op.engine;
     }
 };
 

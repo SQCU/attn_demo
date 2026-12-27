@@ -7,9 +7,7 @@ int main() {
     using namespace cca::air;
     constexpr Module program[]={
         {"sparse_q32",project},
-        {"plane_gather",planar<Form::Gather>},
-        {"plane_scatter",planar<Form::Scatter>},
-        {"plane_product",planar<Form::Product>},
+        {"plane_gather",gather},
         {"dictionary_relation",dictionary<&Dictionary::relation>},
         {"dictionary_select",dictionary<&Dictionary::select>},
         {"dictionary_measure",dictionary<&Dictionary::expand<true>>},

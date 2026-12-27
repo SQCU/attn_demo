@@ -82,8 +82,10 @@ struct Digits:tiles::Sites {
         Digits d;
         d.begin();
         auto* v=input.values;
-        for(U32 m=input.mask;m;m&=m-1,++v)
-            for(U32 c=0;c<4;++c) d.add(std::countr_zero(m),c,(*v)[c]);
+        for(U32 m=input.mask;m;m&=m-1,++v) {
+            const auto value=opponent(*v);
+            for(U32 c=0;c<4;++c) d.add(std::countr_zero(m),c,value[c]);
+        }
         return d.compact(a);
     }
 };
@@ -94,7 +96,7 @@ struct Digits:tiles::Sites {
 struct Projector {
     Measurement* rows=nullptr;
     Point* points=nullptr;
-    Size nr=0,np=0,work=0,capacity=0;
+    Size nr=0,np=0,sites=0,work=0,capacity=0;
     mesh_tile x{},y{};
 
     void begin(Worker& w,const Geometry& g,std::span<Square*> input,Arena& table) {
@@ -107,7 +109,6 @@ struct Projector {
                 Size count=0;
                 for(auto& sig:square->signals) for(auto& p:sig.rows[i]) {
                     ++sources;
-                    p.count();
                     const auto taps=g.incoming[p.tick].size();
                     square->tally.changes+=p.channels;
                     square->tally.products+=p.channels*taps;
@@ -199,7 +200,8 @@ struct Projector {
             }
             for(auto& sig:square.signals) for(const auto& p:sig.rows[i]) {
                 if(observe) rank->observed[np-first]={Digits::direct(w.output,p),p.tick};
-                points[np++]={p.tick,(byte_offset(slab,p.values)<<16)|p.mask};
+                points[np++]={p.tick,U32(sites),(byte_offset(slab,p.values)<<16)|p.mask};
+                sites+=p.size();
             }
             Column{*this,g,slab,out.pages,rank->results.data()}.apply(first,np);
         }
@@ -221,7 +223,7 @@ struct Projector {
             const U32 bit=bits&-bits;
             __int128 sum[4]={};
             for(auto e:std::span(points+m.start,m.count)) if(e.source&bit) {
-                const auto& v=value(e.source,bit);
+                const auto v=opponent(value(e.source,bit));
                 for(unsigned c=0;c<4;++c) sum[c]+=__int128(weights[m.weights+e.tick])*v[c];
             }
             for(unsigned c=0;c<4;++c) {

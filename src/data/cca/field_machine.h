@@ -8,7 +8,6 @@ namespace cca::field::program {
 struct Machine {
     struct Batch {
         std::span<Square*> members;
-        Size waiting;
         Arena table;
         Projector projector;
         RunStats& cost() {return members.front()->tally.device;}
@@ -39,7 +38,7 @@ struct Machine {
                 auto** members=w.output.array<Square*>(group.count);
                 b->members={members,group.count};
                 for(auto* p=group.first;p;p=p->next) *members++=p->square;
-                self.basis(w,*b);
+                self.project(w,*b);
             });
         };
     }
@@ -61,78 +60,32 @@ struct Machine {
         if(g.wide || !engines->air.depth) {
             for(auto* s:b.members) s->tally.device.cpu_products+=s->tally.products;
             b.cost().cpu_wide_lanes+=p.work;
+            b.cost().cpu_color+=p.sites;
             map_rows(w,p.x,p.y,Projector::contract,[&b](Worker& q){publish(q,b);});
             return;
         }
         for(auto* s:b.members) s->tally.device.gpu_products+=s->tally.products;
         b.cost().gpu_lanes+=p.work;
         b.cost().q32_slots+=p.capacity;
-        engines->apply(w,p.x,p.y,{Kernel::Project,nullptr,0,p.work},
-            [&b](Worker& q,const Operation& op) {
-                ++b.cost().gpu_calls;b.cost().gpu_ns+=op.ns;
-                publish(q,b);
-            });
-    }
-
-    static void host_basis(Worker& w,mesh_tile run,mesh_tile) {
-        auto& pages=w.team->pages();
-        const auto& r=*row<SurfaceRun>(pages,run,0);
-        auto* begin=reinterpret_cast<Quad*>(pages.data()+r.byte_off);
-        for(auto& q:std::span(begin,r.count)) q=opponent(q);
-    }
-    void basis(Worker& w,Batch& b) {
-        b.table.enter(w.output);
-        Size lanes=0,spans=0;
-        for(auto* s:b.members) {
-            lanes+=s->lanes;
-            for(auto& signal:s->signals)
-                for(auto v:signal.rows) spans+=!v.empty();
+        // The projection consumes the mapped ANE plane directly. Its
+        // ordinal comes from the same Point used by the sparse sum.
+        // Additional occupied sites use the matrix in AIR registers.
+        auto* port=p.sites>=engines->spatial?engines->ane.acquire(w.id,p.work):nullptr;
+        Operation op{Kernel::Project,nullptr,0,p.work};
+        op.tensor_sites=port?engines->spatial:0;
+        b.cost().air_color+=p.sites-op.tensor_sites;
+        if(port) {
+            b.cost().ane_color+=op.tensor_sites;b.cost().ane_lanes+=op.tensor_sites;
+            ++b.cost().ane_calls;
         }
-        if(!lanes) {project(w,b);return;}
-        const auto spatial=engines->ane.depth?engines->spatial:lanes;
-        auto& pages=w.team->pages();
-        auto* run=b.table.array<SurfaceRun>(spans+ceil_div(lanes,spatial)-1);
-        auto surface=strided(surface_slab,0,4,spatial,spatial*2,2,TILE_I16);
-        Size n=0,used=0;
-        b.waiting=1+ceil_div(lanes,spatial);
-        auto completed=[this,&b](Worker& q){
-            q.arrived(b.waiting,[this,&b](Worker& r){project(r,b);});
-        };
-        auto issue=[&]{
-            auto x=borrow(pages,run,n,2,8,TILE_I64);
-            auto& cost=b.cost();
-            auto target=engines->contract(w,x,surface,used,host_basis,
-                [completed,&cost](Worker& q,const Operation& op) {
-                    auto add=[](uint64_t& sum,uint64_t value) {
-                        std::atomic_ref<uint64_t>(sum).fetch_add(value,std::memory_order_relaxed);
-                    };
-                    if(op.engine==Engine::Ane) {
-                        add(cost.ane_ns,op.ns);
-                        add(cost.ane_submit_ns,op.submit_ns);
-                    }
-                    if(op.engine==Engine::Air) add(cost.air_color_ns,op.ns);
-                    completed(q);
-                });
-            switch(target) {
-                case Engine::Ane: cost.ane_color+=used;cost.ane_lanes+=spatial;++cost.ane_calls;break;
-                case Engine::Air: cost.air_color+=used;++cost.air_color_calls;break;
-                case Engine::Cpu: cost.cpu_color+=used;break;
-            }
-            run+=n;n=used=0;
-        };
-        for(auto* s:b.members) for(auto& sig:s->signals) for(auto v:sig.rows) {
-            if(v.empty()) continue;
-            auto* src=v.front().values;
-            const auto* end=v.back().values+v.back().size();
-            while(src!=end) {
-                auto count=std::min<Size>(end-src,spatial-used);
-                run[n++]={byte_offset(pages,src),U32(used),U32(count)};
-                src+=count;used+=count;
-                if(used==spatial) issue();
-            }
-        }
-        if(used) issue();
-        completed(w);
+        engines->apply(w,p.x,p.y,op,[&b](Worker& q,const Operation& result) {
+            ++b.cost().gpu_calls;
+            if(result.tensor_sites) {
+                b.cost().ane_ns+=result.ns;
+                b.cost().ane_submit_ns+=result.submit_ns;
+            } else b.cost().gpu_ns+=result.ns;
+            publish(q,b);
+        },port);
     }
 };
 } // namespace cca::field::program

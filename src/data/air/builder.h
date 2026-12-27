@@ -128,6 +128,24 @@ struct Region {
     template<class F> V where(V cond,V otherwise,F run) {
         return where(cond,std::array{otherwise},[&]{return std::array{run()};})[0];
     }
+    template<class T,class F> auto either(V cond,T on_true,F on_false) {
+        auto yes=next(),no=next(),end=next();
+        split(cond,yes,no);
+        enter(yes);
+        auto a=on_true();
+        int left=block;
+        branch(end);
+        enter(no);
+        auto b=on_false();
+        int right=block;
+        branch(end);
+        enter(end);
+        for(unsigned i=0;i<a.size();++i) {
+            a[i]=phi(left,a[i]);
+            settle(a[i],right,b[i]);
+        }
+        return a;
+    }
     template<size_t N,class Cond,class Body>
     std::array<V,N> loop(std::array<V,N> initial,Cond cond,Body body) {
         auto from=block,head=next(),work=next(),end=next();

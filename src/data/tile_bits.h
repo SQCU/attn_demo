@@ -63,7 +63,8 @@ struct mesh_tile {
 // Each row selects one sorted subspan and one shared filter. The lower
 // 16 bits describe occupied columns. Result is the cell of the reader.
 struct Measurement {Slot32 start,count; Slot64 weights,output,result;};
-struct Point {Slot64 tick,source;};
+// The source ordinal indexes the packed colour plane, before the lane rank.
+struct Point {Slot32 tick,ordinal; Slot64 source;};
 constexpr int8_t opponent_matrix[16]={0,1,0,0, 1,-1,0,0, 0,-1,1,0, 0,0,0,1};
 // The same sparse 4x4 product is evaluated over scalar, SIMD and AIR
 // values. Only actual matrix entries introduce arithmetic instructions.
@@ -78,7 +79,6 @@ template<class T> inline auto opponent_product(const T (&input)[4],unsigned i) {
     }
     return value;
 }
-struct SurfaceRun {Slot64 byte_off; Slot32 first,count;};
 struct Stripe {
     Slot64 length,words;
     Slot32 leaf_shift,reverse,entries,fragmented;

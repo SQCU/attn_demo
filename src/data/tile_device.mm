@@ -60,7 +60,7 @@ using Pipeline=id<MTLComputePipelineState>;
 using Queue=id<MTL4CommandQueue>;
 struct Archive {
     id<MTLDevice> device;
-    Pipeline dict[4],rank,product,gather,scatter,basis;
+    Pipeline dict[4],rank,product,gather;
     void open() {
         device=MTLCreateSystemDefaultDevice();
         require(device!=nil,@"AIR device");
@@ -81,8 +81,7 @@ struct Archive {
         dict[3]=pipeline(@"dictionary_expand");
         rank=pipeline(@"dictionary_rank");
         product=pipeline(@"sparse_q32");
-        basis=pipeline(@"plane_product");
-        gather=pipeline(@"plane_gather");scatter=pipeline(@"plane_scatter");
+        gather=pipeline(@"plane_gather");
     }
 };
 
@@ -181,19 +180,19 @@ struct Endpoint {
         [out.command useResidencySet:a.resident];
         return a.translate(remote);
     }
-    void lower(Launch& l,Allocation& slab) {
+    void project(Launch& l,Allocation& slab,Allocation* plane) {
         auto base=slab.memory.gpuAddress;
         out.begin(slab);
-        if(l.op.kind==Kernel::Basis) {
-            *static_cast<mesh_tile*>(out.parameters.memory.contents)=l.y;
-            out.encode(library->basis,{base+l.x.byte_off,out.parameters.memory.gpuAddress,
-                       base,base},Size(l.x.rows)*32);
-            return;
-        }
-        if(l.op.kind==Kernel::Project) {
-            out.encode(library->product,{base+l.x.byte_off,base+l.y.byte_off,base},Size(l.x.rows)*16);
-            return;
-        }
+        auto parameters=out.parameters.memory;
+        *static_cast<Slot32*>(parameters.contents)=Slot32(l.op.tensor_sites);
+        if(plane) [out.command useResidencySet:plane->resident];
+        out.encode(library->product,{base+l.x.byte_off,base+l.y.byte_off,parameters.gpuAddress,
+            plane?plane->memory.gpuAddress:parameters.gpuAddress,base},Size(l.x.rows)*16);
+    }
+    void lower(Launch& l,Allocation& slab) {
+        if(l.op.kind==Kernel::Project) {project(l,slab,nullptr);return;}
+        auto base=slab.memory.gpuAddress;
+        out.begin(slab);
         auto& g=*l.op.dictionary;
         auto& b=*static_cast<const Book*>(g.table);
         [out.command useResidencySet:b.resident];
@@ -246,14 +245,14 @@ struct Transform:Endpoint {
     ~Transform(){if(ane && mapping_request) ane->unmap_request(mapping_request);}
     void lower(Launch& l,Allocation& slab) {
         auto base=slab.memory.gpuAddress;
-        auto fill=[&](Command& cmd,Allocation& view,Pipeline p){
-            cmd.begin(slab);
-            [cmd.command useResidencySet:view.resident];
-            *static_cast<mesh_tile*>(cmd.parameters.memory.contents)=l.y;
-            cmd.encode(p,{base+l.x.byte_off,cmd.parameters.memory.gpuAddress,base,
-                          view.memory.gpuAddress},Size(l.x.rows)*32);
-        };
-        fill(in,x,library->gather);
+        in.begin(slab);
+        [in.command useResidencySet:x.resident];
+        *static_cast<Slot32*>(in.parameters.memory.contents)=Slot32(l.op.tensor_sites);
+        // Each point represents at least one site, so the plane prefix
+        // cannot require more than tensor_sites point descriptors.
+        auto rows=std::min(Size(l.y.rows),l.op.tensor_sites);
+        in.encode(library->gather,{base+l.y.byte_off,in.parameters.memory.gpuAddress,
+                                   base,x.memory.gpuAddress},rows*16);
         since=st_tile::now_ns();
         in.commit();
         ++seq;
@@ -263,7 +262,7 @@ struct Transform:Endpoint {
         l.op.submit_ns=st_tile::now_ns()-issue;
         if(accepted) {
             [out.queue waitForEvent:ring.consumed_ev value:seq];
-            fill(out,y,library->scatter);
+            project(l,slab,&y);
         } else {
             // Retire the gather in queue order without touching the input
             // when the ANE request could not be submitted.

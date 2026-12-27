@@ -35,11 +35,6 @@ struct Sample {
     U32 tick;
     U16 mask,channels;
     U32 size() const {return std::popcount(mask);}
-    void count() {
-        U32 n=0;
-        for(U32 i=0;i<size();++i) for(auto c:values[i]) n+=c!=0;
-        channels=U16(n);
-    }
 };
 struct Signal {
     Arena pages;
@@ -62,7 +57,11 @@ struct Samples {
         if(!std::bit_cast<U64>(q)) return;
         if(!entries || rows[entries-1].tick!=time)
             rows[entries++]={values+sites,time,0,0};
-        rows[entries-1].mask|=U16(1u<<x);
+        auto& dst=rows[entries-1];
+        dst.mask|=U16(1u<<x);
+        // Count while the change is in registers. Its zero pattern in
+        // the opponent basis is independent of the chosen device.
+        for(auto v:opponent(q)) dst.channels+=v!=0;
         values[sites++]=q;
     }
     void publish(Signal& output,U32 slot) const {

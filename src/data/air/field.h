@@ -3,30 +3,18 @@
 #include "tile_bits.h"
 
 namespace cca::air {
-// Map each occupied run between its strided four-channel view and the
-// exact planar spatial axis of the ANE. Both producers own disjoint sites.
-enum class Form { Gather, Scatter, Product };
-template<Form mode> void planar(Region& r) {
-    r.init({TY_GI64,TY_GI32,TY_GI16,TY_GF16},2);
-    V run=r.gid()>>5;
-    V directory=r.arg(0),view=r.arg(1),field=r.arg(2),plane=r.arg(3);
-    V offset=directory.load(run*2)>>1;
-    V row=directory.load(run*2+1);
-    V first=row.u32(),n=(row>>32).u32();
-    V stride=view.load(6)>>1;
-    r.loop(std::array{r.lane()},[&](auto x){return x[0]<n;},[&](auto x){
-        auto sample=offset+x[0].u64()*4;
-        auto pos=first+x[0];
-        if constexpr(mode==Form::Product) {
-            V v[4];
-            for(unsigned c=0;c<4;++c) v[c]=field.load(sample+c);
-            for(unsigned c=0;c<4;++c) field.store(sample+c,tiles::opponent_product(v,c));
-        } else for(unsigned c=0;c<4;++c) {
-            auto at=pos+stride*c;
-            if constexpr(mode==Form::Gather) plane.store(at,field.load(sample+c).convert(TY_F16));
-            else field.store(sample+c,plane.load(at).convert(TY_I16));
-        }
-        return std::array{x[0]+32};
+// Pack at most one full mapped tensor operand per projection slot.
+// Point is the single index for this gather and the Q32 incidence rows.
+// Only occupied quads have ordinals. The tail stays in source storage.
+inline void gather(Region& r) {
+    r.init({TY_GI64,TY_GI32,TY_GI64,TY_GF16},3);
+    V at=(r.gid()>>4)*2,lane=r.gid()&15;
+    V points=r.arg(0),stride=r.arg(1).load(0),field=r.arg(2),plane=r.arg(3);
+    V src=points.load(at+1),pos=(points.load(at)>>32).u32()+lane;
+    r.when((pos<stride)&(lane<pop(src.u32()&65535)),[&]{
+        V quad=field.load((src>>19)+lane.u64());
+        for(unsigned c=0;c<4;++c)
+            plane.store(pos+stride*c,(quad>>(16*c)).u16().convert(TY_F16));
     });
 }
 
@@ -34,8 +22,8 @@ template<Form mode> void planar(Region& r) {
 // Address rank, channel presence, digit and carry ranks remain in SSA.
 // No scratch output for absent lanes and no append counter.
 inline void project(Region& r) {
-    r.init({TY_GI64,TY_GI64,TY_GI8},2);
-    V tasks=r.arg(0),points=r.arg(1),slab=r.arg(2);
+    r.init({TY_GI64,TY_GI64,TY_GI32,TY_GF16,TY_GI8},4);
+    V tasks=r.arg(0),points=r.arg(1),stride=r.arg(2).load(0),plane=r.arg(3),slab=r.arg(4);
     V row=r.gid()>>4,lane=r.gid()&15,bit=1<<lane,first=r.lane()&16;
     V span=tasks.load(row*4),weights=tasks.load(row*4+1),output=tasks.load(row*4+2);
     V start=span.u32(),stop=start+(span>>32).u32();
@@ -44,16 +32,29 @@ inline void project(Region& r) {
         [&](auto x){return x[0]<stop;},[&](auto x){
             V j=x[0]*2;
             V src=points.load(j+1);
-            V weight=slab.as(TY_GI64).load(weights+points.load(j));
+            V address=points.load(j);
+            V weight=slab.as(TY_GI64).load(weights+address.u32().u64());
             // One quad per occupied column. No substitution of the first
             // sample for empty positions, even on a sparse input row.
             auto y=r.where(((src.u32()&bit)!=0)&(weight!=0),
                            std::array{x[1],x[2],x[3],x[4]},[&]{
                 V rank=pop(src.u32()&(bit-1));
-                V quad=slab.as(TY_GI64).load((src>>19)+rank.u64());
+                V pos=(address>>32).u32()+rank;
+                auto value=r.either(pos<stride,[&]{
+                    std::array<V,4> v;
+                    for(unsigned c=0;c<4;++c) v[c]=plane.load(pos+stride*c).convert(TY_I16);
+                    return v;
+                },[&]{
+                    V quad=slab.as(TY_GI64).load((src>>19)+rank.u64());
+                    V raw[4];
+                    for(unsigned c=0;c<4;++c) raw[c]=(quad>>(16*c)).u16();
+                    std::array<V,4> v;
+                    for(unsigned c=0;c<4;++c) v[c]=tiles::opponent_product(raw,c);
+                    return v;
+                });
                 std::array<V,4> result;
                 for(unsigned c=0;c<4;++c)
-                    result[c]=x[c+1]+weight*(quad>>(16*c)).u16().i64();
+                    result[c]=x[c+1]+weight*value[c].i64();
                 return result;
             });
             return std::array{x[0]+1,y[0],y[1],y[2],y[3]};
