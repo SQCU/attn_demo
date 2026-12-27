@@ -100,12 +100,12 @@ struct RankHeader:Sites {uint8_t more[4];};
 enum class ClaimSource : Slot32 { Ordinals, Measured, Words, Pairs, Channel };
 struct MaskColumn {
     Slot64 input,count,base,format;
-    Slot64 destination,first,last,length;
+    Slot64 destination,first,last,length,column;
     ClaimSource source() const {return ClaimSource((format>>8)&255);}
     unsigned channel() const {return unsigned(format>>16);}
     unsigned shift() const {return unsigned(format&255);}
 };
-struct OctetRow {Slot64 input,count,masks,used;};
+struct OctetRow {Slot64 input,count,masks,used,column;};
 struct ClaimPair {Slot64 site,bits;};
 struct RankItem {Slot32 tick,reserved;Slot64 base,word;};
 struct RankSegment {Slot64 offset,base;};

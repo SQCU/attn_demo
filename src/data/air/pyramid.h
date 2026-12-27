@@ -1,37 +1,57 @@
 #pragma once
 #include "product.h"
+#include "rows.h"
 #include "tile_bits.h"
 
 namespace cca::air {
 // The input and compact output overlap. Both 32-lane ballots are
 // complete before either half can store. A later word only reads
 // bytes to the right of the current word's last possible destination.
-inline void compact(Region& r) {
-    r.init({TY_GI64,TY_GI64,TY_GI64},2);
-    V slab=r.arg(2),a=packed_row(r,r.gid()>>5,sizeof(tiles::OctetRow)/8);
+template<int Phase> void compact(Region& r) {
+    Rank32<Phase> rank(r,sizeof(tiles::OctetRow)/8);
+    V slab=rank.slab,a=rank.row;
     V data=slab.as(TY_GI8).addr(slab.load(a)),n=slab.load(a+1),words=slab.load(a+2)>>3;
     V lane=r.lane(),bit=1<<lane,below=bit-1,zero=r.u64(0);
+    V first=slab.load(a+4);
     auto result=r.loop(std::array{zero,zero},[&](auto x){return x[0]<n;},[&](auto x) {
         V i=x[0]+lane.u64(),j=x[1];
         auto get=[&](V k){return r.where(k<n,r.u32(0).u8(),[&]{return data.load(k);});};
         V p=get(i),q=get(i+32);
-        V lo=unite(choose(p!=0,bit,0)),hi=unite(choose(q!=0,bit,0));
-        V mask=lo.u64()|(hi.u64()<<32);
+        V word=x[0]>>6,mask,lo,hi;
+        if constexpr(Phase==2) {
+            mask=slab.load(words+word);
+            lo=mask.u32();hi=(mask>>32).u32();
+        } else {
+            lo=unite(choose(p!=0,bit,0));hi=unite(choose(q!=0,bit,0));
+            mask=lo.u64()|(hi.u64()<<32);
+            r.when(lane==0,[&]{
+                slab.store(words+word,mask);
+                if constexpr(Phase==1) rank.send(first+(word>>4),word&15,pop(mask));
+            });
+            if constexpr(Phase==1) return std::array{x[0]+64,j};
+        }
+        V total;
+        if constexpr(Phase==2) {
+            V block=x[0]>>10,k=(x[0]>>6)&15;
+            V stop=x[1]+rank.read(first+block,k).u64();
+            j=stop-pop(mask);
+            total=choose((k==15)|(x[0]+64>=n),stop,x[1]);
+        }
         V next=j+pop(lo).u64();
-        r.when(lane==0,[&]{slab.store(words+(x[0]>>6),mask);});
         r.when((lo&bit)!=0,[&]{data.store(j+pop(lo&below).u64(),p);});
         r.when((hi&bit)!=0,[&]{data.store(next+pop(hi&below).u64(),q);});
-        return std::array{x[0]+64,next+pop(hi).u64()};
+        if constexpr(Phase==0) total=next+pop(hi).u64();
+        return std::array{x[0]+64,total};
     });
-    r.when(lane==0,[&]{slab.store(a+3,result[1]);});
+    if constexpr(Phase!=1) r.when(lane==0,[&]{slab.store(a+3,result[1]);});
 }
 // One warp per (ordered input span, support depth). A live lane names
 // one partial word. Lane zero retains the preceding open word. Distinct
 // words are independent and an empty lane contributes no destination.
-inline void collapse(Region& r) {
-    r.init({TY_GI64,TY_GI64,TY_GI8,TY_GI8},2);
-    V pool=r.arg(2),row=pool.as(TY_GI64).addr(packed_row(r,r.gid()>>5,sizeof(tiles::MaskColumn)/8));
-    V raw=r.arg(3).addr(row.load(0));
+template<int Phase> void collapse(Region& r) {
+    Rank32<Phase> rank(r,sizeof(tiles::MaskColumn)/8,true);
+    V pool=rank.slab.as(TY_GI8),row=rank.slab.addr(rank.row);
+    V raw=r.arg(Phase==0?3:5).addr(row.load(0));
     V n=row.load(1),origin=row.load(2),shape=row.load(3);
     V shift=shape&255,form=(shape>>8)&255,channel=shape>>16;
     V dst=pool.addr(row.load(4)).as(TY_GI64),lane=r.lane(),bit=1<<lane;
@@ -73,7 +93,17 @@ inline void collapse(Region& r) {
             auto [key,bits]=pair;
             V live=bits!=0,previous=unite(choose(live,bit,0))&(bit-1);
             V head=live&((previous==0)|(Paths::move(key,highest(previous))!=key));
-            V heads=unite(choose(head,bit,0)),id=pop(heads&(bit|(bit-1)));
+            V heads=unite(choose(head,bit,0)),id;
+            if constexpr(Phase==0) id=pop(heads&(bit|(bit-1)));
+            else {
+                // The tail is itself a head in the next ballot. For rank
+                // preparation its nonemptiness and key suffice.
+                id=rank.sum_at(head.u32(),rank.origin+row.load(8)+2*(base/31));
+                if constexpr(Phase==1) {
+                    V key0=Paths::move(key,highest(heads));
+                    return std::array{base+31,key0,choose(heads!=0,one,0),size,first};
+                }
+            }
             for(unsigned d=1;d<32;d*=2) {
                 V next=(lane+d)&31;
                 V same=(lane+d<32)&(shuffle(id,next)==id);
@@ -89,6 +119,7 @@ inline void collapse(Region& r) {
             return std::array{base+31,Paths::move(key,last),choose(heads!=0,next,0),
                               size+amount,choose((size==0)&(heads!=0),start,first)};
         });
+    if constexpr(Phase==1) return;
     r.when(lane==0,[&]{
         row.store(r.u32(5),state[4]);row.store(r.u32(6),state[1]);row.store(r.u32(7),state[3]);
     });

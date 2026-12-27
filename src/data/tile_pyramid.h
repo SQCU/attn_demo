@@ -6,12 +6,12 @@ namespace cca::tiles {
 // every byte-valued child, including the variable-width carry stream.
 struct OctetsMap {
     OctetRow* rows;
-    Size count=0,bytes=0;
+    Size count=0,bytes=0,columns=0;
     void append(Arena& home,Byte* data,Size n) {
         auto* bitmap=home.array<Slot64>(ceil_div(n,64));
         const auto& s=*home.backing();
-        rows[count++]={byte_offset(s,data),n,byte_offset(s,bitmap),0};
-        bytes+=n;
+        rows[count++]={byte_offset(s,data),n,byte_offset(s,bitmap),0,columns};
+        bytes+=n;columns+=ceil_div(n,1024);
     }
     static void apply(const Pages& s,mesh_tile x,mesh_tile) {
         auto& a=*row<OctetRow>(s,x,0);
@@ -28,12 +28,12 @@ struct OctetsMap {
     template<class Ready> void run(Worker& w,Ready ready) const {
         if(!count) {ready(w);return;}
         auto x=borrow(w.team->pages(),rows,count,sizeof(OctetRow)/8,8,TILE_I64,target_slab);
-        RowPool::offer(w,Kernel::Compact,apply,x,bytes,2*bytes+count*sizeof(OctetRow),3*bytes,ready);
+        RowPool::offer(w,Kernel::Compact,apply,x,bytes,2*bytes+count*sizeof(OctetRow),3*bytes,ready,nullptr,columns);
     }
 };
 struct MaskProjection {
     MaskColumn* first;
-    Size count=0,lanes=0;
+    Size count=0,lanes=0,columns=0;
     static ClaimPair load(const Byte* raw,const Pages& pages,const MaskColumn& c,Size i) {
         auto* src=raw+c.input;
         switch(c.source()) {
@@ -76,13 +76,17 @@ struct MaskProjection {
                        ClaimSource type,Size offset,Size n,Slot64 base=0,unsigned channel=0,
                        Slot64 span=UINT64_MAX) {
         auto* begin=first+count;
+        const bool pairs=type==ClaimSource::Pairs || type==ClaimSource::Channel ||
+                         (type==ClaimSource::Words && (base&63));
+        const Size pitch=2*ceil_div(n*(pairs?2:1),31);
         for(unsigned h=0;h<height;++h) {
             extent=ceil_div(extent,64);
             span=ceil_div(span,64);
             const auto limit=std::min<Size>({capacity,Size(extent),Size(span)+1});
             auto* dst=arena.array<Slot64>(limit);
             first[count++]={offset,n,base,(6*h)|(Slot64(type)<<8)|(Slot64(channel)<<16),
-                           byte_offset(*arena.backing(),dst),0,0,0};
+                           byte_offset(*arena.backing(),dst),0,0,0,columns};
+            columns+=pitch;
         }
         lanes+=n*height;
         return begin;
@@ -101,7 +105,7 @@ struct MaskProjection {
             for(Size i=0;i<count;++i) first[i].input+=raw.byte_off;
         else source=w.output.make<Port>(raw,records.data());
         const Size work=lanes*8+count*sizeof(MaskColumn);
-        RowPool::offer(w,Kernel::Collapse,apply,x,lanes,work,lanes*8,done,source);
+        RowPool::offer(w,Kernel::Collapse,apply,x,lanes,work,lanes*8,done,source,columns);
     }
 };
 } // namespace cca::tiles

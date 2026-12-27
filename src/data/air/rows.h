@@ -9,9 +9,14 @@ namespace cca::air {
 template<int Phase> struct Rank32 {
     Region& r;
     V lane,row,slab,base,plane,pitch,origin;
-    Rank32(Region& r,unsigned stride):r(r) {
-        if constexpr(Phase==0) r.init({TY_GI64,TY_GI64,TY_GI64},2);
-        else r.init({TY_GI64,TY_GI64,TY_GI64,TY_GI32,TY_GF16},Phase==1?4:2);
+    Rank32(Region& r,unsigned stride,bool external=false):r(r) {
+        if constexpr(Phase==0) {
+            if(external) r.init({TY_GI64,TY_GI64,TY_GI64,TY_GI8},2);
+            else r.init({TY_GI64,TY_GI64,TY_GI64},2);
+        } else {
+            if(external) r.init({TY_GI64,TY_GI64,TY_GI64,TY_GI32,TY_GF16,TY_GI8},2);
+            else r.init({TY_GI64,TY_GI64,TY_GI64,TY_GI32,TY_GF16},2);
+        }
         lane=r.lane();
         V i=r.gid()>>5;
         slab=r.arg(2);
@@ -34,9 +39,12 @@ template<int Phase> struct Rank32 {
         return plane.load(column(index,channel)).convert(TY_I16).u32();
     }
     V sum(V x,unsigned field=0,unsigned fields=1) {
+        return sum_at(x,(r.gid()>>5).u64()*(2*fields)+2*field);
+    }
+    V sum_at(V x,V offset) {
         if constexpr(Phase==0) return exclusive(x)+x;
         else {
-            V j=base+(r.gid()>>5).u64()*(2*fields)+2*field;
+            V j=base+offset;
             if constexpr(Phase==1) {
                 plane.store(j,x.u16().convert(TY_F16));
                 return x;

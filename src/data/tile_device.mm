@@ -525,12 +525,20 @@ struct Transform:Endpoint {
                        plane.memory.gpuAddress+2*l.op.origin},Size(a.rows)*16);
             return;
         }
-        if(layout==GeometryABI::Paths || layout==GeometryABI::Ranks32 || layout==GeometryABI::Ranks16) {
+        if(layout==GeometryABI::BorrowedRows || layout==GeometryABI::Paths ||
+           layout==GeometryABI::Ranks32 || layout==GeometryABI::Ranks16) {
             auto base=slab.memory.gpuAddress;
             l.shape[0]=Slot32(pitch);
             cb.use(plane);
             const auto k=unsigned(l.op.kind);
             auto body=gather?library->before[k]:library->after[k];
+            if(layout==GeometryABI::BorrowedRows) {
+                const auto* p=l.op.source;
+                const auto raw=p?address(cb,slab,p->view,p->pointer,p->allocation):base;
+                cb.encode(body,{base+l.x.byte_off,base+l.y.byte_off,base,slab.translate(l.shape),
+                          plane.memory.gpuAddress+2*l.op.origin,raw},l.op.rows*32);
+                return;
+            }
             const bool pair=layout==GeometryABI::Paths && gather;
             const auto n=l.op.rows*(layout==GeometryABI::Ranks16?16:32);
             cb.encode(pair?library->maps[k]:body,
