@@ -151,7 +151,7 @@ struct Devices {
     template<class Host,class F>
     Engine contract(Worker& w,mesh_tile x,mesh_tile y,Size lanes,Host host,F done) const {
         Operation op{Kernel::Basis,nullptr,0,lanes};
-        auto* port=lanes>=32?ane.acquire(w.id,lanes):nullptr;
+        auto* port=lanes==spatial?ane.acquire(w.id,lanes):nullptr;
         if(port) op.engine=Engine::Ane;
         else if((port=air.acquire(w.id,lanes))) op.engine=Engine::Air;
         else {

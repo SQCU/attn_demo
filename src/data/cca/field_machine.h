@@ -15,30 +15,32 @@ struct Machine {
     };
     Devices* engines;
     const Geometry* geometry;
-    Batch* groups;
-    std::atomic<Size> next{0};
-    Size width;
+    struct Member {Square* square;Member* next;};
+    struct Ready {Size size,count;Member *first,*last;};
+    Pack<Ready> pack;
     bool observe;
 
-    void open(Worker& w,TimeGrid& grid,Devices& devices,bool audit) {
+    void open(Worker&,TimeGrid& grid,Devices& devices,bool audit) {
         engines=&devices;geometry=grid.geometry;observe=audit;
-        Size n=0;
-        for(auto* s=grid.first;s;s=s->parent) n+=s->squares;
-        auto** members=w.output.array<Square*>(n);
-        width=std::max<Size>(1,ceil_div(n,3*w.team->size()));
-        groups=w.output.array<Batch>(ceil_div(n,width));
-        for(Size i=0;i<n;i+=width) {
-            auto& batch=groups[i/width];
-            batch.waiting=std::min(width,n-i);
-            batch.members={members+i,batch.waiting};
-        }
+        pack.capacity=devices.spatial?devices.spatial:
+            std::bit_floor(hardware().share/(2*sizeof(Quad)));
+        pack.remaining=0;
+        for(auto* s=grid.first;s;s=s->parent) pack.remaining+=s->squares;
         grid.context=this;
         grid.on_lift=[](void* ctx,Worker& r,Square& s){
             auto& self=*static_cast<Machine*>(ctx);
-            auto i=self.next.fetch_add(1,std::memory_order_relaxed);
-            auto& b=self.groups[i/self.width];
-            b.members[i%self.width]=&s;
-            r.arrived(b.waiting,[&](Worker& lane){self.basis(lane,b);});
+            auto* member=r.output.make<Member>(&s,nullptr);
+            auto* ready=r.output.make<Ready>(s.lanes,Size(1),member,member);
+            self.pack.push(r,*ready,[](Ready& a,Ready& b){
+                a.last->next=b.first;a.last=b.last;
+                a.count+=b.count;a.size+=b.size;
+            },[&self](Worker& w,Ready& group) {
+                auto* b=w.output.make<Batch>();
+                auto** members=w.output.array<Square*>(group.count);
+                b->members={members,group.count};
+                for(auto* p=group.first;p;p=p->next) *members++=p->square;
+                self.basis(w,*b);
+            });
         };
     }
 
