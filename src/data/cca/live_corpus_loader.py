@@ -162,9 +162,15 @@ class LiveCorpusLoader:
                             np.frombuffer(scopes, np.uint16), mask, src_id, size, prompt, is_chat)
 
     def draw(self, ordinal: int, **selection) -> LiveDocument:
+        return self._document(ordinal, False, selection)
+
+    def _document(self, ordinal, window, selection):
         request = self._selection(ordinal, **selection)
         src = request[1]
-        if src.kind == "field_tapes" and codecs.field_source(self.cfg, src, self._state).dictionary == self._book_bytes:
+        if (src.kind in ("action_tapes", "field_tapes")
+                and codecs.field_source(self.cfg, src, self._state).dictionary == self._book_bytes):
+            if window and src.kind == "action_tapes":
+                return codecs.field_draw(*request, window=True)
             # A matching book consumes the existing actions directly. Any
             # other vocabulary receives the exact original CCA3 document.
             path, field, size, prompt, ids, scopes = codecs.field_draw(*request, actions=True)
@@ -172,18 +178,22 @@ class LiveCorpusLoader:
         return self.encode(ordinal, codecs.sample_source_document(*request))
 
     def iter_documents(self, start_ordinal=0, rank=0, world_size=1, *, stop=None, raw=False, **selection):
+        return self._iter(start_ordinal, rank, world_size, stop, raw, False, selection)
+
+    def _iter(self, start_ordinal, rank, world_size, stop, raw, window, selection):
         if not 0 <= rank < world_size or self.prefetch < 1:
             raise ValueError((rank, world_size, self.prefetch))
         start = start_ordinal + rank
         indices = count(start, world_size) if stop is None else iter(range(start, stop, world_size))
-        read = self.sample if raw else self.draw
+        def read(i):
+            return self.sample(i, **selection) if raw else self._document(i, window, selection)
         pool = ThreadPoolExecutor(max_workers=self.prefetch)
         try:
-            pending = deque(pool.submit(read, i, **selection) for i in islice(indices, self.prefetch))
+            pending = deque(pool.submit(read, i) for i in islice(indices, self.prefetch))
             while pending:
                 item = pending.popleft().result()
                 if (i := next(indices, None)) is not None:
-                    pending.append(pool.submit(read, i, **selection))
+                    pending.append(pool.submit(read, i))
                 yield item
         finally:
             pool.shutdown(wait=False, cancel_futures=True)
@@ -192,7 +202,7 @@ class LiveCorpusLoader:
         """Only adjacent pairs within a document contribute. Carry the last target across cuts."""
         if min(batch_size, seq_len) < 1:
             raise ValueError((batch_size, seq_len))
-        docs = self.iter_documents(start_ordinal, rank, world_size, **selection)
+        docs = self._iter(start_ordinal, rank, world_size, None, False, True, selection)
         shape, capacity = (batch_size, seq_len), batch_size * seq_len
         doc, lo = next(docs, None), 0
         while doc is not None:
@@ -201,12 +211,17 @@ class LiveCorpusLoader:
             pos = slot = 0
             packed, raw_bytes = False, 0.0
             while pos < capacity and doc is not None:
-                pairs = len(doc.ids_u16) - 1
+                materialized = isinstance(doc, LiveDocument)
+                pairs = len(doc.ids_u16) - 1 if materialized else doc.pairs
                 take = min(capacity - pos, pairs - lo)
                 dst = slice(pos, pos + take)
-                x[dst], y[dst] = doc.ids_u16[lo:lo + take], doc.ids_u16[lo + 1:lo + take + 1]
-                scopes[dst], domains[dst] = doc.scopes_u16[lo:lo + take], slot
-                mask[dst] = doc.loss_mask_u8[lo + 1:lo + take + 1]
+                domains[dst] = slot
+                if materialized:
+                    x[dst], y[dst] = doc.ids_u16[lo:lo + take], doc.ids_u16[lo + 1:lo + take + 1]
+                    scopes[dst] = doc.scopes_u16[lo:lo + take]
+                    mask[dst] = doc.loss_mask_u8[lo + 1:lo + take + 1]
+                else:
+                    doc.copy_into(x[dst], y[dst], scopes[dst], mask[dst])
                 packed |= pos % seq_len != 0
                 raw_bytes += doc.raw_bytes * take / pairs
                 pos, lo, slot = pos + take, lo + take, slot + 1

@@ -17,19 +17,10 @@ struct ActionRow {
     Buffer runs;
     U64 changes=0;
     void observe(const fs::path& dir,const Vocab& book) {
-        const auto input=dir/storage;
-        const bool packed=input.extension()==".zst";
-        IDs saved;
-        std::ifstream stream;
-        if (packed) {
-            saved=recover(input);
-            count=saved.size();
-        } else {
-            stream.exceptions(std::ios::failbit|std::ios::badbit);
-            stream.open(input,std::ios::binary);
-            stream.seekg(2*offset);
-            saved.resize(std::min<U64>(count,ZSTD_DStreamOutSize()/sizeof(U16)));
-        }
+        const bool packed=!count;
+        tape::Reader input(dir/storage,offset,packed?UINT64_MAX:count);
+        count=input.left();
+        IDs saved(std::min<U64>(count,ZSTD_DStreamOutSize()/sizeof(U16)));
         IDTransducer tx(&book,false);
         U64 start=0;
         U16 prior=tx.current_scope_u16();
@@ -45,10 +36,7 @@ struct ActionRow {
         U64 cut=0,end=0;
         for (U64 lo=0;lo<count;) {
             const auto n=std::min<U64>(saved.size(),count-lo);
-            if (!packed) {
-                stream.read(reinterpret_cast<char*>(saved.data()),2*n);
-                tape::little_endian(saved);
-            }
+            input.read(std::span(saved).first(n));
             for (U64 i=0;i<n;++i) {
                 const auto scope=tx.current_scope_u16();
                 if (scope!=prior) {flush(lo+i);prior=scope;}

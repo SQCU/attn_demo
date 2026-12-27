@@ -189,12 +189,13 @@ Totals replay(const fs::path& path,const Vocab& v,const fs::path& index,const fs
 }
 
 int main(int argc,char** argv) {
-  if (!((argc==4 && std::string_view(argv[2])=="catalog") ||
+  const bool media_compare=argc==6 && std::string_view(argv[2])=="compare-media";
+  if (!(media_compare || (argc==4 && std::string_view(argv[2])=="catalog") ||
         (argc==6 && std::string_view(argv[2])=="compare") ||
         (argc==7 && std::string_view(argv[3])=="text") ||
         (argc==5 && (std::string_view(argv[3])=="media" || std::string_view(argv[3])=="field")))) {
     std::cerr<<"hsreplay ROOT catalog INDEX_DIR\n"
-               "hsreplay ROOT compare PACK INDEX_DIR REPORT_FILE\n"
+               "hsreplay ROOT compare|compare-media PACK INDEX_DIR REPORT_FILE\n"
                "hsreplay ROOT direct|ccc text VIEW PAGE FIELD\n"
                "hsreplay ROOT direct|ccc media RELATIVE_PATH\n"
                "hsreplay ROOT ids|wire|scopes media|field RELATIVE_PATH\n"
@@ -202,7 +203,7 @@ int main(int argc,char** argv) {
     return 2;
   }
   const fs::path dir=argv[1];
-  const std::string action=argv[2];
+  const std::string action=media_compare?"compare":argv[2];
   Vocab v;
   if (!v.load_ccv1(read(dir/"clodtok-768.ccv"))) throw std::runtime_error("missing dictionary");
   if (action=="catalog") {catalog(dir,argv[3],v);return 0;}
@@ -211,6 +212,7 @@ int main(int argc,char** argv) {
     return present(recover(dir/"fields"/(std::string(argv[4])+".u16.zst")),v,action);
   std::vector<fs::path> paths;
   for (auto group:{"media","text"}) {
+    if (media_compare && std::string_view(group)=="text") continue;
     if (action!="compare" && argv[3]!=std::string_view(group)) continue;
     if (!fs::exists(dir/group)) continue;
     for (const auto& f:fs::directory_iterator(dir/group))

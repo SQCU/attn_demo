@@ -26,7 +26,7 @@ native_build() {
       "$tools/homestuck_$name.cc" "$@" -o "$run/bin/hs$name"
 }
 build() {
-    cp "$book" "$tools/homestuck_works/fields.toml" private/
+    cp "$book" "$tools/homestuck_works/fields.toml" "$tools/homestuck_works/actions.toml" private/
     cp "$tools/homestuck_works/live-fields.toml" .
     if [ -n "${AV_PREFIX:-}" ]; then
         av="-I$AV_PREFIX/include -L$AV_PREFIX/lib -lavformat -lavcodec -lswresample -lavutil -lz -lm -liconv"
@@ -108,7 +108,19 @@ fields() {
         private/fields "${FIELD_WORKERS:-4}" direct
 }
 compare() {
-    bin/hsreplay private compare . index stats/replay.tsv
+    bin/hsreplay private compare-media . index stats/replay.tsv
+}
+catalog() {
+    # Optionally include one physical copy of the original markup fields.
+    # Keep all alternatives in their existing archive for paired evaluation.
+    if [ -n "${TEXT_ARCHIVE:-}" ]; then
+        cmp "$TEXT_ARCHIVE/clodtok-768.ccv" private/clodtok-768.ccv
+        mkdir -p private/text
+        for suffix in tsv clodtok.u16 ccctok-clodtok.u16; do
+            cp "$TEXT_ARCHIVE/text/markup.$suffix" private/text/
+        done
+    fi
+    bin/hsreplay private catalog index
 }
 reference() {
     sh "$tools/homestuck_reference_fields.sh" reference private/fields/motion.tsv
@@ -144,9 +156,9 @@ PLIST
     codesign --force --sign - "$app"
 }
 case "$mode" in
-    all) build; declare_sources; tapes; fields; compare
+    all) build; declare_sources; tapes; fields; compare; catalog
         if [ "$(uname)" = Darwin ]; then viewer; fi
         report ;;
-    build|declare_sources|tapes|fields|compare|reference|viewer|report) "$mode" ;;
-    *) echo 'modes: all, build, declare_sources, tapes, fields, compare, reference, viewer, report' >&2;exit 2 ;;
+    build|declare_sources|tapes|fields|compare|catalog|reference|viewer|report) "$mode" ;;
+    *) echo 'modes: all, build, declare_sources, tapes, fields, compare, catalog, reference, viewer, report' >&2;exit 2 ;;
 esac

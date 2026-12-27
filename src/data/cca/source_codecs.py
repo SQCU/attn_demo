@@ -269,8 +269,10 @@ def _spec(values: dict) -> SourceSpec:
         case "audio_opus_donor": return AudioOpusDonorSourceSpec(**fields)
         case "tinystories": return TinyStoriesSourceSpec(**fields)
         case "task_basis": return TaskBasisSourceSpec(**fields)
-        case "sectioned_articles" | "archived_guides" | "deletion_debates" | "threaded_posts" | "media" | "field_tapes" | "gif_fields" as kind:
-            media = kind in ("media", "field_tapes", "gif_fields")
+        case "sectioned_articles" | "archived_guides" | "deletion_debates" | "threaded_posts" | "media" | "field_tapes" | "gif_fields" | "action_tapes" as kind:
+            media = kind in ("media", "field_tapes", "gif_fields", "action_tapes")
+            if kind == "action_tapes":
+                fields.setdefault("modalities", ("image", "motion", "audio", "bytecode", "runtime", "metadata", "text", "bytes"))
             if kind in ("field_tapes", "gif_fields"):
                 fields.setdefault("modalities", ("image", "motion"))
             fields.setdefault("src_id", -1)
@@ -1332,26 +1334,31 @@ def field_source(cfg, src, state):
     if key not in state:
         with state.get("lock", nullcontext()):
             if key not in state:
-                roster = ""
+                roster = catalog = ""
                 if src.kind == "gif_fields":
                     roster = src.index_tsv or Path(src.archive_dir) / "index/originals/sources.tsv"
-                state[key] = clodtok.field_tapes(src.archive_dir, holdout_mod=cfg.holdout_mod,
+                elif src.kind == "action_tapes":
+                    catalog = src.index_tsv or Path(src.archive_dir) / "actions.tsv"
+                state[key] = clodtok.field_tapes(src.archive_dir, holdout_mod=cfg.holdout_mod, catalog=catalog,
                                                  dictionary=src.subject or "clodtok-768.ccv", originals=roster)
     return state[key]
 
 
-def field_draw(cfg, src, split, counter, is_chat, modality, state, *, actions=False):
+def field_draw(cfg, src, split, counter, is_chat, modality, state, *, actions=False, window=False):
     library = field_source(cfg, src, state)
     group = modality or (src.modalities[0] if len(src.modalities) == 1 else "")
     domain = split == "holdout", group
     index = choose(counter, library.count(*domain))
-    return library.read(*domain, index, cfg.coarse_stage_fraction if is_chat else -1, actions)
+    fraction = cfg.coarse_stage_fraction if is_chat else -1
+    if window:
+        return library.window(*domain, index, fraction)
+    return library.read(*domain, index, fraction, actions)
 
 
 def has_split(cfg, src, split, state, modality=None):
     """A small finite collection can have no parents on one side of the split."""
     match src:
-        case IndexedCorpusSource(kind="field_tapes" | "gif_fields"):
+        case IndexedCorpusSource(kind="field_tapes" | "gif_fields" | "action_tapes"):
             group = modality or (src.modalities[0] if len(src.modalities) == 1 else "")
             return bool(field_source(cfg, src, state).count(split == "holdout", group))
         case IndexedCorpusSource(kind="media"):
@@ -1394,7 +1401,7 @@ def source_record(cfg, src, counter, state, split=None) -> OctetRecord:
 
 def sample_source_document(cfg, src, split, counter, is_chat, modality, state_cache) -> SampledDocument:
     match src:
-        case IndexedCorpusSource(kind="field_tapes" | "gif_fields"):
+        case IndexedCorpusSource(kind="field_tapes" | "gif_fields" | "action_tapes"):
             path, field, size, cut, wire, _ = field_draw(cfg, src, split, counter, is_chat, modality, state_cache)
             return SampledDocument(path, src.src_id, src.name, field, wire, size, is_chat, cut)
         case IndexedCorpusSource(kind="media"):

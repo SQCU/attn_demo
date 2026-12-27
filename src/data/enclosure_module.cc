@@ -440,15 +440,40 @@ PYBIND11_MODULE(_enclosure, m) {
 #endif
 #ifdef CCCTOK_ZSTD
   using Tapes=cca::tape::Source;
+  using Window=cca::tape::Window;
+  py::class_<Window>(m,"CCAActionWindow")
+      .def_readonly("pairs",&Window::pairs)
+      .def_readonly("raw_bytes",&Window::source_bytes)
+      .def("copy_into",[](Window& w,py::buffer x,py::buffer y,py::buffer scopes,py::buffer mask){
+        auto a=x.request(true),b=y.request(true),c=scopes.request(true),d=mask.request(true);
+        auto outputs=[]<class T>(py::buffer_info& data,T) {
+          return std::span(static_cast<T*>(data.ptr),view<T>(data).size());
+        };
+        auto xs=outputs(a,uint16_t{}),ys=outputs(b,uint16_t{}),ss=outputs(c,uint16_t{});
+        auto ms=outputs(d,float{});
+        Unlock unlock;
+        w.copy(xs,ys,ss,ms);
+      });
   py::class_<Tapes>(m,"CCAFieldTapes")
-      .def(py::init<const std::string&,const std::string&,uint64_t,const std::string&>(),py::call_guard<Unlock>())
+      .def(py::init<const std::string&,const std::string&,uint64_t,const std::string&,const std::string&>(),
+           py::arg("root"),py::arg("dictionary"),py::arg("modulus"),py::arg("originals"),
+           py::arg("catalog")="",py::call_guard<Unlock>())
+      .def("window",[](const Tapes& t,bool holdout,const std::string& modality,size_t ordinal,double fraction){
+        const auto& e=t.row(holdout,modality,ordinal);
+        if (e.storage.empty()) throw std::invalid_argument("Window reads require an action index");
+        return std::make_unique<Window>(t,e,fraction);
+      },py::keep_alive<0,1>(),py::call_guard<Unlock>())
+      .def("identity",[](const Tapes& t,bool holdout,const std::string& modality,size_t ordinal){
+        const auto& e=t.row(holdout,modality,ordinal);
+        return py::make_tuple(e.parent,e.path,e.modality,e.total);
+      })
       .def_property_readonly("dictionary",[](const Tapes& t){return to_bytes(t.book_bytes);})
       .def("count",[](const Tapes& t,bool holdout,const std::string& modality){
         return t.domain(holdout,modality).size();
       })
       .def("read",[](const Tapes& t,bool holdout,const std::string& modality,size_t ordinal,
                      double fraction,bool actions) {
-        const auto& row=t.rows.at(t.domain(holdout,modality).at(ordinal));
+        const auto& row=t.row(holdout,modality,ordinal);
         uint64_t end=0,source_bytes=row.source_bytes;
         cca::tape::IDs ids,scopes;
         std::vector<uint8_t> wire;
@@ -474,7 +499,8 @@ PYBIND11_MODULE(_enclosure, m) {
             ids=t.actions(row);
             if (actions) {
               scopes.resize(ids.size());
-              cca::replay_scopes(ids,scopes,t.book);
+              if (row.runs.empty()) cca::replay_scopes(ids,scopes,t.book);
+              else cca::tape::ScopeCursor{row.runs}.read(scopes);
             } else {
               wire=cca::detokenize_ids(ids,t.book,false).wire;
             }
@@ -487,7 +513,7 @@ PYBIND11_MODULE(_enclosure, m) {
             }
           }
         }
-        return py::make_tuple(row.path,row.frames==1?"image":"motion",source_bytes,
+        return py::make_tuple(row.parent,row.modality,source_bytes,
                               end,actions?to_u16_bytes(ids):to_bytes(wire),
                               to_u16_bytes(scopes));
       });
