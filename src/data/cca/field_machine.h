@@ -61,8 +61,9 @@ struct Machine {
         for(auto* s:b.members) p.collect(w,g,*s,observe);
         if(!p.nr) {publish(w,b);return;}
         const Size input=24*p.nr+sizeof(Point)*p.np+sizeof(Quad)*p.packed;
-        engines->rows(w,p.x,p.y,{Kernel::Project,p.work,input,2*p.work,true,g.wide},
-            {Kernel::Project,nullptr,0,p.work},Projector::contract,
+        const auto product=g.wide?Kernel::Wide:Kernel::Project;
+        engines->rows(w,p.x,p.y,{product,p.work,input,(g.wide?8:2)*p.work},
+            {product,nullptr,0,p.work},Projector::contract,
             [&b,input](Worker& q,const Operation& result) {
                 const bool vector=result.engine==Engine::Vector;
                 auto& cost=b.cost();

@@ -821,7 +821,7 @@ struct Sequence {
         auto width=op==Kind::Match?Size(3):op==Kind::Select?Size(4):Size(8);
         auto work=op==Kind::Match?Size(32):op==Kind::Select?Size(20):
                   op==Kind::Measure?Size(8):Size(12);
-        return {op,n,width*n,work*n,g.table!=nullptr,false,std::min(groups,w.team->size())};
+        return {op,n,width*n,work*n,g.table!=nullptr,std::min(groups,w.team->size())};
     }
     static void bind(Worker& w,tiles::BitGrid& g,Kind op) {
         using namespace tiles;

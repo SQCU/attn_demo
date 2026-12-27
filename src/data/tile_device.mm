@@ -67,7 +67,7 @@ using Pipeline=id<MTLComputePipelineState>;
 using Queue=id<MTL4CommandQueue>;
 struct Archive {
     id<MTLDevice> device;
-    Pipeline dict[4],rank,product,gather,spatial,isolated,periodic,incidence,support;
+    Pipeline dict[4],rank,product,wide,gather,spatial,isolated,periodic,incidence,support;
     void open() {
         device=MTLCreateSystemDefaultDevice();
         require(device!=nil,@"AIR device");
@@ -88,6 +88,7 @@ struct Archive {
         dict[3]=pipeline(@"dictionary_expand");
         rank=pipeline(@"dictionary_rank");
         product=pipeline(@"sparse_q32");
+        wide=pipeline(@"wide_q32");
         incidence=pipeline(@"transpose_incidence");
         support=pipeline(@"square_support");
         periodic=pipeline(@"periodic_q32");
@@ -157,7 +158,9 @@ struct Endpoint {
     uint64_t since=0,issued=0;
     bool mixed=false;
     void landed(bool ok,uint64_t ns) {
-        pipe->active_ns+=st_tile::now_ns()-issued;
+        const auto live=st_tile::now_ns()-issued;
+        pipe->pool->handoff(Engine::Air,live,ns);
+        pipe->active_ns+=live;
         pipe->gpu_ns+=ns;
         // A mixed GPU timestamp has no per-kernel decomposition. Learn
         // rates from homogeneous commands only, charging each one once.
@@ -274,8 +277,8 @@ struct Endpoint {
             out.encode(library->incidence,{base+l.x.byte_off,base+l.y.byte_off,base},l.op.rows*32);
             return;
         }
-        if(l.op.kind==Kernel::Project) {
-            out.encode(library->product,{base+l.x.byte_off,base+l.y.byte_off,base},Size(l.x.rows)*16);
+        if(l.op.kind==Kernel::Project || l.op.kind==Kernel::Wide) {
+            out.encode(l.op.kind==Kernel::Wide?library->wide:library->product,{base+l.x.byte_off,base+l.y.byte_off,base},Size(l.x.rows)*16);
             return;
         }
         if(l.op.kind==Kernel::Periodic) {
@@ -395,6 +398,8 @@ struct Transform:Endpoint {
         auto prior=finished.fetch_or(event|(ok?0u:4u),std::memory_order_acq_rel);
         if(!prior) return;
         finished.store(0,std::memory_order_relaxed);
+        const auto& op=current->op;
+        pipe->pool->handoff(Engine::Ane,elapsed,op.gather_ns+op.reply_ns+op.scatter_ns);
         pipe->complete(*current,ok && !(prior&4u),elapsed);
     }
     void landed(bool ok,uint64_t ns) {elapsed=ns;arrive(1,ok);}

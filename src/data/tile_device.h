@@ -221,7 +221,7 @@ struct Devices {
         for(auto* p=&a;p;p=p->peer) {++slices;n+=p->x.rows;}
         const Size sites=a.count;
         a.route=pool.route({Kernel::Lift,sites,n*sizeof(LiftRun)+sites*sizeof(LiftSite),
-                            4*lift_nonzeros()*sites,true,false,w.team->size(),spatial});
+                            4*lift_nonzeros()*sites,true,w.team->size(),spatial});
         const auto engine=a.route.engine;
         Size prefix=0;
         for(auto* p=&a;p;p=p->peer) {

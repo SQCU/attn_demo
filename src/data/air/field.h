@@ -89,12 +89,12 @@ inline V emit_digits(Region& r,V bytes,const std::array<V,4>& values) {
     V size=r.u32(sizeof(tiles::RankHeader));
     for(unsigned c=0;c<4;++c) {
         V v=values[c];
-        V zz=(v<<1)^v.ashr(31);
+        V zz=(v<<1)^v.ashr(v.v.ty==TY_I64?63:31);
         V y=zz-1;
-        digit[c]=min(y,r.u32(255));
+        digit[c]=min(y,y.literal(255)).u32();
         carry[c]=zz-256;
         V n=(zz>=256).u32();
-        for(unsigned k=7;k<=MaxShift;k+=7) n=n+(zz>=((1u<<k)+256u)).u32();
+        for(unsigned k=7;k<=MaxShift;k+=7) n=n+(zz>=((uint64_t(1)<<k)+256u)).u32();
         V ballot=unite(choose(zz!=0,1<<r.lane(),0));
         mask[c]=(ballot>>first)&65535;
         V rank=exclusive(n);
@@ -276,32 +276,51 @@ inline void periodic(Region& r) {
 // Contraction of a sparse incidence row with four signed channels.
 // Address rank, channel presence, digit and carry ranks remain in SSA.
 // No scratch output for absent lanes and no append counter.
-inline void project(Region& r) {
+template<bool Wide> void project(Region& r) {
     r.init({TY_GI64,TY_GI64,TY_GI8},2);
     V tasks=r.arg(0),points=r.arg(1),slab=r.arg(2);
     V row=r.gid()>>4,lane=r.gid()&15,bit=1<<lane;
     V span=tasks.load(row*4),weights=tasks.load(row*4+1),output=tasks.load(row*4+2);
     V start=span.u32(),stop=start+(span>>32).u32();
     V initial=r.u64(1ULL<<31);
-    auto sum=r.loop(std::array{start,initial,initial,initial,initial},
-        [&](auto x){return x[0]<stop;},[&](auto x){
-            V j=x[0]*2;
-            V src=points.load(j+1);
-            V label=points.load(j);
-            V weight=slab.as(TY_GI64).load(weights+label.u32().u64());
-            // One quad per occupied column. No substitution of the first
-            // sample for empty positions, even on a sparse input row.
-            auto y=r.where(((src.u32()&bit)!=0)&(weight!=0),
-                           std::array{x[1],x[2],x[3],x[4]},[&]{
-                V rank=pop((label>>32).u32()&((bit<<1)-1))-1;
-                V quad=slab.as(TY_GI64).load((src>>19)+rank.u64());
-                return mac4(x,weight,quad);
-            });
-            return std::array{x[0]+1,y[0],y[1],y[2],y[3]};
+    constexpr unsigned width=Wide?8:4;
+    std::array<V,width+1> seed;
+    seed[0]=start;
+    for(unsigned i=1;i<=width;++i) seed[i]=i>4?r.u64(0):initial;
+    auto sum=r.loop(seed,[&](auto x){return x[0]<stop;},[&](auto x){
+        V j=x[0]*2;
+        V src=points.load(j+1);
+        V label=points.load(j);
+        V weight=slab.as(TY_GI64).load(weights+label.u32().u64());
+        x[0]=x[0]+1;
+        return r.where(((src.u32()&bit)!=0)&(weight!=0),x,[&]{
+            V rank=pop((label>>32).u32()&((bit<<1)-1))-1;
+            V quad=slab.as(TY_GI64).load((src>>19)+rank.u64());
+            auto next=x;
+            if constexpr(Wide) {
+                // Split w into a signed integer part and 32 fractional
+                // bits. Fraction + unsigned-low(w) * signed16 fits i64.
+                // Its arithmetic high bits are the signed carry. Only
+                // bits 32..95 of the final sum enter a signed i64 digit.
+                for(unsigned c=0;c<4;++c) {
+                    V v=(quad>>(16*c)).u16().i64();
+                    V fraction=x[c+1]+(weight&0xffffffffu)*v;
+                    next[c+1]=fraction&0xffffffffu;
+                    next[c+5]=x[c+5]+weight.ashr(32)*v+fraction.ashr(32);
+                }
+            } else {
+                auto v=mac4(x,weight,quad);
+                for(unsigned c=0;c<4;++c) next[c+1]=v[c];
+            }
+            return next;
         });
+    });
     std::array<V,4> values;
-    for(unsigned c=0;c<4;++c) values[c]=(sum[c+1]>>32).u32();
-    auto size=emit_digits(r,slab.addr(output>>16),values);
+    for(unsigned c=0;c<4;++c) {
+        if constexpr(Wide) values[c]=sum[c+5];
+        else values[c]=(sum[c+1]>>32).u32();
+    }
+    auto size=emit_digits<Wide?63:28>(r,slab.addr(output>>16),values);
     r.when((lane==0)&(size==sizeof(tiles::RankHeader)),[&]{
         V cell=tasks.load(row*4+3);
         slab.addr(cell).as(TY_GI64).store(r.u32(0),r.u64(0));

@@ -8,14 +8,14 @@
 namespace cca::tiles {
 // The first four ordinals are also the dictionary entries in the AIR archive.
 enum class Kernel : unsigned { Match, Select, Measure, Expand, Project, Lift,
-                               Incidence, Support, Periodic, Basis, Count };
+                               Incidence, Support, Wide, Periodic, Basis, Count };
 enum class Engine : unsigned { Vector, Air, Ane, Count };
 struct Demand {
     Kernel kind;
     Size lanes,bytes,ops;
     // Memory visibility, accumulator range and shape are facts about the
     // operands. They are independent of engine load or the source format.
-    bool shared=true,wide=false;
+    bool shared=true;
     Size parallelism=1,plane=0;
 };
 
@@ -23,7 +23,7 @@ struct Router {
     using Tick=uint64_t;
     static constexpr unsigned count=unsigned(Engine::Count),kinds=unsigned(Kernel::Count);
     static constexpr const char* tag[kinds]={"match","select","measure","expand",
-        "project","lift","incidence","support","periodic","basis"};
+        "project","lift","incidence","support","wide","periodic","basis"};
     static constexpr const char* runner[count]={"simd","air","ane"};
     static constexpr auto relaxed=std::memory_order_relaxed;
     static Tick now() {
@@ -35,7 +35,7 @@ struct Router {
         auto& estimate(Tick n) {return rate[(std::bit_width(n|1)-1)/4];}
     };
     struct alignas(128) EngineState {
-        std::atomic<Tick> queued{};
+        std::atomic<Tick> queued{},delivery{};
         Size slots=0;
         // Startup estimates in ns, B/ns and scalar operations/ns. The first
         // completion at a given operation replaces the throughput estimate.
@@ -60,7 +60,7 @@ struct Router {
         if(op.kind==Kernel::Periodic) return e==Engine::Air;
         if(op.kind==Kernel::Basis) return e==Engine::Ane;
         if(e==Engine::Vector) return true;
-        if(!op.shared || op.wide) return false;
+        if(!op.shared) return false;
         return e==Engine::Air || op.kind==Kernel::Lift;
     }
     // Only hardware start/end or a dispatch owner's active computation
@@ -76,6 +76,12 @@ struct Router {
         // Recover from temporary contention quickly when it clears.
         const Tick next=prior<sample && prior?(prior*7+sample+4)/8:sample;
         rate.compare_exchange_strong(prior,next,relaxed);
+    }
+    void handoff(Engine e,Tick live,Tick active) {
+        auto& estimate=state[unsigned(e)].delivery;
+        const Tick delta=live>active?live-active:0;
+        auto before=estimate.load(relaxed);
+        estimate.compare_exchange_strong(before,(before*7+delta+4)/8,relaxed);
     }
     Tick service(Engine e,Kernel k,Tick n) {
         auto& p=state[unsigned(e)];
@@ -116,10 +122,13 @@ struct Router {
             const Tick cost=std::max<Tick>(roof,(rate*op.lanes+255)/256);
             const Tick debt=e==Engine::Vector && parallel==1?0:p.queued.load(relaxed)/p.slots;
             const auto concurrency=e==Engine::Vector?parallel:p.slots;
-            const Tick ns=debt+p.issue+ceil_div(cost,concurrency);
+            // The handoff is shared by in-flight commands and accounted
+            // for once per issue, independent of the number of lanes.
+            const Tick overhead=std::max(p.issue,p.delivery.load(relaxed)/p.slots);
+            const Tick ns=debt+overhead+ceil_div(cost,concurrency);
             if(ns>=finish) continue;
             finish=ns;
-            best={this,e,op.kind,op.lanes,cost+p.issue,0,debt,parallel};
+            best={this,e,op.kind,op.lanes,cost+overhead,0,debt,parallel};
         }
         state[unsigned(best.engine)].queued.fetch_add(best.charge,relaxed);
         best.issued=now();

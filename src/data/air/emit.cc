@@ -8,7 +8,8 @@ int main() {
     constexpr Module program[]={
         {"transpose_incidence",incidence},
         {"square_support",support},
-        {"sparse_q32",project},
+        {"sparse_q32",project<false>},
+        {"wide_q32",project<true>},
         {"periodic_q32",periodic},
         {"plane_gather",lift<Band::Input>},
         {"spatial_lift",lift<Band::Temporal>},
