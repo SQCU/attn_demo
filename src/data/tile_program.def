@@ -27,6 +27,7 @@ CCC_TILE(Presence,  presence,   Arrays,     None,   field_presence,      Section
 CCC_TILE(Pack,      pack,       Arrays,     None,   field_pack,          Section::pack)
 CCC_TILE(Unpack,    unpack,     Arrays,     None,   field_unpack,        Section::unpack)
 CCC_TILE(TreeRank,  tree_rank,  Arrays,     None,   tree_rank,           Tree::inventory)
+CCC_TILE(TreeSites, tree_sites, Arrays,     None,   tree_sites,          Tree::sites)
 CCC_TILE(TreeRead,  tree_read,  Arrays,     None,   tree_read,           Tree::read)
 CCC_TILE(Periodic,  periodic,   Probe,      None,   periodic_q32,        periodic)
 CCC_PHASE(rank,      dictionary_rank, dictionary<&Dictionary::rank>)

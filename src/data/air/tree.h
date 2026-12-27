@@ -33,13 +33,37 @@ struct Tree {
         init(r,3);
         Tree x(r);
         V i=r.gid().u64(),live=i<x.shape.load(1);
-        V count=r.where(live,r.u32(0),[&]{
-            V t=x.owner(i,0);
-            return pop(x.word(t,i-t.load(0))).u32();
+        V raw=x.shape.load(0)==0;
+        V value=r.where(live,r.u64(0),[&]{
+            return r.either(raw,[&]{
+                return std::array{x.wire.as(TY_GI64).load(i)};
+            },[&]{
+                V t=x.owner(i,0);
+                return std::array{x.word(t,i-t.load(0))};
+            })[0];
         });
-        V start=exclusive(count);
-        r.when(live,[&]{x.local.store(i,start.u16());});
-        r.when(r.lane()==31,[&]{x.blocks.store(i>>5,(start+count).u64());});
+        V count=pop(value).u32(),start=exclusive(count);
+        V flags=x.shape.load(2),last=i+1==x.shape.load(1);
+        V exceeds=last&((value&(x.shape.load(3)^UINT64_MAX))!=0);
+        V invalid=live&raw&((((flags&1)!=0)&(value==0))|exceeds);
+        V faults=unite(choose(invalid,1<<r.lane(),0));
+        V first=(i&~uint64_t(31))+pop((faults&(0-faults))-1).u64();
+        V sum=choose(faults!=0,first^UINT64_MAX,(start+count).u64());
+        r.when(live&((flags&2)!=0),[&]{x.local.store(i,start.u16());});
+        r.when(r.lane()==31,[&]{x.blocks.store(i>>5,sum);});
+    }
+    static void sites(Region& r) {
+        r.init({TY_GI64,TY_GI64,TY_GI64,TY_GI16,TY_GI64,TY_GI64},5);
+        V row=(r.gid()>>5).u64(),lane=r.lane().u64();
+        V bases=r.arg(1).load(row),mask=r.arg(2).load(row);
+        V begin=r.arg(3).load(row).u64()+r.arg(4).load(row>>5);
+        for(unsigned h:{0,32}) {
+            V k=lane+h,bit=r.u64(1)<<k;
+            r.when((mask&bit)!=0,[&]{
+                V pos=begin+pop(mask&(bit-1));
+                r.arg(5).store(pos,bases+(k<<r.arg(0).load(0)));
+            });
+        }
     }
     static void read(Region& r) {
         init(r,6);

@@ -1677,6 +1677,7 @@ class Transducer {
   // instead of an address, value and active-site copy per occupied site.
   bool bind_;
   U64 scope_count_ = 0, leaf_count_ = 0;
+  bool touches_extent_=false;
 
   U32 push_span(U32 parent, U32 owner, SpanKind k, U8 flags, U64 lo, U64 hi,
                 U8 spec = 0, U8 mark = 0, U64 dlo = 0, U64 dhi = 0) {
@@ -1756,7 +1757,8 @@ class Transducer {
       cur_height_ = pyramid_height(f.extent);
       cur_sup_lo_ = wire_pos_;
       leaf_count_ = 0;
-      level_bases_.assign(1, 0);
+      touches_extent_=true;
+      if(bind_) level_bases_.assign(1, 0);
       next_level_bases_.clear();
       if (root_support_bytes(f.extent, f.mark) == 0) {
         // Compact <64-site fast path: extent == 1 && (mark & BIT_VALUES) -> 0 support bytes, site {0}.
@@ -1857,39 +1859,34 @@ class Transducer {
     }
   }
 
-  bool consume_support_word(Frame& f, U64 w, U64 word_wire_hi) {
-    const U32 shift = U32(f.level) * 6u;
-    const U64 base  = level_bases_[f.aux];
-    const U64 vmask = valid_tail_mask(f.extent, base, shift);
-    const bool is_root = (f.level + 1 == cur_height_);
-
-    if ((w & ~vmask) != 0 || (!is_root && w == 0)) {
-      unenclose_one_level(cur_sup_lo_, word_wire_hi);
-      return false;
-    }
-
-    if (!bind_ && !shift) {
-      leaf_count_ += std::popcount(w);
-      ++f.aux;
-      --f.rem;
-      return true;
-    }
-    const U64 step = U64(1) << shift;
-    tiles::Register{{w}}.each([&](unsigned,unsigned k,unsigned){
-      next_level_bases_.push_back(base+U64(k)*step);
-    });
-    ++f.aux;
-    --f.rem;
-    return true;
+  // Only the final descendant of the final parent can meet a partial
+  // right edge. Losing that branch makes every subsequent word full
+  // width. Projecting the wire therefore needs no expanded addresses.
+  U64 consume_support(Frame& f,std::span<const U8> words) {
+    const U32 shift=U32(f.level)*6;
+    const U64 n=words.size()/8;
+    const U32 edge=U32(((f.extent-1)>>shift)&63);
+    const bool last=touches_extent_ && n==f.rem;
+    const U64 tail=last?tiles::Register::below(edge+1):UINT64_MAX;
+    const bool child=f.level+1!=cur_height_;
+    const auto count=tiles::ByteTrees::survey(words,tail,child,shift,
+        bind_?level_bases_.data()+f.aux:nullptr,next_level_bases_);
+    if(count>>63) return ~count+1;
+    if(last) touches_extent_=(load_le64(words.data()+words.size()-8)>>edge)&1;
+    leaf_count_+=count;
+    f.aux+=n;f.rem-=n;
+    return 0;
   }
 
   void finish_support_level() {
     Frame& f = stack_[sp_];
-    if (f.level > 0 && !next_level_bases_.empty()) {
-      level_bases_.swap(next_level_bases_);
-      next_level_bases_.clear();
+    if (f.level > 0 && leaf_count_) {
+      if(bind_) {
+        level_bases_.swap(next_level_bases_);
+        next_level_bases_.clear();
+      }
       --f.level;
-      f.rem = level_bases_.size();
+      f.rem = std::exchange(leaf_count_,0);
       f.aux = 0;
       return;
     }
@@ -2170,26 +2167,21 @@ private:
           if (wbytes == 8 && acc_len_ == 0 && U64(end - in) >= 8) {
             const U64 avail = U64(end - in) >> 3;
             const U64 batch = std::min<U64>(f.rem, avail);
-            if (bind_ || f.level) {
-              const auto needed = next_level_bases_.size() + popcnt_sum_words(in, batch);
-              if (needed > next_level_bases_.capacity())
-                next_level_bases_.reserve(std::max<size_t>(needed, 2*next_level_bases_.capacity()));
-            }
-            for (U64 k = 0; k < batch; ++k) {
-              const U64 w = load_le64(in);
-              in += 8; wire_pos_ += 8;
-              if (!consume_support_word(f, w, wire_pos_)) goto next_outer;
-            }
+            const auto bad=consume_support(f,{in,size_t(batch*8)});
+            const auto consumed=8*(bad?bad:batch);
+            in+=consumed;wire_pos_+=consumed;
+            if(bad) {unenclose_one_level(cur_sup_lo_,wire_pos_);goto next_outer;}
           }
           if (f.rem > 0 && in < end) {
             const U32 take = U32(std::min<U64>(wbytes - acc_len_, U64(end - in)));
             std::memcpy(acc_ + acc_len_, in, take);
             acc_len_ += take; in += take; wire_pos_ += take;
             if (acc_len_ == wbytes) {
-              U64 w = 0;
-              for (U32 k = 0; k < wbytes; ++k) w |= U64(acc_[k]) << (k * 8);
+              std::memset(acc_+wbytes,0,8-wbytes);
               acc_len_ = 0;
-              if (!consume_support_word(f, w, wire_pos_)) break;
+              if (consume_support(f,{acc_,8})) {
+                unenclose_one_level(cur_sup_lo_,wire_pos_);break;
+              }
             }
           }
           if (f.rem == 0) finish_support_level();
