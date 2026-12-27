@@ -245,7 +245,7 @@ struct Run {
     std::unique_ptr<Active[]> active;
     std::vector<tape::Mapping> source;
     tile_cost::Controller bus;
-    Timer::time_point acquisition;
+    Timer::time_point cold,acquisition;
     double mapped,before;
     Stamp start;
 
@@ -286,7 +286,11 @@ struct Run {
         field("document_count",results.size());field("distinct_list_entries",names.size());
         field("page_sets",requests.capacity());field("request_workers",requests.width());
         field("air_streams",tiles::devices().air.depth);field("ane_surfaces",tiles::devices().ane.depth);
-        field("ane_sites_per_surface",tiles::devices().spatial);field("source_map_ms",mapped);
+        field("ane_sites_per_surface",tiles::devices().spatial);
+        field("air_min_bytes",cca::clodtok::Sequence::resident_bytes());
+        field("acquisition_and_binding_ms",mapped);
+        const double total=ms(cold,stop.at)/1000;
+        field("cold_elapsed_s",total);field("cold_tokens_s",tokens/total);
         field("elapsed_s",wall);field("cpu_core_seconds",used);field("mean_cpu_cores",used/wall);
         field("cpu_instructions_s",(stop.instructions-start.instructions)/wall);
         field("input_bytes",input);field("ccc_bytes",wire);field("tokens",tokens);
@@ -311,6 +315,12 @@ struct Run {
         field("air_only_gpu_s_sum",d.gpu_ns*1e-9);
         field("ane_requests",d.ane_calls);field("ane_submit_s_sum",d.ane_submit_ns*1e-9);
         field("ane_chain_s_sum",d.ane_ns*1e-9);
+        field("ane_mean_chains",d.ane_ns*1e-9/wall);
+        field("ane_requests_s",d.ane_calls/wall);
+        field("ane_basis_sites_s",d.ane_color/wall);
+        field("ane_surface_fill",d.ane_lanes?double(d.ane_color)/d.ane_lanes:0.);
+        field("ane_fraction_of_sites",classes?double(d.ane_color)/classes:0.);
+        field("spatial_evaluations_s",classes/wall);
         field("q32_rectangular_slots",d.q32_slots);
         field("air_q32_occupancy",d.q32_slots?double(d.gpu_lanes)/d.q32_slots:0.);
         field("air_q32_intops_s",2*d.gpu_lanes/wall);
@@ -337,7 +347,7 @@ struct Run {
         requests.prepare(names.size(),[this](size_t j) {
             source[j].open(names[j]);
             source[j].prefetch();
-        }).notify([this](std::exception_ptr error){check(error);admit();});
+        },tiles::resident).notify([this](std::exception_ptr error){check(error);admit();});
     }
 };
 }
@@ -351,6 +361,7 @@ int main(int argc,char** argv) {
     std::cerr<<"gpu_slots\t"<<engines.air.depth<<"\tane_slots\t"<<engines.ane.depth
              <<"\tstartup_ms\t"<<ms(setup,Timer::now())<<'\n';
     static Run run(std::stoull(argv[3]));
+    run.cold=setup;
     if(!run.v.load_ccv1(read(argv[1]))) throw invalid_argument("dictionary");
     std::ifstream roster(argv[2]);
     auto& names=run.names;

@@ -470,11 +470,15 @@ struct Machine {
 };
 } // namespace
 
-Devices& devices(){static Machine machine;return machine.product;}
+static Machine& machine(){static Machine instance;return instance;}
+Devices& devices(){return machine().product;}
+void resident(Pages& pages) {
+    @autoreleasepool {mapping(machine().archive.device,pages);}
+}
 const void* bind(Worker& w,mesh_tile x,const void* src) {
     if(x.slab_idx==local_slab) return nullptr;
     @autoreleasepool {
-        auto d=MTLCreateSystemDefaultDevice();
+        auto d=machine().archive.device;
         if(auto* p=w.destination.backing();p && byte_offset(*p,src)<p->reserved()) return &mapping(d,*p);
         auto* a=w.import_view<Allocation>();
         a->borrow(d,src,bytes(x));
@@ -485,8 +489,7 @@ std::shared_ptr<void> compile_table(std::span<const Slot16> pairs,std::span<cons
                                     std::span<const Successors> children,
                                     std::span<const Slot32> off,Bytes pool) {
     @autoreleasepool {
-        devices();
-        auto d=MTLCreateSystemDefaultDevice();
+        auto d=machine().archive.device;
         auto b=std::make_shared<Book>();
         b->arcs=pairs.size_bytes();
         b->children=align(b->arcs+arcs.size_bytes(),16);

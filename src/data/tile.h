@@ -1110,10 +1110,13 @@ public:
     }
     template<class Launch,class Consume>
     void stream(Size n,Launch launch,Consume consume) {feed(n,launch,consume).finish();}
-    template<class F> Team& prepare(Size n,F fn) {
+    // Bind each used page set once alongside input acquisition. Neither
+    // a racing first command nor a later document imports it again.
+    template<class F> Team& prepare(Size n,F fn,void (*bind_pages)(Pages&)=nullptr) {
         auto& w=queue.begin();
         auto* cursor=w.output.make<std::atomic<Size>>(Size(0));
-        for(Size i=0;i<std::min(n,queue.size());++i) w.submit(i,[this,cursor,n,fn](Worker& lane) {
+        for(Size i=0;i<std::min(n,queue.size());++i) w.submit(i,[this,cursor,n,fn,i,bind_pages](Worker& lane) {
+            if(bind_pages) bind_pages(teams[i]->pages());
             Team::Binding active(*teams[lane.id]);
             for(Size j;(j=cursor->fetch_add(1,std::memory_order_relaxed))<n;) fn(j);
         });

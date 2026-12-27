@@ -760,8 +760,12 @@ struct Sequence {
         const auto group=tiles::hardware().share/(4*period);
         return std::max<Size>(group,1);
     }
+    static Size resident_bytes() {
+        static const Size bytes=tiles::option("CCCTOK_AIR_MIN_BYTES",tiles::hardware().l1);
+        return bytes;
+    }
     static bool external(const Vocab* v,Size n,Size element) {
-        return v && v->device && n>tiles::hardware().l1/element;
+        return v && v->device && n>resident_bytes()/element;
     }
     static void bind(Worker& w,tiles::BitGrid& g,Kind op) {
         using namespace tiles;
