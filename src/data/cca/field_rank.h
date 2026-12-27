@@ -18,6 +18,7 @@ struct Neighbourhood {
     Readers readers;
     Tracks result{};
     Columns* columns=nullptr;
+    Size pitch=0;
     MaskColumn* levels=nullptr;
     OctetsMap extra{};
     void combine(Worker&,mesh_tile,Size);
@@ -180,12 +181,14 @@ inline void Neighbourhood::group(Worker& w,Ranked* items,Size live) {
         const auto key=items[i++].tick;
         while(i<live && items[i].tick==key) ++i;
         columns[result.size]={byte_offset(slab,items+start),i-start};
+        columns[result.size].column=pitch;
+        pitch+=12*ceil_div(i-start,16);
         result.first[result.size++]={key,{}};
     }
     auto view=borrow(slab,columns,entries,sizeof(Columns)/8,8,TILE_I64);
     RowPool::offer(w,Kernel::ChannelCount,inventory,view,live,
                    live*(sizeof(Ranked)+sizeof(RankWord))+entries*sizeof(Columns),12*live,
-                   [this,view,live](Worker& q){combine(q,view,live);});
+                   [this,view,live](Worker& q){combine(q,view,live);},nullptr,pitch);
 }
 inline void Neighbourhood::combine(Worker& w,mesh_tile x,Size live) {
     ranks.enter(w.output);
@@ -234,7 +237,7 @@ inline void Neighbourhood::combine(Worker& w,mesh_tile x,Size live) {
     auto done=[this](Worker& q){q.arrived(pending,[this](Worker& r){publish(r);});};
     RowPool::offer(w,Kernel::ChannelPlace,weave,x,total,
                    live*(sizeof(Ranked)+sizeof(RankWord))+result.size*sizeof(Columns)+2*total,
-                   16*live+2*total,[this,done](Worker& q){extra.run(q,done);});
+                   16*live+2*total,[this,done](Worker& q){extra.run(q,done);},nullptr,pitch);
     masks.run(w,{slab.data()+start,live*sizeof(Ranked)},done);
 }
 inline void Neighbourhood::publish(Worker& w) {

@@ -56,7 +56,7 @@ struct Router {
         case Contract::Population:return ceil_div(d.lanes,16);
         case Contract::Ordinal:return 10*ceil_div(d.lanes,16);
         case Contract::Cover:return ceil_div(d.lanes,std::min<Size>(1024,d.alignment));
-        case Contract::BitPlanes:return d.columns;
+        case Contract::BitPlanes:case Contract::Channels:return d.columns;
         default:return 0;
         }
     }
@@ -67,7 +67,7 @@ struct Router {
         case Contract::Population: return columns*16; // popcount <= 64
         case Contract::Ordinal: return columns/20*32; // 10 limbs x 2 halves
         case Contract::Cover: return columns*std::min<Size>(1024,d.alignment);
-        case Contract::BitPlanes:return 0;
+        case Contract::BitPlanes:case Contract::Channels:return 0;
         default:return d.plane;
         }
     }

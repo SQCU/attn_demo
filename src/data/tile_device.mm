@@ -506,9 +506,10 @@ struct Transform:Endpoint {
             auto base=slab.memory.gpuAddress;
             l.shape[0]=Slot32(pitch);
             cb.use(plane);
-            const bool bits=contract==Contract::BitPlanes;
-            auto body=gather?(bits?library->bits_in:library->ordinal_in):
-                             (bits?library->bits_out:library->ordinal_out);
+            auto body=gather?library->ordinal_in:library->ordinal_out;
+            if(contract==Contract::BitPlanes) body=gather?library->bits_in:library->bits_out;
+            if(contract==Contract::Channels) body=gather?library->channel_in:
+                    (l.op.kind==Kernel::ChannelCount?library->count_out:library->place_out);
             cb.encode(body,
                       {base+l.x.byte_off,base+l.y.byte_off,base,slab.translate(l.shape),
                        plane.memory.gpuAddress},l.op.rows*32);
@@ -615,8 +616,8 @@ struct Machine {
                 option("CCCTOK_ANE_SITES",hardware().share/8)));
             // Widths arrive as 1024-ID stripes, four columns per stripe.
             // Use the same L2 working set as the dictionary map.
-            const Size width=std::bit_ceil(std::max<Size>(8192,
-                option("CCCTOK_AIR_STRIP_BYTES",hardware().share/4)));
+            const Size columns=std::bit_ceil(std::max<Size>(32,option("CCCTOK_PREFIX_COLUMNS",
+                option("CCCTOK_AIR_STRIP_BYTES",hardware().share/4)/256)));
             const Size total=depth+Program::slots;
             engines.reset(new Stream[slots+total]);
             dispatch.reset(new Endpoint[slots]);
@@ -624,7 +625,7 @@ struct Machine {
             product.ane.open(engines.get()+slots,depth,false);
             product.prefix.open(engines.get()+slots+depth,Program::slots,false);
             product.spatial=spatial;
-            product.pool.configure(slots,depth,Program::slots,width/256);
+            product.pool.configure(slots,depth,Program::slots,columns);
             for(Size i=0;i<slots+total;++i) engines[i].pool=&product.pool;
             auto d=archive.device;
             for(Size i=0;i<slots;++i)
@@ -634,9 +635,9 @@ struct Machine {
             for(Size i=0;i<programs;++i) load_basis(models[i].model,spatial,i,Kernel::Lift);
             for(Size i=0;i<depth;++i)
                 surfaces[i].bind(archive,product.ane.plane[i],models[i%programs],unsigned(i/programs),spatial);
-            load_basis(models[programs].model,width/512,programs,Kernel::Measure);
+            load_basis(models[programs].model,columns/2,programs,Kernel::Measure);
             for(Size i=0;i<Program::slots;++i)
-                surfaces[depth+i].bind(archive,product.prefix.plane[i],models[programs],unsigned(i),width/512);
+                surfaces[depth+i].bind(archive,product.prefix.plane[i],models[programs],unsigned(i),columns/2);
         }
     }
 };
