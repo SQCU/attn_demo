@@ -5,6 +5,7 @@
 #include "tile_cost.h"
 #include <chrono>
 #include <iomanip>
+#include <sstream>
 #include <sys/resource.h>
 
 namespace {
@@ -49,6 +50,7 @@ struct Cost {
     U wire_errors,first,wire_first,working,packets;
     U retired,reused;
     U ids_read,bytes_read,scopes_read,scope_errors,pair_errors,mask_errors,coverage_errors;
+    U expanded,expansion_errors,affected_roles,changed_roles;
     tiles::RunStats device;
     void print(std::ostream& out) const {
         for(auto v:{source,indices,displays,quads,changes,products,terms,wire,ids,reference,errors,
@@ -58,7 +60,7 @@ struct Cost {
         const auto& d=device;
         for(U v:{d.cpu_color,d.ane_color,d.ane_calls,d.ane_lanes,d.ane_ns,d.cpu_products,
                  d.cpu_fma_lanes,d.gpu_products,d.gpu_lanes,d.gpu_calls,d.gpu_ns,retired,reused,
-                 ids_read,bytes_read,scopes_read,scope_errors,pair_errors,mask_errors,coverage_errors}) out<<'\t'<<v;
+                 ids_read,bytes_read,scopes_read,scope_errors,pair_errors,mask_errors,coverage_errors,expanded,expansion_errors,affected_roles,changed_roles}) out<<'\t'<<v;
     }
     void compare(const pipe::Publication& pub,const Vocab& v,Output& out,const IDs& saved) {
         using S=pipe::Sink;
@@ -120,7 +122,53 @@ struct Cost {
             }
         };
         if(out.sink.kind==S::ByteDestination) check(0,out.wire);
-        else pub.bytes([&](auto z){check(z.rank,z.items);});
+        else if(out.sink.kind==S::Paired) {
+            pub.visit([&](U layer,const pipe::Role& r) {
+                const auto actual=r.words.encoded;
+                const auto ref_lo=k;
+                const auto before=expansion_errors;
+                Bytes rest;
+                size_t at=0;
+                r.bytes([&](auto z) {
+                    check(z.rank,z.items);
+                    for(auto c:z.items) {
+                        if(rest.empty() && at<actual.size()) rest=v.word(actual[at++]);
+                        if(rest.empty()) {++expansion_errors;continue;}
+                        expansion_errors+=rest.front()!=c;
+                        ++expanded;rest=rest.subspan(1);
+                    }
+                });
+                expansion_errors+=rest.size();expanded+=rest.size();
+                while(at<actual.size()) {
+                    const auto n=v.word(actual[at++]).size();
+                    expansion_errors+=n;expanded+=n;
+                }
+                affected_roles+=before!=expansion_errors;
+                auto ref=std::span<const U16>(saved).subspan(ref_lo,k-ref_lo);
+                auto first=std::mismatch(actual.begin(),actual.end(),ref.begin(),ref.end());
+                const U j=first.first-actual.begin();
+                if(j==actual.size() && j==ref.size()) return;
+                ++changed_roles;
+                if(changed_roles>1) return;
+                std::ostringstream s;
+                s<<"role "<<layer<<' '<<U(r.kind)<<" starting at "<<r.wire_offset
+                    <<" width "<<r.source.size<<" actions "<<actual.size()<<'/'<<ref.size()
+                    <<" first at "<<j<<" altered bytes "<<expansion_errors-before;
+                U byte=0;
+                for(auto id:ref.first(j)) byte+=v.word(id).size();
+                s<<" byte "<<byte<<" block offset "<<byte%v.grain<<" lane "<<byte%64;
+                for(auto t:{ref,actual}) {
+                    s<<'\n';
+                    for(U i=j>8?j-8:0;i<std::min<U>(t.size(),j+10);++i) {
+                        if(i==j) s<<" |";
+                        s<<" "<<t[i]<<"[";
+                        for(U b:v.word(t[i])) s<<std::setfill('0')<<std::hex<<std::setw(2)<<b;
+                        s<<std::dec<<"]";
+                    }
+                }
+                s<<'\n';std::cerr<<s.str();
+            });
+        } else pub.bytes([&](auto z){check(z.rank,z.items);});
         coverage_errors+=delta(bytes_read,wire);
         wire_errors+=pending.size();
         while(k<reference) wire_errors+=v.word(saved[k++]).size();
@@ -186,7 +234,7 @@ int main(int argc,char** argv) {
       "\tworkspace\tpackets\tread_ms\tencode_ms\tcycles\tinstructions"
       "\tcpu_colour\tane_colour\tane_calls\tane_capacity\tane_ns\tcpu_terms\tcpu_fp64_lanes"
       "\tgpu_terms\tgpu_i64_lanes\tgpu_calls\tgpu_ns\tretired_bytes\treused_bytes"
-      "\tids_read\tbytes_read\tscopes_read\tunequal_scopes\tunequal_targets\tunequal_masks\trank_errors\n"
+      "\tids_read\tbytes_read\tscopes_read\tunequal_scopes\tunequal_targets\tunequal_masks\trank_errors\texpanded_bytes\texpansion_errors\troles_with_changed_bytes\troles_with_changed_ids\n"
       <<std::fixed<<std::setprecision(6);
     std::vector<Cost> results(names.size());
     tiles::Requests requests(workers);
