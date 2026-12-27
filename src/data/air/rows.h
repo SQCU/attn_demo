@@ -26,8 +26,14 @@ template<int Phase> struct Rank32 {
         lane=r.lane();
         V i=r.gid()>>5;
         slab=r.arg(2);
-        if constexpr(Phase==0) row=packed_row(r,i,stride);
-        else {
+        if constexpr(Phase==0) {
+            if(stride) row=packed_row(r,i,stride);
+            else {
+                V p=span_rank(r,i)*2;
+                row=r.arg(1).load(p);
+                origin=r.arg(1).load(p+1);
+            }
+        } else {
             V p=span_rank(r,i)*2;
             row=r.arg(1).load(p)+i.u64()*stride;
             origin=r.arg(1).load(p+1);

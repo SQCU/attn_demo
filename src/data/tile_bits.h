@@ -109,13 +109,17 @@ struct MaskColumn {
 };
 struct OctetRow {Slot64 input,count,masks,used,column;};
 struct ClaimPair {Slot64 site,bits;};
+struct LowPoint {Slot32 tick,site,colour;};
+struct ClaimRows {Slot64 points,lines,time,claims,index,words,maps;};
 struct RankItem {Slot32 tick,reserved;Slot64 base,word;};
 struct RankSegment {Slot64 offset,base;};
 // A presence ballot selects occupied results, then the beginnings
 // of equal-key groups in their stable order. Each pass has one
 // ordinal per 32 candidates and no per-candidate position array.
+enum class HeadKey : Slot64 { Present, Tick, LowRow, LowTick };
 struct RecordMap {
-    Slot64 source,segments,positions,masks,bases,output,count,heads;
+    Slot64 source,segments,positions,masks,bases,output,count;
+    HeadKey key;
 };
 struct ChannelRow {
     Slot64 input,count,output;

@@ -2,10 +2,11 @@
 // temporal product applies to descriptors and promoted low assignments.
 #pragma once
 #include "field_indexed.h"
+#include "../tile_record.h"
 #include "../tile_order.h"
 
 namespace cca::field::program {
-struct Low {U32 tick,site,colour;};
+using Low=LowPoint;
 struct Claim {
     U32 tick,rows;
     Paint* paint;
@@ -44,42 +45,52 @@ struct Claims {
             out(q,{x+end,2*n-end});
         });
     }
-    static void inherited(Worker& w,Arena& a,Low* lows,Size n,To<Claims> ready) {
-        // Sorted low records form one run per (tick,y). The row mask
-        // fixes the address in the same index as a source claim. Values
-        // remain on the producer's pages until projection completes.
-        auto& slab=w.team->pages();
-        Size ticks=0,lines=0;
-        for(Size i=0;i<n;++i) {
-            const auto head=!i || lows[i].tick!=lows[i-1].tick;
-            ticks+=head;
-            lines+=head || lows[i].site/side!=lows[i-1].site/side;
-        }
-        auto* x=a.array<Claim>(ticks);
-        auto* index=a.array<U64>(lines);
-        auto* words=a.array<U32>(n+lines*2);
-        auto* maps=a.array<RowProjection>(lines);
-        Size j=0,k=0;
-        for(Size i=0;i<n;) {
-            const U32 tick=lows[i].tick;
-            Size first=i;
-            auto* rows=index+k;
+    // Row and clock starts come from the same stable rank query used
+    // for coefficient records. Each clock owns at most 32 spatial rows.
+    static void bind(const Pages& p,mesh_tile x,mesh_tile,Range rows) {
+        const auto& m=*tiles::row<ClaimRows>(p,x,0);
+        auto address=[&](U64 off){return p.data()+off;};
+        auto* lows=reinterpret_cast<const Low*>(address(m.points));
+        auto* first=reinterpret_cast<const Size*>(address(m.lines));
+        auto* time=reinterpret_cast<const Size*>(address(m.time));
+        auto* index=reinterpret_cast<U64*>(address(m.index));
+        auto* targets=reinterpret_cast<RowProjection*>(address(m.maps));
+        auto* claims=reinterpret_cast<Claim*>(address(m.claims));
+        for(Size i=rows.lo;i<rows.hi;++i) {
+            const Size lo=time[i],hi=time[i+1];
             U32 mask=0;
-            do {
-                const auto y=lows[i].site/side;
-                const Size start=i++;
-                while(i<n && lows[i].tick==tick && lows[i].site/side==y) ++i;
-                const auto count=U32(i-start);
-                maps[k++]={byte_offset(slab,lows+start),byte_offset(slab,words),count,0};
-                mask|=1u<<y;
-                words+=2+count;
-            } while(i<n && lows[i].tick==tick);
-            auto* end=index+k;
-            // Low records arrive in descending spatial rank.
-            for(auto m=mask;m;m&=m-1) *rows++=maps[--end-index].destination;
-            x[j++]={tick,mask,nullptr,byte_offset(slab,end),sizeof(Low)*(i-first)};
+            for(Size k=lo;k<hi;++k) {
+                const Size j=first[k];
+                targets[k]={m.points+j*sizeof(Low),m.words+4*(j+2*k),U32(first[k+1]-j),0};
+                mask|=1u<<(lows[j].site>>5);
+            }
+            for(Size k=lo;k<hi;++k) {
+                U32 y=lows[first[k]].site>>5;
+                index[lo+std::popcount(mask&((1u<<y)-1))]=targets[k].destination;
+            }
+            claims[i]={lows[first[lo]].tick,mask,nullptr,m.index+8*lo,sizeof(Low)*(first[hi]-first[lo])};
         }
-        project_rows<true>(w,maps,lines,n,[=](Worker& q){ready(q,{x,j});});
+    }
+    static void inherited(Worker& w,Arena& a,Low* lows,Size n,To<Claims> ready) {
+        if(!n) {ready(w,{});return;}
+        Records::boundaries(w,a,lows,n,nullptr,[=,&a](Worker& q,Size* first,Size lines){
+            a.enter(q.output);
+            Records::boundaries(q,a,lows,lines,first,[=,&a](Worker& r,Size* time,Size ticks) {
+                a.enter(r.output);
+                const auto& s=r.team->pages();
+                auto* claims=a.array<Claim>(ticks);
+                auto* maps=a.array<RowProjection>(lines);
+                auto* m=a.make<ClaimRows>(byte_offset(s,lows),byte_offset(s,first),byte_offset(s,time),
+                    byte_offset(s,claims),byte_offset(s,a.array<U64>(lines)),
+                    byte_offset(s,a.array<U32>(n+lines*2)),byte_offset(s,maps));
+                auto x=borrow(s,m,1,sizeof(*m)/8,8,TILE_I64);
+                x.rows=Slot32(ticks);x.stride_r=0;
+                RowPool::offer(r,Kernel::ClaimRows,bind,x,lines,lines*(sizeof(RowProjection)+28)+48*ticks,
+                    12*lines,[=](Worker& u){
+                        project_rows<true>(u,maps,lines,n,[=](Worker& v){ready(v,{claims,ticks});});
+                    });
+            });
+        });
     }
 };
 

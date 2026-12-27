@@ -1,5 +1,5 @@
 #pragma once
-#include "builder.h"
+#include "rows.h"
 #include "tile_bits.h"
 
 namespace cca::air {
@@ -14,7 +14,7 @@ template<bool Place,int Phase> void records(Region& r) {
     auto get=[&](unsigned k){return slab.load(row+k);};
     V src=get(0)>>3,parts=get(1)>>3,positions=get(2)>>2;
     V bits=(get(3)>>2)+word,totals=(get(4)>>3)+word,dst=get(5)>>3;
-    V n=get(6),heads=get(7)!=0,lane=r.lane(),flag=1<<lane;
+    V n=get(6),key=get(7),heads=key!=0,lane=r.lane(),flag=1<<lane;
     V j=word*32+lane.u64(),valid=j<n,u=slab.as(TY_GI32);
     auto segment=[&] {
         V index=src+(j>>6)*2;
@@ -28,8 +28,17 @@ template<bool Place,int Phase> void records(Region& r) {
     } else {
         keep=r.where(valid,r.u32(0),[&]{
             return r.either(heads,[&]{
-                V a=src+3*j,b=choose(j==0,a,a-3);
-                return std::array{((j==0)|(slab.load(a)!=slab.load(b))).u32()};
+                auto at=[&](V k) {
+                    return r.either(key==unsigned(tiles::HeadKey::Tick),[&]{
+                        return std::array{slab.load(src+3*k).u32().u64()};
+                    },[&]{
+                        V tick=key==unsigned(tiles::HeadKey::LowTick);
+                        V i=r.where(tick,k,[&]{return slab.load(parts+k);});
+                        V p=(get(0)>>2)+3*i;
+                        return std::array{(u.load(p).u64()<<32)|choose(tick,0,u.load(p+1).u64()>>5)};
+                    })[0];
+                };
+                return std::array{((j==0)|(at(j)!=at(choose(j==0,j,j-1)))).u32()};
             },[&]{return std::array{(slab.load(segment()[0])!=0).u32()};})[0];
         })!=0;
         mask=unite(choose(keep,flag,0));
@@ -62,6 +71,39 @@ template<bool Place,int Phase> void records(Region& r) {
             slab.store(target+1,slab.load(part+1));
             slab.store(target+2,slab.load(record));
         });
+    });
+}
+
+// One warp per promoted clock. The row keys are a set, so the order
+// used to obtain the low coefficients cannot affect the index.
+template<int Phase> void claim_rows(Region& r) {
+    Rank32<Phase> a(r,0);
+    V s=a.slab,u=s.as(TY_GI32),m=s.addr(a.row),lane=a.lane;
+    V j=(r.gid()>>5).u64()-a.origin,points=m.load(0),first=m.load(1)>>3;
+    V t=(m.load(2)>>3)+j,lo=s.load(t),hi=s.load(t+1);
+    V k=lo+lane.u64(),valid=k<hi,w=choose(valid,k,lo);
+    V at=s.load(first+w),cell=(points>>2)+3*at;
+    V y=u.load(cell+1)>>5,bit=1<<y;
+    V mask=unite(choose(valid,bit,0)),rank;
+    if constexpr(!Phase) rank=pop(mask&(bit-1));
+    else {
+        V sum=a.sum((mask>>lane)&1);
+        if constexpr(Phase==1) return;
+        rank=shuffle(sum,y)-1;
+    }
+    r.when(valid,[&]{
+        V map=(m.load(6)>>3)+3*k,target=m.load(5)+4*(at+2*k);
+        s.store(map,points+at*sizeof(tiles::LowPoint));
+        s.store(map+1,target);
+        s.store(map+2,s.load(first+k+1)-at);
+        s.store((m.load(4)>>3)+lo+rank.u64(),target);
+    });
+    r.when(lane==0,[&]{
+        V dst=(m.load(3)>>3)+4*j;
+        s.store(dst,u.load(cell).u64()|(mask.u64()<<32));
+        s.store(dst+1,r.u64(0));
+        s.store(dst+2,m.load(4)+8*lo);
+        s.store(dst+3,(s.load(first+hi)-at)*sizeof(tiles::LowPoint));
     });
 }
 } // namespace cca::air
