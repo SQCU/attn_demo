@@ -217,13 +217,26 @@ struct IndexedWord {
     Slot32 tail() const {return term&4095;}
     Slot32 index() const {return term>>24;}
 };
-struct IndexedRow {
-    Slot64 words,palette,output;
-    Slot32 first,count,begin,range;
-    Slot32 left() const {return range&31;}
-    Slot32 length() const {return (range>>5)&63;}
-    Slot32 alpha() const {return (range>>11)&511;}
-    Slot32 colours() const {return (range>>20)&511;}
+// Every 128 decoded positions share one hint into the monotone phrase
+// ends. Only a nonempty intersection has an IndexedHit. Its destination
+// is a prefix within one square, never an offset into an index plane.
+struct IndexedShape {
+    Slot64 words,hints,starts,hits,counts;
+    Slot32 width,height,x,y,right,bottom,columns,interlace;
+    static constexpr unsigned shift=7;
+};
+struct IndexedHit {
+    Slot32 first,begin,shape;
+    Slot32 left() const {return shape&31;}
+    Slot32 length() const {return ((shape>>5)&31)+1;}
+    Slot32 count() const {return ((shape>>10)&31)+1;}
+    Slot32 line() const {return (shape>>15)&31;}
+    Slot32 offset() const {return (shape>>20)&2047;}
+};
+struct IndexedGroup {Slot64 hits,output,offsets,base;};
+struct IndexedRows {
+    Slot64 words,palette,groups,spans;
+    Slot32 alpha,colours;
 };
 // With field[0] the unsigned key, each row owns a contiguous run of
 // records. The prefix array is in (key digit, input row) order.

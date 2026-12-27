@@ -85,13 +85,6 @@ struct Paint {
     const Frame* source;
     PaintCounts counts;
     U64* offsets;
-    U32 reserved;
-    U32* reserve(Arena& a,U32 line,U32 capacity) {
-        auto* words=a.array<U32>(capacity+3);
-        *words=line%side;
-        offsets[reserved++]=byte_offset(*a.backing(),words);
-        return words;
-    }
 };
 
 struct Slice {
@@ -112,7 +105,6 @@ struct Frame {
     U32 code_bits,dispose,delay,transparent;
     bool interlaced;
     U64 skipped,runs;
-    Size occupied=0,addresses=0;
 
     Paint* activate(Worker& w,U32 col,U32 row) {
         auto& s=slices[row-start];
@@ -122,9 +114,6 @@ struct Frame {
             s.pages.enter(w.output);
             cell=s.pages.make<Paint>();
             cell->source=this;
-            const auto lines=std::min(bottom,(row+1)*side)-std::max(y,row*side);
-            cell->offsets=s.pages.array<U64>(lines);
-            ++occupied;
             cell->owner=&s;++s.readers;
         }
         return cell;
@@ -236,42 +225,97 @@ inline IndexedWord select_run(const IndexedWord* words,IndexedWord word,U32 pos)
     }
     return word;
 }
-inline void index_row(const Pages& slab,mesh_tile view,mesh_tile) {
-    const auto& a=*tiles::row<IndexedRow>(slab,view,0);
-    auto* out=reinterpret_cast<U32*>(slab.data()+a.output);
+// One square per row of the mesh view. The monotone endpoint index
+// bounds each search by 128 phrases even on a literal source. Phrases
+// straddling two cuts contribute capacity to both. The emitted palette
+// starts can only be fewer after clipping and coalescing equal runs.
+inline void index_shape(const Pages& slab,mesh_tile view,mesh_tile,Range rows) {
+    const auto& a=*tiles::row<IndexedShape>(slab,view,0);
     auto* words=reinterpret_cast<const IndexedWord*>(slab.data()+a.words);
-    auto* palette=reinterpret_cast<const U32*>(slab.data()+a.palette);
-    U32 draw=0,heads=0,count=0,last=256,status=out[0];
-    U8 index[side];
-    // Visit the homogeneous runs right to left. Merge equal neighbours
-    // even when the phrase and the output cut cross in opposite orders.
-    for(U32 j=a.count;j;--j) {
-        auto word=words[a.first+j-1];
-        const U32 origin=word.end-word.size();
-        U32 hi=std::min(word.end,a.begin+a.length());
-        const U32 lo=std::max(origin,a.begin);
-        while(hi>lo) {
-            word=select_run(words,word,hi-1-origin);
-            const U32 start=origin+word.size()-word.tail(),bottom=std::max(start,lo);
-            const U32 colour=word.index(),width=hi-bottom;
-            const U32 x=a.left()+bottom-a.begin;
-            const U32 bit=1u<<x,end=U32(U64(1)<<(x+width));
-            if(colour!=a.alpha()) {
-                count+=bottom==start || ((a.range>>29) && bottom==a.begin);
-                if(colour>=a.colours()) status|=1u<<31;
-                draw|=end-bit;
-                if(colour==last) heads&=~end;
-                heads|=bit;
-                index[x]=U8(colour);
-            }
-            last=colour;
-            hi=bottom;
+    auto* hints=reinterpret_cast<const U32*>(slab.data()+a.hints);
+    auto* prefix=reinterpret_cast<const U32*>(slab.data()+a.starts);
+    auto* hits=reinterpret_cast<IndexedHit*>(slab.data()+a.hits);
+    auto* counts=reinterpret_cast<U32*>(slab.data()+a.counts);
+    auto owner=[&](U32 at) {
+        U32 k=at>>IndexedShape::shift,lo=hints[k],hi=hints[k+1];
+        while(lo<hi) {
+            U32 mid=lo+((hi-lo)>>1);
+            if(words[mid].end<=at) lo=mid+1;else hi=mid;
         }
+        return lo;
+    };
+    for(Size j=rows.lo;j<rows.hi;++j) {
+        U32 dx=j%a.columns,dy=j/a.columns;
+        U32 x=(a.x/side+dx)*side,y=(a.y/side+dy)*side;
+        U32 left=std::max(a.x,x),n=std::min(a.right,x+side)-left;
+        U32 start=std::max(a.y,y),stop=std::min(a.bottom,y+side);
+        auto* item=hits+Size(dx)*(a.bottom-a.y)+start-a.y;
+        U32 occupied=0,slots=0;
+        for(U32 i=start;i<stop;++i) {
+            U32 line=i-a.y;
+            if(a.interlace) {
+                if(line&1) line=(a.height+1)/2+line/2;
+                else if(line&2) line=(a.height+3)/4+line/4;
+                else if(line&4) line=(a.height+7)/8+line/8;
+                else line/=8;
+            }
+            U32 begin=line*a.width+(left-a.x);
+            U32 first=owner(begin),end=owner(begin+n-1)+1;
+            const U32 capacity=std::min(n,prefix[end]-prefix[first]);
+            if(!capacity) continue;
+            U32 shape=left%side|((n-1)<<5)|((end-first-1)<<10)|((i%side)<<15)|
+                      (slots<<20)|(U32(left==a.x)<<31);
+            item[occupied++]={first,begin,shape};
+            slots+=capacity+3;
+        }
+        counts[j]=occupied|(slots<<6);
     }
-    out[0]=status|(count<<8);out[1]=draw;out[2]=heads;
-    if(status>>31) return;
-    out+=3;
-    for(auto m=heads;m;m&=m-1) *out++=palette[index[std::countr_zero(m)]];
+}
+inline void index_rows(const Pages& slab,mesh_tile view,mesh_tile,Range rows) {
+    const auto& r=*tiles::row<IndexedRows>(slab,view,0);
+    auto* words=reinterpret_cast<const IndexedWord*>(slab.data()+r.words);
+    auto* palette=reinterpret_cast<const U32*>(slab.data()+r.palette);
+    auto* groups=reinterpret_cast<const IndexedGroup*>(slab.data()+r.groups);
+    auto* spans=reinterpret_cast<const SpanIndex*>(slab.data()+r.spans);
+    for(Size k=rows.lo;k<rows.hi;++k) {
+        const auto span=spans[k>>6];
+        const auto& g=groups[span.base+std::popcount(span.ends&((U64(1)<<(k&63))-1))];
+        const auto& a=reinterpret_cast<const IndexedHit*>(slab.data()+g.hits)[k-g.base];
+        U64 dest=g.output+4*a.offset();
+        reinterpret_cast<U64*>(slab.data()+g.offsets)[k-g.base]=dest;
+        auto* out=reinterpret_cast<U32*>(slab.data()+dest);
+        U32 draw=0,heads=0,count=0,last=256,status=a.line();
+        U8 index[side];
+        // Visit the homogeneous runs right to left. Merge equal neighbours
+        // even when the phrase and the output cut cross in opposite orders.
+        for(U32 j=a.count();j;--j) {
+            auto word=words[a.first+j-1];
+            const U32 origin=word.end-word.size();
+            U32 hi=std::min(word.end,a.begin+a.length());
+            const U32 lo=std::max(origin,a.begin);
+            while(hi>lo) {
+                word=select_run(words,word,hi-1-origin);
+                const U32 start=origin+word.size()-word.tail(),bottom=std::max(start,lo);
+                const U32 colour=word.index(),width=hi-bottom;
+                const U32 x=a.left()+bottom-a.begin;
+                const U32 bit=1u<<x,end=U32(U64(1)<<(x+width));
+                if(colour!=r.alpha) {
+                    count+=bottom==start || ((a.shape>>31) && bottom==a.begin);
+                    if(colour>=r.colours) status|=1u<<31;
+                    draw|=end-bit;
+                    if(colour==last) heads&=~end;
+                    heads|=bit;
+                    index[x]=U8(colour);
+                }
+                last=colour;
+                hi=bottom;
+            }
+        }
+        out[0]=status|(count<<8);out[1]=draw;out[2]=heads;
+        if(status>>31) continue;
+        out+=3;
+        for(auto m=heads;m;m&=m-1) *out++=palette[index[std::countr_zero(m)]];
+    }
 }
 
 template<class Submit> inline void Frame::expand_present(Worker& w,Submit submit) {
@@ -285,23 +329,17 @@ template<class Submit> inline void Frame::expand_present(Worker& w,Submit submit
     const Size extent=Size(width)*height;
     // Even an all-literal stream cannot have more codes than the packed
     // extent divided by its minimum code width. This is a reservation.
-    auto* words=grammar.array<IndexedWord>(std::min(extent,8*encoded/(code_bits+1)));
+    const auto capacity=std::min(extent,8*encoded/(code_bits+1));
+    constexpr Size quantum=Size(1)<<IndexedShape::shift;
+    auto* words=grammar.array<IndexedWord>(capacity);
+    auto* starts=grammar.array<U32>(capacity+1);
+    auto* hints=grammar.array<U32>(ceil_div(extent,quantum)+1);
     Codes codes{data,0,0,0};
     U32 bits=code_bits+1,used=finish+1,prev=no_phrase;
-    U32 row=0,col=0,pass=0,remaining=height;
-    constexpr U32 first_row[]={0,4,2,1},stride[]={8,8,4,2};
-    if(dispose==2) for(U32 j=start;j<stop;++j)
-        for(U32 i=x/side;i<ceil_div(right,side);++i) activate(w,i,j);
-    auto& slab=w.team->pages();
-    const auto tape=byte_offset(slab,words);
-    const U64 palette=colors.base?byte_offset(slab,colors.base):0;
-    struct Block {Block* next;IndexedRow* items;Size n,work;};
-    Block* list=nullptr;
-    const Size limit=std::max<Size>(1,hardware().share/(side*sizeof(U32)+sizeof(IndexedRow)));
-    Size pending=0;
-    const Size bound=Size(height)*ceil_div(width+x%side,side);
-    U32 ordinal=0,first=0,starts=0,begin=0,next=std::min(width,side-x%side);
-    while(remaining) {
+    U32 ordinal=0,decoded=0;
+    Size hint=0;
+    starts[0]=0;
+    while(decoded<extent) {
         const auto symbol=codes.next(bits);
         if(symbol==clear) {bits=code_bits+1;used=finish+1;prev=no_phrase;continue;}
         if(symbol==finish || symbol>used || (symbol==used && prev==no_phrase))
@@ -322,44 +360,26 @@ template<class Submit> inline void Frame::expand_present(Worker& w,Submit submit
         }
         prev=symbol;
         const auto& v=dict[prev];
-        const U32 end=(ordinal?words[ordinal-1].end:0)+v.size;
-        words[ordinal]={end,v.parent,U32(v.tail)|(U32(v.size)<<12)|(U32(v.last)<<24),v.jump};
-        starts+=v.starts;skipped+=v.holds;
-        if(end>extent) {
-            for(auto j=end;j>extent;--j)
-                skipped-=select_run(words,words[ordinal],j-1-end+v.size).index()==transparent;
-        }
-        while(remaining && end>=next) {
-            const U32 left=x+col,line=y+row,step=next-begin;
-            if(starts && line<bottom && left<right) {
-                const U32 n=std::min(step,right-left);
-                auto* p=activate(w,left/side,line/side);
-                auto* out=p->reserve(p->owner->pages,line,std::min(n,starts));
-                if(!list || list->n==limit) {
-                    list=grammar.make<Block>(list,grammar.array<IndexedRow>(std::min(bound,limit)),Size(0),Size(0));
-                    ++pending;
-                }
-                const U32 range=(left%side)|(n<<5)|(transparent<<11)|(colors.count<<20)|(U32(col==0)<<29);
-                list->items[list->n++]={tape,palette,byte_offset(slab,out),first,ordinal+1-first,begin,range};
-                list->work+=n;++addresses;
-            }
-            first=ordinal+(end==next);starts=end>next?v.starts:0;
-            begin=next;col+=step;
-            if(col==width) {
-                col=0;--remaining;
-                if(!interlaced) ++row;
-                else {
-                    row+=stride[pass];
-                    while(remaining && row>=height && pass<3) row=first_row[++pass];
-                }
-            }
-            next+=std::min(width-col,side-(x+col)%side);
+        decoded+=v.size;
+        words[ordinal]={decoded,v.parent,U32(v.tail)|(U32(v.size)<<12)|(U32(v.last)<<24),v.jump};
+        starts[ordinal+1]=starts[ordinal]+v.starts;
+        while(hint*quantum<std::min<Size>(decoded,extent)) hints[hint++]=ordinal;
+        skipped+=v.holds;
+        if(decoded>extent) {
+            for(auto j=decoded;j>extent;--j)
+                skipped-=select_run(words,words[ordinal],j-1-decoded+v.size).index()==transparent;
         }
         ++ordinal;
     }
+    hints[hint]=ordinal;
     w.temporary.restore(scratch);
-    auto publish=[this,submit](Worker& q) {
-        const U32 lo=x/side,hi=U32(ceil_div(right,side));
+    if(start==stop) {grammar.retire(w.output);return;}
+    const U32 lo=x/side,hi=U32(ceil_div(right,side)),columns=hi-lo;
+    const Size squares=Size(columns)*(stop-start),bound=Size(columns)*(bottom-y);
+    auto& slab=w.team->pages();
+    const auto tape=byte_offset(slab,words);
+    const U64 palette=colors.base?byte_offset(slab,colors.base):0;
+    auto publish=[this,submit,lo,hi](Worker& q) {
         for(U32 j=start;j<stop;++j) {
             auto& s=slices[j-start];
             if(s.lookup) {
@@ -374,28 +394,56 @@ template<class Submit> inline void Frame::expand_present(Worker& w,Submit submit
         }
         grammar.retire(q.output);
     };
-    auto collect=[this,publish](Worker& q) {
-        grammar.enter(q.output);
-        auto* rows=grammar.array<RowProjection>(occupied);
-        auto& pages=q.team->pages();
-        Size n=0;
-        for(U32 j=start;j<stop;++j) {
-            auto& s=slices[j-start];
-            if(!s.lookup) continue;
-            for(U32 i=0;i<ceil_div(right,side)-x/side;++i)
-                if(auto* p=s.lookup[i];p && p->reserved)
-                    rows[n++]={byte_offset(pages,p->offsets),byte_offset(pages,&p->counts),p->reserved,0};
-        }
-        project_rows<false>(q,rows,n,addresses,publish);
-    };
-    if(!pending) {collect(w);return;}
-    auto* open=w.output.make<Size>(pending);
-    for(auto* b=list;b;) {
-        auto* p=b;b=p->next;
-        auto x=borrow(slab,p->items,p->n,sizeof(IndexedRow)/8,8,TILE_I64);
-        RowPool::offer(w,Kernel::IndexRuns,index_row,x,p->work,
-                       p->n*sizeof(IndexedRow)+p->work*sizeof(U32),p->work*12,
-                       [open,collect](Worker& q){q.arrived(*open,collect);});
+    if(!starts[ordinal]) {
+        if(dispose==2) for(U32 j=start;j<stop;++j)
+            for(U32 i=lo;i<hi;++i) activate(w,i,j);
+        publish(w);
+        return;
     }
+    auto* hits=grammar.array<IndexedHit>(bound);
+    auto* counts=grammar.array<U32>(squares);
+    auto* shape=grammar.make<IndexedShape>(tape,byte_offset(slab,hints),byte_offset(slab,starts),
+        byte_offset(slab,hits),byte_offset(slab,counts),width,height,x,y,right,bottom,columns,U32(interlaced));
+    auto plan=borrow(slab,shape,1,sizeof(*shape)/8,8,TILE_I64);
+    plan.stride_r=0;plan.rows=Slot32(squares);
+    RowPool::offer(w,Kernel::IndexShape,index_shape,plan,bound,36*bound+4*squares,44*bound,
+      [=,this](Worker& q) {
+        grammar.enter(q.output);
+        auto& pages=q.team->pages();
+        auto* groups=grammar.array<IndexedGroup>(squares);
+        auto* rows=grammar.array<RowProjection>(squares);
+        SpanDirectory index(grammar,bound);
+        Size addresses=0,occupied=0,work=0;
+        // Only square ownership crosses the allocator boundary. All
+        // row addresses inside the allocation are the tile's own ranks.
+        for(U32 j=start;j<stop;++j) {
+            const U32 top=std::max(y,j*side);
+            for(U32 i=lo;i<hi;++i) {
+                U32 shape=counts[Size(j-start)*columns+i-lo];
+                const U32 count=shape&63;
+                if(!count && dispose!=2) continue;
+                auto* p=activate(q,i,j);
+                if(!count) continue;
+                auto& a=p->owner->pages;
+                auto* out=a.array<U32>(shape>>6);
+                p->offsets=a.array<U64>(count);
+                auto* first=hits+Size(i-lo)*(bottom-y)+(top-y);
+                const auto offsets=byte_offset(pages,p->offsets);
+                groups[occupied]={byte_offset(pages,first),byte_offset(pages,out),offsets,addresses};
+                rows[occupied++]={offsets,byte_offset(pages,&p->counts),count,0};
+                work+=count*(std::min(right,(i+1)*side)-std::max(x,i*side));
+                addresses+=count;
+                index.end(addresses);
+            }
+        }
+        if(!addresses) {publish(q);return;}
+        auto* batch=grammar.make<IndexedRows>(tape,palette,byte_offset(pages,groups),
+                                              byte_offset(pages,index.data),transparent,colors.count);
+        auto v=borrow(pages,batch,1,sizeof(*batch)/8,8,TILE_I64);
+        v.rows=Slot32(addresses);v.stride_r=0;
+        RowPool::offer(q,Kernel::IndexRuns,index_rows,v,work,
+            addresses*(sizeof(IndexedHit)+8)+occupied*sizeof(IndexedGroup)+work*sizeof(U32),work*12,
+            [=](Worker& r){project_rows<false>(r,rows,occupied,addresses,publish);});
+      });
 }
 } // namespace cca::field::program

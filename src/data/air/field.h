@@ -3,16 +3,66 @@
 #include "tile_bits.h"
 
 namespace cca::air {
+// One warp owns a source square. An exclusive sum of nonempty row
+// capacities locates each claim. At most 35 words per lane and 560
+// per half-column, including the row status and two membership masks.
+template<int Phase> void indexed_shape(Region& r) {
+    Rank32<Phase> a(r,0);
+    V p=a.slab.as(TY_GI32),s=a.slab,row=a.row,lane=a.lane;
+    auto get=[&](unsigned i){return s.load(row+i);};
+    V words=get(0)>>3,hints=get(1)>>2,starts=get(2)>>2,hits=get(3)>>2,counts=get(4)>>2;
+    V extent=get(5),width=extent.u32(),height=(extent>>32).u32();
+    V corner=get(6),x=corner.u32(),y=(corner>>32).u32();
+    V limit=get(7),right=limit.u32(),bottom=(limit>>32).u32();
+    V layout=get(8),columns=layout.u32();
+    V k=(r.gid()>>5)-a.origin.u32(),dx=k%columns,dy=k/columns;
+    V col=((x>>5)+dx)<<5,top=((y>>5)+dy)<<5,left=max(x,col),n=min(right,col+32)-left;
+    V i=top+lane,live=(i>=y)&(i<bottom),line=choose(live,i-y,0);
+    V weave=choose((line&1)!=0,((height+1)>>1)+(line>>1),
+              choose((line&2)!=0,((height+3)>>2)+(line>>2),
+              choose((line&4)!=0,((height+7)>>3)+(line>>3),line>>3)));
+    V begin=choose((layout>>32)!=0,weave,line)*width+(left-x);
+    auto owner=[&](V at) {
+        V j=hints+(at>>tiles::IndexedShape::shift).u64();
+        return r.loop(std::array{p.load(j),p.load(j+1)},
+            [](auto b){return b[0]<b[1];},[&](auto b){
+                V mid=b[0]+((b[1]-b[0])>>1);
+                V move=s.load(words+mid.u64()*2).u32()<=at;
+                return std::array{choose(move,mid+1,b[0]),choose(move,b[1],mid)};
+            })[0];
+    };
+    V first=owner(begin),end=owner(begin+n-1)+1;
+    V total=p.load(starts+end.u64())-p.load(starts+first.u64());
+    V keep=live&(total!=0),slots=choose(keep,min(n,total)+3,0);
+    V sum=a.sum(slots);
+    if constexpr(Phase==1) return;
+    V mask=unite(choose(keep,1<<lane,0)),size=shuffle(sum,r.u32(31));
+    r.when(lane==0,[&]{p.store(counts+k.u64(),pop(mask)|(size<<6));});
+    r.when(keep,[&]{
+        V rank=pop(mask&below(lane));
+        V j=hits+3*(dx*(bottom-y)+(max(y,top)-y)+rank).u64();
+        V shape=(left&31)|((n-1)<<5)|((end-first-1)<<10)|(lane<<15)|
+                ((sum-slots)<<20)|((left==x).u32()<<31);
+        p.store(j,first);p.store(j+1,begin);p.store(j+2,shape);
+    });
+}
+
 // One warp consumes a horizontal interval of at most 32 indexed
 // positions. The ballot of phrase ends identifies the owner of every
 // position. Prefix links and dyadic jumps never require an index plane.
 template<int Phase> void indexed_runs(Region& r) {
-    Rank32<Phase> rank(r,sizeof(tiles::IndexedRow)/8);
+    Rank32<Phase> rank(r,0);
     V slab=rank.slab,p=slab.as(TY_GI32),lane=rank.lane,bit=1<<lane,row=rank.row;
-    V words=slab.load(row)>>3,table=slab.load(row+1)>>2,out=slab.load(row+2)>>2;
-    V bounds=slab.load(row+3),first=bounds.u32(),count=(bounds>>32).u32();
-    V span=slab.load(row+4),begin=span.u32(),shape=(span>>32).u32();
-    V x=shape&31,n=(shape>>5)&63,alpha=(shape>>11)&511,colours=(shape>>20)&511;
+    V words=slab.load(row)>>3,table=slab.load(row+1)>>2;
+    V k=(r.gid()>>5).u64()-rank.origin;
+    V addr=(slab.load(row+3)>>3)+2*(k>>6);
+    V block=slab.load(addr)+pop(slab.load(addr+1)&below(k&63));
+    V group=(slab.load(row+2)>>3)+4*block,local=k-slab.load(group+3);
+    V j=(slab.load(group)>>2)+3*local;
+    V first=p.load(j),begin=p.load(j+1),shape=p.load(j+2);
+    V out=(slab.load(group+1)>>2)+((shape>>20)&2047).u64();
+    V count=((shape>>10)&31)+1,x=shape&31,n=((shape>>5)&31)+1;
+    V palette=slab.load(row+4),alpha=palette.u32(),colours=(palette>>32).u32();
     V before=r.where(lane<count,r.u32(0),[&]{
         V end=slab.load(words+2*(first+lane).u64()).u32()-begin;
         return choose(end<n,1<<((end-1)&31),0);
@@ -41,13 +91,14 @@ template<int Phase> void indexed_runs(Region& r) {
     V index=hit[1]>>24,opaque=live&(index!=alpha);
     V prior=shuffle(index,(lane-1)&31);
     V start=opaque&((lane==0)|(index!=prior));
-    V boundary=(at==left(hit[1]))|((lane==0)&((shape>>29)!=0));
+    V boundary=(at==left(hit[1]))|((lane==0)&((shape>>31)!=0));
     V starts=unite(choose(start,bit,0));
     V draw=unite(choose(opaque,bit,0));
     V runs=pop(unite(choose(opaque&boundary,bit,0)));
     V bad=unite(choose(opaque&(index>=colours),r.u32(1u<<31),0));
     r.when(lane==0,[&]{
-        p.store(out,p.load(out)|(runs<<8)|bad);
+        slab.store((slab.load(group+2)>>3)+local,out<<2);
+        p.store(out,((shape>>15)&31)|(runs<<8)|bad);
         p.store(out+1,draw<<x);
         p.store(out+2,starts<<x);
     });
