@@ -1,5 +1,6 @@
 // clodtok — dictionary spellings of the disclosures produced by ccctok.
 #pragma once
+#include "tile_engram.h"
 #include "clodtok_tiles.h"
 
 namespace cca {
@@ -835,32 +836,6 @@ class EngramCursor {
   U64                      step_count_ = 0;
   std::array<ScopeSlot, 64> scope_cache_{};
 
-  static constexpr std::array<U64, 12> kSaltS = {
-      0x243f6a8885a308d3ULL, 0x13198a2e03707344ULL, 0xa4093822299f31d0ULL, 0x082efa98ec4e6c89ULL,
-      0x452821e638d01377ULL, 0xbe5466cf34e90c6cULL, 0xc0ac29b7c97c50ddULL, 0x3f84d5b5b5470917ULL,
-      0x9216d5d98979fb1bULL, 0xd1310ba698dfb5acULL, 0x2ffd72dbd01adfb7ULL, 0xb8e1afed6a267e96ULL,
-  };
-  static constexpr std::array<U64, 8> kSaltE = {
-      0xba7c9045f12c7f99ULL, 0x24a19947b3916cf7ULL, 0x0801f2e2858efc16ULL, 0x636920d871574e69ULL,
-      0xa458fea3f4933d7eULL, 0x0d95748f728eb658ULL, 0x718bcd5882154aeeULL, 0x7b54a41dc25a59b5ULL,
-  };
-  static constexpr std::array<U64, 4> kSaltM = {
-      0x9c30d5392af26013ULL, 0xc5d1b023286085f0ULL, 0xca417918b8db38efULL, 0x8e79dcb0603a180eULL,
-  };
-
-  static inline U64 mix2(U64 salt, U64 a, U64 b) noexcept {
-    return splitmix64(splitmix64(salt ^ a) ^ b);
-  }
-  static inline U64 mix3(U64 salt, U64 a, U64 b, U64 c) noexcept {
-    return splitmix64(mix2(salt, a, b) ^ c);
-  }
-  static inline U64 mix4(U64 salt, U64 a, U64 b, U64 c, U64 d) noexcept {
-    return splitmix64(mix3(salt, a, b, c) ^ d);
-  }
-  static inline U64 mix5(U64 salt, U64 a, U64 b, U64 c, U64 d, U64 e) noexcept {
-    return splitmix64(mix4(salt, a, b, c, d) ^ e);
-  }
-
 public:
   void reset() noexcept {
     id_hist_.fill(0);
@@ -887,31 +862,13 @@ public:
 
     EngramStepKeys out{};
 
-    // 12 Serial heads: 4x 2-gram, 4x 3-gram, 4x 4-gram
-    for (U32 h = 0; h < 4; ++h) out.serial[h]     = mix2(kSaltS[h],     x1, x0);
-    for (U32 h = 0; h < 4; ++h) out.serial[4 + h] = mix3(kSaltS[4 + h], x2, x1, x0);
-    for (U32 h = 0; h < 4; ++h) out.serial[8 + h] = mix4(kSaltS[8 + h], x3, x2, x1, x0);
-
-    // 8 Enclosure-scoped heads: 2x (s0,x0), 2x (s0,e1,x0), 2x (s0,e2,e1,x0), 2x (s1,s0,x0)
-    for (U32 h = 0; h < 2; ++h) out.enclosure[h]     = mix2(kSaltE[h],     s0, x0);
-    for (U32 h = 0; h < 2; ++h) out.enclosure[2 + h] = mix3(kSaltE[2 + h], s0, e1, x0);
-    for (U32 h = 0; h < 2; ++h) out.enclosure[4 + h] = mix4(kSaltE[4 + h], s0, e2, e1, x0);
-    for (U32 h = 0; h < 2; ++h) out.enclosure[6 + h] = mix3(kSaltE[6 + h], s1, s0, x0);
-
-    // 4 Mixed heads: serial-x-enclosure cross terms
-    out.mixed[0] = mix3(kSaltM[0], s0, x1, x0);
-    out.mixed[1] = mix4(kSaltM[1], s0, x2, x1, x0);
-    out.mixed[2] = mix4(kSaltM[2], s2, s1, s0, x0);
-    out.mixed[3] = mix5(kSaltM[3], s0, x3, x2, x1, x0);
-
-    if (num_buckets > 0) {
-      const bool pow2 = (num_buckets & (num_buckets - 1)) == 0;
-      const U64 bmask = num_buckets - 1;
-      auto bkt = [&](U64 k) noexcept -> U32 { return U32(pow2 ? (k & bmask) : (k % num_buckets)); };
-      for (U32 h = 0; h < kEngramSerialHeads; ++h)    out.buckets[h]      = bkt(out.serial[h]);
-      for (U32 h = 0; h < kEngramEnclosureHeads; ++h) out.buckets[12 + h] = bkt(out.enclosure[h]);
-      for (U32 h = 0; h < kEngramMixedHeads; ++h)     out.buckets[20 + h] = bkt(out.mixed[h]);
-    }
+    tiles::engram::keys(std::array{x0,x1,x2,x3,s0,s1,s2,e1,e2},[&](U32 h,U64 v) {
+        if(h<12) out.serial[h]=v;
+        else if(h<20) out.enclosure[h-12]=v;
+        else out.mixed[h-20]=v;
+        if(num_buckets) out.buckets[h]=U32(std::has_single_bit(num_buckets)?
+                                           v&(num_buckets-1):v%num_buckets);
+    });
 
     // Update rolling histories AFTER emitting step t keys.
     id_hist_[3] = id_hist_[2];
@@ -947,6 +904,98 @@ struct EngramBatchKeys {
   std::vector<U32> buckets_24head; // T * 24
 };
 
+// A leaf names the cache slots touched in 32 steps. Each internal
+// word is the union of two adjacent words. Search only earlier leaves,
+// then the last matching slot within a leaf. A different tag in the
+// same slot displaces all older values, exactly as in a streaming step.
+struct EngramMap {
+    const U16 *ids,*scopes;
+    size_t n,leaves;
+    U64* tree;
+    U64 buckets;
+    U64 *serial,*enclosure,*mixed;
+    U32* output;
+    size_t earlier(size_t pos,U64 bit) const {
+        auto i=leaves+(pos>>5);
+        while(i>1) {
+            if((i&1) && (tree[i-1]&bit)) {
+                --i;
+                while(i<leaves) i=2*i+bool(tree[2*i+1]&bit);
+                return (i-leaves+1)<<5;
+            }
+            i>>=1;
+        }
+        return 0;
+    }
+    void entry(size_t i) const {
+        const auto tag=scopes[i];
+        const U32 slot=tag&63u;
+        const U64 bit=U64(1)<<slot;
+        U64 history[2]={0x30001,0x30002};
+        size_t count=0;
+        for(auto p=i;p && count<2;) {
+            if(!(p&31)) {p=earlier(p,bit);if(!p) break;}
+            const auto prev=scopes[--p];
+            if((prev&63u)!=slot) continue;
+            if(prev!=tag) break;
+            history[count++]=ids[p];
+        }
+        const std::array<U64,9> x{ids[i],i?ids[i-1]:0x10001ULL,
+            i>=2?ids[i-2]:0x10002ULL,i>=3?ids[i-3]:0x10003ULL,
+            tag,i?scopes[i-1]:0x20001ULL,i>=2?scopes[i-2]:0x20002ULL,
+            history[0],history[1]};
+        tiles::engram::keys(x,[&](U32 h,U64 v) {
+            if(h<12) serial[12*i+h]=v;
+            else if(h<20) enclosure[8*i+h-12]=v;
+            else mixed[4*i+h-20]=v;
+            output[24*i+h]=buckets?U32(std::has_single_bit(buckets)?v&(buckets-1):v%buckets):0;
+        });
+    }
+    void emit(tiles::Worker& w) const {
+        using namespace tiles;
+        Vectors v{};
+        v.set(w,0,ids,n,TILE_I16,true);
+        v.set(w,1,scopes,n,TILE_I16,true);
+        v.set(w,2,tree,2*leaves,TILE_I64,true);
+        v.set(w,3,serial,12*n,TILE_I64,false);
+        v.set(w,4,enclosure,8*n,TILE_I64,false);
+        v.set(w,5,mixed,4*n,TILE_I64,false);
+        v.set(w,6,output,24*n,TILE_I32,false);
+        v.args.shape[0]=n;v.args.shape[1]=leaves;v.args.shape[2]=buckets;
+        v.threads=n;
+        v.map(w,{Kernel::Engram,n,292*n,768*n},{n,0,0,32,292},
+              [op=*this](Worker&,Size i){op.entry(i);},[](Worker&){});
+    }
+    void summarize(tiles::Worker& w,tiles::Size base) const {
+        using namespace tiles;
+        const auto group=std::min<Size>(32,base);
+        const bool input=base==leaves;
+        Vectors v{};
+        v.set(w,0,scopes,n,TILE_I16,true);
+        v.set(w,1,tree,2*leaves,TILE_I64,false);
+        v.args.shape[0]=n;v.args.shape[1]=base;v.args.shape[2]=input;
+        v.threads=align(base,32);
+        v.map(w,{Kernel::ScopeIndex,base,16*base+(input?2*n:0),base+(input?n:0)},
+            {base/group,0,0,1,group*64},
+            [=,op=*this](Worker&,Size j) {
+                U64* p=op.tree;
+                auto k=base+j*group;
+                if(input) for(Size i=0;i<group;++i) {
+                    auto first=(j*group+i)*32;
+                    U64 m=0;
+                    for(auto t=first;t<std::min(op.n,first+32);++t)
+                        m|=U64(1)<<(op.scopes[t]&63);
+                    p[k+i]=m;
+                }
+                for(auto size=group;size>1;size>>=1,k>>=1)
+                    for(Size i=0;i<size;i+=2) p[(k+i)>>1]=p[k+i]|p[k+i+1];
+            },[op=*this,base,group](Worker& q) {
+                if(base==group) op.emit(q);
+                else op.summarize(q,base/group);
+            });
+    }
+};
+
 static inline EngramBatchKeys engram_extract_keys(
     std::span<const U16> ids,
     std::span<const U16> scopes,
@@ -958,13 +1007,16 @@ static inline EngramBatchKeys engram_extract_keys(
   out.mixed_keys.resize(T * kEngramMixedHeads);
   out.buckets_24head.resize(T * kEngramTotalHeads);
 
-  EngramCursor cursor;
-  for (size_t t = 0; t < T; ++t) {
-    const auto st = cursor.step(ids[t], scopes[t], num_buckets);
-    std::memcpy(out.serial_keys.data()    + t * kEngramSerialHeads,    st.serial.data(),    sizeof(st.serial));
-    std::memcpy(out.enclosure_keys.data() + t * kEngramEnclosureHeads, st.enclosure.data(), sizeof(st.enclosure));
-    std::memcpy(out.mixed_keys.data()     + t * kEngramMixedHeads,     st.mixed.data(),     sizeof(st.mixed));
-    std::memcpy(out.buckets_24head.data() + t * kEngramTotalHeads,     st.buckets.data(),   sizeof(st.buckets));
+  if(T) {
+    auto& team=tiles::Team::local();
+    tiles::Team::Scratch scratch(team);
+    auto& lane=team.resume();
+    const auto blocks=std::bit_ceil(tiles::ceil_div(T,32));
+    EngramMap op{ids.data(),scopes.data(),T,blocks,lane.output.array<U64>(2*blocks),
+                 num_buckets,out.serial_keys.data(),out.enclosure_keys.data(),
+                 out.mixed_keys.data(),out.buckets_24head.data()};
+    op.summarize(lane,blocks);
+    team.finish();
   }
   return out;
 }

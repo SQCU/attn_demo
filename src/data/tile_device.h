@@ -36,7 +36,7 @@ struct Arguments {
     const void* source=nullptr;
     const void* destination=nullptr;
 };
-// Up to five borrowed vectors and the scalar parameters of an element
+// Up to seven borrowed vectors and the scalar parameters of an element
 // map. Read-only short literals live with the arguments at submission.
 struct Port {
     mesh_tile view{};
@@ -44,7 +44,7 @@ struct Port {
 };
 struct Arrays {
     Slot64 shape[4]{};
-    Port port[5]{};
+    Port port[7]{};
 };
 struct BitGrid {
     const void* table;

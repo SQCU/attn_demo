@@ -8,10 +8,17 @@
 namespace cca { namespace tiles {
 // The first four ordinals are also the dictionary entries in the AIR archive.
 enum class Kernel : unsigned { Match, Select, Measure, Expand, Project, Lift,
-                               IndexRuns, Incidence, Timeline, Support, Wide, Transfer, Targets, Inventory, Scatter, Compose, Recover, Presence, Pack, Unpack, Periodic, Basis, Count };
+                               IndexRuns, Incidence, Timeline, Support, Wide, Transfer, Targets, ScopeIndex, Engram, Inventory, Scatter, Compose, Recover, Presence, Pack, Unpack, Periodic, Basis, Count };
 using Slot16=uint16_t;
 using Slot32=uint32_t;
 using Slot64=uint64_t;
+
+template<class T> inline T scramble(T x) {
+    x=x+0x9e3779b97f4a7c15ULL;
+    x=(x^(x>>30))*0xbf58476d1ce4e5b9ULL;
+    x=(x^(x>>27))*0x94d049bb133111ebULL;
+    return x^(x>>31);
+}
 
 template<class T, unsigned N> struct Planes {
     T mask[N];

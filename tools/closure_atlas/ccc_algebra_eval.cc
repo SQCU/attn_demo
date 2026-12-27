@@ -421,6 +421,24 @@ int main(int argc, char** argv) {
                 ok ? "YES" : "NO",
                 (corpus.size() / 1e6) / std::max(1e-9, vt1 - vt0),
                 (corpus.size() / 1e6) / std::max(1e-9, vt2 - vt1));
+    std::vector<U16> scopes(ids.size());
+    IDTransducer history(&v,false);
+    history.push_spans(ids,[&](size_t begin,size_t n,U16 key,U64,bool) {
+        std::fill_n(scopes.data()+begin,n,key);
+    });
+    const U64 buckets=v.method==1?131071:131072;
+    auto keys=engram_extract_keys(ids,scopes,buckets);
+    EngramCursor cursor;
+    size_t serial=0,enclosure=0,mixed=0,addresses=0;
+    for(size_t i=0;i<ids.size();++i) {
+        auto one=cursor.step(ids[i],scopes[i],buckets);
+        for(size_t h=0;h<12;++h) serial+=one.serial[h]!=keys.serial_keys[12*i+h];
+        for(size_t h=0;h<8;++h) enclosure+=one.enclosure[h]!=keys.enclosure_keys[8*i+h];
+        for(size_t h=0;h<4;++h) mixed+=one.mixed[h]!=keys.mixed_keys[4*i+h];
+        for(size_t h=0;h<24;++h) addresses+=one.buckets[h]!=keys.buckets_24head[24*i+h];
+    }
+    std::printf("    Engram heads=%zu buckets=%llu disagreements serial=%zu enclosure=%zu mixed=%zu addresses=%zu\n",
+                24*ids.size(),(unsigned long long)buckets,serial,enclosure,mixed,addresses);
   }
   std::printf("\n");
 
@@ -636,5 +654,8 @@ int main(int argc, char** argv) {
 
   std::printf("\nSummary: %u / %u algebraic closure & unenclosure checks passed.\n",
               passed_checks, total_checks);
+  tiles::devices().pool.report([](const char* key,uint64_t value){
+      std::fprintf(stderr,"%s\t%llu\n",key,(unsigned long long)value);
+  });
   return (passed_checks == total_checks && img_exact == img_count && text_exact && text_frag) ? 0 : 1;
 }

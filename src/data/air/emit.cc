@@ -3,6 +3,7 @@
 #include "arrays.h"
 #include "dictionary.h"
 #include "field.h"
+#include "engram.h"
 #include "product.h"
 #include "section.h"
 
@@ -14,6 +15,8 @@ int main() {
         {"field_unpack",Section::unpack},
         {"path_compose",Paths::compose},
         {"path_ordinal",Paths::ordinal},
+        {"scope_presence",scope_presence},
+        {"engram_keys",engram_keys},
         {"transfer",transfer},
         {"window_targets",targets},
         {"plane_inventory",planes<false>},

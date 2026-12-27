@@ -20,7 +20,7 @@ struct Router {
     using Tick=uint64_t;
     static constexpr unsigned count=unsigned(Engine::Count),kinds=unsigned(Kernel::Count);
     static constexpr const char* tag[kinds]={"match","select","measure","expand",
-        "project","lift","index_runs","incidence","timeline","support","wide","transfer","targets","inventory","scatter","compose","recover","presence","pack","unpack","periodic","basis"};
+        "project","lift","index_runs","incidence","timeline","support","wide","transfer","targets","scope_index","engram","inventory","scatter","compose","recover","presence","pack","unpack","periodic","basis"};
     static constexpr const char* runner[count]={"simd","air","ane"};
     static constexpr auto relaxed=std::memory_order_relaxed;
     static Tick now() {

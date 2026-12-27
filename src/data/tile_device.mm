@@ -97,6 +97,8 @@ struct Archive {
         maps[unsigned(Kernel::Compose)]=pipeline(@"path_compose");
         ordinal=pipeline(@"path_ordinal");
         maps[unsigned(Kernel::Transfer)]=pipeline(@"transfer");
+        maps[unsigned(Kernel::ScopeIndex)]=pipeline(@"scope_presence");
+        maps[unsigned(Kernel::Engram)]=pipeline(@"engram_keys");
         maps[unsigned(Kernel::Targets)]=pipeline(@"window_targets");
         maps[unsigned(Kernel::Inventory)]=pipeline(@"plane_inventory");
         maps[unsigned(Kernel::Scatter)]=pipeline(@"plane_scatter");
@@ -290,7 +292,7 @@ struct Endpoint {
                 return address(slab,b.view,b.pointer,b.allocation);
             };
             out.encode(library->maps[unsigned(l.op.kind)],{slab.translate(a->shape),
-                       port(0),port(1),port(2),port(3),port(4)},l.op.rows);
+                       port(0),port(1),port(2),port(3),port(4),port(5),port(6)},l.op.rows);
             return;
         }
         if(l.op.kind==Kernel::Compose) {

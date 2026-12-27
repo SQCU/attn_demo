@@ -118,12 +118,7 @@ static inline U32 root_support_bytes(U64 extent, U8 mark) noexcept {
   return 8;
 }
 
-static inline U64 splitmix64(U64 x) noexcept {
-  x += 0x9e3779b97f4a7c15ULL;
-  x = (x ^ (x >> 30)) * 0xbf58476d1ce4e5b9ULL;
-  x = (x ^ (x >> 27)) * 0x94d049bb133111ebULL;
-  return x ^ (x >> 31);
-}
+static inline U64 splitmix64(U64 x) noexcept {return tiles::scramble(x);}
 
 constexpr U32 fourcc(char a, char b, char c, char d) noexcept {
   return U32(U8(a)) | (U32(U8(b)) << 8) | (U32(U8(c)) << 16) | (U32(U8(d)) << 24);
