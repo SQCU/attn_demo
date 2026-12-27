@@ -68,6 +68,10 @@ struct Machine {
         for(auto* s:b.members) s->tally.device.gpu_products+=s->tally.products;
         b.cost().gpu_lanes+=p.work;
         b.cost().q32_slots+=p.capacity;
+        b.cost().q32_rows+=p.nr;
+        // Three unconditional words per filter row. Only empty results
+        // need the fourth word, which locates their pointer to clear.
+        b.cost().q32_inputs+=24*p.nr+sizeof(Point)*p.np+sizeof(Quad)*p.packed;
         engines->apply(w,p.x,p.y,{Kernel::Project,nullptr,0,p.work},[&b](Worker& q,const Operation& op) {
             ++b.cost().gpu_calls;b.cost().gpu_ns+=op.ns;
             publish(q,b);

@@ -62,7 +62,7 @@ struct Cost {
         const auto& d=device;
         for(U v:{d.cpu_color,d.ane_color,d.ane_calls,d.ane_lanes,d.ane_ns,d.cpu_products,
                  d.cpu_wide_lanes,d.gpu_products,d.gpu_lanes,d.gpu_calls,d.gpu_ns,retired,reused,
-                 ids_read,bytes_read,scopes_read,scope_errors,pair_errors,mask_errors,coverage_errors,expanded,expansion_errors,affected_roles,changed_roles,mapped,placed,match_ns,select_ns,bit_tiles,d.air_color,d.ane_submit_ns,d.q32_slots,representatives}) out<<'\t'<<v;
+                 ids_read,bytes_read,scopes_read,scope_errors,pair_errors,mask_errors,coverage_errors,expanded,expansion_errors,affected_roles,changed_roles,mapped,placed,match_ns,select_ns,bit_tiles,d.air_color,d.ane_submit_ns,d.q32_slots,d.q32_rows,d.q32_inputs,d.q32_outputs,representatives}) out<<'\t'<<v;
     }
     void compare(const pipe::Publication& pub,const Vocab& v,Output& out,const IDs& saved) {
         using S=pipe::Sink;
@@ -206,7 +206,13 @@ void observe(Cost& c,const Vocab& v,tiles::Team& workers,Active& active,bool ver
     c.products=metrics.products;
     c.packets=metrics.packets;
     const auto& p=graph.publication;
-    for(U i=0;i<p.n;++i) c.terms+=p.layer[i].values;
+    U extra=0;
+    for(U i=0;i<p.n;++i) {c.terms+=p.layer[i].values;extra+=p.layer[i].carry;}
+    if(c.device.q32_rows) {
+        // One extra address read and one null store on empty output.
+        c.device.q32_outputs=sizeof(pipe::RankWord)*c.packets+c.terms+extra+
+                             16*(c.device.q32_rows-c.packets);
+    }
     c.wire=p.wire_bytes;c.ids=p.id_count;
     p.visit([&](U,const pipe::Role& r){
         if(auto* t=r.words.grid) {
@@ -303,6 +309,10 @@ struct Run {
         field("q32_rectangular_slots",d.q32_slots);
         field("air_q32_occupancy",d.q32_slots?double(d.gpu_lanes)/d.q32_slots:0.);
         field("air_q32_intops_s",2*d.gpu_lanes/wall);
+        field("air_q32_rows",d.q32_rows);
+        auto extent=d.q32_inputs+d.q32_outputs;
+        field("air_q32_logical_bytes",extent);
+        tile_cost::Roof::profile().integer(field,2*d.gpu_lanes,extent,wall);
         field("active_q32_intops_s",2*(d.gpu_lanes+d.cpu_wide_lanes)/wall);
         field("ane_basis_interface_GB_s",interface_gbs);
         field("ane_conv_nonzero_flops_s",4.*tiles::lift_nonzeros()*d.ane_color/wall);
@@ -349,7 +359,7 @@ int main(int argc,char** argv) {
       "\tworkspace\tpackets\tread_ms\tencode_ms\tcycles\tinstructions"
       "\tcpu_colour\tane_colour\tane_calls\tane_capacity\tane_ns\tcpu_terms\tcpu_i128_lanes"
       "\tgpu_terms\tgpu_i64_lanes\tgpu_calls\tgpu_ns\tretired_bytes\treused_bytes"
-      "\tids_read\tbytes_read\tscopes_read\tunequal_scopes\tunequal_targets\tunequal_masks\trank_errors\texpanded_bytes\texpansion_errors\troles_with_changed_bytes\troles_with_changed_ids\tair_map_bytes\tair_selected_ids\tmap_ns\tselect_ns\tpacked_words\tair_colour\tane_submit_ns\tq32_rectangular_slots\tlift_evaluations\n"
+      "\tids_read\tbytes_read\tscopes_read\tunequal_scopes\tunequal_targets\tunequal_masks\trank_errors\texpanded_bytes\texpansion_errors\troles_with_changed_bytes\troles_with_changed_ids\tair_map_bytes\tair_selected_ids\tmap_ns\tselect_ns\tpacked_words\tair_colour\tane_submit_ns\tq32_rectangular_slots\tq32_rows\tq32_inputs\tq32_results\tlift_evaluations\n"
       <<std::fixed<<std::setprecision(6);
     run.run(std::stoull(argv[4]));
 #ifdef __APPLE__

@@ -96,7 +96,7 @@ struct Digits:tiles::Sites {
 struct Projector {
     Measurement* rows=nullptr;
     Point* points=nullptr;
-    Size nr=0,np=0,work=0,capacity=0;
+    Size nr=0,np=0,work=0,capacity=0,packed=0;
     mesh_tile x{},y{};
 
     void begin(Worker& w,const Geometry& g,std::span<Square*> input,Arena& table) {
@@ -109,7 +109,7 @@ struct Projector {
                 Size count=0;
                 for(auto& sig:square->signals) for(auto& p:sig.rows[i]) {
                     if(!p.mask()) continue;
-                    ++sources;
+                    ++sources;packed+=std::popcount(p.starts);
                     const auto taps=g.incoming[p.tick].size();
                     square->tally.changes+=p.channels;
                     square->tally.products+=p.channels*taps;

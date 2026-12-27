@@ -31,13 +31,31 @@ struct Traffic {
     }
 };
 struct Roof {
-    double memory,ane_bw,ane_t;
+    double memory,ane_bw,ane_t,air_bw,air_g;
     static Roof profile() {
         auto get=[](const char* name){
             auto s=std::getenv(name);
             return s?std::strtod(s,nullptr):0.;
         };
-        return {get("CCCTOK_DRAM_GB_S"),get("CCCTOK_ANE_GB_S"),get("CCCTOK_ANE_TFLOPS")};
+        return {get("CCCTOK_DRAM_GB_S"),get("CCCTOK_ANE_GB_S"),get("CCCTOK_ANE_TFLOPS"),
+                get("CCCTOK_Q32_GB_S"),get("CCCTOK_Q32_GOPS")};
+    }
+    // Logical, once per distinct table item in a release, with shared
+    // filter coefficients treated as resident. Neither this measure nor
+    // the dense sweep measures physical DRAM traffic due to one kernel.
+    template<class F> void integer(F field,uint64_t ops,uint64_t bytes,double wall) const {
+        if(!bytes) return;
+        double i=double(ops)/bytes;
+        field("air_q32_ops_B",i);
+        field("air_q32_logical_GB_s",bytes/wall*1e-9);
+        if(air_bw>0 && air_g>0) {
+            double roof=std::min(air_g,air_bw*i);
+            field("air_q32_reference_Gop_s",air_g);
+            field("air_q32_reference_GB_s",air_bw);
+            field("air_q32_ridge_ops_B",air_g/air_bw);
+            field("air_q32_Gop_s_roof",roof);
+            field("air_q32_roof_fraction",ops/wall*1e-9/roof);
+        }
     }
     template<class F> void report(F field,const Traffic& t,double flops,double interface_GB_s,double id_GB_s) const {
         if(memory>0) {
