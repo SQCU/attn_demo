@@ -1,5 +1,5 @@
 // One measurement spans first descriptor read to published dictionary
-// views. Input acquisition and exact comparisons are outside that period.
+// views. The optional reference mode includes comparisons in that period.
 #include "homestuck_tape.h"
 #include "cca/field_program.h"
 #include "tile_cost.h"
@@ -271,7 +271,7 @@ struct Run {
         tiles::RunStats d;
         for(auto& r:results) {d+=r.device;tokens+=r.ids;input+=r.source;wire+=r.wire;}
         std::cerr<<std::setprecision(12);
-        auto field=[](const char* name,auto value){std::cerr<<name<<'\t'<<value<<'\n';};
+        auto field=[](std::string_view name,auto value){std::cerr<<name<<'\t'<<value<<'\n';};
         field("mode",tapes=="-"?"stream":"stream_with_reference_comparison");
         field("document_count",results.size());field("distinct_list_entries",names.size());
         field("page_sets",requests.capacity());field("source_map_ms",mapped);
@@ -280,12 +280,13 @@ struct Run {
         field("input_bytes",input);field("ccc_bytes",wire);field("tokens",tokens);
         field("tokens_s",tokens/wall);field("input_GB_s",input/wall*1e-9);
         field("ccc_GB_s",wire/wall*1e-9);field("id_GB_s",2*tokens/wall*1e-9);
-        field("controller_GB_s_low",traffic.low);field("controller_GB_s_high",traffic.high);
-        field("gpu_active_fraction",traffic.gpu_active);field("gpu_top_state_fraction",traffic.gpu_top);
-        for(unsigned i=0;i<traffic.count;++i) {
-            auto& c=traffic.raw[i];
-            std::cerr<<"io\t"<<c.name<<'\t'<<c.unit<<'\t'<<c.delta<<'\n';
+        field("cpu_cycles_s",(stop.cycles-start.cycles)/wall);
+        if(tokens) {
+            field("cpu_instructions_token",double(stop.instructions-start.instructions)/tokens);
+            field("cpu_cycles_token",double(stop.cycles-start.cycles)/tokens);
         }
+        traffic.report(field);
+        tile_cost::Roof::profile().report(field,traffic,32.*d.ane_lanes/wall,2*tokens/wall*1e-9);
         // 2 integer operations per Q32 multiply-add. 2 subtractions per
         // opponent product. Nominal ANE conv counts every 4x4 matrix entry,
         // including structural zeros. Neither is a hardware issue counter.
@@ -297,6 +298,7 @@ struct Run {
         field("air_q32_occupancy",d.q32_slots?double(d.gpu_lanes)/d.q32_slots:0.);
         field("air_q32_intops_s",2*d.gpu_lanes/wall);
         field("active_q32_intops_s",2*(d.gpu_lanes+d.cpu_wide_lanes)/wall);
+        field("ane_basis_interface_GB_s",16*d.ane_lanes/wall*1e-9);
         field("ane_basis_subtractions_s",2*d.ane_color/wall);
         field("ane_conv_active_flops_s",32*d.ane_color/wall);
         field("ane_conv_plane_flops_s",32*d.ane_lanes/wall);

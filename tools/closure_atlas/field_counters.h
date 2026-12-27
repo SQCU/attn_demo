@@ -2,21 +2,65 @@
 // The state histogram bounds traffic, not attribution to a process.
 #pragma once
 #include <cmath>
-#include <ostream>
+#include <algorithm>
+#include <cstdint>
+#include <cstdlib>
+#include <string>
 #ifdef __APPLE__
 #include <CoreFoundation/CoreFoundation.h>
 #include <dlfcn.h>
 #endif
 
 namespace tile_cost {
-struct Traffic {
+struct Bounds {
     double low=NAN,high=NAN;
+};
+struct Traffic {
+    enum Channel { Total,Read,Write,Agx,Ane0,Ane1,Macc0,Macc1,Pacc,Count };
+    Bounds bw[Count];
     double gpu_active=NAN,gpu_top=NAN;
-    // Keep integer IOReport counters in their own units. Do not turn
-    // unlabelled events into an assumed number of bytes per event.
-    struct Count {char name[64],unit[48];int64_t delta;};
-    Count raw[16];
-    unsigned count=0;
+    template<class F> void report(F field) const {
+        static const char* labels[]={"controller","controller_read","controller_write",
+            "agx","ane_l0","ane_l1","macc0","macc1","pacc"};
+        for(unsigned i=0;i<Count;++i) {
+            if(!std::isfinite(bw[i].low)) continue;
+            field(std::string(labels[i])+"_GB_s_low",bw[i].low);
+            field(std::string(labels[i])+"_GB_s_high",bw[i].high);
+        }
+        field("gpu_active_fraction",gpu_active);field("gpu_top_state_fraction",gpu_top);
+    }
+};
+struct Roof {
+    double memory,ane_bw,ane_t;
+    static Roof profile() {
+        auto get=[](const char* name){
+            auto s=std::getenv(name);
+            return s?std::strtod(s,nullptr):0.;
+        };
+        return {get("CCCTOK_DRAM_GB_S"),get("CCCTOK_ANE_GB_S"),get("CCCTOK_ANE_TFLOPS")};
+    }
+    template<class F> void report(F field,const Traffic& t,double flops,double id_GB_s) const {
+        if(memory>0) {
+            auto b=t.bw[Traffic::Total];
+            field("dram_GB_s_peak",memory);
+            field("controller_peak_fraction_low",b.low/memory);
+            field("controller_peak_fraction_high",b.high/memory);
+            field("id_bytes_peak_fraction",id_GB_s/memory);
+        }
+        if(ane_t>0 && ane_bw>0) {
+            // Dense-equivalent 4x4 contraction, two 4-element fp16
+            // vectors at the tensor boundary. Additional staging is extra.
+            constexpr double intensity=32./(2*4*2);
+            auto ceiling=std::min(ane_t*1000.,intensity*ane_bw);
+            field("ane_reference_TFLOP_s",ane_t);
+            field("ane_reference_GB_s",ane_bw);
+            field("ane_ridge_FLOP_B",ane_t*1000./ane_bw);
+            field("ane_basis_FLOP_B",intensity);
+            field("ane_basis_GFlop_s_roof",ceiling);
+            field("ane_basis_roof_fraction",flops*1e-9/ceiling);
+            field("ane_basis_compute_fraction",flops*1e-12/ane_t);
+        }
+    }
 };
 
 #ifdef __APPLE__
@@ -31,11 +75,9 @@ class Controller {
     Name name=sym<Name>("IOReportChannelGetChannelName");
     Name group=sym<Name>("IOReportChannelGetGroup");
     Name subgroup=sym<Name>("IOReportChannelGetSubGroup");
-    Name unit=sym<Name>("IOReportChannelGetUnitLabel");
     int (*states)(Dict)=sym<decltype(states)>("IOReportStateGetCount");
     CFStringRef (*label)(Dict,int)=sym<decltype(label)>("IOReportStateGetNameForIndex");
     uint64_t (*residency)(Dict,int)=sym<decltype(residency)>("IOReportStateGetResidency");
-    int64_t (*value)(Dict,int)=sym<decltype(value)>("IOReportSimpleGetIntegerValue");
     Dict (*sample)(Subscription,Dict,CFTypeRef)=sym<decltype(sample)>("IOReportCreateSamples");
     Dict (*change)(Dict,Dict,CFTypeRef)=sym<decltype(change)>("IOReportCreateSamplesDelta");
     CFMutableDictionaryRef subscribed=nullptr;
@@ -48,7 +90,14 @@ class Controller {
         for(CFIndex j=0;a && j<CFArrayGetCount(a);++j)
             f(static_cast<Dict>(CFArrayGetValueAtIndex(a,j)));
     }
-    void bandwidth(Dict d,Traffic& out) {
+    static unsigned channel(CFStringRef key) {
+        const CFStringRef names[]={CFSTR("AMCC RD+WR"),CFSTR("AMCC RD"),CFSTR("AMCC WR"),
+            CFSTR("AGX RD+WR"),CFSTR("ANE L0 RD+WR"),CFSTR("ANE L1 RD+WR"),
+            CFSTR("MACC0 RD+WR"),CFSTR("MACC1 RD+WR"),CFSTR("PACC RD+WR")};
+        for(unsigned i=0;i<Traffic::Count;++i) if(is(key,names[i])) return i;
+        return Traffic::Count;
+    }
+    void bandwidth(Dict d,Bounds& out) {
         double n=0,lo=0,hi=0,prev=0;
         for(int k=0;k<states(d);++k) {
             auto bound=label(d,k);
@@ -87,14 +136,8 @@ public:
         auto channels=CFArrayCreateMutable(nullptr,0,&kCFTypeArrayCallBacks);
         each(all,[&](Dict d){
             const auto n=name(d),s=subgroup(d);
-            bool select=(is(s,CFSTR("DCS BW")) && is(n,CFSTR("AMCC RD+WR"))) ||
+            bool select=(is(s,CFSTR("DCS BW")) && channel(n)<Traffic::Count) ||
                         (is(s,CFSTR("GPU Performance States")) && is(group(d),CFSTR("GPU Stats")));
-            if(value && is(group(d),CFSTR("AMC Stats")) && is(s,CFSTR("Perf Counters"))) {
-                for(auto key:{CFSTR("TOTAL DCS RD"),CFSTR("TOTAL DCS WR"),
-                              CFSTR("PRIM GFX DCS RD"),CFSTR("PRIM GFX DCS WR"),
-                              CFSTR("PRIM ANE DCS RD"),CFSTR("PRIM ANE DCS WR")})
-                    select|=is(n,key);
-            }
             if(select) CFArrayAppendValue(channels,d);
         });
         CFDictionarySetValue(selected,CFSTR("IOReportChannels"),channels);
@@ -115,15 +158,10 @@ public:
         auto last=sample(connection,subscribed,nullptr);
         auto delta=last?change(first,last,nullptr):nullptr;
         each(delta,[&](Dict d){
-            if(is(subgroup(d),CFSTR("DCS BW"))) bandwidth(d,out);
-            else if(is(subgroup(d),CFSTR("GPU Performance States"))) gpu(d,out);
-            else if(value && out.count<16) {
-                auto& c=out.raw[out.count++];
-                auto u=unit?unit(d):nullptr;
-                CFStringGetCString(name(d),c.name,sizeof(c.name),kCFStringEncodingUTF8);
-                if(u) CFStringGetCString(u,c.unit,sizeof(c.unit),kCFStringEncodingUTF8);
-                c.delta=value(d,0);
-            }
+            if(is(subgroup(d),CFSTR("DCS BW"))) {
+                unsigned i=channel(name(d));
+                if(i<Traffic::Count) bandwidth(d,out.bw[i]);
+            } else if(is(subgroup(d),CFSTR("GPU Performance States"))) gpu(d,out);
         });
         if(delta) CFRelease(delta);
         if(last) CFRelease(last);

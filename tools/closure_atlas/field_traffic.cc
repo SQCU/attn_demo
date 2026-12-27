@@ -4,6 +4,7 @@
 // individual machine instructions or claiming physical cache misses.
 #include "homestuck_tape.h"
 #include "tile_cost.h"
+#include "field_counters.h"
 #include "cca/gif_field.h"
 #include <bitset>
 #include <numeric>
@@ -117,12 +118,15 @@ void sequence(const Vocab& v,const char* path,const char* reference,U32 rounds,
         }
     }
     const auto& hw=tiles::hardware();
+    tile_cost::Controller bus;
     const Size mib=1u<<20;
     std::cout<<"workers\tbytes\tgrain\tids\toutput_bytes\titerations\tns\tcycles\tinstructions"
         "\tinput_GBs\tendpoint_GBs\tGIPS\tleaf_tiles\ttree_levels\tlocal_evaluations\tword_evaluations"
         "\tstart_evaluations\thalo_starts\tjoins\tstate_triples\tcomplex_words\tpermanent_nodes"
         "\tpermanent_cells\tpermanent_bytes\tmax_local_cells_computed\tpage_bytes"
-        "\tdecoded_bytes\tbyte_differences\treference_ids\tid_differences\tair_match_ns\tair_select_ns\texpand_ns\tair_expand_ns\texpand_differences\n";
+        "\tdecoded_bytes\tbyte_differences\treference_ids\tid_differences\tair_match_ns\tair_select_ns\texpand_ns\tair_expand_ns\texpand_differences"
+        "\tencode_controller_GBs_low\tencode_controller_GBs_high\texpand_controller_GBs_low\texpand_controller_GBs_high"
+        "\tencode_gpu_active\texpand_gpu_active\tencode_tokens_s\texpand_tokens_s\texpand_endpoint_GBs\n";
     for(Size workers:{Size(1),Size(2),Size(4),Size(6),hw.workers}) {
         if(workers>hw.workers || (requested && requested!=workers)) continue;
         tiles::Team team(workers);
@@ -142,9 +146,11 @@ void sequence(const Vocab& v,const char* path,const char* reference,U32 rounds,
             std::fill(counters.begin(),counters.end(),clodtok::Traffic{});
             const auto count=run(counters.data());
             run(nullptr);
+            bus.begin();
             auto start=tile_cost::Sample::now();
             for(U32 i=0;i<rounds;++i) run(nullptr);
             auto stop=tile_cost::Sample::now();
+            auto forward=bus.end();
             double ns=std::chrono::duration<double,std::nano>(stop.at-start.at).count()/rounds;
             double retired=double(stop.instructions-start.instructions)/rounds;
             auto sum=[&](auto member) {
@@ -182,15 +188,22 @@ void sequence(const Vocab& v,const char* path,const char* reference,U32 rounds,
             clodtok::Expansion::Directory directory;
             Buffer recovered;
             decoded.apply(directory,recovered);
+            bus.begin();
             auto t=tile_cost::Sample::now();
             for(U32 j=0;j<rounds;++j) decoded.apply(directory,recovered);
             auto u=tile_cost::Sample::now();
+            auto inverse=bus.end();
             const auto k=std::min(recovered.size(),width);
             U differences=std::max(recovered.size(),width)-k;
             for(Size i=0;i<k;++i) differences+=data[i]!=recovered[i];
             field(map_ns);field(select_ns);
-            field(std::chrono::duration<double,std::nano>(u.at-t.at).count()/rounds);
-            field(directory.device_ns);field(differences);
+            auto expand=std::chrono::duration<double,std::nano>(u.at-t.at).count()/rounds;
+            field(expand);field(directory.device_ns);field(differences);
+            for(auto t:{&forward,&inverse}) {
+                auto b=t->bw[tile_cost::Traffic::Total];field(b.low);field(b.high);
+            }
+            field(forward.gpu_active);field(inverse.gpu_active);
+            field(count*1e9/ns);field(count*1e9/expand);field((width+2*count)/expand);
             std::cout<<std::endl;
             if(width==n) break;
         }

@@ -20,19 +20,20 @@ if [ "$(cd pack && pwd -P)" != "$pack" ]; then
 fi
 mkdir -p bin index stats views private/media
 case "$mode" in
-    all|build|viewer) sh "$src/src/data/build_tile_device.sh" "$run/build/tile" ;;
+    all|build|viewer|build_fields) sh "$src/src/data/build_tile_device.sh" "$run/build/tile" ;;
 esac
 native_build() {
     name=$1
     shift
+    case "$name" in
+        field_*) source=$name; target=$name ;;
+        *) source=homestuck_$name; target=hs$name ;;
+    esac
     set -- "$@" "@$run/build/tile/tile_device.rsp"
     "${CXX:-c++}" -std=c++20 -O3 -mcpu="${CCC_CPU:-native}" -pthread -I"$src/src/data" \
-      "$tools/homestuck_$name.cc" "$@" -o "$run/bin/hs$name"
+      "$tools/$source.cc" "$@" -o "$run/bin/$target"
 }
-build() {
-    cp "$book" "$(dirname "$book")/mingram-768.ccv" private/
-    for name in fields actions spectral; do cp "$tools/homestuck_works/$name.toml" private/; done
-    cp "$tools/homestuck_works/live-fields.toml" .
+native_flags() {
     if [ -n "${AV_PREFIX:-}" ]; then
         av="-I$AV_PREFIX/include -L$AV_PREFIX/lib -lavformat -lavcodec -lswresample -lavutil -lz -lm -liconv"
         if [ "$(uname)" = Darwin ]; then
@@ -46,6 +47,21 @@ build() {
     else
         zstd=$(pkg-config --cflags --libs libzstd)
     fi
+}
+build_fields() {
+    native_flags
+    native_build field_throughput $av $zstd & rate_pid=$!
+    native_build field_traffic $av $zstd & traffic_pid=$!
+    native_build motion $av $zstd & motion_pid=$!
+    wait "$rate_pid"
+    wait "$traffic_pid"
+    wait "$motion_pid"
+}
+build() {
+    cp "$book" "$(dirname "$book")/mingram-768.ccv" private/
+    for name in fields actions spectral; do cp "$tools/homestuck_works/$name.toml" private/; done
+    cp "$tools/homestuck_works/live-fields.toml" .
+    native_flags
     native_build media $av & media_pid=$!
     native_build replay $zstd & replay_pid=$!
     native_build motion $av $zstd & motion_pid=$!
@@ -162,6 +178,6 @@ case "$mode" in
     all) build; declare_sources; tapes; fields; compare; catalog; windows
         if [ "$(uname)" = Darwin ]; then viewer; fi
         report ;;
-    build|declare_sources|tapes|fields|compare|catalog|windows|reference|viewer|report) "$mode" ;;
-    *) echo 'modes: all, build, declare_sources, tapes, fields, compare, catalog, windows, reference, viewer, report' >&2;exit 2 ;;
+    build|build_fields|declare_sources|tapes|fields|compare|catalog|windows|reference|viewer|report) "$mode" ;;
+    *) echo 'modes: all, build, build_fields, declare_sources, tapes, fields, compare, catalog, windows, reference, viewer, report' >&2;exit 2 ;;
 esac
