@@ -154,9 +154,15 @@ struct Plane {
     U32 edges(U32 y) const {
         return starts[y]|((active[y]<<1)&~active[y]);
     }
-    Timeline read(U32 x,U32 y,U32 seed) const {
-        if(!(active[y]&(1u<<x))) return {0,seed,seed,nullptr};
-        return rows[y][std::popcount(starts[y]&(UINT32_MAX>>(31-x)))-1];
+    // Adjacent columns share a rank. The right column increments it
+    // exactly when it introduces a new run. Only addresses move.
+    struct Pair {const Timeline *l,*r;};
+    Pair pair(U32 i,U32 y,U32 width,const Timeline* empty) const {
+        const U32 a=1u<<i,b=a<<(i+1<width);
+        const U32 j=std::popcount(starts[y]&(a|(a-1)));
+        const U32 k=j+U32(b!=a && (starts[y]&b));
+        return {active[y]&a?rows[y]+(j-1):empty,
+                active[y]&b?rows[y]+(k-1):empty};
     }
     void reserve(Arena& a,U32 y,U32 pieces) {
         rows[y]=a.array<Timeline>(std::popcount(pieces));
@@ -352,12 +358,16 @@ struct Panel {
                 U64 candidates=(s.draw|((s.clear|(s.draw&restore))<<1)|U64(initial!=carry))&valid;
                 Timeline line;
                 line.prepare(scratch,initial,candidates);
-                U32 n=0;
+                // Candidate t includes every draw, restoration, clear
+                // successor and change of incoming carry. Between two
+                // candidates display is constant. Neighbour differencing
+                // uses one independent predecessor query per candidate.
+                U32 n=0,adjacent=initial;
                 for(U64 live=candidates;live;live&=live-1) {
                     const auto t=live&-live;
-                    const auto a=t==1?initial:display(s,t>>1,carry);
                     const auto b=display(s,t,carry);
-                    if(a!=b) line.put(t,b,n);
+                    if(adjacent!=b) line.put(t,b,n);
+                    adjacent=b;
                 }
                 if(line.mask || initial!=seed) {
                     const U32 next=cuts&-(pos<<1);

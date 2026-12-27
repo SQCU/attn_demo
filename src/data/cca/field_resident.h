@@ -20,7 +20,13 @@ inline U64 endpoint(const Timeline& line,U64 time) {
     auto [before,after]=line.pair(time);
     return (U64(after)<<32)|before;
 }
-inline U64 mean8(U64 x,U64 y) {return (x&y)+(((x^y)&0xfefefefefefefefeULL)>>1);}
+inline U64 mean8(U64 x,U64 y) {
+#if defined(__aarch64__)
+    return vget_lane_u64(vreinterpret_u64_u8(vhadd_u8(vcreate_u8(x),vcreate_u8(y))),0);
+#else
+    return (x&y)+(((x^y)&0xfefefefefefefefeULL)>>1);
+#endif
+}
 struct LiftInput {
     LiftInput* next;
     std::span<LiftRun> runs;
@@ -35,22 +41,32 @@ struct Signal {
     Metrics tally;
 };
 
-// Pairwise floor means on four separate unsigned octets.
-inline U32 mean4(U32 l,U32 r) {return (l&r)+(((l^r)&0xfefefefeu)>>1);}
+// A cell is four borrowed timelines. When they share one occupied
+// instant their endpoint pairs are already adjacent in the timeline.
 struct Cell {
-    Timeline a,b,c,d,next;
+    Plane::Pair top,bottom;
+    Timeline next;
+    U64 mask;
     U32 used,span;
-    U64 active() const {return a.mask|b.mask|c.mask|d.mask;}
-    void start(Arena& a) {
-        next.prepare(a,mean4(mean4(this->a.initial,c.initial),mean4(b.initial,d.initial)),active());
+    void start(Arena& a,Plane::Pair u,Plane::Pair v) {
+        top=u;bottom=v;
+        mask=u.l->mask|u.r->mask|v.l->mask|v.r->mask;
+        U32 inherited=0;
+        if(!mask) inherited=U32(mean8(mean8(u.l->initial,v.l->initial),
+                                       mean8(u.r->initial,v.r->initial)));
+        next.prepare(a,inherited,mask);
         used=0;
     }
     void stage(U64 t,LiftSite& site) {
-        auto tl=endpoint(a,t),tr=endpoint(b,t),bl=endpoint(c,t),br=endpoint(d,t);
+        const bool one=!(mask&(mask-1));
+        auto get=[&](const Timeline* r){
+            return one?(U64(r->initial)|(U64(r->first)<<32)):endpoint(*r,t);
+        };
+        auto tl=get(top.l),tr=get(top.r),bl=get(bottom.l),br=get(bottom.r);
         site={{tl,tr,bl,br}};
-        // The low band is consumed immediately by the enclosing square.
-        // It has no data dependency on the spatial detail commands.
+        // The enclosing square consumes the low band immediately.
         auto low=mean8(mean8(tl,bl),mean8(tr,br));
+        if(!(mask&(t-1))) next.initial=next.first=U32(low);
         if(U32(low)!=U32(low>>32)) next.put(t,U32(low>>32),used);
     }
 };
@@ -64,6 +80,7 @@ inline void lift_changed_sites(Worker& w,Signal& output,const Geometry& g,Owner 
     output.tally.restored=interval.restored;
     auto& slab=w.team->pages();
     auto& tmp=w.temporary;
+    const Timeline empty{0,seed,seed,nullptr};
     Plane field,next;
     interval.expand(tmp,field,prefix,seed);
     interval.release_inputs(w);
@@ -89,17 +106,15 @@ inline void lift_changed_sites(Worker& w,Signal& output,const Geometry& g,Owner 
             U64 mask=0;
             U32 candidates=0,representatives=0;
             for(auto m=pairs;m;m&=m-1) {
-                const U32 i=std::countr_zero(m),right=i+(i+1<width),x=i/2;
+                const U32 i=std::countr_zero(m),x=i/2;
                 auto& q=cell[x];
                 const U32 next=cuts&-((m&-m)<<1);
                 const auto end=std::countr_zero(next)/2;
                 q.span=(1u<<end)-(1u<<x);
-                q.a=src->read(i,j,seed);q.b=src->read(right,j,seed);
-                q.c=src->read(i,below,seed);q.d=src->read(right,below,seed);
-                q.start(tmp);
-                for(U64 p=q.active();p;p&=p-1) lanes[std::countr_zero(p)]|=U16(1u<<x);
-                mask|=q.active();
-                const auto ticks=std::popcount(q.active());
+                q.start(tmp,src->pair(i,j,width,&empty),src->pair(i,below,width,&empty));
+                for(U64 p=q.mask;p;p&=p-1) lanes[std::countr_zero(p)]|=U16(1u<<x);
+                mask|=q.mask;
+                const auto ticks=std::popcount(q.mask);
                 candidates+=ticks*std::popcount(q.span);
                 representatives+=ticks;
             }
@@ -142,7 +157,7 @@ inline void lift_changed_sites(Worker& w,Signal& output,const Geometry& g,Owner 
         }
         std::swap(src,dst);
     }
-    const auto low=src->read(0,0,seed);
+    const auto& low=*src->pair(0,0,1,&empty).l;
     if(owner.depth>steps) {
         auto* out=output.pages.array<Low>(std::popcount(low.mask));
         const U32 pos=(owner.y%side)*side+owner.x%side;
