@@ -143,24 +143,62 @@ struct Plane {
 // A panel contains at most the number of bits in a register. Its local
 // scan is a bit predecessor operation. There is no time recurrence.
 struct Panel {
+    // Each run contributes two endpoints to its time bit and exactly
+    // one colour. A rank within the ordered starts locates the colour
+    // for any interior position without visiting the source again.
+    struct Step {U32 starts,offset;};
+    using Pair=U64 __attribute__((vector_size(16)));
+    struct Strip {
+        Step* step;
+        U32 occupied;
+        Pair edges[side];
+        void span(U32 i,U32 n,Pair event) {
+            const U32 end=(1u<<((i+n)&31))*U32(i+n!=side);
+            occupied|=end-(1u<<i);
+            edges[i]^=event;
+            if(end) edges[i+n]^=event;
+        }
+        // Inclusive XOR on a register-width row. Each internal edge
+        // cancels. Changes in support and changes in colour are distinct.
+        void accumulate() {
+            for(U32 span=1;span<side;span*=2)
+                for(U32 hi=span*2;hi<=side;hi+=span*2) {
+                    const auto left=edges[hi-span-1];
+                    for(U32 j=hi-span;j<hi;++j) edges[j]^=left;
+                }
+        }
+    };
     struct Site {
         U64 draw,clear;
-        U32* colour;
-        U32 literal(U64 bit) const {return colour[std::popcount(draw&(bit-1))];}
+        const Step* steps;
+        const U32* values;
+        U32 through;
+        U32 literal(U64 bit) const {
+            const auto v=steps[std::countr_zero(bit)];
+            return values[v.offset+std::popcount(v.starts&through)-1];
+        }
     };
     Arena pages;
     std::span<const Claim> events;
-    Site* row[side];
-    U32 active[side];
+    Strip* row[side];
+    U32* values;
     U32 background[64];
     U64 keep=0,restore=0;
     U64 painted=0,restored=0;
 
-    Site& touch(U32 x,U32 y) {
-        auto& m=active[y];
-        if(!m) row[y]=pages.array<Site>(side);
-        if(!(m&(1u<<x))) {row[y][x]={};m|=1u<<x;}
-        return row[y][x];
+    Strip& touch(U32 y) {
+        auto*& p=row[y];
+        if(!p) {
+            p=pages.make<Strip>();
+            p->step=pages.array<Step>(events.size());
+        }
+        return *p;
+    }
+    Site site(U32 x,U32 y) const {
+        if(!row[y]) return {};
+        const auto& r=*row[y];
+        auto both=r.edges[x];
+        return {both[0],both[1],r.step,values,U32(UINT32_MAX>>(31-x))};
     }
     static U64 top(U64 m) {return std::bit_floor(m);}
     U32 assignment(const Site& p,U64 bit) const {
@@ -181,13 +219,22 @@ struct Panel {
                     send(z&31,(z>>10)&31,1+((z>>5)&31),p->source->colors[z>>15]);
                 }
             }
-        } else for(auto low:e.promoted) send(low.site%side,low.site/side,1,low.colour);
+        } else {
+            // TimeGrid prepends children in ascending site order. The
+            // stable tick grouping preserves the reverse list order.
+            for(auto i=e.promoted.size();i;) {
+                auto low=e.promoted[--i];
+                send(low.site%side,low.site/side,1,low.colour);
+            }
+        }
     }
     Interval summarize(Worker& w,Owner owner,U32 bg) {
         pages.enter(w.output);
-        std::fill_n(active,side,0);
-        // All time bits may be assigned in any order. Plane storage
-        // contains only touched sites and values under present paint.
+        std::fill_n(row,side,nullptr);
+        Size commands=0;
+        for(auto& e:events) commands+=e.paint?e.paint->commands:e.promoted.size();
+        values=pages.array<U32>(commands);
+        U32 used=0;
         for(Size t=0;t<events.size();++t) {
             const auto& e=events[t];
             const auto bit=U64(1)<<t;
@@ -197,29 +244,24 @@ struct Panel {
                 auto r=std::min(owner.left()+side,f->right)-owner.left();
                 background[t]=f->outside(bg);
                 for(auto y=std::max(owner.top(),f->y);y<std::min(owner.top()+side,f->bottom);++y) {
-                    for(auto x=l;x<r;++x) touch(x,y-owner.top()).clear|=bit;
+                    touch(y-owner.top()).span(l,r-l,Pair{0,bit});
                     restored+=r-l;
                 }
             } else if(f && f->dispose==3) restore|=bit;
             else keep|=bit;
-            draws(e,[&](U32 i,U32 y,U32 n,U32) {
+            U32 initialized=0;
+            draws(e,[&](U32 i,U32 y,U32 n,U32 colour) {
                 if(f) painted+=n;
                 if(restore&bit) restored+=n;
-                for(auto x=i;x<i+n;++x) touch(x,y).draw|=bit;
-            });
-        }
-        for(U32 y=0;y<side;++y) for(auto m=active[y];m;m&=m-1) {
-            auto& p=row[y][std::countr_zero(m)];
-            p.colour=pages.array<U32>(std::popcount(p.draw));
-        }
-        for(Size t=0;t<events.size();++t) {
-            auto& e=events[t];
-            const auto bit=U64(1)<<t;
-            draws(e,[&](U32 i,U32 y,U32 n,U32 colour) {
-                for(auto x=i;x<i+n;++x) {
-                    auto& p=row[y][x];
-                    p.colour[std::popcount(p.draw&(bit-1))]=colour;
+                auto& strip=touch(y);
+                strip.span(i,n,Pair{bit,0});
+                auto& step=strip.step[t];
+                if(!(initialized&(1u<<y))) {
+                    initialized|=1u<<y;
+                    step={0,used};
                 }
+                step.starts|=1u<<i;
+                values[used++]=colour;
             });
             if(e.paint) {
                 auto* s=e.paint->owner;
@@ -232,10 +274,11 @@ struct Panel {
         // the mode, never from a comparison of payload bytes.
         const bool keeps=(keep&final)!=0;
         auto* visible=keeps?end:pages.make<Patch>();
-        for(U32 y=0;y<side;++y) if(active[y]) {
+        for(U32 y=0;y<side;++y) if(row[y]) {
+            row[y]->accumulate();
             U32 shown[side],carried[side],s=0,c=0,sm=0,cm=0;
-            for(auto m=active[y];m;m&=m-1) {
-                auto& p=row[y][std::countr_zero(m)];
+            for(auto m=row[y]->occupied;m;m&=m-1) {
+                auto p=site(std::countr_zero(m),y);
                 auto last=top(assignments(p));
                 if(last) {carried[c++]=assignment(p,last);cm|=m&-m;}
                 if(keeps) continue;
@@ -260,9 +303,10 @@ struct Panel {
         for(U32 y=0;y<side;++y) {
             auto shown=prefix.shown?prefix.shown->row[y]:Patch::Row{};
             auto pass=prefix.carry?prefix.carry->row[y]:Patch::Row{};
-            for(U32 m=active[y]|shown.mask|pass.mask;m;m&=m-1) {
+            const U32 active=row[y]?row[y]->occupied:0;
+            for(U32 m=active|shown.mask|pass.mask;m;m&=m-1) {
                 U32 x=std::countr_zero(m),pos=1u<<x;
-                auto s=active[y]&pos?row[y][x]:Site{};
+                auto s=site(x,y);
                 const U32 initial=shown.read(pos,seed),carry=pass.read(pos,seed);
                 U64 candidates=(s.draw|((s.clear|(s.draw&restore))<<1)|U64(initial!=carry))&valid;
                 Timeline line{0,initial,scratch.array<U32>(std::popcount(candidates))};

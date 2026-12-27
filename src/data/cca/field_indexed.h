@@ -38,7 +38,7 @@ struct Slice;
 struct Paint {
     Paint* neighbour;
     Slice* owner;
-    U32 octets;
+    U32 octets,commands;
     const Frame* source;
     U32 column;
     // (palette index, local row, width minus one, local column).
@@ -65,6 +65,7 @@ struct Paint {
             if(!last) first=p;else last->next=p;
             last=p;
         }
+        ++commands;
         last->data[last->used++]=command;
     }
 };
