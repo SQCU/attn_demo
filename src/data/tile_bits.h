@@ -57,18 +57,15 @@ struct mesh_tile {
     uint8_t dtype,owner_rank;
     Slot16 flags;
 };
-// One sparse CSR row. The upper 48 bits address the slab. The lower
+// Each row selects one sorted subspan and one shared filter. The lower
 // 16 bits describe occupied columns. Result is the cell of the reader.
-struct Measurement {Slot32 start,count; Slot64 own,output,result;};
+struct Measurement {Slot32 start,count; Slot64 weights,output,result;};
+struct Point {Slot64 tick,source;};
 constexpr int8_t opponent_matrix[16]={0,1,0,0, 1,-1,0,0, 0,-1,1,0, 0,0,0,1};
 struct SurfaceRun {Slot64 byte_off; Slot32 first,count;};
 struct Stripe {
     Slot64 length,words;
     Slot32 grain,reverse,entries,fragmented;
     Slot64 first;
-};
-struct Incidence {
-    int64_t weight;
-    Slot64 source;
 };
 } }

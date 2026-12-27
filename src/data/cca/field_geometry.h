@@ -67,6 +67,19 @@ struct Geometry {
     }
     Size layers,filter_words;
     bool wide;
+    // One compiled filter per distinct support shape, shared across every
+    // spatial position. The high bits of path are the successive interval
+    // halves after the first contrast. Tick zero is the independent image.
+    struct Analysis {
+        const I64* weight;
+        U32 begin,depth,path,bytes;
+    };
+    Analysis* analysis;
+    static U32 additional(const Analysis* previous,const Analysis& here) {
+        if(!previous) return here.depth+1;
+        const auto prefix=1u+std::countl_zero(previous->path^here.path);
+        return here.depth-std::min({here.depth,previous->depth,prefix});
+    }
     U32 tick(const Section& p,U32 j,U32 id) const {
         return id&1 ? pivot[p.first+j].tick : 0;
     }
@@ -74,7 +87,7 @@ struct Geometry {
 
     // One table per distinct (interval length, smooth or contrast).
     // A depth has at most two lengths, even for ragged clocks.
-    struct Kernel {Kernel* next;U32 length;bool contrast;I64* coefficient;};
+    struct Kernel {Kernel* next;U32 length;bool contrast;I64* coefficient;U32 bytes;};
     Kernel* sample(Arena& a,Kernel* known,U32 length,bool contrast) {
         for(auto* k=known;k;k=k->next)
             if(k->length==length && k->contrast==contrast) return k;
@@ -103,7 +116,13 @@ struct Geometry {
             k=j==split?0:std::llround(unit*(integral/norm));
             magnitude+=k<0?-__int128(k):__int128(k);
         }
-        wide|=magnitude*2040+__int128(unit)*2040+unit/2>INT64_MAX;
+        // The diagonal is included exactly once in the forward sum. The
+        // inverse adjacency excludes this coefficient.
+        f->coefficient[split]=unit;
+        const __int128 bound=(magnitude+unit)*2040+unit/2;
+        wide|=bound>INT64_MAX;
+        const U64 extra=2*U64(bound>>32)-256;
+        f->bytes=4*U32(1+ceil_div(std::bit_width(extra),7));
         return f;
     }
     void build(Arena& a,U32 width,U32 rows,U32 frames) {
@@ -120,20 +139,24 @@ struct Geometry {
         incoming=zeros<std::span<Link>>(a,n);
         position=a.array<U32>(n);
         pivot=a.array<Pivot>(n-1);
+        analysis=zeros<Analysis>(a,n);
+        const auto* one=a.make<I64>(unit);
+        analysis[0]={one,0,0,0,12};
         height=n>2?std::bit_width(n-2):0;
         auto* counts=zeros<U32>(a,height+1);
         U32 used=0;
-        auto insert=[&](U32 from,U32 until,U32 d) {
+        auto insert=[&](U32 from,U32 until,U32 d,U32 path=0) {
             const U32 at=d?from+(until-from)/2:from;
             position[at]=used;
+            analysis[at]={one,at,d,path,12};
             pivot[used++]={at,from,until,d,counts[d]++};
         };
         if(n>1) insert(1,n,0);
         if(n>2) insert(1,n,1);
         for(U32 i=1;i<used;++i) {
             auto [t,begin,end,d,r]=pivot[i];
-            if(t-begin>=2) insert(begin,t,d+1);
-            if(end-t>=2) insert(t,end,d+1);
+            if(t-begin>=2) insert(begin,t,d+1,analysis[t].path);
+            if(end-t>=2) insert(t,end,d+1,analysis[t].path|(U32(1)<<(32-d)));
         }
         Kernel* known=nullptr;
         auto** filters=zeros<Kernel*>(a,used);
@@ -144,7 +167,8 @@ struct Geometry {
             if(end-begin<=1+bool(d)) continue;
             auto* f=filters[i]=sample(a,known,end-begin,d!=0);
             if(f->next==known) known=f;
-            for(U32 j=begin+1;j<end;++j) if(f->coefficient[j-begin]) {++degree[j];++terms;}
+            analysis[t].weight=f->coefficient;analysis[t].begin=begin;analysis[t].bytes=f->bytes;
+            for(U32 j=begin+1;j<end;++j) if(j!=t && f->coefficient[j-begin]) {++degree[j];++terms;}
         }
         auto* edge=a.array<Link>(terms);
         for(U32 i=0;i<n;++i) if(degree[i]) {
@@ -153,7 +177,7 @@ struct Geometry {
         }
         for(U32 i=0;i<used;++i) if(auto* f=filters[i]) {
             const auto [t,begin,end,d,r]=pivot[i];
-            for(U32 j=begin+1;j<end;++j) if(auto k=f->coefficient[j-begin])
+            for(U32 j=begin+1;j<end;++j) if(auto k=f->coefficient[j-begin];j!=t && k)
                 incoming[j][--degree[j]]={k,i};
         }
         layers=2*(1+std::max(height,depth));

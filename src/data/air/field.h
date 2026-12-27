@@ -29,9 +29,9 @@ template<bool Gather> void planar(Region& r) {
 // No scratch output for absent lanes and no append counter.
 inline void project(Region& r) {
     r.init({TY_GI64,TY_GI64,TY_GI8},2);
-    V tasks=r.arg(0),edges=r.arg(1),slab=r.arg(2);
+    V tasks=r.arg(0),points=r.arg(1),slab=r.arg(2);
     V row=r.gid()>>4,lane=r.gid()&15,bit=1<<lane,first=r.lane()&16;
-    V span=tasks.load(row*4),own=tasks.load(row*4+1),output=tasks.load(row*4+2);
+    V span=tasks.load(row*4),weights=tasks.load(row*4+1),output=tasks.load(row*4+2);
     V start=span.u32(),stop=start+(span>>32).u32();
     auto source=[&](V packed){
         auto rank=pop(packed.u32()&(bit-1));
@@ -41,9 +41,9 @@ inline void project(Region& r) {
     auto sum=r.loop(std::array{start,initial,initial,initial,initial},
         [&](auto x){return x[0]<stop;},[&](auto x){
             V j=x[0]*2;
-            V src=edges.load(j+1);
+            V src=points.load(j+1);
             V live=(src.u32()&bit)!=0;
-            V weight=choose(live,edges.load(j),0);
+            V weight=choose(live,slab.as(TY_GI64).load(weights+points.load(j)),0);
             // A masked lane can share the row's first valid input.
             V values=source(choose(live,src,src&r.u64(~65535ULL)));
             for(unsigned c=0;c<4;++c)
@@ -51,13 +51,10 @@ inline void project(Region& r) {
             x[0]=x[0]+1;
             return x;
         });
-    V local=(own.u32()&bit)!=0;
-    V pivot=source(choose(local,own,own&r.u64(~65535ULL)));
     std::array<V,4> mask,digit,carry,extra,prefix,position;
     V size=r.u32(12);
     for(unsigned c=0;c<4;++c) {
-        V base=r.where(local,r.u32(0),[&]{return pivot.load(c).i32();});
-        V v=(sum[c+1]>>32).u32()+base;
+        V v=(sum[c+1]>>32).u32();
         V zz=(v<<1)^v.ashr(31);
         V y=zz-1;
         digit[c]=min(y,r.u32(255));

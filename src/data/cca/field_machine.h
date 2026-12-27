@@ -56,7 +56,6 @@ struct Machine {
         p.begin(w,g,b.members,b.table);
         for(auto* s:b.members) p.collect(w,g,*s,observe);
         if(!p.nr) {publish(w,b);return;}
-        p.x.rows=Slot32(p.nr);p.y.rows=Slot32(p.ne);
         if(g.wide || !engines->projection.depth) {
             for(auto* s:b.members) s->tally.device.cpu_products+=s->tally.products;
             b.cost().cpu_wide_lanes+=p.work;
