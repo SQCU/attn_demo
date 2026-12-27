@@ -68,6 +68,7 @@ using Queue=id<MTL4CommandQueue>;
 struct Archive {
     id<MTLDevice> device;
     Pipeline dict[4],rank,product,wide,gather,spatial,isolated,periodic,incidence,support;
+    Pipeline maps[Router::kinds];
     void open() {
         device=MTLCreateSystemDefaultDevice();
         require(device!=nil,@"AIR device");
@@ -87,6 +88,9 @@ struct Archive {
         dict[2]=pipeline(@"dictionary_measure");
         dict[3]=pipeline(@"dictionary_expand");
         rank=pipeline(@"dictionary_rank");
+        maps[unsigned(Kernel::Transfer)]=pipeline(@"transfer");
+        maps[unsigned(Kernel::Inventory)]=pipeline(@"plane_inventory");
+        maps[unsigned(Kernel::Scatter)]=pipeline(@"plane_scatter");
         product=pipeline(@"sparse_q32");
         wide=pipeline(@"wide_q32");
         incidence=pipeline(@"transpose_incidence");
@@ -269,6 +273,15 @@ struct Endpoint {
     void lower(Launch& l,Allocation& slab) {
         if(l.op.kind==Kernel::Lift) {planes(l,slab,out,nullptr,false);return;}
         auto base=slab.memory.gpuAddress;
+        if(auto* a=l.op.arrays) {
+            auto port=[&](unsigned i) {
+                auto& b=a->port[i];
+                return address(slab,b.view,b.pointer,b.allocation);
+            };
+            out.encode(library->maps[unsigned(l.op.kind)],{slab.translate(a->shape),
+                       port(0),port(1),port(2),port(3)},l.op.rows);
+            return;
+        }
         if(l.op.kind==Kernel::Support) {
             out.encode(library->support,{base+l.x.byte_off,base+l.y.byte_off,base},l.op.rows*16);
             return;

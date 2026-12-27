@@ -1,11 +1,15 @@
 // Direct binary AIR 2.8. This build tool links against the Mesh archive
 // encoder. No shader frontend, textual assembly, or runtime compilation.
+#include "arrays.h"
 #include "dictionary.h"
 #include "field.h"
 
 int main() {
     using namespace cca::air;
     constexpr Module program[]={
+        {"transfer",transfer},
+        {"plane_inventory",planes<false>},
+        {"plane_scatter",planes<true>},
         {"transpose_incidence",incidence},
         {"square_support",support},
         {"sparse_q32",project<false>},

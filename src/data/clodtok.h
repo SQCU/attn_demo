@@ -671,11 +671,11 @@ struct ActionViews {
     }
     void write(std::span<U16> ids,std::span<U16> scopes) const {
         auto& team=tiles::Team::local();
-        tiles::map_tiles(team.resume(),{segments.size()},[this,ids,scopes](Worker&,Size i) {
+        tiles::map_tiles(team.resume(),{segments.size()},[this,ids,scopes](Worker& w,Size i) {
             for(auto entry:segments[i]) {
                 auto z=entry.ids;
-                std::memcpy(ids.data()+z.rank,z.items.data(),z.items.size_bytes());
-                std::fill_n(scopes.data()+z.rank,z.items.size(),entry.scope);
+                tiles::actions(w,z.items,ids.subspan(z.rank,z.items.size()),
+                               scopes.subspan(z.rank,z.items.size()),entry.scope,[](Worker&){});
             }
         },[](Worker&){});
         team.finish();

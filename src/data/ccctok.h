@@ -26,7 +26,7 @@
 // Compiles cleanly with -std=c++20 -fno-exceptions -fno-rtti.
 #pragma once
 
-#include "tile.h"
+#include "tile_arrays.h"
 #include <algorithm>
 #include <array>
 #include <bit>
@@ -948,22 +948,41 @@ static inline void append_progressive_enclosure(std::vector<U8>& wire,U32 kind_t
     std::span<const U8> meta,std::span<const I64> dense,U8 min_plane=0) {
   using W=tiles::Worker;
   using Counts=std::array<size_t,64>;
-  struct Item {U64 site;I64 value;};
-  struct Part {std::span<Item> items;Counts prefix;};
   auto plus=[](W&,tiles::Arena&,Counts left,const Counts& right) {
     for(size_t i=0;i<left.size();++i) left[i]+=right[i];
     return left;
   };
-  const auto grain=std::max<size_t>(64,tiles::hardware().l1/(sizeof(Item)*4*64)*64);
+  const auto grain=std::max<size_t>(64,tiles::hardware().l1/(sizeof(I64)*8*64)*64);
   const auto n=std::max<size_t>(1,tiles::ceil_div(dense.size(),grain));
+  const tiles::Grid rows{n,0,0,1,grain*sizeof(I64)};
   auto& team=tiles::Team::local();
   auto& w=team.begin();
-  auto* parts=w.output.array<Part>(n);
-  Counts totals{},base{};
+  auto* parts=w.output.array<Counts>(n+1);
+  Counts totals{};
+  auto& base=parts[n];
+  base={};
   tiles::Storage store;
   U64* sites=nullptr;
   I64* values=nullptr;
   size_t active=0;
+  tiles::Vectors pass{};
+  pass.threads=32*n;
+  pass.args.shape[0]=dense.size();
+  pass.args.shape[1]=grain;
+  pass.args.shape[2]=min_plane;
+  pass.args.shape[3]=n*64;
+  pass.set(w,0,dense.data(),dense.size(),tiles::TILE_I64,true);
+  pass.set(w,1,parts,n+1,tiles::TILE_I64,false);
+  auto each=[&](size_t j,auto emit) {
+    const auto end=std::min(dense.size(),(j+1)*grain);
+    for(size_t i=j*grain;i<end;i+=64) {
+      auto bits=nonzero_mask_i64_64(dense.data()+i,std::min<size_t>(64,end-i));
+      for(;bits;bits&=bits-1) {
+        const auto site=i+std::countr_zero(bits);
+        emit(site,std::bit_width(magnitude(dense[site]))-1);
+      }
+    }
+  };
   auto publish=[&](W& lane) {
     for(int bit=63;bit>=int(min_plane);--bit) {
       base[bit]=active;
@@ -972,43 +991,37 @@ static inline void append_progressive_enclosure(std::vector<U8>& wire,U32 kind_t
     if(!active) return;
     sites=store.arena().array<U64>(active);
     values=store.arena().array<I64>(active);
-    tiles::map_tiles(lane,{n,0,0,1,grain*sizeof(Item)},[&](W&,size_t j) {
-      auto& part=parts[j];
-      for(auto entry:part.items) {
-        auto bit=std::bit_width(magnitude(entry.value))-1;
-        const auto slot=base[bit]+part.prefix[bit]++;
-        sites[slot]=entry.site;
-        values[slot]=entry.value;
-      }
+    pass.set(lane,2,sites,active,tiles::TILE_I64,false);
+    pass.set(lane,3,values,active,tiles::TILE_I64,false);
+    pass.map(lane,{tiles::Kernel::Scatter,dense.size(),
+             dense.size_bytes()+n*sizeof(Counts)+active*16,dense.size()*6},rows,
+       [&](W&,size_t j) {
+         each(j,[&](size_t site,unsigned bit) {
+           if(bit<min_plane) return;
+           const auto slot=base[bit]+parts[j][bit]++;
+           sites[slot]=site;
+           values[slot]=dense[site];
+         });
+       },[](W&){});
+  };
+  auto rank=[&](W& q) {
+    auto* offsets=tiles::ordered_scan(q.output,q,n,Counts{},plus,
+        [&](W& lane,size_t j,const Counts& start,auto ready) {
+          if(j+1==n) totals=plus(lane,lane.temporary,start,parts[j]);
+          parts[j]=start;
+          ready(lane);
+        },publish);
+    tiles::map_tiles(q,rows,[parts,offsets](W& lane,size_t j) {
+      offsets->supply(lane,j,parts[j]);
     },[](W&){});
   };
-  auto* offsets=tiles::ordered_scan(w.output,w,n,Counts{},plus,
-      [&](W& lane,size_t j,const Counts& start,auto publish) {
-        if(j+1==n) totals=plus(lane,lane.temporary,start,parts[j].prefix);
-        parts[j].prefix=start;
-        publish(lane);
-      },publish);
-  tiles::map_tiles(w,{n,0,0,1,grain*sizeof(I64)},[&](W& lane,size_t j) {
-    auto& part=parts[j];
-    part.prefix={};
-    const auto end=std::min(dense.size(),(j+1)*grain);
-    auto mark=lane.temporary.mark();
-    auto* items=lane.temporary.array<Item>(end-j*grain);
-    size_t count=0;
-    for(size_t i=j*grain;i<end;i+=64) {
-      auto bits=nonzero_mask_i64_64(dense.data()+i,std::min<size_t>(64,end-i));
-      for(;bits;bits&=bits-1) {
-        const auto site=i+std::countr_zero(bits);
-        const auto bit=std::bit_width(magnitude(dense[site]))-1;
-        ++part.prefix[bit];
-        if(bit>=min_plane) items[count++]={site,dense[site]};
-      }
-    }
-    part.items={lane.output.array<Item>(count),count};
-    if(count) std::copy_n(items,count,part.items.begin());
-    lane.temporary.restore(mark);
-    offsets->supply(lane,j,part.prefix);
-  },[](W&){});
+  pass.map(w,{tiles::Kernel::Inventory,dense.size(),
+           dense.size_bytes()+n*sizeof(Counts),dense.size()*4,!dense.empty()},rows,
+     [&](W&,size_t j) {
+       auto& counts=parts[j];
+       counts={};
+       each(j,[&](size_t,unsigned bit){++counts[bit];});
+     },rank);
   team.finish();
   int top=63;
   while(top>=0 && !totals[top]) --top;

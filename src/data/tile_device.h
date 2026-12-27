@@ -36,6 +36,16 @@ struct Arguments {
     const void* source=nullptr;
     const void* destination=nullptr;
 };
+// Up to four borrowed vectors and the scalar parameters of an element
+// map. Read-only short literals live with the arguments at submission.
+struct Port {
+    mesh_tile view{};
+    const void *pointer=nullptr,*allocation=nullptr;
+};
+struct Arrays {
+    Slot64 shape[4]{};
+    Port port[4]{};
+};
 struct BitGrid {
     const void* table;
     const void* source;
@@ -66,6 +76,7 @@ struct Operation {
     uint64_t gather_ns=0,ready_ns=0,queue_ns=0,reply_ns=0,scatter_ns=0;
     Engine engine=Engine::Air;
     Size vector_sites=0,rows=0;
+    const Arrays* arrays=nullptr;
 };
 struct Launch {
     mesh_tile x,y;

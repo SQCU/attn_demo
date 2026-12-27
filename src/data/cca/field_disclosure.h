@@ -26,8 +26,9 @@ struct Role {
     }
     void transfer(Worker& w,U8* dst=nullptr) const {
         source.distribute(w,[dst](Worker& q,Size,Size rank,Octets x) {
-            if(dst) copy_bytes(dst+rank,x.bytes.data(),x.size());
-            if(x.owner) x.owner->drop(q);
+            auto release=[owner=x.owner](Worker& r){if(owner) owner->drop(r);};
+            if(dst) tiles::transfer(q,x.bytes,{dst+rank,x.size()},{},0,release);
+            else release(q);
         },{nullptr,[](void*,Worker&,Size){}});
     }
 };
@@ -187,11 +188,8 @@ struct Sink {
                     const Size d=i/Disclosure::capacity;
                     sink.window->add(q,i,!d || d>slots?SIZE_MAX:(d-1)/2,role.kind,z,scope);
                 } else {
-                    auto* out=sink.scopes.data()+z.rank;
-                    const auto n=z.items.size();
-                    map_tiles(q,{ceil_div(n,4096)},[out,n,scope](Worker&,Size j) {
-                        std::fill_n(out+4096*j,std::min<Size>(n-4096*j,4096),scope);
-                    },[](Worker&){});
+                    tiles::transfer(q,{},{},sink.scopes.subspan(z.rank,z.items.size()),scope,
+                                    [](Worker&){});
                 }
             });
         };
