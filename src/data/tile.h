@@ -966,6 +966,23 @@ public:
         retain();start();release();
 #endif
     }
+    template<class F> void notify(F ready) {
+#ifdef __APPLE__
+        struct Publication {Team* team;F ready;};
+        auto* state=pool[0].output.make<Publication>(this,ready);
+        start();
+        dispatch_group_notify_f(events,queue,state,[](void* p){
+            // ready() can recycle the page containing this record.
+            auto event=*static_cast<Publication*>(p);
+            auto error=event.team->collect();
+            event.ready(error);
+        });
+#else
+        std::exception_ptr error;
+        try {finish();} catch(...) {error=std::current_exception();}
+        ready(error);
+#endif
+    }
     // Only the caller asking for a synchronous result joins the stream.
     void finish() {
         start();
@@ -1040,12 +1057,12 @@ public:
     // Each physical page set has one outstanding admission. No cursor
     // and no host thread is held by a document between publications.
     template<class Launch,class Consume>
-    void stream(Size n,Launch launch,Consume consume) {
+    Team& feed(Size n,Launch launch,Consume consume) {
         struct Feeder {
             Requests& owner;
             Size limit;
-            Launch& launch;
-            Consume& consume;
+            Launch launch;
+            Consume consume;
             std::atomic<Size> cursor{0};
             void admit(Worker& w,Size slot) {
                 const Size j=cursor.fetch_add(1,std::memory_order_relaxed);
@@ -1063,21 +1080,25 @@ public:
                     admit(q,slot);
                 }));
             }
-        } feeder{*this,n,launch,consume};
+        };
         auto& w=queue.begin();
+        auto* feeder=w.output.make<Feeder>(*this,n,launch,consume);
         for(Size i=0;i<std::min(capacity(),n);++i)
-            w.submit(i,[&feeder,i](Worker& r){feeder.admit(r,i);});
-        queue.finish();
+            w.submit(i,[feeder,i](Worker& r){feeder->admit(r,i);});
+        return queue;
     }
-    template<class F> void map(Size n,F fn) {
+    template<class Launch,class Consume>
+    void stream(Size n,Launch launch,Consume consume) {feed(n,launch,consume).finish();}
+    template<class F> Team& prepare(Size n,F fn) {
         auto& w=queue.begin();
-        std::atomic<Size> cursor=0;
-        for(Size i=0;i<std::min(n,queue.size());++i) w.submit(i,[&](Worker& lane) {
+        auto* cursor=w.output.make<std::atomic<Size>>(0);
+        for(Size i=0;i<std::min(n,queue.size());++i) w.submit(i,[this,cursor,n,fn](Worker& lane) {
             Team::Binding active(*teams[lane.id]);
-            for(Size j;(j=cursor.fetch_add(1,std::memory_order_relaxed))<n;) fn(j);
+            for(Size j;(j=cursor->fetch_add(1,std::memory_order_relaxed))<n;) fn(j);
         });
-        queue.finish();
+        return queue;
     }
+    template<class F> void map(Size n,F fn) {prepare(n,fn).finish();}
 };
 
 // A map partitions a domain of borrowed stable views.

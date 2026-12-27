@@ -224,6 +224,96 @@ double cpu() {
     rusage u{}; getrusage(RUSAGE_SELF,&u);
     return u.ru_utime.tv_sec+u.ru_stime.tv_sec+(u.ru_utime.tv_usec+u.ru_stime.tv_usec)/1e6;
 }
+
+struct Run {
+    Vocab v;
+    std::vector<std::string> names;
+    fs::path tapes;
+    std::string_view mode;
+    std::vector<Cost> results;
+    tiles::Requests requests;
+    std::unique_ptr<Active[]> active;
+    std::vector<tape::Mapping> source;
+    tile_cost::Controller bus;
+    Timer::time_point acquisition;
+    double mapped,before;
+    Stamp start;
+
+    explicit Run(size_t depth):requests(depth),active(new Active[requests.capacity()]) {}
+    static void check(std::exception_ptr failure) {
+        if(failure) try {std::rethrow_exception(failure);}
+        catch(const std::exception& e) {std::cerr<<e.what()<<'\n';std::exit(1);}
+    }
+    void admit() {
+        mapped=ms(acquisition,Timer::now());
+        bus.begin();
+        before=cpu();
+        start=Stamp::now();
+        // The list can wrap while older requests still occupy their
+        // pages. No drain or output formatting between wraps.
+        requests.feed(results.size(),[this](tiles::Team& team,size_t slot,size_t j) {
+            const auto doc=j%names.size();
+            active[slot].issue(team,results[j],v,names[doc],source[doc].bytes(),tapes,mode);
+        },[this](tiles::Team& team,size_t slot,size_t j,std::exception_ptr failure) {
+            if(failure) std::rethrow_exception(failure);
+            observe(results[j],v,team,active[slot],tapes!="-");
+        }).notify([this](std::exception_ptr error) {
+            check(error);
+            report();
+            std::exit(0);
+        });
+    }
+    void report() {
+        const auto stop=Stamp::now();
+        const double wall=ms(start,stop)/1000,used=cpu()-before;
+        auto traffic=bus.end();
+        U tokens=0,input=0,wire=0;
+        tiles::RunStats d;
+        for(auto& r:results) {d+=r.device;tokens+=r.ids;input+=r.source;wire+=r.wire;}
+        std::cerr<<std::setprecision(12);
+        auto field=[](const char* name,auto value){std::cerr<<name<<'\t'<<value<<'\n';};
+        field("mode",tapes=="-"?"stream":"stream_with_reference_comparison");
+        field("document_count",results.size());field("distinct_list_entries",names.size());
+        field("page_sets",requests.capacity());field("source_map_ms",mapped);
+        field("elapsed_s",wall);field("cpu_core_seconds",used);field("mean_cpu_cores",used/wall);
+        field("cpu_instructions_s",(stop.instructions-start.instructions)/wall);
+        field("input_bytes",input);field("ccc_bytes",wire);field("tokens",tokens);
+        field("tokens_s",tokens/wall);field("input_GB_s",input/wall*1e-9);
+        field("ccc_GB_s",wire/wall*1e-9);field("id_GB_s",2*tokens/wall*1e-9);
+        field("controller_GB_s_low",traffic.low);field("controller_GB_s_high",traffic.high);
+        field("gpu_active_fraction",traffic.gpu_active);field("gpu_top_state_fraction",traffic.gpu_top);
+        for(unsigned i=0;i<traffic.count;++i) {
+            auto& c=traffic.raw[i];
+            std::cerr<<"io\t"<<c.name<<'\t'<<c.unit<<'\t'<<c.delta<<'\n';
+        }
+        // 2 integer operations per Q32 multiply-add. 2 subtractions per
+        // opponent product. Nominal ANE conv counts every 4x4 matrix entry,
+        // including structural zeros. Neither is a hardware issue counter.
+        field("cpu_basis_sites",d.cpu_color);field("air_basis_sites",d.air_color);
+        field("ane_basis_sites",d.ane_color);field("ane_plane_sites",d.ane_lanes);
+        field("ane_requests",d.ane_calls);field("ane_submit_s_sum",d.ane_submit_ns*1e-9);
+        field("ane_chain_s_sum",d.ane_ns*1e-9);
+        field("air_q32_intops_s",2*d.q32_slots/wall);
+        field("active_q32_intops_s",2*(d.gpu_lanes+d.cpu_wide_lanes)/wall);
+        field("ane_basis_subtractions_s",2*d.ane_color/wall);
+        field("ane_conv_active_flops_s",32*d.ane_color/wall);
+        field("ane_conv_plane_flops_s",32*d.ane_lanes/wall);
+        for(size_t j=0;j<results.size();++j) {
+            std::cout<<j/names.size()<<'\t'<<names[j%names.size()];
+            results[j].print(std::cout);
+            std::cout<<'\n';
+        }
+    }
+    void run(U rounds) {
+        results.resize(names.size()*rounds);
+        source.resize(names.size());
+        acquisition=Timer::now();
+        requests.prepare(names.size(),[this](size_t j) {
+            source[j].open(names[j]);
+            source[j].prefetch();
+        }).notify([this](std::exception_ptr error){check(error);admit();});
+    }
+};
 }
 int main(int argc,char** argv) {
     if (argc!=6 && argc!=7) {
@@ -234,17 +324,16 @@ int main(int argc,char** argv) {
     auto& engines=tiles::devices();
     std::cerr<<"gpu_slots\t"<<engines.air.depth<<"\tane_slots\t"<<engines.ane.depth
              <<"\tstartup_ms\t"<<ms(setup,Timer::now())<<'\n';
-    Vocab v;
-    if(!v.load_ccv1(read(argv[1]))) throw invalid_argument("dictionary");
+    static Run run(std::stoull(argv[3]));
+    if(!run.v.load_ccv1(read(argv[1]))) throw invalid_argument("dictionary");
     std::ifstream roster(argv[2]);
-    std::vector<std::string> names;
+    auto& names=run.names;
     std::string line;
     while(std::getline(roster,line)) if (!line.empty()) names.push_back("pack/"+line);
     if(names.empty()) throw invalid_argument("no input files");
-    const U workers=std::stoull(argv[3]),rounds=std::stoull(argv[4]);
-    const fs::path tapes=argv[5];
-    const std::string_view mode=argc==7?argv[6]:tapes=="-"?"ids":"paired";
-    std::cerr<<"sink\t"<<mode<<'\n';
+    run.tapes=argv[5];
+    run.mode=argc==7?argv[6]:run.tapes=="-"?"ids":"paired";
+    std::cerr<<"sink\t"<<run.mode<<'\n';
     std::cout<<"round\tpath\tgif_bytes\tindices\tbgra_bytes\tquads\tevents\tq32_terms\tcoefficients"
       "\tccc_bytes\tids\treference_ids\tunequal_ids\tunequal_bytes\tid_match_prefix\tbyte_match_prefix"
       "\tworkspace\tpackets\tread_ms\tencode_ms\tcycles\tinstructions"
@@ -252,66 +341,8 @@ int main(int argc,char** argv) {
       "\tgpu_terms\tgpu_i64_lanes\tgpu_calls\tgpu_ns\tretired_bytes\treused_bytes"
       "\tids_read\tbytes_read\tscopes_read\tunequal_scopes\tunequal_targets\tunequal_masks\trank_errors\texpanded_bytes\texpansion_errors\troles_with_changed_bytes\troles_with_changed_ids\tair_map_bytes\tair_selected_ids\tmap_ns\tselect_ns\tpacked_words\tair_colour\tair_colour_calls\tair_colour_ns\tane_submit_ns\tq32_air_macs\n"
       <<std::fixed<<std::setprecision(6);
-    std::vector<Cost> results(names.size()*rounds);
-    tiles::Requests requests(workers);
-    auto active=std::make_unique<Active[]>(requests.capacity());
-    std::vector<tape::Mapping> source(names.size());
-    const auto acquisition=Timer::now();
-    requests.map(names.size(),[&](size_t j){
-        source[j].open(names[j]);
-        source[j].prefetch();
-    });
-    const double mapped=ms(acquisition,Timer::now());
-    tile_cost::Controller bus;
-    bus.begin();
-    const auto before=cpu();
-    const auto start=Stamp::now();
-    // The list can wrap while older requests are still occupying their
-    // pages. No drain, output formatting or file opens between wraps.
-    requests.stream(results.size(),[&](tiles::Team& team,size_t slot,size_t j) {
-        const auto doc=j%names.size();
-        active[slot].issue(team,results[j],v,names[doc],source[doc].bytes(),tapes,mode);
-    },[&](tiles::Team& team,size_t slot,size_t j,std::exception_ptr failure) {
-        if(failure) std::rethrow_exception(failure);
-        observe(results[j],v,team,active[slot],tapes!="-");
-    });
-    const auto stop=Stamp::now();
-    const double wall=ms(start,stop)/1000,used=cpu()-before;
-    auto traffic=bus.end();
-    U tokens=0,input=0,wire=0;
-    tiles::RunStats d;
-    for(auto& r:results) {d+=r.device;tokens+=r.ids;input+=r.source;wire+=r.wire;}
-    std::cerr<<std::setprecision(12);
-    auto field=[](const char* name,auto value){std::cerr<<name<<'\t'<<value<<'\n';};
-    field("mode",tapes=="-"?"stream":"stream_with_reference_comparison");
-    field("document_count",results.size());field("distinct_list_entries",names.size());
-    field("page_sets",requests.capacity());field("source_map_ms",mapped);
-    field("elapsed_s",wall);field("cpu_core_seconds",used);field("mean_cpu_cores",used/wall);
-    field("cpu_instructions_s",(stop.instructions-start.instructions)/wall);
-    field("input_bytes",input);field("ccc_bytes",wire);field("tokens",tokens);
-    field("tokens_s",tokens/wall);field("input_GB_s",input/wall*1e-9);
-    field("ccc_GB_s",wire/wall*1e-9);field("id_GB_s",2*tokens/wall*1e-9);
-    field("controller_GB_s_low",traffic.low);field("controller_GB_s_high",traffic.high);
-    field("gpu_active_fraction",traffic.gpu_active);field("gpu_top_state_fraction",traffic.gpu_top);
-    for(unsigned i=0;i<traffic.count;++i) {
-        auto& c=traffic.raw[i];
-        std::cerr<<"io\t"<<c.name<<'\t'<<c.unit<<'\t'<<c.delta<<'\n';
-    }
-    // 2 integer operations per Q32 multiply-add. 2 subtractions per
-    // opponent product. Nominal ANE conv counts every 4x4 matrix entry,
-    // including structural zeros. Neither is a hardware issue counter.
-    field("cpu_basis_sites",d.cpu_color);field("air_basis_sites",d.air_color);
-    field("ane_basis_sites",d.ane_color);field("ane_plane_sites",d.ane_lanes);
-    field("ane_requests",d.ane_calls);field("ane_submit_s_sum",d.ane_submit_ns*1e-9);
-    field("ane_chain_s_sum",d.ane_ns*1e-9);
-    field("air_q32_intops_s",2*d.q32_slots/wall);
-    field("active_q32_intops_s",2*(d.gpu_lanes+d.cpu_wide_lanes)/wall);
-    field("ane_basis_subtractions_s",2*d.ane_color/wall);
-    field("ane_conv_active_flops_s",32*d.ane_color/wall);
-    field("ane_conv_plane_flops_s",32*d.ane_lanes/wall);
-    for(size_t j=0;j<results.size();++j) {
-        std::cout<<j/names.size()<<'\t'<<names[j%names.size()];
-        results[j].print(std::cout);
-        std::cout<<'\n';
-    }
+    run.run(std::stoull(argv[4]));
+#ifdef __APPLE__
+    dispatch_main();
+#endif
 }
