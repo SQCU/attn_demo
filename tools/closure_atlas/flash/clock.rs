@@ -1,0 +1,48 @@
+
+// Compiled into ruffle_web. Live play leaves the browser's scheduler intact.
+// Reproduction supplies its observed frame count as well as its elapsed time,
+// so differences in monitor refresh, audio skew and renderer cost don't reslice ticks.
+#[wasm_bindgen]
+extern "C" {
+    #[wasm_bindgen(js_namespace = window)]
+    fn atlasPlan() -> JsValue;
+    #[wasm_bindgen(js_namespace = window)]
+    fn atlasObserve(control: JsValue, events: &[u32]);
+}
+
+fn atlas_tick(core: &mut Player, mut dt: f64) {
+    use ruffle_core::record;
+    use serde::Serialize;
+    if !record::loaded() || !core.is_playing() {
+        core.tick(FloatDuration::from_millis(dt));
+        return;
+    }
+    let plan = atlasPlan();
+    record::REPLAY.set(!plan.is_null());
+    if plan.is_undefined() { return; } // Playback waiting for its next archived release.
+    record::QUOTA.set(None);
+    if !plan.is_null() {
+        let (elapsed, n, width, height, scale, events, hold):
+            (f64, Option<u32>, u32, u32, f64, Vec<PlayerEvent>, bool) =
+            serde_wasm_bindgen::from_value(plan).expect("clock supplied by the local port");
+        dt = elapsed;
+        record::QUOTA.set(n);
+        let vp = core.viewport_dimensions();
+        if width != 0 && (vp.width, vp.height, vp.scale_factor) != (width, height, scale) {
+            core.set_viewport_dimensions(ViewportDimensions {width, height, scale_factor: scale});
+        }
+        record::INPUT.with_borrow_mut(Vec::clear);
+        record::REPLAY.set(false);
+        for e in events { core.handle_event(e); }
+        record::REPLAY.set(hold);
+    }
+    record::FRAMES.set(0);
+    let vp = core.viewport_dimensions();
+    core.tick(FloatDuration::from_millis(dt));
+    let actions = record::take();
+    let control = (dt, record::FRAMES.get(), vp.width, vp.height, vp.scale_factor,
+                   record::INPUT.take(), core.current_frame())
+        .serialize(&serde_wasm_bindgen::Serializer::json_compatible())
+        .expect("serializable player inputs");
+    atlasObserve(control, actions.as_flattened());
+}
