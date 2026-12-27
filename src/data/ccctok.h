@@ -983,9 +983,10 @@ static inline void append_progressive_enclosure(std::vector<U8>& wire,U32 kind_t
     },[](W&){});
   };
   auto* offsets=tiles::ordered_scan(w.output,w,n,Counts{},plus,
-      [&](W& lane,size_t j,const Counts& start) {
+      [&](W& lane,size_t j,const Counts& start,auto publish) {
         if(j+1==n) totals=plus(lane,lane.temporary,start,parts[j].prefix);
         parts[j].prefix=start;
+        publish(lane);
       },publish);
   tiles::map_tiles(w,{n,0,0,1,grain*sizeof(I64)},[&](W& lane,size_t j) {
     auto& part=parts[j];

@@ -31,7 +31,8 @@ struct Router {
         return duration_cast<nanoseconds>(steady_clock::now().time_since_epoch()).count();
     }
     struct alignas(128) Service {
-        std::atomic<Tick> lanes{},calls{},elapsed{},rate{};
+        std::atomic<Tick> lanes{},calls{},elapsed{},rate[16]{};
+        auto& estimate(Tick n) {return rate[(std::bit_width(n|1)-1)/4];}
     };
     struct alignas(128) EngineState {
         std::atomic<Tick> queued{};
@@ -79,9 +80,10 @@ struct Router {
             // into per-lane cost. Fused commands share the issue floor.
             if(ns<=backlog+p.issue || !lanes) return;
             const Tick sample=((ns-backlog-p.issue)*parallel*256)/lanes;
-            auto prior=s.rate.load(relaxed);
+            auto& rate=s.estimate(lanes);
+            auto prior=rate.load(relaxed);
             const Tick next=prior?(prior*7+sample+4)/8:sample;
-            s.rate.compare_exchange_strong(prior,next,relaxed);
+            rate.compare_exchange_strong(prior,next,relaxed);
         }
     };
     Route route(Demand op) {
@@ -93,7 +95,7 @@ struct Router {
             if(!p.slots || !implements(e,op)) continue;
             const Tick parallel=e==Engine::Vector?std::min(op.parallelism,p.slots):1;
             auto& s=p.service[unsigned(op.kind)];
-            const Tick rate=s.rate.load(relaxed);
+            const Tick rate=s.estimate(op.lanes).load(relaxed);
             const Tick roof=std::max(ceil_div(op.bytes,p.bandwidth),ceil_div(op.ops,p.compute));
             const Tick cost=std::max<Tick>(roof,(rate*op.lanes+255)/256);
             const Tick debt=p.queued.load(relaxed)/p.slots;

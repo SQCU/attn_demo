@@ -72,6 +72,12 @@ struct mesh_tile {
     uint8_t dtype,owner_rank;
     Slot16 flags;
 };
+// Transpose of a live pair of bit matrices. Rows are changes of two
+// masks, columns are the beginnings of maximal common supports. There
+// are popcount(starts) output pairs for this invocation, no empty tiles.
+struct StepBits {Slot32 draw,clear;};
+struct TimeBits {Slot64 draw,clear;};
+struct Incidence {Slot64 step,output;Slot32 starts,count;};
 // Each row selects one sorted subspan and one shared filter. The lower
 // 16 bits describe occupied columns. Result is the cell of the reader.
 struct Measurement {Slot32 start,count; Slot64 weights,output,result;};
@@ -103,7 +109,32 @@ template<class T> inline auto opponent_product(const T (&input)[4],unsigned i) {
 // pair of BGRA pixels per corner. One physical row covers up to 16
 // columns at one time. Its three output bands are strided Point views,
 // followed by compact runs of quads. Values is measured in quads.
+// One compact cell per distinct 2x2 support. All view offsets are relative
+// to their input slab. Mask rank locates both endpoints of each channel.
+struct Corners {
+    Slot64 mask[4],values[4],low,columns;
+    Slot64 active() const {return mask[0]|mask[1]|mask[2]|mask[3];}
+};
+struct Support {
+    Slot64 cells,instant,output;
+    Slot32 active,starts;
+};
+struct SiteRun {
+    Slot64 offset;
+    Slot32 tick;
+    Slot16 starts,columns;
+    auto digit_bytes() const {return 3*spatial_stride(std::popcount(columns));}
+};
 struct LiftSite {Slot64 pair[4];};
+// Arithmetic is componentwise floor mean on eight unsigned byte lanes.
+// The two display endpoints occupy the low and high halves of a word.
+template<class V> inline V mean_pair(V x,V y) {
+    return (x&y)+(((x^y)&0xfefefefefefefefeULL)>>1);
+}
+template<class V,class Mean> inline auto square(const std::array<V,4>& p,Mean mean) {
+    return std::array{mean(mean(p[0],p[2]),mean(p[1],p[3])),
+                      (p[0]^p[1])|(p[2]^p[3])|(p[0]^p[2])};
+}
 struct LiftRun {
     Slot64 offset;
     Slot32 first;

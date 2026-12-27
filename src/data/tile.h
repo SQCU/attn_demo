@@ -1251,8 +1251,7 @@ struct Scan {
     void leaf(Worker& w,Size i) {
         w.arrived(nodes[i].ready,[this,i](Worker& q) {
             const auto k=i-width;
-            visit(q,k,nodes[i].prefix);
-            retire(q);
+            visit(q,k,nodes[i].prefix,[this](Worker& r){retire(r);});
         });
     }
     void enter(Worker& w,Size i,T value) {

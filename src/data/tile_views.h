@@ -52,8 +52,8 @@ inline Pair carve(mesh_tile slab,Size n,Size k,Size element,mesh_tile_dtype type
 // Map rows of x with a borrowed second operand. The sparse relation in
 // the first row selects, by rank, the corresponding entries of y.
 template<class F,class Done>
-inline void map_rows(Worker& w,mesh_tile x,mesh_tile y,F f,Done done) {
-    map_tiles(w,{x.rows,0,0,1,Size(x.stride_r)+y.stride_r},
+inline void map_rows(Worker& w,mesh_tile x,mesh_tile y,Grid grid,F f,Done done) {
+    map_tiles(w,grid,
         [=](Worker& lane,Size i){f(lane,slice(x,i,0,1,x.cols),y);},done);
 }
 } // namespace cca::tiles

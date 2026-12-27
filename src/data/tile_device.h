@@ -295,9 +295,12 @@ struct Devices {
     // the execution resource. The consumer receives the same result view.
     template<class F,class Done>
     void rows(Worker& w,mesh_tile x,mesh_tile y,Demand demand,Operation op,F f,Done done) {
-        demand.parallelism=std::min(Size(x.rows),w.team->size());
+        const auto per_row=std::max<Size>(ceil_div(demand.bytes,x.rows),Size(x.stride_r)+y.stride_r);
+        const auto group=std::max<Size>(1,hardware().l1/4/per_row);
+        const Grid grid{x.rows,0,0,group,per_row};
+        demand.parallelism=std::min(grid.groups(),w.team->size());
         pool.map(w,demand,[=](Worker& q,auto ready) {
-            map_rows(q,x,y,f,[=](Worker& lane) {
+            map_rows(q,x,y,grid,f,[=](Worker& lane) {
                 auto result=op;
                 result.engine=Engine::Vector;
                 result.complete=true;

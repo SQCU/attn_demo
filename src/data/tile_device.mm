@@ -67,7 +67,7 @@ using Pipeline=id<MTLComputePipelineState>;
 using Queue=id<MTL4CommandQueue>;
 struct Archive {
     id<MTLDevice> device;
-    Pipeline dict[4],rank,product,gather,spatial,isolated,periodic;
+    Pipeline dict[4],rank,product,gather,spatial,isolated,periodic,incidence,support;
     void open() {
         device=MTLCreateSystemDefaultDevice();
         require(device!=nil,@"AIR device");
@@ -88,6 +88,8 @@ struct Archive {
         dict[3]=pipeline(@"dictionary_expand");
         rank=pipeline(@"dictionary_rank");
         product=pipeline(@"sparse_q32");
+        incidence=pipeline(@"transpose_incidence");
+        support=pipeline(@"square_support");
         periodic=pipeline(@"periodic_q32");
         gather=pipeline(@"plane_gather");
         spatial=pipeline(@"spatial_lift");
@@ -254,6 +256,14 @@ struct Endpoint {
     void lower(Launch& l,Allocation& slab) {
         if(l.op.kind==Kernel::Lift) {planes(l,slab,out,nullptr,false);return;}
         auto base=slab.memory.gpuAddress;
+        if(l.op.kind==Kernel::Support) {
+            out.encode(library->support,{base+l.x.byte_off,base},Size(l.x.rows)*16);
+            return;
+        }
+        if(l.op.kind==Kernel::Incidence) {
+            out.encode(library->incidence,{base+l.x.byte_off,base},Size(l.x.rows)*32);
+            return;
+        }
         if(l.op.kind==Kernel::Project) {
             out.encode(library->product,{base+l.x.byte_off,base+l.y.byte_off,base},Size(l.x.rows)*16);
             return;

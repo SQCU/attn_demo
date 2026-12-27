@@ -3,6 +3,76 @@
 #include "tile_bits.h"
 
 namespace cca::air {
+// A warp transposes two bit matrices of at most 64 rows. The two
+// 32-bit halves of each ballot are already in temporal order. No lane
+// reads a clock outside its interval. Emit complete columns by rank.
+inline void incidence(Region& r) {
+    r.init({TY_GI64,TY_GI64},1);
+    V tasks=r.arg(0),slab=r.arg(1),k=(r.gid()>>5)*3;
+    V first=tasks.load(k)>>3,out=tasks.load(k+1)>>3,shape=tasks.load(k+2);
+    V n=(shape>>32).u32(),starts=shape.u32(),lane=r.lane(),bit=1<<lane;
+    V a=r.where(lane<n,r.u64(0),[&]{return slab.load(first+lane.u64());});
+    V b=r.where(lane+32<n,r.u64(0),[&]{return slab.load(first+lane.u64()+32);});
+    // Every lane supplies one time. Transpose 32x32 by five exchanges.
+    std::array<V,4> p{a.u32(),(a>>32).u32(),b.u32(),(b>>32).u32()};
+    for(unsigned d=1;d<32;d*=2) {
+        const auto low=~0u/((1u<<d)+1u);
+        auto pick=(lane&d)!=0;
+        for(auto& v:p) {
+            V other=shuffle(v,lane^d);
+            V lo=(v&low)|((other&low)<<d);
+            V hi=(v&~low)|((other&~low)>>d);
+            v=choose(pick,hi,lo);
+        }
+    }
+    r.when((starts&bit)!=0,[&]{
+        V j=out+2*pop(starts&(bit-1)).u64();
+        slab.store(j,p[0].u64()|(p[2].u64()<<32));
+        slab.store(j+1,p[1].u64()|(p[3].u64()<<32));
+    });
+}
+
+// A 16-lane row owns one occupied instant at one spatial cut. The four
+// endpoint ranks and the low rank use bit predecessors at that instant.
+// No thread chooses an address by appending to another thread's output.
+inline void support(Region& r) {
+    r.init({TY_GI64,TY_GI64},1);
+    V tasks=r.arg(0),slab=r.arg(1),pixels=slab.as(TY_GI32);
+    V row=(r.gid()>>4)*4,lane=r.lane()&15,bit=1<<lane,half=r.lane()&16;
+    V cells=tasks.load(row)>>3,t=tasks.load(row+1),output=tasks.load(row+2)>>3;
+    V mapping=tasks.load(row+3),active=mapping.u32(),starts=(mapping>>32).u32();
+    V site=slab.load(output)>>3;
+    V zero=r.u64(0);
+    auto values=r.where((active&bit)!=0,std::array{zero,zero,zero,zero,zero},[&]{
+        V at=cells+10*pop(starts&(bit-1)).u64();
+        V history=zero;
+        std::array<V,4> p;
+        for(unsigned j=0;j<4;++j) {
+            V mask=slab.load(at+j);
+            history=history|mask;
+            V pos=(slab.load(at+4+j)>>2)+pop(mask&(t-1));
+            V a=pixels.load(pos),b=pixels.load(pos+((mask&t)!=0).u64());
+            p[j]=a.u64()|(b.u64()<<32);
+        }
+        auto [low,diff]=tiles::square(p,tiles::mean_pair<V>);
+        V first=slab.load(at+8)>>2,rank=pop(history&(t-1));
+        r.when(rank==0,[&]{pixels.store(first,low.u32());});
+        pixels.store(first+rank+1,(low>>32).u32());
+        return std::array{p[0],p[1],p[2],p[3],choose(diff!=0,slab.load(at+9),zero)};
+    });
+    V span=values[4].u32(),live=span!=0;
+    V mask=(unite(choose(live,1<<r.lane(),0))>>half)&65535;
+    V columns=(unite(span<<half)>>half)&65535;
+    r.when(lane==0,[&]{
+        V p=output*2+3;
+        pixels.store(p,mask|(columns<<16));
+    });
+    r.when(live,[&]{
+        V pos=site+4*pop(mask&(bit-1)).u64();
+        for(unsigned i=0;i<4;++i) slab.store(pos+i,values[i]);
+    });
+}
+
 // Both an isolated spatial row and a temporal contraction end in this
 // rank map. No global offset, spare value lane or branch on modality.
 template<unsigned MaxShift=28>

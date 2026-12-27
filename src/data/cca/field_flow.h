@@ -78,7 +78,6 @@ struct TimeGrid {
     Space* first;
     bool empty;
     void* context;
-    bool direct;
     void (*on_lift)(void*,Worker&,Square&);
     void plan(Worker& w,Source& input,const Geometry& g) {
         geometry=&g;source=&input;empty=true;
@@ -162,8 +161,8 @@ struct TimeGrid {
         auto intervals=partition_by_live_bytes(a,in);
         auto n=intervals.size();
         square.signals={zeros<Signal>(square.history,n),n};
-        auto use=[this,&square,intervals](Worker& r,Size i,Interval prefix) {
-            lift_changed_sites(r,square.signals[i],*geometry,square.owner,intervals[i],prefix,seed,i==0,direct);
+        auto use=[this,&square,intervals](Worker& r,Size i,Interval prefix,auto done) {
+            lift_changed_sites(r,square.signals[i],*geometry,square.owner,intervals[i],prefix,seed,i==0,done);
         };
         auto release=[this,&square,intervals](Worker& r) {
             for(auto& p:intervals) p.pages.retire(r.output);
@@ -176,8 +175,8 @@ struct TimeGrid {
         auto* scan=ordered_scan(a,w,n,Interval{},compose_interval,use,release);
         map_tiles(w,{n,sizeof(Plane)*2,0,1,hardware().l1/2},
           [this,&square,scan,intervals](Worker& r,Size i) {
-            auto item=intervals[i].summarize(r,square.owner,source->background,i+1<intervals.size());
-            scan->supply(r,i,item);
+            intervals[i].summarize(r,square.owner,source->background,i+1<intervals.size(),
+                [scan,i](Worker& q,Interval item){scan->supply(q,i,item);});
           },[](Worker&){});
     }
     void expand(Worker& w) {

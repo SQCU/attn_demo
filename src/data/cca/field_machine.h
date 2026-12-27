@@ -26,7 +26,6 @@ struct Machine {
         pack.remaining=0;
         for(auto* s=grid.first;s;s=s->parent) pack.remaining+=s->squares;
         grid.context=this;
-        grid.direct=true;
         grid.on_lift=[](void* ctx,Worker& r,Square& s){
             auto& self=*static_cast<Machine*>(ctx);
             auto* member=r.output.make<Member>(&s,nullptr);

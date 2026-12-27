@@ -177,11 +177,12 @@ struct Panel {
     // The two 32-bit rows are already the complete spatial assertions
     // of one time step. A query extracts a column in time only for an
     // occupied representative. There is no dense scan over the row.
-    struct Step {U32 draw,clear;};
+    using Step=StepBits;
     struct Strip {
         Step* step;
         const U32** runs;
         U32 occupied,boundary;
+        TimeBits* temporal=nullptr;
         void attach(Size t,U32 mask,const U32* words) {
             occupied|=mask;
             boundary|=words[0]|((mask<<1)&~mask);
@@ -239,47 +240,47 @@ struct Panel {
             steps+=events.size();runs+=events.size();
         }
     }
-    // Transpose a 64-tick by 32-column view by its incidences. Each
-    // nonempty coordinate contributes one bit. The first row remains a
-    // bit vector, so a single claim has no transpose scratch traffic.
+    // Each set bit names one change in one column. The physical output
+    // contains only representatives. Refinements of an inherited run
+    // recover the same column by predecessor rank at either input cut.
+    static void transpose(Worker& w,mesh_tile view,mesh_tile) {
+        auto& slab=w.team->pages();
+        auto a=*tiles::row<Incidence>(slab,view,0);
+        auto* domain=reinterpret_cast<const Step*>(slab.data()+a.step);
+        auto* out=reinterpret_cast<TimeBits*>(slab.data()+a.output);
+        U32 next=0;
+        for(auto m=a.starts;m;m&=m-1) {
+            const auto i=std::countr_zero(m);
+            out[next++]={(domain[0].draw>>i)&1u,(domain[0].clear>>i)&1u};
+        }
+        for(U32 j=1;j<a.count;++j) {
+            const auto b=U64(1)<<j;
+            for(auto m=domain[j].draw&a.starts;m;m&=m-1)
+                out[std::popcount(a.starts&((m&-m)-1))].draw|=b;
+            for(auto m=domain[j].clear&a.starts;m;m&=m-1)
+                out[std::popcount(a.starts&((m&-m)-1))].clear|=b;
+        }
+    }
     struct Columns {
-        struct Axis {
-            U32 active=0;
-            U64 time[side];
-            void add(U32 m,U64 t) {
-                const auto old=active;
-                active|=m;
-                for(;m;m&=m-1) {
-                    auto x=std::countr_zero(m);
-                    time[x]=t|((old&(m&-m))?time[x]:0);
-                }
-            }
-            U64 get(U32 x,U32 first) const {
-                const auto more=(active>>x)&1?time[x]:0;
-                return more|((first>>x)&1);
-            }
-        };
-        Axis draw,clear;
-        Step first{};
-        const U32* const* runs=nullptr;
+        const Strip* strip;
         U32 changes=0;
-        Columns(const Panel& panel,U32 y,U32 pieces) {
-            auto* r=panel.row[y];
-            if(!r) return;
-            runs=r->runs;
-            first=r->step[0];
-            const Size n=panel.events.size();
-            for(Size t=0;t<n;++t) {
-                const auto bit=U64(1)<<t;
-                const auto& q=r->step[t];
-                const auto a=pieces&q.draw,b=pieces&q.clear;
-                if(t) {draw.add(a,bit);clear.add(b,bit);}
-                changes+=std::popcount(a);
-                if(t+1<n) changes+=std::popcount(b|(panel.restore&bit?a:0));
+        Columns(const Panel& panel,U32 y,U32 pieces):strip(panel.row[y]) {
+            if(!strip) return;
+            const auto n=panel.events.size();
+            for(Size j=0;j<n;++j) {
+                const auto [a,b]=strip->step[j];
+                changes+=std::popcount(a&pieces);
+                if(j+1<n) changes+=std::popcount(pieces&(b|((panel.restore>>j)&1?a:0)));
             }
         }
         Site site(U32 x) const {
-            return {draw.get(x,first.draw),clear.get(x,first.clear),runs,UINT32_MAX>>(31-x)};
+            const U32 through=UINT32_MAX>>(31-x);
+            if(!strip || !((strip->occupied>>x)&1)) return {0,0,nullptr,through};
+            const auto a=strip->step[0];
+            auto m=strip->temporal?
+                strip->temporal[std::popcount(strip->boundary&strip->occupied&through)-1]:
+                TimeBits{(a.draw>>x)&1u,(a.clear>>x)&1u};
+            return {m.draw,m.clear,strip->runs,through};
         }
     };
     static U64 top(U64 m) {return std::bit_floor(m);}
@@ -319,7 +320,7 @@ struct Panel {
             w.arrived(s->readers,[s](Worker& r){s->pages.retire(r.output);});
         }
     }
-    Interval summarize(Worker& w,Owner owner,U32 bg,bool successor) {
+    template<class Send> void summarize(Worker& w,Owner owner,U32 bg,bool successor,Send send) {
         pages.enter(w.output);
         bind(owner);
         for(Size t=0;t<events.size();++t) {
@@ -339,6 +340,32 @@ struct Panel {
             else keep|=bit;
             attach(t,e);
         }
+        auto ready=[this,successor,send](Worker& r,const Operation&) {
+            pages.enter(r.output);
+            send(r,conclude(successor));
+        };
+        U32 n=0;
+        if(events.size()>1) for(auto* p:row) n+=p && p->occupied;
+        // One time step already *is* the temporal address bit. It has no
+        // inner dimension to contract or additional incidence data to own.
+        if(!n) {ready(w,{});return;}
+        auto& slab=w.team->pages();
+        auto* tasks=pages.array<Incidence>(n);
+        Size work=0,i=0;
+        for(auto* p:row) if(p && p->occupied) {
+            const auto starts=p->boundary&p->occupied;
+            const auto k=std::popcount(starts);
+            p->temporal=pages.array<TimeBits>(k);
+            tasks[i++]={byte_offset(slab,p->step),byte_offset(slab,p->temporal),starts,U32(events.size())};
+            work+=k;
+        }
+        const auto x=borrow(slab,tasks,n,3,8,TILE_I64);
+        const Size bytes=n*(sizeof(Incidence)+events.size()*sizeof(Step))+work*sizeof(TimeBits);
+        work*=events.size();
+        devices().rows(w,x,{},{Kernel::Incidence,work,bytes,4*work},
+                       {Kernel::Incidence,nullptr,0,work},transpose,ready);
+    }
+    Interval conclude(bool successor) {
         // The last panel has no outgoing prefix. Its own incoming
         // prefix and local display events still participate in the lift.
         if(!successor) return {};
