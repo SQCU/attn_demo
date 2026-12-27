@@ -221,7 +221,7 @@ PY=/path/to/python AV_PREFIX=/path/to/ffmpeg \
 
 ```sh
 clang++ -std=c++20 -O3 -pthread -Isrc/data \
-  tools/closure_atlas/homestuck_replay.cc -o "$RUN/hsreplay"
+  tools/closure_atlas/homestuck_replay.cc $(pkg-config --cflags --libs libzstd) -o "$RUN/hsreplay"
 "$RUN/hsreplay" "$TAPES" direct text markup 005662 content > direct.field
 "$RUN/hsreplay" "$TAPES" ccc text markup-label 005662 content > restored.field
 cmp direct.field restored.field

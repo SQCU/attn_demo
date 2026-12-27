@@ -1,6 +1,7 @@
 // Read the private, seekable U16 tapes. Extraction does not open the archive.
 // A full comparison reopens the source separately and compares literal bytes.
 #include "homestuck_markup.h"
+#include "homestuck_tape.h"
 #include <bit>
 #include <thread>
 #include <atomic>
@@ -9,7 +10,6 @@
 
 namespace {
 using namespace hs;
-using IDs=std::vector<U16>;
 using Fields=std::vector<std::string>;
 Fields split(const std::string& line, char delim) {
   Fields v;
@@ -104,9 +104,12 @@ struct Tape {
     in.seekg(2*offset,std::ios::beg);
     IDs ids(n);
     in.read(reinterpret_cast<char*>(ids.data()),2*n);
-    if constexpr (std::endian::native==std::endian::big)
-      for (auto& id:ids) id=U16((id>>8)|(id<<8));
+    little_endian(ids);
     return ids;
+  }
+  IDs actions() {
+    const size_t offset=media?9:6;
+    return read_ids(ccc,std::stoull(row.at(offset)),std::stoull(row.at(offset+1)));
   }
   Buffer get(bool framed,const Vocab& v,bool* repeated=nullptr) {
     const size_t start=media?7:4;
@@ -192,16 +195,21 @@ Totals replay(const fs::path& path,const Vocab& v,const fs::path& index,const fs
 int main(int argc,char** argv) {
   if (!((argc==6 && std::string_view(argv[2])=="compare") ||
         (argc==7 && std::string_view(argv[3])=="text") ||
-        (argc==5 && std::string_view(argv[3])=="media"))) {
+        (argc==5 && (std::string_view(argv[3])=="media" || std::string_view(argv[3])=="field")))) {
     std::cerr<<"hsreplay ROOT compare PACK INDEX_DIR REPORT_FILE\n"
                "hsreplay ROOT direct|ccc text VIEW PAGE FIELD\n"
-               "hsreplay ROOT direct|ccc media RELATIVE_PATH\n";
+               "hsreplay ROOT direct|ccc media RELATIVE_PATH\n"
+               "hsreplay ROOT ids|wire|scopes media|field RELATIVE_PATH\n"
+               "hsreplay ROOT ids|wire|scopes text VIEW PAGE FIELD\n";
     return 2;
   }
   const fs::path dir=argv[1];
   const std::string action=argv[2];
   Vocab v;
   if (!v.load_ccv1(read(dir/"clodtok-768.ccv"))) throw std::runtime_error("missing dictionary");
+  const bool projected=action=="ids" || action=="wire" || action=="scopes";
+  if (projected && std::string_view(argv[3])=="field")
+    return present(recover(dir/"fields"/(std::string(argv[4])+".u16.zst")),v,action);
   std::vector<fs::path> paths;
   for (auto group:{"media","text"}) {
     if (action!="compare" && argv[3]!=std::string_view(group)) continue;
@@ -210,12 +218,13 @@ int main(int argc,char** argv) {
       if (f.path().extension()==".tsv") paths.push_back(f.path());
   }
   std::sort(paths.begin(),paths.end());
-  if (action=="direct" || action=="ccc") {
+  if (projected || action=="direct" || action=="ccc") {
     for (const auto& path:paths) {
       Tape f(path);
       if (!f.media && (argc!=7 || f.key!=argv[4])) continue;
       while (f.next()) {
         if (f.media ? f.row[0]!=argv[4] : f.row[0]!=argv[5] || f.row[1]!=argv[6]) continue;
+        if (projected) return present(f.actions(),v,action);
         const auto data=f.get(action=="ccc",v);
         std::cout.write(reinterpret_cast<const char*>(data.data()),data.size());
         return 0;

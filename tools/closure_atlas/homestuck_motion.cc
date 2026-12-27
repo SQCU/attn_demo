@@ -1,13 +1,12 @@
 // Original GIF transport and the composited field are distinct observations.
 // Either is replayable without the other. Uses the shared CCA3 writer and CCV1.
-#include "homestuck_counts.h"
+#include "homestuck_tape.h"
 #include "cca/gif_field.h"
 #include <atomic>
 #include <chrono>
 #include <map>
 #include <complex>
 #include <iomanip>
-#include <zstd.h>
 #include <mutex>
 #include <sstream>
 #include <thread>
@@ -18,7 +17,6 @@ extern "C" {
 namespace {
 using namespace hs;
 using namespace cca::field;
-using IDs=std::vector<U16>;
 struct Source {
     std::string path;
     Clock clock;
@@ -137,21 +135,16 @@ struct Direct {
     }
 };
 
-IDs recover(const fs::path& path) {
-    auto b=read(path);
-    auto n=ZSTD_getFrameContentSize(b.data(),b.size());
-    if (n==ZSTD_CONTENTSIZE_ERROR || n==ZSTD_CONTENTSIZE_UNKNOWN || n%2)
-        throw invalid_argument("invalid U16 file");
-    IDs ids(n/2);
-    if (n!=ZSTD_decompress(ids.data(),n,b.data(),b.size())) throw invalid_argument("U16 readback");
-    return ids;
-}
-
 U persist(const fs::path& path,const IDs& ids) {
     if (path.has_parent_path()) fs::create_directories(path.parent_path());
     const U n=ids.size()*sizeof(U16);
+    const U16* ptr=ids.data();
+    IDs little;
+    if constexpr (std::endian::native==std::endian::big) {
+        little=ids;little_endian(little);ptr=little.data();
+    }
     Buffer z(ZSTD_compressBound(n));
-    auto size=ZSTD_compress(z.data(),z.size(),ids.data(),n,3);
+    auto size=ZSTD_compress(z.data(),z.size(),ptr,n,3);
     if (ZSTD_isError(size)) throw invalid_argument(ZSTD_getErrorName(size));
     std::ofstream f(path,std::ios::binary);
     f.exceptions(std::ios::failbit|std::ios::badbit);
@@ -293,17 +286,25 @@ int cuts(const Vocab& v,const fs::path& tape,const fs::path& original,const char
     return 0;
 }
 int replay(const Vocab& v,const fs::path& path,std::string_view beam) {
-    auto ids=recover(path);
-    if (beam=="ids") {
-        std::cout.write(reinterpret_cast<const char*>(ids.data()),ids.size()*sizeof(U16));
-        return 0;
-    }
-    U through=UINT64_MAX;
-    if (beam.starts_with("prefix:")) {
-        U stop=std::stoull(std::string(beam.substr(7)));
-        if (stop<ids.size()) ids.resize(stop);
-    } else if (beam!="full" && beam!="key") through=std::stoull(std::string(beam));
-    Field field=detokenize(detokenize_ids(ids,v,false),through,beam=="key");
+    U through=UINT64_MAX,stop=UINT64_MAX;
+    if (beam.starts_with("prefix:")) stop=std::stoull(std::string(beam.substr(7)));
+    else if (beam=="ids") return present(recover(path),v,beam);
+    else if (beam!="full" && beam!="key") through=std::stoull(std::string(beam));
+    auto readback=[&]() {
+        if (path!="-") return detokenize_ids(recover(path,stop),v,false);
+        IDTransducer tx(&v,false);
+        IDs buf((ZSTD_DStreamOutSize()+1)/2);
+        while (stop && std::cin) {
+            std::cin.read(reinterpret_cast<char*>(buf.data()),std::min<U>(buf.size(),stop)*2);
+            if (std::cin.gcount()%2) throw invalid_argument("incomplete U16 action");
+            little_endian(buf);
+            auto n=U(std::cin.gcount()/2);
+            tx.push_ids(std::span(buf).first(n));
+            stop-=n;
+        }
+        return std::move(tx).finish();
+    };
+    Field field=detokenize(readback(),through,beam=="key");
     const auto& c=field.clock;
     std::cerr<<c.width<<" "<<c.height<<" BGRA8 loops="<<c.loops<<" delay_unit="
              <<c.unit_num<<"/"<<c.unit_den<<" delays=";
@@ -320,7 +321,7 @@ int main(int argc,char** argv) {
         std::cerr<<"hsmotion cuts BOOK INPUT.u16.zst REFERENCE.bgra NAME\n"
                     "hsmotion tokenize BOOK FILE.gif OUT.u16.zst\n"
                     "hsmotion encode BOOK ROSTER GIF_TSV OUT THREADS [direct]\n"
-                    "hsmotion replay BOOK INPUT.u16.zst full|key|STAGE|prefix:IDS|ids > frames.bgra\n";
+                    "hsmotion replay BOOK INPUT.u16.zst|- full|key|STAGE|prefix:IDS|ids > frames.bgra\n";
         return 2;
     }
     Vocab v;

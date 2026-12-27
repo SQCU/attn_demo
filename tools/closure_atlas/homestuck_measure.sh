@@ -31,7 +31,11 @@ build_native() {
 }
 swiftc -O "$tools/homestuck_index.swift" -o "$native/index"
 build_native text
-build_native replay
+if [ -n "${ZSTD_ROOT:-}" ]; then
+  build_native replay -I"$ZSTD_ROOT/include" "$ZSTD_ROOT/lib/libzstd.a"
+else
+  build_native replay $(pkg-config --cflags --libs libzstd)
+fi
 build_native reference -fPIC -fvisibility=hidden -bundle -undefined dynamic_lookup -I"$include" -I"$bind"
 mv "$native/reference" "$native/_hs_reference$suffix"
 if [ -n "${AV_PREFIX:-}" ]; then
