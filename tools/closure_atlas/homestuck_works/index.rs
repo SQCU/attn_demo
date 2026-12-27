@@ -1,5 +1,5 @@
 //! Convert the local collection to declarations for the shared archive writer.
-mod forms;
+use collection_sources::forms;
 mod avm;
 mod flash;
 mod catalog;

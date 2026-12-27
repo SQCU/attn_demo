@@ -49,7 +49,10 @@ pub fn build(paths:&[String],dir:&str,owned:Option<&String>)->io::Result<()> {
     }
     let mut p=Product::default();
     let root=p.node(ROOT,b"CATL",b"UHC2");
-    for (key,t) in tracks {
+    // Cargo feature unification can change the iteration order of
+    // serde_json maps. Only record keys are unordered. The lists of
+    // credits and of media on a page keep their declared order.
+    for (key,t) in tracks.iter().collect::<BTreeMap<_,_>>() {
         let owner=p.node(root,b"TRAK",key.as_bytes());
         let bc=t["bandcampId"].as_u64();
         if let Some(id)=bc {p.node(owner,b"BCID",&id.to_le_bytes());}
@@ -65,7 +68,8 @@ pub fn build(paths:&[String],dir:&str,owned:Option<&String>)->io::Result<()> {
         if !file.is_empty() {p.node(owner,b"FILE",file.as_bytes());}
         writeln!(audio,"{key}\t{}\t{pages}\t{file}\t{bytes}",bc.map_or(String::new(),|n|n.to_string()))?;
     }
-    for (page,f) in music["flashes"].as_object().ok_or(io::Error::other("flash credits"))? {
+    let credits=music["flashes"].as_object().ok_or(io::Error::other("flash credits"))?;
+    for (page,f) in credits.iter().collect::<BTreeMap<_,_>>() {
         let entry=p.node(root,b"SHOW",page.as_bytes());
         let paths=local(page,&story["story"]);
         for src in &paths {p.node(entry,b"FILE",src.as_bytes());}

@@ -4,6 +4,9 @@ edition = "2024"
 version = "0.1.0"
 publish = false
 
+[lib]
+path = "lib.rs"
+
 [dependencies]
 swf = { path = "engine/swf" }
 ruffle_core = { path = "engine/core", optional = true, features = ["lzma"] }

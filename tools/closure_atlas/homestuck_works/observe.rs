@@ -1,6 +1,6 @@
 //! Replay declared inputs in fresh players. No player plug-in, network, filesystem
 //! navigator, accelerator, audible output or user credentials are installed.
-mod forms;
+use collection_sources::forms;
 use forms::*;
 use ruffle_core::{FloatDuration, LoadBehavior, PlayerBuilder, PlayerEvent as Event,
     backend::locale::DeterministicLocaleBackend, config::NetworkingAccessMode,

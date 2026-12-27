@@ -105,7 +105,7 @@ impl Index {
     }
 }
 
-fn file(path:&str)->io::Result<(String,Vec<Document>)> {
+fn file(path:&str)->io::Result<(String,Vec<Document>,Vec<String>)> {
     let file=fs::read(path)?;
     let swf=swf::decompress_swf(&file[..]).map_err(|e|io::Error::other(format!("{path} {e}")))?;
     let version=swf.header.version();
@@ -122,16 +122,15 @@ fn file(path:&str)->io::Result<(String,Vec<Document>)> {
     if c.avm1+c.avm2>0 || x.skipped>0 {
         docs.push(x.graph.save(&format!("views/graph/{suffix}.blocks"),"static-branches","avm")?);
     }
-    for &(lo,hi,target,len,op) in &c.outside {
-        eprintln!("{path}\t{lo}\t{hi}\t{target}\t{len}\t{op:02x}");
-    }
+    let outside=c.outside.iter().map(|&(lo,hi,target,len,op)|
+        format!("{path}\t{lo}\t{hi}\t{target}\t{len}\t{op:02x}")).collect();
     let mut row=path.to_owned();
     for n in [version as usize,swf.data.len(),x.tags,x.sprites,x.frames,x.buttons,x.clips,x.embedded,
               x.streams,x.sound_bytes,x.video,c.avm1,c.avm2,c.ops,c.blocks,c.splits,c.joins,c.loops,
               c.exits,c.external,c.catch,c.unknown,c.suffixes,x.skipped,x.partial,c.bytes,c.copied,c.bodies,c.exact] {
         row.push('\t');row.push_str(&n.to_string());
     }
-    Ok((row,docs))
+    Ok((row,docs,outside))
 }
 pub fn parse(paths:&[String],dir:&str)->io::Result<()> {
     let mut table=crate::log(dir,"swf",concat!(
@@ -139,10 +138,16 @@ pub fn parse(paths:&[String],dir:&str)->io::Result<()> {
         "\tstream_blocks\tsound_payload_bytes\tvideo_frames\taction_sections\tabc_methods\tops\tblocks",
         "\tsplits\trepeated_targets\tback_edges\tend_targets\texternal\texceptions\tunknown_ops",
         "\tundecoded_tails\tskipped_tags\tpartial_timelines\tcode_bytes\temitted_code_bytes\tbodies\texact_local_order"))?;
+    let mut outside=crate::log(dir,"unresolved","path\tstart\tafter\ttarget\tlocal_length\topcode_hex")?;
     let mut works=vec![];
     let rows=paths.par_iter().filter(|p|p.to_ascii_lowercase().ends_with(".swf"))
         .map(|p|file(p)).collect::<io::Result<Vec<_>>>()?;
-    for (line,docs) in rows {writeln!(table,"{line}")?;works.extend(docs);}
+    for (line,docs,unresolved) in rows {
+        writeln!(table,"{line}")?;
+        works.extend(docs);
+        for edge in unresolved {writeln!(outside,"{edge}")?;}
+    }
+    outside.flush()?;
     table.flush()?;
     manifest(dir,works)
 }
