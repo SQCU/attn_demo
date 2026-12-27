@@ -13,7 +13,7 @@ f=private/fields/motion.tsv
 awk -F '\t' '
   function add(g, i) {
      n[g]++
-     if ($2!="ok") {failed[g]++; next}
+     if ($2!="ok") {failed[g]++; return}
      for(i=5; i<=41; i++) sum[g,i]+=$i
      if ($31>peak[g]) peak[g]=$31
      if ($42>err[g]) err[g]=$42
