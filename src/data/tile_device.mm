@@ -152,19 +152,20 @@ struct Endpoint {
     MTL4CommitOptions* options;
     MTL4CommitFeedbackHandler finish;
     uint64_t since=0;
-    bool accepted=true;
+    void landed(bool ok,uint64_t ns) {pipe->complete(*current,ok,ns);}
+    void submit_commands(){out.commit(options);}
     template<class T>
     void open(Archive& a,Queue queue,Stream& stream,T* op) {
         library=&a;pipe=&stream;
         out.open(a.device,queue);
         options=[MTL4CommitOptions new];
-        auto* self=this;
+        auto* self=op;
         finish=^(id<MTL4CommitFeedback> info) {
             auto elapsed=info.GPUEndTime-info.GPUStartTime;
             uint64_t ns=self->since?st_tile::now_ns()-self->since:
                         uint64_t(elapsed>0?elapsed*1e9:0);
             if(info.error) NSLog(@"AIR dispatch %@",info.error);
-            self->pipe->complete(*self->current,self->accepted && !info.error,ns);
+            self->landed(!info.error,ns);
         };
         stream.state=op;
         stream.issue=[](Stream& s,Launch& l) {
@@ -175,12 +176,12 @@ struct Endpoint {
     }
     template<class T> static void encode(T& t) {
         @autoreleasepool {
-            t.accepted=true;t.since=0;
+            t.since=0;
             try {
                 auto& m=mapping(t.library->device,t.current->slab());
                 [t.options addFeedbackHandler:t.finish];
                 t.lower(*t.current,m);
-                t.out.commit(t.options);
+                t.submit_commands();
             } catch(...) {
                 t.pipe->complete(*t.current,false,0);
             }
@@ -262,7 +263,9 @@ struct Transform:Endpoint {
     st_ane::StAneSurfaceBank result;
     Command in;
     Allocation x,y;
-    id mapping_request,produced,consumed;
+    id mapping_request,produced,consumed,request;
+    std::atomic<unsigned> finished{0};
+    uint64_t elapsed=0;
     NSDictionary* policy;
     NSArray *input,*output,*index;
     Class wait_cls,signal_cls,bundle_cls,request_cls;
@@ -291,26 +294,49 @@ struct Transform:Endpoint {
         require(lane.premap_request(mapping_request),@"ANE DART mappings");
     }
     ~Transform(){if(mapping_request) program->model.unmap_request(mapping_request);}
-    void submit() {program->post(slot);}
-    bool enqueue() {
-        auto& lane=program->model;
+    void submit(){encode(*this);}
+    void submit_commands() {
+        // Each surface has a dedicated queue. Its input dispatch can
+        // execute while other surfaces enter the shared program.
+        out.commit(options);
+        program->post(slot);
+    }
+    // Firmware completion and CPU return from processRequest may race.
+    // Either event can release the surface, but only after seeing both.
+    void arrive(unsigned event,bool ok) {
+        auto prior=finished.fetch_or(event|(ok?0u:4u),std::memory_order_acq_rel);
+        if(!prior) return;
+        finished.store(0,std::memory_order_relaxed);
+        pipe->complete(*current,ok && !(prior&4u),elapsed);
+    }
+    void landed(bool ok,uint64_t ns) {elapsed=ns;arrive(1,ok);}
+    void prepare_request() {
         id wk=message(wait_cls,"waitEventWithValue:sharedEvent:",seq,produced);
         id sk=message(signal_cls,"signalEventWithValue:symbolIndex:eventType:sharedEvent:",
                         seq,uint32_t(0),int64_t(0),consumed);
         id events=message(bundle_cls,"sharedEventsWithSignalEvents:waitEvents:",@[sk],@[wk]);
-        id req=message(request_cls,
+        request=message(request_cls,
              "requestWithInputs:inputIndices:outputs:outputIndices:weightsBuffer:perfStats:procedureIndex:sharedEvents:",
              input,index,output,index,nil,nil,@0,events);
-        message<void>(req,"setCompletionHandler:",^(BOOL ok,NSError* error){
+        message<void>(request,"setCompletionHandler:",^(BOOL ok,NSError* error){
             if(!ok) NSLog(@"ANE spatial contraction %@",error);
         });
+    }
+    void enqueue() {
+        auto& lane=program->model;
         unsigned status=0;
         NSError* error=nil;
+        const auto issue=st_tile::now_ns();
         const auto ok=message<BOOL>(lane.prog_obj,
               "processRequest:model:qos:qIndex:modelStringID:options:returnValue:error:",
-              req,lane.model_obj,21u,lane.qos_q_idx,lane.string_id,policy,&status,&error);
-        if(!ok) NSLog(@"ANE submission %u %@",status,error);
-        return ok;
+              request,lane.model_obj,21u,lane.qos_q_idx,lane.string_id,policy,&status,&error);
+        current->op.submit_ns=st_tile::now_ns()-issue;
+        request=nil;
+        if(!ok) {
+            NSLog(@"ANE submission %u %@",status,error);
+            ring.consumed_ev.signaledValue=seq;
+        }
+        arrive(2,ok);
     }
     void lower(Launch& l,Allocation& slab) {
         auto base=slab.memory.gpuAddress;
@@ -323,16 +349,9 @@ struct Transform:Endpoint {
         since=st_tile::now_ns();
         in.commit();
         [in.queue signalEvent:ring.produced_ev value:++seq];
-        const auto issue=st_tile::now_ns();
-        accepted=enqueue();
-        l.op.submit_ns=st_tile::now_ns()-issue;
-        if(accepted) {
-            [out.queue waitForEvent:ring.consumed_ev value:seq];
-            lift(l,slab,&y);
-        } else {
-            out.begin(slab);
-            [out.command endCommandBuffer];
-        }
+        prepare_request();
+        [out.queue waitForEvent:ring.consumed_ev value:seq];
+        lift(l,slab,&y);
     }
 };
 
@@ -340,17 +359,18 @@ void Program::post(unsigned slot) {
     constexpr unsigned owner=1u<<slots;
     auto before=ready.fetch_or(owner|(1u<<slot),std::memory_order_acq_rel);
     if(before&owner) return;
-    dispatch_async_f(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0),this,[](void* opaque) {
+    dispatch_async_f(dispatch_get_global_queue(QOS_CLASS_USER_INTERACTIVE,0),this,[](void* opaque) {
         auto& p=*static_cast<Program*>(opaque);
         constexpr unsigned busy=1u<<slots;
         for(;;) {
-            auto bits=p.ready.load(std::memory_order_acquire);
-            if(bits==busy) {
-                if(p.ready.compare_exchange_strong(bits,0,std::memory_order_acq_rel)) return;
+            auto bits=p.ready.exchange(busy,std::memory_order_acq_rel)&(busy-1);
+            if(!bits) {
+                auto marker=busy;
+                if(p.ready.compare_exchange_strong(marker,0,std::memory_order_acq_rel)) return;
             }
-            auto k=std::countr_zero(bits);
-            p.ready.fetch_and(~(1u<<k),std::memory_order_acq_rel);
-            Endpoint::encode(*p.surface[k]);
+            for(;bits;bits&=bits-1) @autoreleasepool {
+                p.surface[std::countr_zero(bits)]->enqueue();
+            }
         }
     });
 }
@@ -396,12 +416,13 @@ struct Machine {
             archive.open();
             const auto hw=st_tile::HwProfile::probe();
             const Size lanes=std::max<Size>(1,hw.num_anes);
-            const Size programs=2*lanes,depth=Program::slots*programs;
+            const Size programs=option("CCCTOK_ANE_PROGRAMS",2*lanes),depth=Program::slots*programs;
             const Size banks=hardware().groups(hardware().workers);
             const Size slots=2*std::max<Size>(1,banks);
             // A pair of spatial planes occupies 128 bytes per representative.
             // A full tile has two 16-channel columns for each occupied site.
-            const Size spatial=std::bit_floor(std::max<Size>(16,hardware().share/32));
+            const Size spatial=std::bit_floor(std::max<Size>(16,
+                option("CCCTOK_ANE_SITES",hardware().share/32)));
             engines.reset(new Stream[2*slots+depth]);
             dispatch.reset(new Endpoint[2*slots]);
             product.air={engines.get(),2*slots};
