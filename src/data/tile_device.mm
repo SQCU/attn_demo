@@ -314,27 +314,33 @@ struct Endpoint {
                        slab.translate(shape),base+l.y.byte_off},l.x.rows);
             return;
         }
-        case GeometryABI::Dictionary: break;
+        case GeometryABI::Dictionary: dictionary(l,slab,out);return;
         }
+    }
+    void dictionary(Launch& l,Allocation& slab,Command& cb,Allocation* plane=nullptr,
+                    Size pitch=0,bool gather=true) {
         auto& g=*l.op.dictionary;
         auto& b=*static_cast<const Book*>(g.table);
-        out.use(b);
-        l.stripe={g.size,g.words,Slot32(std::countr_zero(g.grain)),Slot32(g.reverse),Slot32(b.entries),
-                Slot32(g.index!=nullptr),l.op.origin,g.planes,Slot32(b.extended),Slot32(b.longest)};
-        if(l.op.kind==Kernel::Match) l.stripe.words=l.op.lanes;
+        cb.use(b);
+        if(plane) cb.use(*plane);
+        l.stripe={g.size,l.op.kind==Kernel::Match?l.op.lanes:g.words,Slot32(std::countr_zero(g.grain)),
+                  Slot32(g.reverse),Slot32(b.entries),Slot32(g.index!=nullptr),l.op.origin,
+                  g.planes,Slot32(b.extended),Slot32(b.longest),Slot32(pitch)};
         auto lut=b.memory.gpuAddress;
         auto ref=[&](const void* p){return p?slab.translate(p):lut;};
-        auto in=g.index?base:address(slab,l.x,g.source,g.views->source);
-        auto dst=address(slab,l.y,g.dst,g.views->destination);
-        auto offsets=g.views->ranks?address(slab,g.views->rank_view,g.offsets,g.views->ranks):ref(g.offsets);
-        out.encode(body,{
+        auto in=g.index?slab.memory.gpuAddress:address(cb,slab,l.x,g.source,g.views->source);
+        auto dst=address(cb,slab,l.y,g.dst,g.views->destination);
+        auto offsets=g.views->ranks?address(cb,slab,g.views->rank_view,g.offsets,g.views->ranks):ref(g.offsets);
+        const auto threads=align(l.op.lanes,l.op.kind==Kernel::Measure||l.op.kind==Kernel::Expand?32:64);
+        const auto placement=l.op.kind==Kernel::Match?ceil_div(l.op.lanes,g.grain)*32:0;
+        cb.encode(gather?library->maps[unsigned(l.op.kind)]:library->coverage_out,{
             slab.translate(&l.stripe),in,ref(g.parts),ref(g.index),lut,lut+b.arcs,
-            lut+b.children,ref(g.selection),offsets,lut+b.off,lut+b.pool,dst,ref(g.counts)
-        },align(l.op.lanes,l.op.kind==Kernel::Measure||l.op.kind==Kernel::Expand?32:64),
-            l.op.kind==Kernel::Measure?library->rank:nil);
-        if(l.op.kind==Kernel::Match) {
-            out.consume(library->cover,align(l.op.lanes,64));
-            out.consume(library->coverage,ceil_div(l.op.lanes,g.grain)*32);
+            lut+b.children,ref(g.selection),offsets,lut+b.off,lut+b.pool,dst,
+            plane?plane->memory.gpuAddress:ref(g.counts)
+        },gather?threads:placement,l.op.kind==Kernel::Measure?library->rank:nil);
+        if(gather && placement) {
+            cb.consume(library->cover,threads);
+            cb.consume(plane?library->coverage_in:library->coverage,placement);
         }
     }
 };
@@ -437,7 +443,7 @@ struct Transform:Endpoint {
         const auto& op=current->op;
         const auto service=op.gather_ns+op.reply_ns+op.scatter_ns;
         pipe->pool->handoff(Engine::Ane,elapsed,service);
-        if(op.kind==Kernel::Measure) pipe->pool->observe(Engine::Ane,op.kind,op.lanes,service);
+        if(triangular(signature(op.kind).contract)) pipe->pool->observe(Engine::Ane,op.kind,op.lanes,service);
         pipe->complete(*current,ok && !(prior&4u),elapsed);
     }
     void landed(bool ok,uint64_t ns) {elapsed=ns;arrive(1,ok);}
@@ -501,18 +507,33 @@ struct Transform:Endpoint {
                 dst,slab.translate(g.counts)},length/32);
         }
     }
+    void project(Launch& l,Allocation& slab,Command& cb,Allocation& plane,bool gather) {
+        const auto contract=signature(l.op.kind).contract;
+        if(contract==Contract::Cover) return dictionary(l,slab,cb,&plane,pitch,gather);
+        if(contract==Contract::Prefix) return widths(l,slab,cb,plane,gather);
+        if(contract==Contract::Haar) return planes(l,slab,cb,&plane,gather);
+        const auto& a=*l.op.arrays;
+        auto port=[&](unsigned j){
+            const auto& p=a.port[j];
+            return address(cb,slab,p.view,p.pointer,p.allocation);
+        };
+        const bool tree=contract==Contract::Population;
+        auto body=gather?(tree?library->tree_in:library->ordinal_in):
+                         (tree?library->tree_out:library->ordinal_out);
+        cb.use(plane);
+        cb.encode(body,{slab.translate(a.shape),port(0),port(1),port(2),port(3),
+                  plane.memory.gpuAddress},l.op.rows);
+    }
     void record(Allocation& slab) {
         auto& l=*current;
         in.begin(slab);
-        if(l.op.kind==Kernel::Measure) widths(l,slab,in,x,true);
-        else planes(l,slab,in,&x,true);
+        project(l,slab,in,x,true);
         in.end();
         ++seq;
         pipe->resident_input=strided(surface_slab,0,16,pitch,2*pitch,2,TILE_F16,read_only);
         prepare_request();
         out.begin(slab);
-        if(l.op.kind==Kernel::Measure) widths(l,slab,out,y,false);
-        else planes(l,slab,out,&y,false);
+        project(l,slab,out,y,false);
         out.end();
     }
 };
@@ -561,7 +582,7 @@ void load_basis(st_ane::StAneStreamLane& lane,Size spatial,Size ordinal,Kernel k
     auto text=[program dataUsingEncoding:NSUTF8StringEncoding];
     _Float16 matrix[256];
     for(unsigned i=0;i<256;++i)
-        matrix[i]=kind==Kernel::Measure?(i/16>=i%16):lift_entry(i/16,i%16);
+        matrix[i]=triangular(signature(kind).contract)?(i/16>=i%16):lift_entry(i/16,i%16);
     Byte blob[128+sizeof(matrix)]{};
     blob[0]=1;blob[4]=2;blob[64]=0xef;blob[65]=0xbe;blob[66]=0xad;blob[67]=0xde;blob[68]=1;
     const uint64_t length=sizeof(matrix);
@@ -601,10 +622,9 @@ struct Machine {
             dispatch.reset(new Endpoint[slots]);
             product.air.open(engines.get(),slots,true);
             product.ane.open(engines.get()+slots,depth,false);
-            product.widths.open(engines.get()+slots+depth,Program::slots,false);
-            product.width_ids=width;
+            product.prefix.open(engines.get()+slots+depth,Program::slots,false);
             product.spatial=spatial;
-            product.pool.configure(slots,depth,Program::slots);
+            product.pool.configure(slots,depth,Program::slots,width/256);
             for(Size i=0;i<slots+total;++i) engines[i].pool=&product.pool;
             auto d=archive.device;
             for(Size i=0;i<slots;++i)
@@ -616,7 +636,7 @@ struct Machine {
                 surfaces[i].bind(archive,product.ane.plane[i],models[i%programs],unsigned(i/programs),spatial);
             load_basis(models[programs].model,width/512,programs,Kernel::Measure);
             for(Size i=0;i<Program::slots;++i)
-                surfaces[depth+i].bind(archive,product.widths.plane[i],models[programs],unsigned(i),width/512);
+                surfaces[depth+i].bind(archive,product.prefix.plane[i],models[programs],unsigned(i),width/512);
         }
     }
 };

@@ -29,10 +29,9 @@ struct Tree {
         });
     }
     V rank(V i) {return blocks.load(i>>5)+local.load(i).u64();}
-    static void inventory(Region& r) {
-        init(r,3);
-        Tree x(r);
-        V i=r.gid().u64(),live=i<x.shape.load(1);
+    std::array<V,2> survey(V i) {
+        auto& x=*this;
+        V live=i<x.shape.load(1);
         V raw=x.shape.load(0)==0;
         V value=r.where(live,r.u64(0),[&]{
             return r.either(raw,[&]{
@@ -42,13 +41,20 @@ struct Tree {
                 return std::array{x.word(t,i-t.load(0))};
             })[0];
         });
-        V count=pop(value).u32(),start=exclusive(count);
         V flags=x.shape.load(2),last=i+1==x.shape.load(1);
         V exceeds=last&((value&(x.shape.load(3)^UINT64_MAX))!=0);
         V invalid=live&raw&((((flags&1)!=0)&(value==0))|exceeds);
         V faults=unite(choose(invalid,1<<r.lane(),0));
         V first=(i&~uint64_t(31))+pop((faults&(0-faults))-1).u64();
-        V sum=choose(faults!=0,first^UINT64_MAX,(start+count).u64());
+        return {pop(value).u32(),choose(faults!=0,first^UINT64_MAX,0)};
+    }
+    static void inventory(Region& r) {
+        init(r,3);
+        Tree x(r);
+        V i=r.gid().u64()+x.shape.load(4),live=i<x.shape.load(1),flags=x.shape.load(2);
+        auto [count,fault]=x.survey(i);
+        V start=exclusive(count);
+        V sum=choose(fault!=0,fault,(start+count).u64());
         r.when(live&((flags&2)!=0),[&]{x.local.store(i,start.u16());});
         r.when(r.lane()==31,[&]{x.blocks.store(i>>5,sum);});
     }

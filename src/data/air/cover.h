@@ -155,7 +155,11 @@ struct Cover {
     // A warp contracts an entire physical leaf. A closed component can
     // cross a physical leaf boundary without giving that boundary any
     // additional meaning in the dictionary's order.
-    void ranks() {
+    V column(V leaf,V i) {
+        V step=max(r.u32(1),(1<<d.leaf_shift)>>10);
+        return ((i&15)*d.shape.as(TY_GI32).load(13)+leaf*step+(i>>4)).u64();
+    }
+    template<bool Project> void ranks() {
         V lane=r.lane(),leaf=r.gid()>>5;
         V bytes=1<<d.leaf_shift;
         V first=leaf*bytes,count=min(bytes,d.count.u32()-first);
@@ -174,11 +178,13 @@ struct Cover {
                 V mask=choose(extent==64,r.u64(UINT64_MAX),(r.u64(1)<<(extent&63).u64())-1);
                 V start=join(a,b)&mask;
                 V total=choose(live,pop(start).u32(),0);
-                V offset=exclusive(total)+x[1];
+                V offset=Project?zero:exclusive(total)+x[1];
                 V fail=unite(choose(live&((left!=0)|(right!=0)|(ends==32)),1<<lane,0));
-                V sum=intrinsic("air.simd_sum.u.i32",TY_I32,total);
+                V sum=Project?r.u32(1):intrinsic("air.simd_sum.u.i32",TY_I32,total);
                 r.when(live,[&]{
                     V at=(index+i.u64())*2;
+                    if constexpr(Project)
+                        d.blocks.as(TY_GF16).store(column(leaf,i),total.u16().convert(TY_F16));
                     d.selection.store(at,start);
                     d.selection.store(at+1,join(offset,ends));
                 });
@@ -189,6 +195,30 @@ struct Cover {
             V valid=(summary[2]==0)&(left!=65535)&(right!=65535);
             d.offsets.store((d.shape.load(4)>>d.leaf_shift.u64())+leaf.u64(),
                             choose(valid,join(summary[1],left|(right<<16)),0));
+        });
+    }
+    // The tensor program supplies inclusive population ranks of
+    // sixteen 64-bit words each. A single shuffle combines two halves.
+    void placement() {
+        V lane=r.lane(),leaf=r.gid()>>5;
+        V bytes=1<<d.leaf_shift,first=leaf*bytes;
+        V words=(min(bytes,d.count.u32()-first)+63)>>6;
+        V index=(d.shape.load(4)+first.u64())>>6;
+        auto state=r.loop(std::array{zero,zero},[&](auto x){return x[0]<words;},[&](auto x) {
+            V i=x[0]+lane,live=i<words;
+            V total=r.where(live,zero,[&]{
+                return d.blocks.as(TY_GF16).load(column(leaf,i)).convert(TY_I16).u32();
+            });
+            V left=shuffle(total,r.u32(15)),prev=shuffle(total,(lane-1)&31);
+            V begin=x[1]+choose(lane>=16,left,0);
+            V rank=begin+choose((lane&15)!=0,prev,0);
+            r.when(live,[&]{d.selection.as(TY_GI32).store((index+i.u64())*4+2,rank);});
+            V end=shuffle(begin+total,min(words-x[0],r.u32(32))-1);
+            return std::array{x[0]+32,end};
+        });
+        r.when(lane==0,[&]{
+            V j=(d.shape.load(4)>>d.leaf_shift.u64())+leaf.u64(),header=d.offsets.load(j);
+            d.offsets.store(j,choose(header!=0,(header&0xffffffff00000000ULL)|state[1].u64(),0));
         });
     }
 };

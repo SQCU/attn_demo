@@ -283,8 +283,9 @@ struct Run {
         field("page_sets",requests.capacity());field("request_workers",requests.width());
         auto& air=tiles::devices().air;
         field("air_streams",air.depth);field("ane_surfaces",tiles::devices().ane.depth);
-        field("ane_width_surfaces",tiles::devices().widths.depth);
-        field("ane_width_ids",tiles::devices().width_ids);
+        field("ane_prefix_surfaces",tiles::devices().prefix.depth);
+        field("ane_prefix_columns",tiles::devices().pool.columns);
+        field("ane_width_ids",tiles::devices().pool.capacity({tiles::Kernel::Measure}));
         U commands=0,operations=0,mixed=0,live=0,gpu=0,shared=0;
         for(size_t i=0;i<air.depth;++i) {
             commands+=air.plane[i].commands;

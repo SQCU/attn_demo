@@ -42,8 +42,28 @@ struct Router {
         Tick issue=0,bandwidth=1,compute=1;
         Service service[kinds];
     } state[count];
+    Size columns=0;
+    // One 16x16 inclusive rank program. The unit of a column is derived
+    // from the tile contract. Even the 64-bit ordinal path has exact
+    // integral intermediates after the radix projection.
+    Size capacity(const Demand& d) const {
+        switch(signature(d.kind).contract) {
+        case Contract::Prefix: return columns*256;    // 2 limbs / 512 IDs
+        case Contract::Population: return columns*16; // popcount <= 64
+        case Contract::Ordinal: return columns/20*32; // 10 limbs x 2 halves
+        case Contract::Cover: return columns*std::min<Size>(1024,d.alignment);
+        default:return d.plane;
+        }
+    }
+    // Prefix projections share the same mapped surfaces. A reservation
+    // in one spelling reduces the available count for all the others.
+    Service& resource(Kernel k) {
+        auto t=triangular(signature(k).contract)?Kernel::Measure:k;
+        return state[unsigned(Engine::Ane)].service[unsigned(t)];
+    }
     Router() {configure(0,0);}
-    void configure(Size queues,Size surfaces,Size prefixes=0) {
+    void configure(Size queues,Size surfaces,Size prefixes=0,Size pitch=0) {
+        columns=pitch;
         auto init=[&](Engine e,Size slots,Tick issue,Tick bytes,Tick ops) {
             auto& p=state[unsigned(e)];
             p.slots=slots;p.issue=issue;p.bandwidth=bytes;p.compute=ops;
@@ -56,7 +76,7 @@ struct Router {
         for(unsigned k=0;k<kinds;++k) {
             const auto contract=signatures[k].contract;
             state[unsigned(Engine::Ane)].service[k].capacity=
-                contract==Contract::Haar?surfaces:contract==Contract::Prefix?prefixes:0;
+                contract==Contract::Haar?surfaces:triangular(contract)?prefixes:0;
         }
     }
 
@@ -105,7 +125,7 @@ struct Router {
             const Tick ns=now()-issued;
             p.queued.fetch_sub(charge,relaxed);
             p.active.fetch_sub(1,relaxed);
-            if(engine==Engine::Ane) s.pending.fetch_sub(1,relaxed);
+            if(engine==Engine::Ane) pool->resource(kind).pending.fetch_sub(1,relaxed);
             s.calls.fetch_add(1,relaxed);
             s.lanes.fetch_add(lanes,relaxed);
             s.elapsed.fetch_add(ns,relaxed);
@@ -118,6 +138,7 @@ struct Router {
     // the physical machine. A packed contract can reserve an idle surface
     // if the remaining space is smaller than one indivisible row.
     Route route(Demand op) {
+        op.plane=capacity(op);
         Route best{};
         unsigned priority;
         // At most one lost first-sample race per eligible runner. Each
@@ -135,22 +156,22 @@ struct Router {
                 const bool whole=plane && op.lanes+op.alignment>op.plane;
                 auto& record=p.service[unsigned(op.kind)];
                 if(plane && !record.capacity) continue;
-                const bool prefix=signature(op.kind).contract==Contract::Prefix;
-                const Tick columns=prefix?op.plane/256:2*op.plane;
+                const bool prefix=triangular(signature(op.kind).contract);
+                const Tick matrix=prefix?columns:2*op.plane;
                 const Tick rate=record.estimate(op.lanes).load(relaxed);
-                const Tick bytes=plane?64*columns:op.bytes;
-                const Tick ops=plane?512*columns:op.ops;
+                const Tick bytes=plane?64*matrix:op.bytes;
+                const Tick ops=plane?512*matrix:op.ops;
                 const Tick roof=std::max(ceil_div(bytes,p.bandwidth),ceil_div(ops,p.compute));
                 const Tick cost=std::max<Tick>(roof,(rate*op.lanes+255)/256);
                 const Tick debt=e==Engine::Vector && parallel==1?0:p.queued.load(relaxed)/p.slots;
                 const Tick overhead=std::max(p.issue,p.delivery.load(relaxed)/p.slots);
                 const Tick ns=debt+overhead+ceil_div(cost,parallel);
-                const bool available=plane ? record.pending.load(relaxed)<record.capacity :
+                const bool available=plane ? resource(op.kind).pending.load(relaxed)<record.capacity :
                                               p.active.load(relaxed)<p.slots;
                 // A fresh size class takes one service observation on a free
                 // eligible resource, using the original job exactly once.
                 // A tensor sample needs the real contracted plane shape.
-                const bool sample=available && !rate && (!plane || whole || (prefix && op.lanes*2>=op.plane)) &&
+                const bool sample=available && !rate && (!plane || whole || (prefix && op.lanes*4>=op.plane)) &&
                                   !(record.admitted.load(relaxed)&bin);
                 const unsigned rank=sample?2:whole && available && !prefix?1:0;
                 if(rank==priority?ns>=finish:rank<priority) continue;
@@ -166,7 +187,7 @@ struct Router {
         }
         auto& p=state[unsigned(best.engine)];
         if(best.engine==Engine::Ane)
-            p.service[unsigned(op.kind)].pending.fetch_add(1,relaxed);
+            resource(op.kind).pending.fetch_add(1,relaxed);
         p.queued.fetch_add(best.charge,relaxed);
         auto live=p.active.fetch_add(1,relaxed)+1;
         auto peak=p.high.load(relaxed);

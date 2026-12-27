@@ -821,8 +821,8 @@ struct Sequence {
         auto width=op==Kind::Match?Size(3):op==Kind::Select?Size(4):Size(8);
         auto work=op==Kind::Match?Size(32):op==Kind::Select?Size(20):
                   op==Kind::Measure?Size(8):Size(12);
-        const Size plane=op==Kind::Measure?tiles::devices().width_ids:0;
-        return {op,n,width*n,work*n,g.table!=nullptr,std::min(groups,w.team->size()),plane,1024};
+        const Size alignment=op==Kind::Match?g.grain:1024;
+        return {op,n,width*n,work*n,g.table!=nullptr,std::min(groups,w.team->size()),0,alignment};
     }
     static void bind(Worker& w,tiles::BitGrid& g,Kind op) {
         using namespace tiles;
@@ -1145,7 +1145,7 @@ template<bool R> struct Partition {
             Sequence::route(q,g,kind,bytes,r.hi-r.lo,
                 [r,reduce](Worker& lane,auto publish) {
                     reduce(lane,r,To<Node*>::bind(lane,publish));
-                },[&g,bytes,reduce,r](Worker& lane,tiles::Engine,auto publish) {
+                },[&g,bytes,reduce,r](Worker& lane,tiles::Engine engine,auto publish) {
                     auto& arena=*lane.output.make<Arena>();
                     arena.enter(lane.output);
                     auto rows=2*tiles::ceil_div(bytes.hi-bytes.lo,64);
@@ -1156,7 +1156,7 @@ template<bool R> struct Partition {
                         publish(worker,root);
                     });
                     Sequence::apply(lane,g,kind,bytes,
-                        [reduce,r,release,packed](Worker& r0){reduce(r0,r,release,packed);},y);
+                        [reduce,r,release,packed](Worker& r0){reduce(r0,r,release,packed);},y,engine);
                 },[out](Worker& lane,Node* n){out(lane,n);});
         },middle,To<Node*>::bind(w,finish));
     }

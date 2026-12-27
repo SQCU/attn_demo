@@ -18,7 +18,11 @@ inline Port bind_port(Worker& w,mesh_tile view,const void* pointer) {
 struct Vectors {
     Arrays args;
     Size threads;
-    bool representable=true;
+    bool representable=true,bound=false;
+    void bind(Worker& w) {
+        for(auto& p:args.port) p=bind_port(w,p.view,p.pointer);
+        bound=true;
+    }
     template<class T> void set(Worker& w,unsigned i,T* p,Size n,mesh_tile_dtype type,bool input) {
         if(!n) return;
         representable&=n<=UINT32_MAX;
@@ -34,14 +38,15 @@ struct Vectors {
     template<class Done>
     void submit(Worker& w,Demand demand,Engine e,Done publish) const {
         auto* a=w.output.make<Arrays>(args);
-        for(auto& p:a->port) p=bind_port(w,p.view,p.pointer);
+        a->shape[5]=devices().pool.columns;
+        if(!bound) for(auto& p:a->port) p=bind_port(w,p.view,p.pointer);
         Operation op{demand.kind,nullptr,0,demand.lanes};
         op.arrays=a;op.rows=threads;op.engine=e;
         devices().apply(w,a->port[0].view,a->port[1].view,op,
             [publish](Worker& r,const Operation&){publish(r);});
     }
     template<class F,class Done>
-    void map(Worker& w,Demand demand,Grid grid,F f,Done done) const {
+    void dispatch(Worker& w,Demand demand,Grid grid,F f,Done done) const {
         demand.shared&=representable && threads<=UINT32_MAX;
         demand.parallelism=std::min(grid.groups(),w.team->size());
         devices().pool.map(w,demand,[=](Worker& q,auto publish) {
@@ -49,6 +54,33 @@ struct Vectors {
         },[this,demand](Worker& q,Engine e,auto publish) {
             submit(q,demand,e,publish);
         },done);
+    }
+    template<class F,class Done>
+    void map(Worker& w,Demand op,Grid grid,F f,Done done) const {
+        // Split before placement. Strip boundaries preserve complete
+        // logical 32-lane rows. All strips share each external mapping.
+        const auto limit=devices().pool.capacity(op);
+        if(!limit || op.lanes<=limit || !representable) {
+            dispatch(w,op,grid,f,done);
+            return;
+        }
+        auto* view=w.output.make<Vectors>(*this);
+        view->bind(w);
+        const Size n=ceil_div(op.lanes,limit);
+        auto* pending=w.output.make<Size>(n);
+        for(Size k=0;k<n;++k) w.submit(w.id+k,[=](Worker& q) {
+            auto stripe=*view;
+            const Size base=k*limit,m=std::min(op.lanes-base,limit),lo=base/32;
+            stripe.args.shape[4]=base;
+            stripe.threads=align(m,32);
+            auto sub=grid;
+            sub.size=stripe.threads/32;
+            sub.group=sub.size;
+            Demand d=op;
+            d.lanes=m;d.bytes=ceil_div(op.bytes,op.lanes)*m;d.ops=ceil_div(op.ops,op.lanes)*m;
+            stripe.dispatch(q,d,sub,[=](Worker& r,Size i){f(r,i+lo);},
+                            [=](Worker& r){r.arrived(*pending,done);});
+        });
     }
 };
 

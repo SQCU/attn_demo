@@ -12,7 +12,7 @@ inline V prefix64(V value) {
 }
 inline void rank_reduce(Region& r) {
     r.init({TY_GI64,TY_GI64,TY_GI64},1);
-    V i=r.gid().u64(),n=r.arg(0).load(0),x=r.arg(1),totals=r.arg(2);
+    V i=r.gid().u64()+r.arg(0).load(4),n=r.arg(0).load(0),x=r.arg(1),totals=r.arg(2);
     V v=r.where(i<n,r.u64(0),[&]{return x.load(i);});
     V rank=prefix64(v),sum=rank+v;
     // Negative tagged counts name the first faulty word. Every raw
