@@ -284,7 +284,7 @@ std::string encode(const Source& s,const Vocab& book,const fs::path& folder,bool
     auto stats=graph.report();
     for(auto* f=graph.source.head;f;f=f->next) {runs+=f->runs;skipped+=f->skipped;}
     const auto indices=graph.source.indices;
-    const auto weights=graph.g.filter_words;
+    const U weights=graph.g.filter_words;
     U pairs=0;
     for(U i=0;i<n-1;++i) pairs+=graph.g.pivot[i].depth;
     Direct audit;
