@@ -92,28 +92,41 @@ struct Cover {
     // the next physical row without an inter-workgroup write or atomic.
     void contracts() {
         V j=r.gid()>>5,lane=r.lane(),bit=1<<lane;
-        V c=crossed(j),n=crossed(j+1),shift=tz(c^none);
-        V blocked=(join(c,n)>>shift.u64()).u32();
-        V starts=(join(field(j,tiles::Candidates),field(j+1,tiles::Candidates))>>shift.u64()).u32();
-        V overlap=blocked&starts;
-        auto answer=r.where((overlap!=0)&(shift<32),std::array{zero,zero},[&]{
-            V cuts=blocked^none;
-            V before=cuts&(bit|(bit-1));
-            for(unsigned d=1;d<32;d*=2) before=before|(before>>d);
-            V l=pop(before)-1;
-            V tail=cuts&(0-(bit<<1)),h=tz(tail);
-            V contiguous=(tail&(0-tail))-1;
-            V valid=(tail!=0)|(((n>>(shift&31))&1)==0);
-            V contest=(overlap&contiguous&(0-(1<<l)))!=0;
-            V live=valid&(l+shift<32)&contest;
-            V path=settle(d.shape.load(4)+(j*32+shift).u64(),h,live,starts);
-            V extra=unite(choose(live&(lane==l),path&blocked,0));
-            V consumed=unite(choose(live,bit,0))&overlap;
-            return std::array{extra,consumed};
+        V c=crossed(j),n=crossed(j+1);
+        V cuts=c^none,reach=cuts;
+        for(unsigned d=1;d<32;d*=2) reach=reach|(reach>>d);
+        V last=pop(reach)-1;
+        // At most one component crosses the right edge. Recenter on
+        // its left cut only when the first projection left it open.
+        auto output=r.loop(std::array{tz(cuts),r.u64(0),r.u64(0)},
+            [&](auto x){return x[0]<32;},[&](auto x) {
+            V shift=x[0];
+            V blocked=(join(c,n)>>shift.u64()).u32();
+            V starts=(join(field(j,tiles::Candidates),field(j+1,tiles::Candidates))>>shift.u64()).u32();
+            V overlap=blocked&starts&((x[2]>>shift.u64()).u32()^none);
+            auto answer=r.where(overlap!=0,std::array{zero,zero},[&]{
+                V cuts=blocked^none;
+                V before=cuts&(bit|(bit-1));
+                for(unsigned d=1;d<32;d*=2) before=before|(before>>d);
+                V l=pop(before)-1;
+                V tail=cuts&(0-(bit<<1)),h=tz(tail);
+                V contiguous=(tail&(0-tail))-1;
+                V valid=(tail!=0)|(((n>>(shift&31))&1)==0);
+                V contest=(overlap&contiguous&(0-(1<<l)))!=0;
+                V live=valid&(l+shift<32)&contest;
+                V path=settle(d.shape.load(4)+(j*32+shift).u64(),h,live,starts);
+                V extra=unite(choose(live&(lane==l),path&blocked,0));
+                V consumed=unite(choose(live,bit,0))&overlap;
+                return std::array{extra,consumed};
+            });
+            V more=x[1]|(answer[0].u64()<<shift.u64());
+            V complete=x[2]|(answer[1].u64()<<shift.u64());
+            V next=choose(((n&1)!=0)&(last>shift),last,32);
+            return std::array{next,more,complete};
         });
         r.when(lane==0,[&]{
-            correction.store(j*2,answer[0].u64()<<shift.u64());
-            correction.store(j*2+1,answer[1].u64()<<shift.u64());
+            correction.store(j*2,output[1]);
+            correction.store(j*2+1,output[2]);
         });
     }
     V correction_at(V j,unsigned i) {
