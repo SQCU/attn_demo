@@ -53,6 +53,13 @@ struct Controller {
     id command(NSArray *a) {
         NSString *op=a[0];
         if ([op isEqual:@"catalog"]) return catalog();
+        if ([op isEqual:@"page"]) {
+            auto bytes=hs::flash::recover(source,source.entry("pack/archive/data/mspa.json"));
+            NSData *data=[NSData dataWithBytesNoCopy:bytes.data() length:bytes.size() freeWhenDone:NO];
+            NSDictionary *pages=[NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
+            NSDictionary *page=pages[@"story"][a[1]];
+            return page?@[page[@"title"]?:@"",page[@"media"]?:@[]]:NSNull.null;
+        }
         if ([op isEqual:@"open"]) {
             close();
             [access removeAllObjects];
@@ -89,6 +96,7 @@ struct Controller {
                 auto p=static_cast<const U8*>(events.bytes);
                 t.avm.assign(p,p+events.length);
             }
+            if ([a[4] count]) [access addObjectsFromArray:a[4]];
             if (access.count) {
                 NSData *d=[NSJSONSerialization dataWithJSONObject:access options:0 error:nil];
                 t.links.assign((const char*)d.bytes,d.length);
@@ -104,21 +112,24 @@ struct Controller {
                 @"frame":@(c.frame),@"avm":@(c.avm),@"assets":@(c.asset),@"first":@(c.first),
                 @"saved":writer?str(writer->dir.filename()):@"",@"ids":@(writer?writer->offset:0),
                 @"wire":@(writer?writer->wire:0),@"bytes":@(writer?writer->bytes:0)};
+            auto dir=writer?writer->dir:fs::path{};
+            const bool inspect=options.count && writer && writer->ticks;
             close();
+            if (inspect) hs::windows(dir,dir/"windows.tsv",16384);
             return summary;
         }
         throw std::runtime_error("Unknown player command");
     }
 
-    NSData *asset(NSString *name) {
+    NSData *asset(NSString *name,NSURL *url) {
         const auto path=bytes(name);
         if (!source.files.contains(path)) {
-            if (writer || replay) [access addObject:@[name,@0,@0]];
+            if (writer || replay) [access addObject:@[name,@0,@0,url.query?:@""]];
             throw std::runtime_error("Unavailable local asset "+path);
         }
         const auto& e=source.entry(path);
         auto data=hs::flash::recover(source,e);
-        if (writer || replay) [access addObject:@[name,@(e.source_bytes),@(e.total)]];
+        if (writer || replay) [access addObject:@[name,@(e.source_bytes),@(e.total),url.query?:@""]];
         return [NSData dataWithBytes:data.data() length:data.size()];
     }
 };
@@ -205,7 +216,7 @@ struct Controller {
             mime=@"application/wasm";
             data=[NSData dataWithContentsOfFile:[NSBundle.mainBundle.resourcePath stringByAppendingPathComponent:name]];
         } else if ([path hasPrefix:@"pack/"]) {
-            try { data=self->_state->asset(path); }
+            try { data=self->_state->asset(path,url); }
             catch (std::exception& ex) {fprintf(stderr,"%s\n",ex.what());}
             mime=@{@"swf":@"application/x-shockwave-flash",@"mp3":@"audio/mpeg",@"xml":@"text/xml",
                    @"png":@"image/png",@"jpg":@"image/jpeg",@"gif":@"image/gif"}[name.pathExtension.lowercaseString] ?: mime;

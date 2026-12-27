@@ -11,7 +11,7 @@ const rewrites = [
     [/^https?:\/\/(?:www\.turner\.com\/planet\/mp3|fozzy42\.com\/SoundClips\/Themes\/Movies|pasko\.webs\.com\/foreign)\//i, archive+"storyfiles/hs2/00338/"],
     [/^atlas:\/\/library\/(storyfiles|archive|images)\//i, archive+"$1/"]
 ];
-let library, current, operation, muted=true, args=[];
+let library, current, operation, muted=true, args=[], generation=0;
 function message(text, error=false) {
     ui("status").textContent=text;
     ui("status").classList.toggle("error",error);
@@ -37,13 +37,13 @@ function refresh() {
     if (list.selectedIndex<0 && list.length) list.selectedIndex=0;
     ui("count").textContent=fmt(list.length);
     ui("play").disabled=ui("record").disabled=!list.length;
+    saves();
 }
-async function catalog() {
-    library=await tapes("catalog");
-    args=library.args;
+function saves() {
     const saved=ui("saved");
     saved.replaceChildren();
-    for (const [key,path] of library.saved.sort().reverse()) {
+    for (const [key,path] of library.saved) {
+        if (ui("movies").value!==path) continue;
         const date=new Date(Number(key.split("-")[0]));
         const opt=new Option(path.split("/").pop()+" · "+date.toLocaleTimeString("en-GB"),key);
         opt.title=path+" · "+date.toLocaleString();
@@ -52,6 +52,11 @@ async function catalog() {
     }
     if (saved.length) saved.selectedIndex=0;
     ui("replay").disabled=ui("fork").disabled=!saved.length;
+}
+async function catalog() {
+    library=await tapes("catalog");
+    library.saved.sort().reverse();
+    args=library.args;
     refresh();
 }
 function draw(s) {
@@ -69,7 +74,7 @@ function describe(path) {
 }
 function stats(s) {
     const {root,n,steps,inputs,entries,branches,frame}=s;
-    return {root,n,steps,inputs,entries,branches,endFrame:frame};
+    return {root,n,steps,inputs,entries,branches,loads:s.loads,children:s.children,endFrame:frame};
 }
 async function close(s) {
     s.record=false;
@@ -101,7 +106,9 @@ async function start(root,record=false,session="",exercise=null) {
     const player=window.RufflePlayer.newest().createPlayer();
     ui("stage").replaceChildren(player);
     const api=player.ruffle();
+    ui("jump").hidden=true;
     const s=current={root,player,api,record,exercise,total,plan,replay:!!session,
+        cycle:++generation,pending:0,links:[],loads:0,children:0,
         n:0,steps:0,inputs:0,entries:0,branches:0,frame:0,ids:0};
     if (args.length) tapes("log","Loading "+root+" ("+data.length+" bytes)");
     await api.load({data,swfFileName:root.split("/").pop(),base:new URL(".",url).href,
@@ -127,11 +134,42 @@ function press(s,n) {
     return [{[down?"KeyDown":"KeyUp"]:{key:{physical_key:key,key_location:"Standard",
         logical_key:key==="Space"?{Character:" "}:{Named:key}}}}];
 }
+// An archive fetch can complete between display refreshes. Hold the recording
+// clock across that boundary, including parsing or decode after the HTTP body.
+// A completion from an earlier movie can never unlock a later movie.
+window.atlasPending=cycle=>{
+    const s=current;
+    if (!s) return 0;
+    if (!cycle) { s.pending++; s.loads++; }
+    else if (s.cycle===cycle) s.pending--;
+    return s.cycle;
+};
+window.atlasNavigate=url=>{
+    if (!current) return;
+    current.links.push(["navigate",url]);
+    const button=ui("jump");
+    const p=new URL(url).searchParams.get("p");
+    button.hidden=false;
+    button.textContent=p?"Page "+p:"Link";
+    button.title=url;
+    button.onclick=async()=>{
+        const page=p?await tapes("page",p):null;
+        if (!page) return message("Offline link · "+url);
+        const path=page[1].map(x=>"pack/"+x.replace(/^(assets:\/\/|\/)/,""))
+            .find(x=>library.movies.some(row=>row[0]===x));
+        if (!path) return message("Page "+p+" · "+page[0]+" · No local Flash movie");
+        ui("search").value="";
+        refresh();
+        ui("movies").value=path;
+        saves();
+        launch(false,false);
+    };
+};
 // null selects live event delivery. undefined leaves a replay clock parked until
 // its next control arrives. Neither value represents an end-of-movie condition.
 window.atlasPlan=()=>{
     const s=current;
-    if (!s || s.stopping) return undefined;
+    if (!s || s.stopping || (s.pending && (s.replay || s.record))) return undefined;
     if (s.replay) {
         if (!s.plan) return undefined;
         const p=JSON.parse(s.plan);
@@ -145,23 +183,26 @@ window.atlasPlan=()=>{
     }
     return null;
 };
-window.atlasObserve=(control,events)=>{
+window.atlasObserve=(control,events,children)=>{
     const s=current;
     if (!s || s.stopping) return;
     s.n++;
+    s.children+=children.length;
     s.frame=control.pop() ?? 0;
     s.steps+=control[1];
     s.w=control[2];s.h=control[3];
     s.inputs+=control[5].length;
     for (let i=0;i<events.length;i+=5) {
-        if (events[i]===1 || events[i]===3) s.entries++; else s.branches++;
+        if (events[i]===1 || events[i]===3) s.entries++;
+        else if (events[i]!==7) s.branches++;
     }
     if ((s.n%10)===1) draw(s);
     const done=s.exercise && s.n===s.exercise.ticks;
     if (done) s.stopping=true;
     if (s.record || s.replay) {
         const bytes=new Uint8Array(events.buffer,events.byteOffset,events.byteLength);
-        tapes("tick",JSON.stringify(control),s.frame,bytes.toBase64()).then(r=>{
+        const links=s.links.concat(children.map(([id,url])=>["child",id,url]));
+        tapes("tick",JSON.stringify(control),s.frame,bytes.toBase64(),links).then(r=>{
             if (current!==s) return;
             s.ids=r.ids;
             if (s.replay && r.plan===null && !done) {
@@ -173,6 +214,7 @@ window.atlasObserve=(control,events)=>{
             if (done) s.exercise.finish();
         });
     } else if (done) setTimeout(s.exercise.finish,0);
+    s.links=[];
 };
 async function run(root,opts,session="") {
     let finish;
@@ -206,8 +248,10 @@ async function measure(command,root,ticks,at,key) {
     if (command==="sweep") {
         const [first,end]=root.split("-").map(Number);
         for (const [path] of library.movies.slice(first,end)) {
-            const a=await run(path,opts);
+            const a=await run(path,{...opts,idle:true});
+            const b=await run(path,{...opts,fork:true},a.saved);
             await run(path,opts,a.saved);
+            await run(path,opts,b.saved);
         }
         await tapes("exit","Sweep completed",0);
     } else if (command==="compare") {
@@ -230,7 +274,7 @@ function launch(saved,record) {
 }
 ui("search").oninput=refresh;
 ui("movies").ondblclick=ui("play").onclick=()=>launch(false,false);
-ui("movies").onchange=()=>{ if (!current) describe(ui("movies").value); };
+ui("movies").onchange=()=>{ saves(); if (!current) describe(ui("movies").value); };
 ui("record").onclick=()=>launch(false,true);
 ui("replay").onclick=()=>launch(true,false);
 ui("fork").onclick=()=>launch(true,true);
