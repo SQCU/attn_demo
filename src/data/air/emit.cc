@@ -3,6 +3,7 @@
 #include "arrays.h"
 #include "binding.h"
 #include "cover.h"
+#include "clock.h"
 #include "field.h"
 #include "channels.h"
 #include "engram.h"

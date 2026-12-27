@@ -233,6 +233,19 @@ template<class T> inline T change_times(T draw,T clear,T restore,T incoming,T va
 // Each row selects one sorted subspan and one shared filter. The lower
 // 16 bits describe occupied columns. Result is the cell of the reader.
 struct Measurement {Slot32 start,count; Slot64 weights,output,result;};
+struct FilterSpan {
+    Slot64 weights;
+    Slot32 begin,end,parent,taps;
+    Slot32 bytes,pad;
+};
+constexpr Slot32 no_clock=~Slot32(0);
+struct SampleRun {Slot64 points,count;};
+struct ClockRow {
+    Slot64 runs,parts,bound,filters,points,first;
+    Slot64 sources,direct,targets,changes,products,operations,quads;
+    Slot64 measures,results,storage,capacity,column;
+};
+struct ResultCell {Slot64 address;Slot32 tick,reserved;};
 // A source holds the byte address in the high bits and occupied columns
 // in the low 16. Each set start stores one quad, including for long runs.
 struct UndoRow {

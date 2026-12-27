@@ -724,10 +724,11 @@ template<bool Wide> void project(Region& r) {
         if constexpr(Wide) values[c]=sum[c+5];
         else values[c]=(sum[c+1]>>32).u32();
     }
-    auto size=emit_digits<Wide?63:28>(r,slab.addr(output>>16),values);
-    r.when((lane==0)&(size==sizeof(tiles::RankHeader)),[&]{
-        V cell=tasks.load(row*4+3);
-        slab.addr(cell).as(TY_GI64).store(r.u32(0),r.u64(0));
+    V cell=tasks.load(row*4+3),words=slab.as(TY_GI64);
+    V address=words.load(output>>19)+words.load(cell>>3);
+    auto size=emit_digits<Wide?63:28>(r,slab.addr(address),values);
+    r.when(lane==0,[&]{
+        words.store(cell>>3,choose(size==sizeof(tiles::RankHeader),0,address));
     });
 }
 // Inverse triangular Q32 contraction. Each set bit has one packed

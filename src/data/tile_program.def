@@ -5,6 +5,8 @@ CCC_TILE(Match,     match,      Dictionary, Cover,   dictionary_relation, dictio
 CCC_TILE(Select,    select,     Dictionary, Offsets,dictionary_select,   dictionary<&Dictionary::select<false>>)
 CCC_TILE(Measure,   measure,    Dictionary, Prefix, dictionary_measure,  dictionary<&Dictionary::expand<true>>)
 CCC_TILE(Expand,    expand,     Dictionary, Offsets,   dictionary_expand,   dictionary<&Dictionary::expand<false>>)
+CCC_TILE(FoldClock, fold_clock, Ranks32,    Rows,   fold_clock,          fold_clock<0>)
+CCC_TILE(Contrast,  contrast,   Ranks32,    Rows,   contrast,            contrast<0>)
 CCC_TILE(Project,   project,    Rows16,     None,   sparse_q32,          project<false>)
 CCC_TILE(Lift,      lift,       Spatial,    Haar,   spatial_lift,        lift<Band::Temporal>)
 CCC_TILE(IndexRuns, index_runs, Ranks32,    None,   indexed_runs,        indexed_runs)
@@ -45,6 +47,10 @@ CCC_TILE(TreeRank,  tree_rank,  Arrays,     Population,   tree_rank,           T
 CCC_TILE(TreeSites, tree_sites, Arrays,     None,   tree_sites,          Tree::sites)
 CCC_TILE(TreeRead,  tree_read,  Arrays,     None,   tree_read,           Tree::read)
 CCC_TILE(Periodic,  periodic,   Probe,      None,   periodic_q32,        periodic)
+CCC_PHASE(clock_in,    clock_inputs,       fold_clock<1>)
+CCC_PHASE(clock_out,   clock_counts,       fold_clock<2>)
+CCC_PHASE(contrast_in,  contrast_counts,    contrast<1>)
+CCC_PHASE(contrast_out, contrast_rows,      contrast<2>)
 CCC_PHASE(support_in,  support_columns_in,  support<1>)
 CCC_PHASE(support_out, support_columns_out, support<2>)
 CCC_PHASE(layout_in,   layout_columns_in,   lift_layout<1>)
@@ -75,6 +81,8 @@ CCC_PHASE(isolated,  isolated_lift,   lift<Band::Isolated>)
 
 // Input and result maps sharing the 16-channel inclusive rank program.
 #ifdef CCC_PROJECT
+CCC_PROJECT(FoldClock,   clock_in,    clock_out)
+CCC_PROJECT(Contrast,    contrast_in, contrast_out)
 CCC_PROJECT(Locate,      ordinal_in, ordinal_out)
 CCC_PROJECT(Incidence,   bits_in,    bits_out)
 CCC_PROJECT(ChannelCount,channel_in, count_out)

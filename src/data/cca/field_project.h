@@ -28,7 +28,7 @@ struct RankRow {
     Rank interval;
     Neighbourhood* neighbours;
     Projected* owner;
-    std::span<Result> results;
+    std::span<ResultCell> results;
     std::span<Result> observed;
 };
 struct Projected {
@@ -89,132 +89,186 @@ struct Digits:tiles::Sites {
     }
 };
 
-// The domain of a row is an interval in the time-sorted, occupied input.
-// Every non-diagonal coefficient reads exactly the same points as its
-// descendants where their supports overlap. Only the filter changes.
+// Each nonempty support is a contiguous range of the observed ticks.
+// Its first tick owns the coefficient. All three runners use the same
+// sparse spans, parent links, weights and ranked destinations.
 struct Projector {
+    struct Part {Square* owner;RankRow* rank;};
     Measurement* rows=nullptr;
     Point* points=nullptr;
-    Size nr=0,np=0,work=0,capacity=0,packed=0;
+    ClockRow* clocks=nullptr;
+    Part* part=nullptr;
+    Size nc=0,nr=0,np=0,work=0,capacity=0,packed=0;
     mesh_tile x{},y{};
 
-    void begin(Worker& w,const Geometry& g,std::span<Square*> input,Arena& table) {
-        Size targets=0,sources=0;
-        for(auto* square:input) {
-            auto& out=*square->dest;
-            // The lift and contraction may run on different workers.
-            // Retain the occupied pages, move the refill cursor to the
-            // worker that now owns the remainder of the interval.
-            out.pages.enter(w.output);
-            out.labels.enter(w.output);
-            for(U32 i=0;i<=root_slot;++i) if(auto* rank=out.row[i]) {
-                const Geometry::Analysis* last=nullptr;
-                Size count=0,direct=0;
-                for(auto& sig:square->signals) for(auto& p:sig.rows[i]) {
-                    if(!p.mask()) continue;
-                    square->tally.changes+=p.channels;
-                    if(g.isolated(p.tick)) {++direct;continue;}
-                    ++sources;packed+=std::popcount(p.starts);
-                    const auto taps=g.incoming[p.tick].size();
-                    square->tally.products+=p.channels*taps;
-                    work+=4*p.size()*(taps+1);
-                    const auto& f=g.analysis[p.tick];
-                    count+=Geometry::additional(last,f);
-                    last=&f;
+    static void fold(const Pages& slab,mesh_tile view,mesh_tile) {
+        auto& a=*row<ClockRow>(slab,view,0);
+        const auto* src=reinterpret_cast<const SampleRun*>(slab.data()+a.runs);
+        const auto* filters=reinterpret_cast<const FilterSpan*>(slab.data()+a.filters);
+        auto* points=reinterpret_cast<Point*>(slab.data()+a.points)+a.first;
+        U32 previous=no_clock;
+        Size ns=0,nd=0,nr=0,changes=0,terms=0,ops=0,packed=0;
+        for(auto run:std::span(src,a.parts)) {
+            const auto* from=reinterpret_cast<const Point*>(slab.data()+run.points);
+            for(auto p:std::span(from,run.count)) {
+                if(!p.mask()) continue;
+                changes+=p.channels;
+                if(!p.starts) {
+                    p.channels=0;
+                    points[a.bound-1-nd++]=p;
+                    continue;
                 }
-                targets+=count;
-                square->tally.device.identity_rows+=direct;
-                rank->results={out.labels.array<Result>(count+direct),count+direct};
+                auto taps=filters[p.tick].taps;
+                terms+=taps*p.channels;
+                ops+=4*p.size()*(1+taps);
+                packed+=std::popcount(p.starts);
+                U16 fresh=0;
+                for(U32 t=p.tick;t!=no_clock;t=filters[t].parent) {
+                    if(previous!=no_clock && previous>=filters[t].begin) break;
+                    ++fresh;
+                }
+                p.channels=fresh;
+                nr+=fresh;
+                previous=p.tick;
+                points[ns++]=p;
             }
         }
-        if(!targets) return;
-        // The two disjoint views contain P rows and S sources. No
-        // per-edge weights, expanded sparse matrix or ordering pass.
-        auto& slab=w.team->pages();
-        const auto n=align(sources*sizeof(Point),64)+align(targets*sizeof(Measurement),64);
-        auto buf=borrow(slab,table.get(n,64),n,1,1,TILE_U8,target_slab);
-        auto [a,rem]=carve(buf,targets,4,8,TILE_I64);
-        auto [b,last]=carve(rem,sources,2,8,TILE_I64);
-        x=a;y=b;
-        rows=row<Measurement>(slab,x,0);
-        points=row<Point>(slab,y,0);
+        a.sources=ns;a.direct=nd;a.targets=nr;
+        a.changes=changes;a.products=terms;a.operations=ops;a.quads=packed;
+    }
+    static void contrast(const Pages& slab,mesh_tile view,mesh_tile) {
+        auto& a=*row<ClockRow>(slab,view,0);
+        const auto* filters=reinterpret_cast<const FilterSpan*>(slab.data()+a.filters);
+        auto* p=reinterpret_cast<const Point*>(slab.data()+a.points)+a.first;
+        auto* rows=reinterpret_cast<Measurement*>(slab.data()+a.measures);
+        auto* results=reinterpret_cast<ResultCell*>(slab.data()+a.results);
+        const Size origin=byte_offset(slab,&a.storage);
+        Size size=0,capacity=0,next=0;
+        for(Size i=0;i<a.sources;++i) {
+            auto tick=p[i].tick;
+            for(U32 k=0;k<p[i].channels;++k) {
+                const auto& f=filters[tick];
+                U16 mask=0;
+                auto stop=i;
+                while(stop<a.sources && p[stop].tick<f.end) mask|=p[stop++].mask();
+                capacity+=64*(stop-i);
+                results[next]={size,tick,0};
+                rows[next]={U32(a.first+i),U32(stop-i),f.weights,(origin<<16)|mask,
+                            byte_offset(slab,results+next)};
+                size+=sizeof(RankWord)+f.bytes*std::popcount(mask);
+                ++next;
+                tick=f.parent;
+            }
+        }
+        for(Size i=0;i<a.direct;++i) {
+            auto v=p[a.bound-1-i];
+            results[next++]={v.source>>16,v.tick,0};
+        }
+        a.storage=size;a.capacity=capacity;
     }
 
-    struct Column {
-        Projector& op;
-        const Geometry& g;
-        const Pages& slab;
-        Arena& storage;
-        Result* out;
-        void emit(U32 t,Size first,Size end,U32 mask) {
-            // This is the rectangular domain before applying the masks.
-            // Only points counted in work participate in the contraction.
-            op.capacity+=64*(end-first);
-            const auto& f=g.analysis[t];
-            // Bias the table origin in element units before adding the
-            // observed clock. Only a final in-bounds address is dereferenced.
-            const auto at=byte_offset(slab,f.weight)/sizeof(I64)-f.begin;
-            auto capacity=sizeof(RankWord)+f.bytes*std::popcount(mask);
-            out->bytes=static_cast<Byte*>(storage.get(capacity,alignof(RankWord)));
-            out->tick=t;
-            op.rows[op.nr++]={U32(first),U32(end-first),at,
-                (byte_offset(slab,out->bytes)<<16)|mask,byte_offset(slab,&out->bytes)};
-            ++out;
-        }
-        // All ticks in [first,end) are strictly interior to (lo,hi).
-        // Left and right are independent. Their masks are disjoint in
-        // time, and union gives the occupied spatial lanes of the pivot.
-        U32 contrasts(U32 lo,U32 hi,Size first,Size end) {
-            if(first==end) return 0;
-            const U32 mid=lo+(hi-lo)/2;
-            auto* data=op.points;
-            auto* split=std::lower_bound(data+first,data+end,mid,
-                [](const Point& p,U32 k){return p.tick<k;});
-            const Size at=split-data;
-            const bool own=at!=end && split->tick==mid;
-            U32 mask=own?U16(split->source):0;
-            mask|=contrasts(lo,mid,first,at);
-            mask|=contrasts(mid,hi,at+own,end);
-            emit(mid,first,end,mask);
-            return mask;
-        }
-        void apply(Size first,Size end) {
-            if(first==end) return;
-            const bool own=op.points[first].tick==1;
-            U32 mask=own?U16(op.points[first].source):0;
-            mask|=contrasts(1,g.n,first+own,end);
-            emit(1,first,end,mask);
-        }
-    };
-
-    void collect(Worker& w,const Geometry& g,Square& square,bool observe) {
+    // Optional external projection observations retain their original
+    // rank words past publication. They do not feed the spelling program.
+    static void observe_row(Worker& w,Square& square,U32 i,Size count,RankRow& rank) {
         auto& slab=w.team->pages();
-        auto& out=*square.dest;
-        for(U32 i=0;i<=root_slot;++i) {
-            auto* rank=out.row[i];
-            if(!rank || rank->results.empty()) continue;
-            const auto first=np;
-            if(observe) {
-                Size n=0;
-                for(auto& sig:square.signals) for(const auto& p:sig.rows[i]) n+=p.mask()!=0;
-                rank->observed={w.output.array<Result>(n),n};
-            }
-            auto* next=rank->results.data();
-            auto* raw=rank->observed.data();
-            for(auto& sig:square.signals) for(const auto& p:sig.rows[i]) {
-                if(!p.mask()) continue;
-                if(g.isolated(p.tick)) {
-                    const auto* data=p.starts?Digits::direct(observe?w.output:out.pages,slab,p):
-                                     slab.data()+(p.source>>16);
-                    *next++={data,p.tick};
-                    if(observe) *raw++={data,p.tick};
-                } else {
-                    if(observe) *raw++={Digits::direct(w.output,slab,p),p.tick};
-                    points[np++]=p;
-                }
-            }
-            Column{*this,g,slab,out.pages,next}.apply(first,np);
+        auto* first=w.output.array<Result>(count);
+        Size j=0;
+        for(auto& sig:square.signals) for(const auto& p:sig.rows[i]) if(p.mask()) {
+            auto* data=p.starts?Digits::direct(w.output,slab,p):slab.data()+(p.source>>16);
+            first[j++]={data,p.tick};
         }
+        rank.observed={first,j};
+    }
+
+    template<class Done>
+    void begin(Worker& w,const Geometry& g,std::span<Square*> input,Arena& table,
+               bool observe,Done done) {
+        const auto& slab=w.team->pages();
+        Size intervals=0,parts=0,samples=0;
+        for(auto* s:input) {
+            auto& out=*s->dest;
+            for(U32 i=0;i<=root_slot;++i) if(out.row[i]) {
+                auto prior=parts;
+                for(const auto& sig:s->signals) {
+                    parts+=!sig.rows[i].empty();
+                    samples+=sig.rows[i].size();
+                }
+                intervals+=parts!=prior;
+            }
+        }
+        if(!intervals) {done(w);return;}
+        clocks=table.array<ClockRow>(intervals);
+        part=table.array<Part>(intervals);
+        auto* runs=table.array<SampleRun>(parts);
+        points=table.array<Point>(samples);
+        y=borrow(slab,points,samples,2,8,TILE_I64);
+        const auto filters=byte_offset(slab,g.supports);
+        Size offset=0,columns=0;
+        for(auto* s:input) {
+            auto& out=*s->dest;
+            for(U32 i=0;i<=root_slot;++i) if(auto* rank=out.row[i]) {
+                auto* first=runs;
+                const auto base=columns,lo=offset;
+                for(auto& sig:s->signals) if(auto span=sig.rows[i];!span.empty()) {
+                    *runs++={byte_offset(slab,span.data()),span.size()};
+                    offset+=span.size();
+                    columns+=ceil_div(span.size(),16);
+                }
+                if(first==runs) continue;
+                if(observe) observe_row(w,*s,i,offset-lo,*rank);
+                auto& a=clocks[nc];
+                a.runs=byte_offset(slab,first);a.parts=runs-first;a.bound=offset-lo;
+                a.filters=filters;a.points=y.byte_off;a.first=lo;a.column=base;
+                part[nc++]={s,rank};
+            }
+        }
+        auto view=borrow(slab,clocks,nc,sizeof(ClockRow)/8,8,TILE_I64);
+        const auto bytes=sizeof(ClockRow)*nc+sizeof(SampleRun)*parts+2*sizeof(Point)*samples;
+        RowPool::offer(w,Kernel::FoldClock,fold,view,samples,bytes,20*samples,
+            [this,&table,view,done](Worker& q){assign(q,table,view,done);},nullptr,columns);
+    }
+
+    template<class Done> void assign(Worker& w,Arena& table,mesh_tile view,Done done) {
+        const auto& slab=w.team->pages();
+        Size columns=0,units=0;
+        for(Size i=0;i<nc;++i) {
+            auto& a=clocks[i];
+            auto [square,rank]=part[i];
+            auto& out=*square->dest;
+            out.labels.enter(w.output);
+            square->tally.changes+=a.changes;
+            square->tally.products+=a.products;
+            square->tally.device.identity_rows+=a.direct;
+            const auto n=a.targets+a.direct;
+            rank->results={out.labels.array<ResultCell>(n),n};
+            a.results=n?byte_offset(slab,rank->results.data()):0;
+            a.column=columns;columns+=ceil_div(a.sources,16);
+            nr+=a.targets;np+=a.sources;work+=a.operations;packed+=a.quads;
+            units+=n;
+        }
+        if(!units) {done(w);return;}
+        table.enter(w.output);
+        rows=table.array<Measurement>(nr);
+        if(nr) x=borrow(slab,rows,nr,4,8,TILE_I64);
+        Size first=0;
+        for(auto& a:std::span(clocks,nc)) {
+            a.measures=x.byte_off+first*sizeof(Measurement);
+            first+=a.targets;
+        }
+        auto bytes=nc*sizeof(ClockRow)+nr*sizeof(Measurement)+units*sizeof(ResultCell)+np*sizeof(Point);
+        RowPool::offer(w,Kernel::Contrast,contrast,view,units,bytes,units*12,
+            [this,done](Worker& q) {
+                const auto& slab=q.team->pages();
+                for(Size i=0;i<nc;++i) {
+                    auto& a=clocks[i];
+                    if(!a.storage) continue;
+                    auto& pages=part[i].owner->dest->pages;
+                    pages.enter(q.output);
+                    a.storage=byte_offset(slab,pages.get(a.storage,alignof(RankWord)));
+                    capacity+=a.capacity;
+                }
+                done(q);
+            },nullptr,columns);
     }
     // The exact integer product over the same pair of interval views.
     static void contract(const Pages& slab,mesh_tile a,mesh_tile b) {
@@ -238,8 +292,10 @@ struct Projector {
                 digits.add(std::countr_zero(bit),c,I64((sum[c]+(__int128(1)<<31))>>32));
             }
         }
-        auto** slot=reinterpret_cast<const Byte**>(slab.data()+m.result);
-        *slot=digits.pack(reinterpret_cast<Byte*>(slab.data()+(m.output>>16)));
+        auto* slot=reinterpret_cast<ResultCell*>(slab.data()+m.result);
+        auto base=*reinterpret_cast<Size*>(slab.data()+(m.output>>16));
+        auto offset=base+slot->address;
+        slot->address=digits.pack(slab.data()+offset)?offset:0;
     }
 };
 } // namespace cca::field::program

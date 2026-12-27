@@ -58,10 +58,12 @@ struct Machine {
         b.table.retire(w.output);
         b.table.enter(w.output);
         for(auto* s:b.members) for(auto& sig:s->signals) sig.inputs.retire(w.output);
+        b.projector.begin(w,*geometry,b.members,b.table,observe,
+            [this,&b](Worker& q){contract(q,b);});
+    }
+    void contract(Worker& w,Batch& b) {
         auto& p=b.projector;
         auto& g=*geometry;
-        p.begin(w,g,b.members,b.table);
-        for(auto* s:b.members) p.collect(w,g,*s,observe);
         if(!p.nr) {publish(w,b);return;}
         const Size input=24*p.nr+sizeof(Point)*p.np+sizeof(Quad)*p.packed;
         const auto product=g.wide?Kernel::Wide:Kernel::Project;

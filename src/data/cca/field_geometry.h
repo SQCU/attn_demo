@@ -68,22 +68,18 @@ struct Geometry {
     Size layers,filter_words;
     bool wide;
     // One compiled filter per distinct support shape, shared across every
-    // spatial position. The high bits of path are the successive interval
-    // halves after the first contrast. Tick zero is the independent image.
+    // spatial position. Parent indices refer to the enclosing filter.
+    // Tick zero is the independent image.
     struct Analysis {
         const I64* weight;
-        U32 begin,depth,path,bytes;
+        U32 begin,depth,bytes,parent=no_clock;
     };
     Analysis* analysis;
+    FilterSpan* supports;
     // An isolated unit diagonal has neither another input nor a reader
     // in the temporal product. The spatial lift is its final coefficient.
     bool isolated(U32 t) const {
         return analysis[t].weight==analysis[0].weight && incoming[t].empty();
-    }
-    static U32 additional(const Analysis* previous,const Analysis& here) {
-        if(!previous) return here.depth+1;
-        const auto prefix=1u+std::countl_zero(previous->path^here.path);
-        return here.depth-std::min({here.depth,previous->depth,prefix});
     }
     U32 tick(const Section& p,U32 j,U32 id) const {
         return id&1 ? pivot[p.first+j].tick : 0;
@@ -146,22 +142,22 @@ struct Geometry {
         pivot=a.array<Pivot>(n-1);
         analysis=zeros<Analysis>(a,n);
         const auto* one=a.make<I64>(unit);
-        analysis[0]={one,0,0,0,12};
+        analysis[0]={one,0,0,12};
         height=n>2?std::bit_width(n-2):0;
         auto* counts=zeros<U32>(a,height+1);
         U32 used=0;
-        auto insert=[&](U32 from,U32 until,U32 d,U32 path=0) {
+        auto insert=[&](U32 from,U32 until,U32 d,U32 parent=no_clock) {
             const U32 at=d?from+(until-from)/2:from;
             position[at]=used;
-            analysis[at]={one,at,d,path,12};
+            analysis[at]={one,at,d,12,parent};
             pivot[used++]={at,from,until,d,counts[d]++};
         };
         if(n>1) insert(1,n,0);
-        if(n>2) insert(1,n,1);
+        if(n>2) insert(1,n,1,1);
         for(U32 i=1;i<used;++i) {
             auto [t,begin,end,d,r]=pivot[i];
-            if(t-begin>=2) insert(begin,t,d+1,analysis[t].path);
-            if(end-t>=2) insert(t,end,d+1,analysis[t].path|(U32(1)<<(32-d)));
+            if(t-begin>=2) insert(begin,t,d+1,t);
+            if(end-t>=2) insert(t,end,d+1,t);
         }
         Kernel* known=nullptr;
         auto** filters=zeros<Kernel*>(a,used);
@@ -184,6 +180,17 @@ struct Geometry {
             const auto [t,begin,end,d,r]=pivot[i];
             for(U32 j=begin+1;j<end;++j) if(auto k=f->coefficient[j-begin];j!=t && k)
                 incoming[j][--degree[j]]={k,i};
+        }
+        // Coefficients are indexed by source tick in a borrowed page.
+        // The half-open source interval excludes boundary pivots. Only
+        // the independent image and the first change include the left end.
+        supports=a.array<FilterSpan>(n);
+        for(U32 t=0;t<n;++t) {
+            const auto& f=analysis[t];
+            const auto* mark=t?pivot+position[t]:nullptr;
+            const auto from=t?mark->lo+bool(f.depth):0u;
+            supports[t]={byte_offset(*a.backing(),f.weight)/8-f.begin,from,t?mark->hi:1u,
+                         f.parent,U32(incoming[t].size()),f.bytes,0};
         }
         layers=2*(1+std::max(height,depth));
         domain=zeros<Domain>(a,layers);

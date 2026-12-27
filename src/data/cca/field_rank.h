@@ -151,9 +151,9 @@ inline void Neighbourhood::summarize(Worker& w) {
     staging.enter(w.output);
     auto* items=staging.array<Ranked>(n);
     Size live=0;
-    for(auto* row:rows) for(const auto& v:row->results) if(v.bytes) {
+    for(auto* row:rows) for(const auto& v:row->results) if(v.address) {
         const auto key=v.tick?g.position[v.tick]+1:0;
-        items[live++]={key,0,row->interval.base,byte_offset(slab,v.bytes)};
+        items[live++]={key,0,row->interval.base,v.address};
     }
     readers={1,this,[](void* ctx,Worker& lane) {
         auto* n=static_cast<Neighbourhood*>(ctx);
