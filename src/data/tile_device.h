@@ -66,8 +66,24 @@ struct Launch {
     Operation op;
     Ticket receive;
     std::atomic<Launch*> next{nullptr};
+    // These links join disjoint applications of a pointwise map. They
+    // never enter the stream's own predecessor/successor relation.
+    Launch *peer=nullptr,*last=nullptr;
+    Size count=0;
+    Slot32 shape[3]{};
     Pages& slab() const {return receive.team->pages();}
-    void publish(){receive.post();}
+    Size cost() const {return count?count:op.lanes;}
+    void publish(){
+        auto* item=this;
+        const bool valid=op.complete;
+        do {
+            auto* after=item->peer;
+            item->op.complete=valid;
+            const Ticket send=item->receive;
+            send.post();
+            item=after;
+        } while(item);
+    }
 };
 
 // One physical submission stream. A predecessor and successor exchange
@@ -80,7 +96,7 @@ struct Stream {
     mesh_tile resident_input{};
     void (*issue)(Stream&,Launch&);
     void submit(Launch& item) {
-        pending.fetch_add(item.op.lanes,std::memory_order_relaxed);
+        pending.fetch_add(item.cost(),std::memory_order_relaxed);
         auto* prev=tail.exchange(&item,std::memory_order_acq_rel);
         if(!prev) {issue(*this,item);return;}
         if(prev->next.exchange(&item,std::memory_order_acq_rel)==prev) {
@@ -90,7 +106,7 @@ struct Stream {
     }
     void complete(Launch& item,bool ok,uint64_t time) {
         item.op.ns=time;item.op.complete=ok;
-        pending.fetch_sub(item.op.lanes,std::memory_order_relaxed);
+        pending.fetch_sub(item.cost(),std::memory_order_relaxed);
         Launch* expected=&item;
         if(tail.compare_exchange_strong(expected,nullptr,std::memory_order_acq_rel)) {
             item.publish();
@@ -120,6 +136,53 @@ struct Streams {
 struct Devices {
     Streams air,ane;
     Size spatial=0;
+    // Input producers do not depend on the tensor result. A single
+    // partially occupied plane is shared across all ready documents.
+    // An exchange transfers ownership of the entire list. Its pages are
+    // kept alive by each producer's existing completion ticket.
+    mutable std::atomic<Size> producers{0};
+    mutable std::atomic<Launch*> partial{nullptr};
+    void flush() const {
+        auto* tail=partial.exchange(nullptr);
+        if(!tail) return;
+        for(auto* x=tail;x;x=x->peer)
+            x->shape[1]=Slot32(x->op.isolated_rows);
+        air.submit(*tail);
+    }
+    void begin_input(Team& team) {
+        if(!ane.depth) return;
+        producers.fetch_add(1);
+        team.begin_input(this,[](void* p) {
+            auto& d=*static_cast<Devices*>(p);
+            if(d.producers.fetch_sub(1)==1) d.flush();
+        });
+    }
+    void lift(Launch& l) const {
+        l.count=l.op.lanes;l.last=&l;
+        auto* a=&l;
+        while(a->count<spatial) {
+            Launch* empty=nullptr;
+            if(partial.compare_exchange_strong(empty,a)) {
+                if(!producers.load()) flush();
+                return;
+            }
+            if(auto* b=partial.exchange(nullptr)) {
+                b->last->peer=a;
+                b->last=a->last;
+                b->count+=a->count;
+                a=b;
+            }
+        }
+        Size prefix=0;
+        for(auto* x=a;x;x=x->peer) {
+            x->op.origin=prefix;
+            x->op.tensor_sites=std::min(x->op.lanes,spatial-prefix);
+            x->shape[0]=Slot32(spatial);x->shape[1]=Slot32(x->op.isolated_rows);
+            x->shape[2]=Slot32(prefix);
+            prefix+=x->op.tensor_sites;
+        }
+        ane.submit(*a);
+    }
     // The program accepts independent surfaces. A complete spatial
     // plane retains its destination through brief bursts of ready work.
     template<class F>
@@ -131,7 +194,8 @@ struct Devices {
             done(q,item->op);
         });
         if(op.kind==Kernel::Basis) ane.plane[op.origin].submit(*item);
-        else (op.tensor_sites?ane:air).submit(*item);
+        else if(op.kind==Kernel::Lift) lift(*item);
+        else air.submit(*item);
     }
 };
 

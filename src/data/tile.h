@@ -582,7 +582,7 @@ template<class T> struct Pack {
     std::atomic<T*> open[levels]{};
     Size remaining,capacity;
     template<class Merge,class Send>
-    void push(Worker& w,T& x,Merge merge,Send send) {
+    bool push(Worker& w,T& x,Merge merge,Send send) {
         auto* group=&x;
         while(group->size && group->size<capacity) {
             auto& slot=open[std::bit_width(group->size)-1];
@@ -599,7 +599,9 @@ template<class T> struct Pack {
         // Only the last producer can see a final ragged suffix. The
         // occupied work held here is strictly less than 2*capacity
         // for a power-of-two capacity, independent of document size.
+        bool final=false;
         w.arrived(remaining,[&](Worker& lane) {
+            final=true;
             T* tail=nullptr;
             for(unsigned i=0;i<std::bit_width(capacity-1);++i)
                 if(auto* p=open[i].exchange(nullptr,std::memory_order_acquire)) {
@@ -608,6 +610,7 @@ template<class T> struct Pack {
                 }
             if(tail) send(lane,*tail);
         });
+        return final;
     }
 };
 
@@ -794,6 +797,8 @@ class Team {
     std::unique_ptr<Worker[]> pool;
     const Size n;
     std::atomic<bool> open{false},cancelled{false};
+    std::atomic<void*> producer{nullptr};
+    void (*last_input)(void*)=nullptr;
     std::exception_ptr error;
     Pages storage;
     Size generation=0;
@@ -848,7 +853,10 @@ class Team {
                     t->run(t,w);
 #if defined(__cpp_exceptions)
                 } catch(...) {
-                    if(!cancelled.exchange(true)) error=std::current_exception();
+                    if(!cancelled.exchange(true)) {
+                        error=std::current_exception();
+                        finish_input();
+                    }
                 }
 #endif
             }
@@ -857,6 +865,16 @@ class Team {
                 !w.active.exchange(true,std::memory_order_acq_rel));
     }
 public:
+    // A map can finish supplying device work before its final readers
+    // release their pages. Close the input on either normal exit or
+    // cancellation, without tying it to completion of device requests.
+    void begin_input(void* stream,void (*finish)(void*)) {
+        last_input=finish;
+        producer.store(stream,std::memory_order_release);
+    }
+    void finish_input() {
+        if(auto* s=producer.exchange(nullptr,std::memory_order_acq_rel)) last_input(s);
+    }
     explicit Team(Size workers=hardware().workers,std::span<Byte> borrowed={}):
         pool(new Worker[std::max<Size>(workers,1)]),n(std::max<Size>(workers,1)),storage(borrowed) {
         for(Size i=0;i<n;++i) {

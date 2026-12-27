@@ -112,20 +112,13 @@ struct Command {
         [command useResidencySet:slab.resident];
         [command useResidencySet:parameters.resident];
     }
-    void encode(Pipeline p,std::initializer_list<MTLGPUAddress> bindings,Size n,Pipeline rank=nil,
-                Pipeline disjoint=nil,Size m=0) {
+    void encode(Pipeline p,std::initializer_list<MTLGPUAddress> bindings,Size n,Pipeline rank=nil) {
         NSUInteger i=0;
         for(auto address:bindings) [args setAddress:address atIndex:i++];
         auto enc=[command computeCommandEncoder];
         [enc setArgumentTable:args];
-        auto launch=[&](Pipeline state,Size count) {
-            if(count) {
-                [enc setComputePipelineState:state];
-                [enc dispatchThreads:MTLSizeMake(count,1,1) threadsPerThreadgroup:MTLSizeMake(128,1,1)];
-            }
-        };
-        launch(p,n);
-        launch(disjoint,m);
+        [enc setComputePipelineState:p];
+        [enc dispatchThreads:MTLSizeMake(n,1,1) threadsPerThreadgroup:MTLSizeMake(128,1,1)];
         if(rank) {
             // The next dispatch only consumes the row widths of this
             // command. Other strips continue independently on the queue.
@@ -194,19 +187,40 @@ struct Endpoint {
         [out.command useResidencySet:a.resident];
         return a.translate(remote);
     }
-    void lift(Launch& l,Allocation& slab,Allocation* plane) {
-        auto base=slab.memory.gpuAddress;
-        out.begin(slab);
-        auto parameters=out.parameters.memory;
-        auto* shape=static_cast<Slot32*>(parameters.contents);
-        shape[0]=Slot32(l.op.tensor_sites);shape[1]=Slot32(l.op.isolated_rows);
-        if(plane) [out.command useResidencySet:plane->resident];
-        out.encode(library->isolated,{base+l.x.byte_off,parameters.gpuAddress,
-            plane?plane->memory.gpuAddress:parameters.gpuAddress,base},l.op.isolated_rows*16,
-            nil,library->spatial,(Size(l.x.rows)-l.op.isolated_rows)*16);
+    // The driver snapshots argument bindings at each dispatch. A plane
+    // may cover many page sets, with a different base and origin each.
+    // The only shared coordinate is a range of independent tensor columns.
+    void planes(Launch& l,Allocation& slab,Command& cb,Allocation* plane,bool gather) {
+        cb.begin(slab);
+        if(plane) [cb.command useResidencySet:plane->resident];
+        auto enc=[cb.command computeCommandEncoder];
+        [enc setArgumentTable:cb.args];
+        for(auto* q=&l;q;q=q->peer) {
+            if(gather && !q->op.tensor_sites) continue;
+            auto& here=q==&l?slab:mapping(library->device,q->slab());
+            if(q!=&l) [cb.command useResidencySet:here.resident];
+            auto base=here.memory.gpuAddress;
+            [cb.args setAddress:base+q->x.byte_off atIndex:0];
+            [cb.args setAddress:here.translate(q->shape) atIndex:1];
+            [cb.args setAddress:plane?plane->memory.gpuAddress:base atIndex:2];
+            [cb.args setAddress:base atIndex:3];
+            auto run=[&](Pipeline kernel,Size rows) {
+                if(!rows) return;
+                [enc setComputePipelineState:kernel];
+                [enc dispatchThreads:MTLSizeMake(rows*16,1,1)
+                       threadsPerThreadgroup:MTLSizeMake(128,1,1)];
+            };
+            if(gather) run(library->gather,std::min(Size(q->x.rows),q->op.tensor_sites));
+            else {
+                run(library->isolated,q->op.isolated_rows);
+                run(library->spatial,Size(q->x.rows)-q->op.isolated_rows);
+            }
+        }
+        [enc endEncoding];
+        [cb.command endCommandBuffer];
     }
     void lower(Launch& l,Allocation& slab) {
-        if(l.op.kind==Kernel::Lift) {lift(l,slab,nullptr);return;}
+        if(l.op.kind==Kernel::Lift) {planes(l,slab,out,nullptr,false);return;}
         auto base=slab.memory.gpuAddress;
         out.begin(slab);
         if(l.op.kind==Kernel::Project) {
@@ -351,22 +365,16 @@ struct Transform:Endpoint {
         arrive(2,ok);
     }
     void lower(Launch& l,Allocation& slab) {
-        auto base=slab.memory.gpuAddress;
-        in.begin(slab);
-        [in.command useResidencySet:x.resident];
-        *static_cast<Slot32*>(in.parameters.memory.contents)=Slot32(l.op.tensor_sites);
-        auto rows=std::min(Size(l.x.rows),l.op.tensor_sites);
-        in.encode(library->gather,{base+l.x.byte_off,in.parameters.memory.gpuAddress,
-                                   x.memory.gpuAddress,base},rows*16);
+        planes(l,slab,in,&x,true);
         since=st_tile::now_ns();
         in.commit();
         input_seq=++seq;
         [in.queue signalEvent:ring.produced_ev value:input_seq];
-        pipe->resident_input=strided(surface_slab,0,16,2*l.op.tensor_sites,
-                                     4*l.op.tensor_sites,2,TILE_F16,read_only);
+        pipe->resident_input=strided(surface_slab,0,16,2*l.shape[0],
+                                     4*l.shape[0],2,TILE_F16,read_only);
         prepare_request();
         [out.queue waitForEvent:ring.consumed_ev value:seq];
-        lift(l,slab,&y);
+        planes(l,slab,out,&y,false);
     }
 };
 
@@ -443,7 +451,7 @@ struct Machine {
             // A pair of spatial planes occupies 128 bytes per representative.
             // A full tile has two 16-channel columns for each occupied site.
             const Size spatial=std::bit_floor(std::max<Size>(16,
-                option("CCCTOK_ANE_SITES",hardware().share/32)));
+                option("CCCTOK_ANE_SITES",hardware().share/4)));
             engines.reset(new Stream[2*slots+depth]);
             dispatch.reset(new Endpoint[2*slots]);
             product.air={engines.get(),2*slots};

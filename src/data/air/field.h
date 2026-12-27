@@ -64,7 +64,7 @@ template<Band B> void lift(Region& r) {
     V row=r.gid()>>4,lane=r.gid()&15,half=r.lane()&16,bit=1<<lane;
     if constexpr(B==Band::Temporal) row=row+r.arg(1).load(1);
     V span=rows.load(row*4+1),starts=(span>>32).u32()&65535;
-    V rank=pop(starts&(bit-1)),pos=span.u32()+rank;
+    V rank=pop(starts&(bit-1)),pos=r.arg(1).load(2)+span.u32()+rank;
     V src=(rows.load(row*4)>>3)+(rank.u64()<<2);
     V active=(starts&bit)!=0;
     auto corner=[&]{

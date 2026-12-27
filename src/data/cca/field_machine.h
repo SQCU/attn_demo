@@ -21,8 +21,8 @@ struct Machine {
 
     void open(Worker&,TimeGrid& grid,Devices& devices,bool audit) {
         engines=&devices;geometry=grid.geometry;observe=audit;
-        pack.capacity=devices.spatial?devices.spatial:
-            std::bit_floor(hardware().share/(2*sizeof(Quad)));
+        const Size page=std::bit_floor(hardware().share/sizeof(LiftSite));
+        pack.capacity=devices.spatial?std::min(devices.spatial,page):page;
         pack.remaining=0;
         for(auto* s=grid.first;s;s=s->parent) pack.remaining+=s->squares;
         grid.context=this;
@@ -30,7 +30,7 @@ struct Machine {
             auto& self=*static_cast<Machine*>(ctx);
             auto* member=r.output.make<Member>(&s,nullptr);
             auto* ready=r.output.make<Ready>(s.lanes,Size(1),member,member);
-            self.pack.push(r,*ready,[](Ready& a,Ready& b){
+            bool last=self.pack.push(r,*ready,[](Ready& a,Ready& b){
                 a.last->next=b.first;a.last=b.last;
                 a.count+=b.count;a.size+=b.size;
             },[&self](Worker& w,Ready& group) {
@@ -40,6 +40,7 @@ struct Machine {
                 for(auto* p=group.first;p;p=p->next) *members++=p->square;
                 self.lift(w,*b,group.size);
             });
+            if(last) r.team->finish_input();
         };
     }
 
@@ -153,14 +154,12 @@ struct Machine {
         }
         Operation op{Kernel::Lift,nullptr,0,sites};
         op.isolated_rows=Size(front-runs);
-        op.tensor_sites=sites>=engines->spatial?engines->spatial:0;
-        b.cost().air_color+=sites-op.tensor_sites;
-        if(op.tensor_sites) {
-            b.cost().ane_color+=op.tensor_sites;b.cost().ane_lanes+=op.tensor_sites;
-            ++b.cost().ane_calls;
-        }
         engines->apply(w,x,{},op,[this,&b](Worker& q,const Operation& result) {
-            if(result.tensor_sites) {
+            b.cost().air_color+=result.lanes-result.tensor_sites;
+            b.cost().ane_color+=result.tensor_sites;
+            b.cost().ane_lanes+=result.tensor_sites;
+            if(result.tensor_sites && !result.origin) {
+                ++b.cost().ane_calls;
                 b.cost().ane_ns+=result.ns;
                 b.cost().ane_submit_ns+=result.submit_ns;
             }

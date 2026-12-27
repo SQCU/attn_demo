@@ -82,6 +82,7 @@ inline const Graph& issue(Release input,Sink sink,Team& team) {
     auto& engine=tiles::devices();
     auto& w=team.begin(sink.kind==Sink::TrainingWindow?&sink.window->retained.pages():nullptr);
     auto* graph=w.output.make<Graph>();
+    engine.begin_input(team);
     w.submit(w.id,[graph,input,sink,&engine](Worker& lane){graph->start(lane,input,sink,engine);});
     return *graph;
 }
