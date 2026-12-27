@@ -34,7 +34,7 @@ struct Frontier {
     size=n-k;
   }
 
-  bool contains(const Index& x) const {
+  bool contains(std::span<const U> x) const {
     if (x.size()!=end.size()) return false;
     bool fresh=false;
     for (size_t a=0;a<x.size();++a) {
@@ -44,7 +44,7 @@ struct Frontier {
     return fresh;
   }
 
-  U rank(const Index& x,U lane) const {
+  U rank(std::span<const U> x,U lane) const {
     if (!contains(x) || lane>=lanes) throw invalid_argument("address outside frontier");
     U j=lane;
     bool overlap=true;
@@ -271,21 +271,33 @@ public:
 struct ClockPlan {
     static constexpr I64 scale=I64(1)<<32;
     using Wide=__int128_t;
-    struct Weight {U32 pivot; I64 weight;};
-    struct Address {U32 depth=0,rank=0;};
-    std::vector<std::vector<Weight>> column;
+    struct Address {U32 depth=0,rank=0,parent=0,start=0,filter=0;};
+    // An interval's weights depend only on its length and whether
+    // the row measures smooth or contrast. Each bisection depth has
+    // at most two lengths. The sum of shared filter lengths is O(n).
+    std::vector<std::vector<I64>> filters;
     std::vector<Address> addresses;
     std::vector<std::vector<U32>> rows;
     U32 n;
-    explicit ClockPlan(U32 frames):column(frames),addresses(frames),rows(1),n(frames) {
-        if(n>1) {measure(1,n,1,0);divide(1,n,1);}
+    explicit ClockPlan(U32 frames):addresses(frames),rows(1),n(frames) {
+        if(n>1) {measure(1,n,1,0,0);divide(1,n,1,1);}
     }
-    void measure(U32 lo,U32 hi,U32 pivot,U32 depth) {
+    void measure(U32 lo,U32 hi,U32 pivot,U32 depth,U32 parent) {
         if(rows.size()<=depth) rows.resize(depth+1);
         auto& row=rows[depth];
-        addresses[pivot]={depth,U32(row.size())};
+        auto& a=addresses[pivot];
+        a={depth,U32(row.size()),parent,lo,0};
         row.push_back(pivot);
-        if(hi-lo<=2 && depth) return;
+        if (hi-lo<=1+bool(depth)) return;
+        const U32 count=hi-lo-1-bool(depth);
+        // Filter 0 is the smooth measurement. Contrasts of the
+        // same length have a different normalization.
+        for (U32 i=1;i<filters.size();++i) if (filters[i].size()==count) {
+            a.filter=i;
+            return;
+        }
+        a.filter=U32(filters.size());
+        auto& f=filters.emplace_back(count);
         const auto weights=[=](U32 i) {
             const auto u=((i-lo)+.5)/double(hi-lo)-.5;
             const auto tau=2*std::numbers::pi;
@@ -303,16 +315,15 @@ struct ClockPlan {
             const auto [g,h]=weights(t);
             tail+=depth ? h-g*(ac/dc) : g;
             if (t==pivot || t==lo) continue;
-            I64 w=std::llround(scale*(tail/norm));
-            if (w) column[t].push_back({pivot,w});
+            f[t-lo-1-(depth && t>pivot)]=std::llround(scale*(tail/norm));
         }
     }
-    void divide(U32 lo,U32 hi,U32 depth) {
+    void divide(U32 lo,U32 hi,U32 depth,U32 parent) {
         if(hi-lo<2) return;
         const U32 mid=lo+(hi-lo)/2;
-        measure(lo,hi,mid,depth);
-        divide(lo,mid,depth+1);
-        divide(mid,hi,depth+1);
+        measure(lo,hi,mid,depth,parent);
+        divide(lo,mid,depth+1,mid);
+        divide(mid,hi,depth+1,mid);
     }
     static I64 nearest(Wide x) {return I64((x+scale/2)>>32);}
     // One reusable sparse worklist for one spatial row. All inputs at
@@ -334,7 +345,12 @@ struct ClockPlan {
             }
         };
         auto accumulate=[&](U32 t,I64 v) {
-            for(auto [p,w]:column[t]) {
+            // Only strict ancestors contain this change as a
+            // nonpivot step. Walk the same chain in both directions.
+            for (U32 p=addresses[t].parent;p;p=addresses[p].parent) {
+                const auto& a=addresses[p];
+                auto w=filters[a.filter][t-a.start-1-(a.depth && t>p)];
+                if (!w) continue;
                 touch(p);
                 s.sum[p]+=Wide(w)*v;
             }
@@ -376,6 +392,7 @@ inline U read_int(std::span<const U8>& b) {
     throw invalid_argument("incomplete source coordinate");
 }
 struct Track {
+    U32 tick=0;
     U next=0;
     std::vector<U8> data;
     void push(U rank,int32_t v) {
@@ -401,22 +418,38 @@ struct Track {
     bool operator==(const Track&) const=default;
 };
 struct Planes {
+    // Exactly one track per occupied (spatial shell, color, pivot).
+    // Both descriptor ingestion and a wire layer finish one such track
+    // before moving to the next. Transposition uses one clock index
+    // shared across shells. It lives only while that transpose runs.
     std::vector<std::vector<Track>> rows;
     U count=0;
     explicit Planes(const Shape& g):rows(4*(g.depth()+1)) {}
     void push(U group,U32 t,U rank,int32_t v) {
         auto& r=rows[group];
-        if (r.size()<=t) r.resize(U(t)+1);
-        r[t].push(rank,v);
+        if (r.empty() || r.back().tick!=t) r.emplace_back().tick=t;
+        r.back().push(rank,v);
         ++count;
     }
-    template<class Emit> void visit(U group,U32 t,Emit emit) const {
-        const auto& r=rows[group];
-        if (r.size()<=t) return;
-        for (Track::Cursor p(r[t]);p.rank!=UINT64_MAX;) {
-            const auto rank=p.rank;
-            emit(rank,p.take());
+    void scatter(std::span<U32> index,U group,U32 t,U rank,int32_t v) {
+        auto& r=rows[group];
+        U32& i=index[t];
+        if (i>=r.size() || r[i].tick!=t) {
+            i=U32(r.size());
+            r.emplace_back().tick=t;
         }
+        r[i].push(rank,v);
+        ++count;
+    }
+    // A comparison against allocating through the last occupied
+    // tick at each group. This count needs no dense allocation.
+    std::pair<U,U> tracks() const {
+        U active=0,extent=0;
+        for (const auto& r:rows) if (!r.empty()) {
+            active+=r.size();
+            extent+=U(r.back().tick)+1;
+        }
+        return {active,extent};
     }
     U octets() const {
         U n=0;
@@ -445,7 +478,7 @@ struct Planes {
                 history.clear();
                 do {
                     U32 t=heap.front();
-                    history.push_back({rank,t,cursor[t].take()});
+                    history.push_back({rank,r[t].tick,cursor[t].take()});
                     if (cursor[t].rank==UINT64_MAX) {
                         heap.front()=heap.back();
                         heap.pop_back();
@@ -487,8 +520,9 @@ struct Layout {
             if(!ticks) continue;
             for(U sd=0;sd<=g.depth();++sd) {
                 auto& layer=layers[2*std::max(td,sd)+bool(i)];
-                U extent=space[sd].size*4*ticks;
-                if (extent>kMaxExtent-layer.size) throw invalid_argument("field outside site domain");
+                const U slice=space[sd].size*4;
+                if (ticks && slice>(kMaxExtent-layer.size)/ticks) throw invalid_argument("field outside site domain");
+                U extent=slice*ticks;
                 layer.parts.push_back({layer.size,layer.size+extent,sd,td});
                 layer.size+=extent;
             }
@@ -496,7 +530,7 @@ struct Layout {
     }
     void ingest(Planes& out,Updates& display) const {
         std::sort(display.begin(),display.end());
-        Index xy(2);
+        std::array<U,2> xy;
         for (auto [slot,t,v]:display) {
             xy[0]=slot/4/g.w; xy[1]=slot/4%g.w;
             U sd=g.stage(xy[0],xy[1]);
@@ -508,21 +542,48 @@ struct Layout {
     Planes transform(const Planes& in,U* moving_rows=nullptr) const {
         ClockPlan::Scratch scratch(time);
         Planes out(g);
+        std::vector<U32> index(time.n);
         in.histories([&](U group,U rank,std::span<const Sample> x) {
             if (moving_rows && (x.size()>1 || x[0].tick)) ++*moving_rows;
-            time.project<Inverse>(x,scratch,[&](U32 t,int32_t v){out.push(group,t,rank,v);});
+            time.project<Inverse>(x,scratch,[&](U32 t,int32_t v){out.scatter(index,group,t,rank,v);});
         });
+        for (auto& r:out.rows) {
+            if (r.size()>1) std::sort(r.begin(),r.end(),[](const Track& a,const Track& b){return a.tick<b.tick;});
+        }
         return out;
     }
     template<class Emit>
     void ordered(const Planes& p,U id,Emit emit) const {
         for (auto part:layers.at(id).parts) {
-            const auto& row=time.rows[part.td];
-            const U count=(id&1)?row.size():1;
-            for(U k=0;k<count;++k) for (U c=0;c<4;++c) {
-                const U base=part.start+(4*k+c)*space[part.sd].size;
-                p.visit(part.sd*4+c,(id&1)?row[k]:0,
-                        [&](U rank,int32_t v){emit(base+rank,v);});
+            // The four increasing tick streams can be merged directly.
+            // The rank within each temporal depth also increases by tick.
+            std::array<std::span<const Track>,4> lanes;
+            for (U c=0;c<4;++c) lanes[c]=p.rows[part.sd*4+c];
+            for (;;) {
+                U32 first=UINT32_MAX;
+                for (auto& lane:lanes) {
+                    while (!lane.empty()) {
+                        auto t=lane.front().tick;
+                        if ((id&1) ? t && time.addresses[t].depth==part.td : !t) {
+                            first=std::min(first,t);
+                            break;
+                        }
+                        lane=lane.subspan(1);
+                    }
+                }
+                if (first==UINT32_MAX) break;
+                const auto k=time.addresses[first].rank;
+                for (U c=0;c<4;++c) {
+                    auto& lane=lanes[c];
+                    if (lane.empty() || lane.front().tick!=first) continue;
+                    const U base=part.start+(4*U(k)+c)*space[part.sd].size;
+                    for (Track::Cursor cur(lane.front());cur.rank!=UINT64_MAX;) {
+                        const U site=base+cur.rank;
+                        emit(site,cur.take());
+                    }
+                    lane=lane.subspan(1);
+                }
+                if (!(id&1)) break;
             }
         }
     }
@@ -585,6 +646,7 @@ class Renderer {
     Color low{};
     std::vector<Pair> levels;
     Track scratch;
+    std::vector<U32> cursor;
     void expand_rows(U d,U y,std::span<const Color> src,std::span<U8> pixels) {
         if (d>levels.size()) {
             // An unrefined region is a single inherited color. Emit the
@@ -633,14 +695,15 @@ class Renderer {
         if (bottom) expand_rows(d+1,2*y+1,level.b,pixels);
     }
 public:
-    explicit Renderer(const Shape& shape):g(shape) {levels.reserve(g.depth());}
+    explicit Renderer(const Shape& shape):g(shape),cursor(4*(g.depth()+1)) {levels.reserve(g.depth());}
     void display(const Planes& p,U32 tick,std::span<U8> out) {
         bool dirty=!tick;
         for (U group=0;group<p.rows.size();++group) {
             const auto& time=p.rows[group];
-            if (tick>=time.size() || time[tick].data.empty()) continue;
+            auto& i=cursor[group];
+            if (i>=time.size() || time[i].tick!=tick) continue;
             dirty=true;
-            const auto& delta=time[tick];
+            const auto& delta=time[i++];
             U sd=group/4;
             if (!sd) {
                 low[group]+=Track::Cursor(delta).take();

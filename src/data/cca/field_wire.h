@@ -23,6 +23,7 @@ struct Clock {
 struct StageCut { U stage,bytes; };
 struct Count {
     U image=0,motion=0,layers=0,carry_bytes=0;
+    std::pair<U,U> tracks{};
     std::vector<StageCut> cuts;
 };
 
@@ -31,6 +32,7 @@ struct Count {
 // excess in that layer's child. The current magnitude never changes
 // placement, signedness, width or the identity of a layer.
 inline Buffer serialize(const Clock& clock,const Layout& layout,const Planes& layers,Count& count) {
+    count.tracks=layers.tracks();
     Buffer wire(kMagic,kMagic+4);
     const auto timing=clock.bytes();
     constexpr std::array<U8,4> tag{'H','C','0','1'};
