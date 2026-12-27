@@ -55,16 +55,15 @@ struct Patch {
 };
 
 struct Row {
-    U16 valid,count,channels;
+    U16 valid,count;
     Quad data[side/2];
-    void clear() {valid=count=channels=0;}
+    void clear() {valid=count=0;}
     void put(U32 i,const Quad& value) {
         const U16 active=U16((value[0]!=0)+(value[1]!=0)+(value[2]!=0)+(value[3]!=0));
         data[count]=value;
-        count+=bool(active);channels+=active;
+        count+=bool(active);
         valid|=U16(bool(active)<<i);
     }
-    void send(Arena& a,Samples& s,U32 tick) const {s.push(a,tick,valid,data,channels);}
 };
 
 inline Quad unpack(U32 p) {
@@ -80,7 +79,7 @@ inline Quad opponent(Quad q) {
 }
 inline Quad delta(Quad now,const Quad& prior) {
     for(int c=0;c<4;++c) now[c]-=prior[c];
-    return opponent(now);
+    return now;
 }
 struct Bands {
     Quad low,x,y,xy;
@@ -99,6 +98,25 @@ struct Bands {
     }
 };
 
+// Only these views escape a spatial owner. They live in the borrowed
+// colour slot until the contraction has read its last input.
+struct Signal {
+    Samples history[root_slot+1];
+    U64 base[root_slot+1];
+    void receive(tiles::ColorSlot& slot,Metrics& m) {
+        if(!slot.success) throw std::runtime_error("ANE colour projection failed");
+        ++m.device.ane_calls;
+        m.device.ane_ns+=slot.nanos;
+        m.device.ane_color+=slot.used;
+        m.device.ane_lanes+=slot.span;
+        for(auto& h:history) for(auto* s=h.head;s;s=s->next) {
+            if(s->offset==UINT32_MAX) continue;
+            auto* p=s->values();
+            for(int i=0,n=std::popcount(s->mask);i<n;++i) p[i]=slot.get(s->offset+i);
+            s->count();
+        }
+    }
+};
 struct Resident {
     const Geometry& g;
     Worker& w;
@@ -106,15 +124,30 @@ struct Resident {
     U32 depth,left,top,levels;
     State state;
     Patch change;
-    Samples history[root_slot+1];
+    Arena& store;
+    Signal& signal;
+    tiles::ColorSlot* colour;
     U32 root;
     bool first;
-    Resident(const Geometry& geometry,Worker& worker,Region& r,U32 d,U32 band,U32 background):
+    Resident(const Geometry& geometry,Worker& worker,Region& r,U32 d,U32 band,U32 background,
+             Arena& a,Signal& signal,tiles::ColorSlot* slot):
         g(geometry),w(worker),result(r),depth(d),left(r.column*side),top(band*side),
-        levels(std::min(d,steps)),history{},root(0xff808080u),first(true) {
+        levels(std::min(d,steps)),store(a),signal(signal),colour(slot),root(0xff808080u),first(true) {
         state.seed=background;
         std::fill_n(state.occupied,63,0);
         change.reset();
+    }
+    void send(const Row& row,U32 index,U32 tick) {
+        if(!row.valid) return;
+        auto* s=signal.history[index].reserve(store,tick,row.valid);
+        if(colour && colour->used+row.count<=colour->span) {
+            s->offset=U32(colour->used);
+            for(U32 i=0;i<row.count;++i) colour->put(row.data[i]);
+        } else {
+            result.tally.device.cpu_color+=row.count;
+            for(U32 i=0;i<row.count;++i) s->values()[i]=opponent(row.data[i]);
+            s->count();
+        }
     }
     // Merge restore and paint claims at this clock before lifting.
     U32 inherited(U32 x,U32 y) const {return change.read(x,y,state.get(0,x,y));}
@@ -137,7 +170,7 @@ struct Resident {
         Row row;
         row.clear();
         row.put(0,delta(unpack(v),unpack(root)));
-        row.send(w.temporary,history[root_slot],tick);
+        send(row,root_slot,tick);
         root=v;
     }
     void arrive(U32 t) {
@@ -188,24 +221,18 @@ struct Resident {
                         change.pixels[y][x]=pack(now.low);
                     }
                 }
-                horizontal.send(w.temporary,history[row_number(k,y,0)],t);
-                vertical.send(w.temporary,history[row_number(k,y,1)],t);
-                diagonal.send(w.temporary,history[row_number(k,y,2)],t);
+                send(horizontal,row_number(k,y,0),t);
+                send(vertical,row_number(k,y,1),t);
+                send(diagonal,row_number(k,y,2),t);
             }
             change.mask[j]=change.mask[below]=0;
             change.mask[y]=out;next|=out;
         }
         return next!=0;
     }
-    void finish(bool observe) {
+    void finish() {
         if(first && levels==depth) terminal(0,state.seed);
-        Projector project(g,w,result.tally,observe);
-        auto send=[&](U32 i,U64 base) {
-            if(!history[i].head) return;
-            auto* p=w.output.make<Stream>();
-            result.fragment[i]=p;
-            project.apply(history[i],base,*p);
-        };
+        auto send=[&](U32 i,U64 base) {signal.base[i]=base;};
         for(U32 k=0;k<levels;++k) {
             auto hi=g.axis[depth-k],lo=g.axis[depth-k-1];
             U32 x=left>>(k+1),y=top>>(k+1);

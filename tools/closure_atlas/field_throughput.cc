@@ -23,11 +23,15 @@ struct Cost {
     Stamp start,read,done;
     U source,indices,displays,quads,changes,products,terms,wire,ids,reference,errors;
     U wire_errors,first,wire_first,working,packets;
+    tiles::RunStats device;
     void print(std::ostream& out) const {
         for(auto v:{source,indices,displays,quads,changes,products,terms,wire,ids,reference,errors,
                     wire_errors,first,wire_first,working,packets}) out<<'\t'<<v;
         out<<'\t'<<ms(start,read)<<'\t'<<ms(read,done)
            <<'\t'<<done.cycles-read.cycles<<'\t'<<done.instructions-read.instructions;
+        const auto& d=device;
+        for(U v:{d.cpu_color,d.ane_color,d.ane_calls,d.ane_lanes,d.ane_ns,d.cpu_products,
+                 d.cpu_fma_lanes,d.gpu_products,d.gpu_lanes,d.gpu_calls,d.gpu_ns}) out<<'\t'<<v;
     }
     void compare(const pipe::Publication& pub,const Vocab& v,const fs::path& path) {
         tape::Reader reader(path);
@@ -72,6 +76,7 @@ Cost observe(const Vocab& v,const std::string& path,const fs::path& tapes) {
     c.indices=graph.source.indices;
     c.displays=4*U(graph.source.width)*graph.source.height*graph.source.size;
     auto metrics=graph.report();
+    c.device=metrics.device;
     c.quads=metrics.lifted;
     c.changes=metrics.changes;
     c.products=metrics.products;
@@ -93,6 +98,10 @@ int main(int argc,char** argv) {
         std::cerr<<"field-throughput BOOK ROSTER DOCUMENT_WORKERS ROUNDS TAPE_ROOT|-\n";
         return 2;
     }
+    auto setup=Timer::now();
+    auto& engines=tiles::devices();
+    std::cerr<<"gpu_slots\t"<<engines.projection_count<<"\tane_slots\t"<<engines.color_count
+             <<"\tstartup_ms\t"<<ms(setup,Timer::now())<<'\n';
     Vocab v;
     if(!v.load_ccv1(read(argv[1]))) throw invalid_argument("dictionary");
     std::ifstream input(argv[2]);
@@ -104,7 +113,9 @@ int main(int argc,char** argv) {
     const fs::path tapes=argv[5];
     std::cout<<"round\tpath\tgif_bytes\tindices\tbgra_bytes\tquads\tevents\tq32_terms\tcoefficients"
       "\tccc_bytes\tids\treference_ids\tunequal_ids\tunequal_bytes\tid_match_prefix\tbyte_match_prefix"
-      "\tworkspace\tpackets\tread_ms\tencode_ms\tcycles\tinstructions\n"
+      "\tworkspace\tpackets\tread_ms\tencode_ms\tcycles\tinstructions"
+      "\tcpu_colour\tane_colour\tane_calls\tane_capacity\tane_ns\tcpu_terms\tcpu_fp64_lanes"
+      "\tgpu_terms\tgpu_i64_lanes\tgpu_calls\tgpu_ns\n"
       <<std::fixed<<std::setprecision(6);
     std::vector<Cost> results(names.size());
     for(U round=0;round<rounds;++round) {

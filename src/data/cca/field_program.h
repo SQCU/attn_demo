@@ -39,6 +39,7 @@ struct Graph {
     Size* pending;
     Size clock_size;
     bool observe;
+    tiles::Devices* machine;
 
     // A sparse transposition. Ticks identify output ports. Element
     // order inside each port follows rank, regardless of claim order.
@@ -169,6 +170,59 @@ struct Graph {
         }
     }
 
+    struct Port {
+        Graph* graph;
+        Band* band;
+        Region* region;
+        U32 depth;
+        Size* remaining;
+        void publish(Worker& r) const {
+            r.arrived(*remaining,[self=*this](Worker& q) {
+                self.graph->sealed_row(q,self.depth,*self.band);
+            });
+        }
+        void contract(Worker& r,Signal& signal,tiles::ColorSlot* colour) const {
+            const Geometry& g=graph->g;
+            auto* gpu=(g.filter_words && !g.wide_gpu)?graph->machine->projection(r.id):nullptr;
+            {
+                Projector project(g,r,region->tally,graph->observe,gpu);
+                for(U32 j=0;j<=root_slot;++j) if(signal.history[j].head) {
+                    auto* port=r.output.make<Stream>();
+                    region->fragment[j]=port;
+                    project.apply(signal.history[j],signal.base[j],*port);
+                }
+            }
+            if(colour) colour->release();
+            if(gpu && gpu->outputs) {
+                gpu->send(r.defer(r.id,[gpu,self=*this](Worker& q) {
+                    Projector::receive(q,*gpu,self.region->tally);
+                    gpu->release();
+                    self.publish(q);
+                }));
+            } else {
+                if(gpu) gpu->release();
+                publish(r);
+            }
+        }
+        void lift(Worker& r,Paint* paint,U32 seed) const {
+            auto mark=r.temporary.mark();
+            auto* colour=graph->machine->color(r.id);
+            auto& store=colour?colour->history:r.temporary;
+            auto* data=store.make<Signal>();
+            Resident tile(graph->g,r,*region,depth,band->y,seed,store,*data,colour);
+            if(band->children) graph->promoted(r,tile,*band,region->column);
+            else scan_paint(tile,paint,graph->source.background);
+            tile.finish();
+            if(colour && colour->used) {
+                colour->send(r.defer(r.id,[colour,data,self=*this](Worker& q) {
+                    data->receive(*colour,self.region->tally);
+                    self.contract(q,*data,colour);
+                }));
+            } else contract(r,*data,colour);
+            r.temporary.restore(mark);
+        }
+    };
+
     void schedule(Worker& w,U32 d,Band& band) {
         const auto nx=U32(ceil_div(g.axis[d].x,side));
         auto** paints=zeros<Paint*>(w.output,nx);
@@ -193,16 +247,13 @@ struct Graph {
         U32 used=0;
         for(U32 x=0;x<nx;++x) if(active[x]) band.live[used++].column=x;
         const auto seed=source.head->outside(source.background);
+        if(!band.count) {sealed_row(w,d,band);return;}
+        auto* remaining=w.output.make<Size>(band.count);
         map_tiles(w,{band.count,sizeof(Resident)+sizeof(Patch),Size(g.n)*sizeof(Link),1,side*side*4},
           [=,this,&band](Worker& r,Size i) {
-            auto mark=r.temporary.mark();
-            auto& result=band.live[i];
-            Resident tile(g,r,result,d,band.y,seed);
-            if(band.children) promoted(r,tile,band,result.column);
-            else scan_paint(tile,paints[result.column],source.background);
-            tile.finish(observe);
-            r.temporary.restore(mark);
-          },[=,this,&band](Worker& r){sealed_row(r,d,band);});
+            auto& region=band.live[i];
+            Port{this,&band,&region,d,remaining}.lift(r,paints[region.column],seed);
+          },[](Worker&){});
     }
 
     Band* grid(Arena& a) {
@@ -239,6 +290,7 @@ struct Graph {
 
     void start(Worker& w,Bytes raw,const Vocab* dict,bool audit) {
         observe=audit;
+        machine=&tiles::devices();
         source.parse_view(w.output,raw);
         g.build(w.output,source.width,source.height,source.size);
         publication.n=g.layers;

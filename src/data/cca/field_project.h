@@ -2,6 +2,7 @@
 // index materialized is the incidence relation of the chirplet supports.
 #pragma once
 #include "field_disclosure.h"
+#include "../tile_device.h"
 #include <array>
 #include <cmath>
 #include <numbers>
@@ -15,7 +16,9 @@ template<class T> inline T* zeros(Arena& a,Size n) {
 
 struct Metrics {
     U64 painted,lifted,changes,products,packets,restored;
+    tiles::RunStats device;
     Metrics& operator+=(const Metrics& m) {
+        device+=m.device;
         painted+=m.painted;lifted+=m.lifted;changes+=m.changes;
         products+=m.products;packets+=m.packets;restored+=m.restored;
         return *this;
@@ -56,7 +59,7 @@ struct Geometry {
     Link** incoming;
     Domain* domain;
     Size layers,filter_words;
-    bool large;
+    bool large,wide_gpu;
     U32 tick(const Section& p,U32 j,U32 id) const {
         return id&1 ? pivot[p.first+j].tick : 0;
     }
@@ -97,6 +100,9 @@ struct Geometry {
         // Every add and product of integer-valued operands is exact
         // in binary64 when the sum of absolute products fits 53 bits.
         large|=magnitude*2040>(__int128(1)<<53);
+        // Include the final half-unit bias and the pivot term in the
+        // bound on the GPU's signed long accumulator and int result.
+        wide_gpu|=magnitude*2040+__int128(unit)*2040+unit/2>INT64_MAX;
         return f;
     }
     void build(Arena& a,U32 width,U32 rows,U32 frames) {
@@ -174,17 +180,22 @@ struct Sample {
     Sample* next;
     U32 tick;
     U16 mask,channels;
+    U32 offset;
+    Quad* values() {return reinterpret_cast<Quad*>(this+1);}
+    void count() {
+        channels=0;
+        const auto n=std::popcount(mask);
+        for(int i=0;i<n;++i) for(auto v:values()[i]) channels+=v!=0;
+    }
     const Quad* values() const {return reinterpret_cast<const Quad*>(this+1);}
 };
 
 struct Samples {
     Sample* head;
-    void push(Arena& a,U32 t,U16 mask,const Quad* present,U16 channels) {
-        if(!mask) return;
+    Sample* reserve(Arena& a,U32 t,U16 mask) {
         const Size bytes=sizeof(Quad)*std::popcount(mask);
-        auto* p=::new(a.get(sizeof(Sample)+bytes,alignof(Sample))) Sample{head,t,mask,channels};
-        std::memcpy(p+1,present,bytes);
-        head=p;
+        head=::new(a.get(sizeof(Sample)+bytes,alignof(Sample))) Sample{head,t,mask,0,UINT32_MAX};
+        return head;
     }
 };
 struct PacketList {
@@ -285,10 +296,11 @@ struct Projector {
     Bundle* batch;
     U32 pending;
     bool observe;
+    tiles::ProjectionSlot* slot;
 
-    Projector(const Geometry& g,Worker& w,Metrics& m,bool raw)
+    Projector(const Geometry& g,Worker& w,Metrics& m,bool raw,tiles::ProjectionSlot* dev)
         :geometry(g),worker(w),metrics(m),batch(zeros<Bundle>(w.temporary,g.groups)),
-         pending(0),observe(raw) {}
+         pending(0),observe(raw),slot(dev) {}
     Bundle& activate(U32 i,U16 bits) {
         auto& b=batch[i];
         if(!b.changed) {b.next=pending;pending=i+1;}
@@ -345,8 +357,47 @@ struct Projector {
         }
     }
 
+    // A row is indivisible between engines. Every marked input is
+    // copied once per row, then shared between all incident pivots.
+    void dispatch(Bundle& b,U32 group,U64 base,PacketList& out) {
+        for(U32 p=0;p<geometry.visible(group);++p) {
+            const auto* own=b.own[p];
+            const U32 here=own?own->mask:0;
+            U32 active=here;
+            auto first=U32(slot->terms);
+            for(auto* tap=b.first;tap;tap=tap->next) {
+                const auto& edge=*tap->link;
+                if(!(edge.mask&(1u<<p))) continue;
+                const auto& s=*tap->change;
+                slot->factors[slot->terms++]={edge.weights[p],s.offset,s.mask};
+                active|=s.mask;
+            }
+            if(!active) continue;
+            auto i=slot->outputs++;
+            slot->row[i]={first,U32(slot->terms-first),own?own->offset:0,here|(active<<16)};
+            slot->target[i]={&out,base,geometry.pivot[4*group+p].tick,active};
+        }
+    }
+    static void receive(Worker& w,tiles::ProjectionSlot& gpu,Metrics& stats) {
+        if(!gpu.success) throw std::runtime_error("Metal sparse_q32 failed");
+        ++stats.device.gpu_calls;
+        stats.device.gpu_ns+=gpu.nanos;
+        for(Size i=0;i<gpu.outputs;++i) {
+            const auto& t=gpu.target[i];
+            Digits digits;
+            digits.begin();
+            for(U32 bits=t.active;bits;bits&=bits-1) {
+                auto lane=std::countr_zero(bits);
+                auto v=gpu.result[16*i+lane];
+                for(int c=0;c<4;++c) digits.add(lane,c,v[c]);
+            }
+            stats.packets+=digits.emit(w.output,*static_cast<PacketList*>(t.stream),t.base,t.tick);
+        }
+    }
+
     void apply(const Samples& input,U64 base,Stream& out) {
         auto checkpoint=worker.temporary.mark();
+        Size cells=0,terms=0,outputs=0,lanes=0,products=0;
         for(auto* s=input.head;s;s=s->next) {
             metrics.changes+=s->channels;
             if(!s->tick || observe) {
@@ -361,18 +412,43 @@ struct Projector {
                     continue;
                 }
             }
+            const auto sites=std::popcount(s->mask);
+            cells+=sites;
             const auto j=geometry.position[s->tick];
             activate(j/4,s->mask).own[j%4]=s;
             for(auto* e=geometry.incoming[s->tick];e;e=e->next) {
                 auto& b=activate(e->group,s->mask);
                 b.first=worker.temporary.make<Tap>(b.first,s,e);
-                metrics.products+=std::popcount(e->mask)*s->channels;
+                const auto fan=std::popcount(e->mask);
+                products+=fan*s->channels;
+                terms+=fan;
+                lanes+=fan*sites*4;
             }
+        }
+        metrics.products+=products;
+        bool routed=slot && terms && slot->cells+cells<=slot->sites && slot->terms+terms<=slot->taps;
+        if(routed) {
+            for(U32 j=pending;j;j=batch[j-1].next) outputs+=geometry.visible(j-1);
+            routed=slot->outputs+outputs<=slot->rows;
+        }
+        if(routed) {
+            for(auto* s=input.head;s;s=s->next) if(s->tick) {
+                const auto count=std::popcount(s->mask);
+                s->offset=U32(slot->cells);
+                std::memcpy(slot->values+s->offset,s->values(),count*sizeof(Quad));
+                slot->cells+=count;
+            }
+            metrics.device.gpu_products+=products;
+            metrics.device.gpu_lanes+=lanes;
+        } else {
+            metrics.device.cpu_products+=products;
+            if(!geometry.large) metrics.device.cpu_fma_lanes+=lanes;
         }
         while(pending) {
             const U32 i=pending-1;
             auto& b=batch[i];
-            if(geometry.large) contract<__int128>(b,i,base,out.projected);
+            if(routed) dispatch(b,i,base,out.projected);
+            else if(geometry.large) contract<__int128>(b,i,base,out.projected);
             else contract<double>(b,i,base,out.projected);
             pending=b.next;b={};
         }
