@@ -216,7 +216,8 @@ struct Graph {
         pending=zeros<Size>(a,publication.n);
         for(U32 d=0;d<publication.n/2;++d) {
             pending[2*d]=1;
-            pending[2*d+1]=1+std::min(d,g.depth);
+            // Beyond the temporal depth only shell d can attain max=d.
+            pending[2*d+1]=d>g.height?1:1+std::min(d,g.depth);
         }
         shells=zeros<Shell>(a,g.depth+1);
         Band *first=nullptr,*below=nullptr;
