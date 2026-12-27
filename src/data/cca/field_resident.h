@@ -27,9 +27,19 @@ inline U64 mean8(U64 x,U64 y) {
     return (x&y)+(((x^y)&0xfefefefefefefefeULL)>>1);
 #endif
 }
+// A row has one support. Its output is either final digits or an
+// operand of the temporal contraction. Only the latter owns quad space.
 struct LiftInput {
+    struct Row {
+        U64 offset;
+        U32 tick;
+        U16 starts,columns;
+        Size digit_bytes() const {return 3*(sizeof(Sites)+12*std::popcount(columns));}
+    };
     LiftInput* next;
-    std::span<LiftRun> runs;
+    std::span<Row> runs;
+    Point* labels;
+    Quad* values;
 };
 using Sample=Point;
 struct Signal {
@@ -37,7 +47,7 @@ struct Signal {
     LiftInput* groups;
     std::span<Sample> rows[root_slot+1];
     std::span<Low> lows;
-    Size runs;
+    Size runs,digits;
     Metrics tally;
 };
 
@@ -72,7 +82,7 @@ struct Cell {
 };
 
 inline void lift_changed_sites(Worker& w,Signal& output,const Geometry& g,Owner owner,
-                               Panel& interval,Interval prefix,U32 seed,bool initial) {
+                               Panel& interval,Interval prefix,U32 seed,bool initial,bool direct) {
     auto mark=w.temporary.mark();
     output.pages.enter(w.output);
     output.inputs.enter(w.output);
@@ -128,14 +138,12 @@ inline void lift_changed_sites(Worker& w,Signal& output,const Geometry& g,Owner 
             // tensor engines choose occupied runs by warp-local rank.
             if(mask) {
                 const U32 ticks=std::popcount(mask);
-                const Size bytes=sizeof(LiftInput)+ticks*sizeof(LiftRun)+representatives*sizeof(LiftSite);
+                const Size bytes=sizeof(LiftInput)+ticks*sizeof(LiftInput::Row)+representatives*sizeof(LiftSite);
+                auto mark=output.inputs.mark();
                 auto* input=::new(output.inputs.get(bytes,alignof(LiftInput))) LiftInput;
-                auto* desc=::new(input+1) LiftRun[ticks];
+                auto* desc=::new(input+1) LiftInput::Row[ticks];
                 auto* data=::new(desc+ticks) LiftSite[representatives];
-                auto* mem=output.pages.get(3*(ticks*sizeof(Sample)+representatives*sizeof(Quad)),alignof(Sample));
-                auto* labels=::new(mem) Sample[3*ticks];
-                auto* values=::new(labels+3*ticks) Quad[3*representatives];
-                U32 j=0,index=0;
+                U32 j=0,index=0,signals=0;
                 for(U64 bits=mask;bits;bits&=bits-1) {
                     const auto i=std::countr_zero(bits);
                     const auto first=index;
@@ -148,19 +156,28 @@ inline void lift_changed_sites(Worker& w,Signal& output,const Geometry& g,Owner 
                         starts|=m&-m;
                     }
                     if(!starts) continue;
-                    auto target=byte_offset(slab,labels+j);
-                    auto skip=(byte_offset(slab,values+3*first)-target)/sizeof(Quad);
-                    desc[j++]={byte_offset(slab,data+first),first,U16(starts),U16(columns),target,
-                               interval.events[i].tick,U16(ticks),U16(skip)};
+                    auto tick=interval.events[i].tick;
+                    auto& r=desc[j++];
+                    r={byte_offset(slab,data+first),tick,U16(starts),U16(columns)};
+                    if(direct && g.isolated(tick)) output.digits+=r.digit_bytes();
+                    else signals+=index-first;
                 }
                 if(j) {
+                    // Trim the unused suffix while this group still owns
+                    // the page cursor. No occupied endpoint moves.
+                    auto end=output.inputs.mark();
+                    end.pos-=(representatives-index)*sizeof(LiftSite);
+                    output.inputs.restore(end);
+                    auto* mem=output.pages.get(3*(j*sizeof(Sample)+signals*sizeof(Quad)),alignof(Sample));
+                    auto* labels=::new(mem) Sample[3*j];
+                    auto* values=signals?::new(labels+3*j) Quad[3*signals]:nullptr;
                     output.tally.representatives+=index;
                     output.runs+=j;
-                    *input={output.groups,{desc,j}};
+                    *input={output.groups,{desc,j},labels,values};
                     output.groups=input;
                     for(U32 b=0;b<3;++b)
-                        output.rows[row_number(k,y,b)]={labels+b*ticks,j};
-                }
+                        output.rows[row_number(k,y,b)]={labels+b*j,j};
+                } else output.inputs.restore(mark);
             }
             for(auto m=pairs;m;m&=m-1) {
                 auto x=std::countr_zero(m)/2;

@@ -26,6 +26,7 @@ struct Machine {
         pack.remaining=0;
         for(auto* s=grid.first;s;s=s->parent) pack.remaining+=s->squares;
         grid.context=this;
+        grid.direct=devices.air.depth!=0;
         grid.on_lift=[](void* ctx,Worker& r,Square& s){
             auto& self=*static_cast<Machine*>(ctx);
             auto* member=r.output.make<Member>(&s,nullptr);
@@ -122,30 +123,32 @@ struct Machine {
         U32 left=0,right=U32(sites);
         auto* front=runs;
         auto* back=runs+n;
-        for(auto* s:b.members) for(auto& sig:s->signals)
+        for(auto* s:b.members) for(auto& sig:s->signals) {
+            auto& arena=observe?w.output:s->dest->pages;
+            auto* digits=static_cast<Byte*>(arena.get(sig.digits,alignof(RankWord)));
             for(auto* g=sig.groups;g;g=g->next) {
-                for(auto r:g->runs) {
-                    const U32 width=std::popcount(r.starts);
-                    if(engines->air.depth && geometry->isolated(r.tick)) {
-                        // Three independent signed rows. The worst detail
-                        // needs one digit and two continuation bytes per
-                        // channel. Actual occupancy is decided in registers.
-                        const Size stride=sizeof(RankWord)+12*std::popcount(r.columns);
-                        auto& arena=observe?w.output:s->dest->pages;
-                        auto* target=arena.get(3*stride,alignof(RankWord));
-                        auto* meta=reinterpret_cast<Sample*>(slab.data()+r.target);
-                        meta->source=byte_offset(slab,target);
-                        r.values=0;
-                        r.first=left;
+                auto* label=g->labels;
+                auto* value=g->values;
+                for(auto source:g->runs) {
+                    const U32 width=std::popcount(source.starts);
+                    auto target=byte_offset(slab,label);
+                    if(engines->air.depth && geometry->isolated(source.tick)) {
+                        label->source=byte_offset(slab,digits);
+                        digits+=source.digit_bytes();
+                        *front++={source.offset,left,source.starts,source.columns,
+                                  target,source.tick,U16(g->runs.size()),0};
                         left+=width;
-                        *front++=r;
                     } else {
                         right-=width;
-                        r.first=right;
-                        *--back=r;
+                        auto skip=(byte_offset(slab,value)-target)/sizeof(Quad);
+                        *--back={source.offset,right,source.starts,source.columns,
+                                 target,source.tick,U16(g->runs.size()),U16(skip)};
+                        value+=3*width;
                     }
+                    ++label;
                 }
             }
+        }
         auto x=borrow(slab,runs,n,4,8,TILE_I64);
         if(!engines->air.depth) {
             b.cost().cpu_color+=sites;

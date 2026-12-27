@@ -78,6 +78,7 @@ struct TimeGrid {
     Space* first;
     bool empty;
     void* context;
+    bool direct;
     void (*on_lift)(void*,Worker&,Square&);
     void plan(Worker& w,Source& input,const Geometry& g) {
         geometry=&g;source=&input;empty=true;
@@ -162,7 +163,7 @@ struct TimeGrid {
         auto n=intervals.size();
         square.signals={zeros<Signal>(square.history,n),n};
         auto use=[this,&square,intervals](Worker& r,Size i,Interval prefix) {
-            lift_changed_sites(r,square.signals[i],*geometry,square.owner,intervals[i],prefix,seed,i==0);
+            lift_changed_sites(r,square.signals[i],*geometry,square.owner,intervals[i],prefix,seed,i==0,direct);
         };
         auto release=[this,&square,intervals](Worker& r) {
             for(auto& p:intervals) p.pages.retire(r.output);
