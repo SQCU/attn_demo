@@ -5,7 +5,6 @@
 #include <map>
 #include <numeric>
 #include <sstream>
-#include <thread>
 
 namespace {
 using namespace hs;
@@ -137,27 +136,20 @@ void run(Worker& worker,size_t lane,const Vocab& v, const fs::path& root,const f
     bool exact=true;
     {
       const Bytes input=bytes;
+      Written roles;
       const auto wire=parts.empty() ? encode_bytes(input,src.text ? fourcc('T','E','X','T') :
-                                                                   fourcc('B','Y','T','E'))
-                                    : encode_spans(input,parts,fourcc('S','P','A','N'),typed);
+                                                                   fourcc('B','Y','T','E'),{},&roles)
+                                    : encode_spans(input,parts,fourcc('S','P','A','N'),typed,&roles);
       t.wire+=wire.size();
       ++t.chunks;
-      Transducer projector(false);
-      projector.feed(wire);
-      const auto tree=std::move(projector).finish();
-      IDs ids;
-      ids.reserve(wire.size());
-      Vocab::Scratch scratch;
-      for (const auto& s : tree.spans) if (spelling_span(s)) {
-        auto begin=ids.size();
-        append_spelling(tree,s,v,scratch,ids);
+      auto ids=encode_written(wire,roles,v,[&](const auto& s,size_t,size_t,auto run) {
         t.raw[s.kind]+=s.wire_hi-s.wire_lo;
-        t.by_role[s.kind]+=ids.size()-begin;
-        for (size_t i=begin; i<ids.size(); ++i) {
-          ++hist[ids[i]][s.kind];
-          t.compounds[s.kind]+=ids[i]>=256;
+        t.by_role[s.kind]+=run.size();
+        for(auto id:run) {
+          ++hist[id][s.kind];
+          t.compounds[s.kind]+=id>=256;
         }
-      }
+      });
       write_ids(coded,ids);
       t.ids+=ids.size();
       const auto decoded=detokenize_ids(ids,v,false);
@@ -238,9 +230,9 @@ int main_impl(int argc,char** argv) {
     w.load+=s.size;
     w.inputs.push_back(std::move(s));
   }
-  std::vector<std::jthread> threads;
-  for (size_t i=0;i<lanes;++i) threads.emplace_back([&,i]{run(workers[i],i,v,root,store,argv[2],batch);});
-  threads.clear();
+  tiles::Requests(lanes).map(lanes,[&](size_t i) {
+    run(workers[i],i,v,root,store,argv[2],batch);
+  });
   Worker total;
   for (const auto& w : workers) {
     for (const auto& [key,val] : w.counts) total.counts[key].add(val);

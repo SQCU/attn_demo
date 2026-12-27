@@ -143,14 +143,8 @@ class LiveCorpusLoader:
         return codecs.sample_source_document(*self._selection(ordinal, **selection))
 
     def encode(self, ordinal: int, sample: SampledDocument) -> LiveDocument:
-        ids, scopes = clodtok.encode_to_ids_with_scopes(sample.wire, self.vocab)
-        prompt = 0
-        if sample.is_chat:
-            prefix = clodtok.encode_to_ids_with_scopes(sample.wire[:sample.prompt_byte_cut], self.vocab)
-            prompt = len(prefix.ids_u16) // 2
-            if not (0 < len(prefix.ids_u16) < len(ids) and ids.startswith(prefix.ids_u16)
-                    and scopes.startswith(prefix.scopes_u16)):
-                raise ValueError(f"Unstable prompt release at ordinal {ordinal}")
+        ids, scopes, prompt = clodtok.encode_to_ids_with_scopes(
+            sample.wire, self.vocab, release_byte=sample.prompt_byte_cut if sample.is_chat else 0)
         return self._live(ordinal, sample.source, sample.modality, sample.parent_id, ids, scopes,
                           sample.src_id, sample.raw_bytes, prompt, sample.is_chat)
 
@@ -167,15 +161,21 @@ class LiveCorpusLoader:
     def _document(self, ordinal, window, selection):
         request = self._selection(ordinal, **selection)
         src = request[1]
-        if (src.kind in ("action_tapes", "field_tapes")
-                and codecs.field_source(self.cfg, src, self._state).dictionary == self._book_bytes):
-            if window and src.kind == "action_tapes":
-                return codecs.field_draw(*request, window=True)
-            # A matching book consumes the existing actions directly. Any
-            # other vocabulary receives the exact original CCA3 document.
-            path, field, size, prompt, ids, scopes = codecs.field_draw(*request, actions=True)
+        # Originals use this loader's dictionary directly. A stored action
+        # tape can be consumed as IDs only under its declared dictionary.
+        if src.kind == "gif_fields" or (
+            src.kind in ("action_tapes", "field_tapes")
+            and codecs.field_source(self.cfg, src, self._state).dictionary == self._book_bytes
+        ):
+            if window:
+                return codecs.field_draw(*request, window=True, vocab=self.vocab)
+            path, field, size, prompt, ids, scopes = codecs.field_draw(*request, actions=True, vocab=self.vocab)
             return self._live(ordinal, src.name, field, path, ids, scopes, src.src_id, size, prompt, request[4])
-        return self.encode(ordinal, codecs.sample_source_document(*request))
+        sample = codecs.sample_source_document(*request)
+        if window:
+            return clodtok.action_window(sample.wire, self.vocab, sample.raw_bytes,
+                                         sample.prompt_byte_cut if sample.is_chat else 0)
+        return self.encode(ordinal, sample)
 
     def iter_documents(self, start_ordinal=0, rank=0, world_size=1, *, stop=None, raw=False, **selection):
         return self._iter(start_ordinal, rank, world_size, stop, raw, False, selection)
@@ -211,17 +211,11 @@ class LiveCorpusLoader:
             pos = slot = 0
             packed, raw_bytes = False, 0.0
             while pos < capacity and doc is not None:
-                materialized = isinstance(doc, LiveDocument)
-                pairs = len(doc.ids_u16) - 1 if materialized else doc.pairs
+                pairs = doc.pairs
                 take = min(capacity - pos, pairs - lo)
                 dst = slice(pos, pos + take)
                 domains[dst] = slot
-                if materialized:
-                    x[dst], y[dst] = doc.ids_u16[lo:lo + take], doc.ids_u16[lo + 1:lo + take + 1]
-                    scopes[dst] = doc.scopes_u16[lo:lo + take]
-                    mask[dst] = doc.loss_mask_u8[lo + 1:lo + take + 1]
-                else:
-                    doc.copy_into(x[dst], y[dst], scopes[dst], mask[dst])
+                doc.copy_into(x[dst], y[dst], scopes[dst], mask[dst])
                 packed |= pos % seq_len != 0
                 raw_bytes += doc.raw_bytes * take / pairs
                 pos, lo, slot = pos + take, lo + take, slot + 1

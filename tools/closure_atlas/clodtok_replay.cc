@@ -89,7 +89,6 @@ struct Count {
     wire_exact+=output.wire==doc.wire && output.replay_leaves()==doc.wire;
     forest_exact+=output==f;
     strict+=output.is_strict_valid();
-    canonical+=encode_ids(output,v)==t;
     auto prefix=[&](size_t n) {
       const auto [p,q]=encode_to_ids_with_scopes(Bytes(doc.wire).first(n),v);
       const auto restored=detokenize_ids(p,v);
@@ -99,25 +98,24 @@ struct Count {
     };
     if (doc.prompt_bytes) { ++prompts; prompt_exact+=prefix(doc.prompt_bytes); }
     roles.resize(v.size);
-    Vocab::Scratch work;
-    std::vector<U16> piece;
     bool first=true;
-    for (const auto& s : f.spans) {
-      if (!spelling_span(s)) continue;
-      if (s.kind==SPAN_VALUES && first) {
-        first=false;
-        ++first_values;
-        first_exact+=prefix(s.wire_lo);
-      }
-      piece.clear();
-      append_spelling(f,s,v,work,piece);
-      role_bytes[s.kind]+=s.wire_hi-s.wire_lo;
-      role_ids[s.kind]+=piece.size();
-      for (U16 id : piece) {
-        roles[id]|=U16(1u<<s.kind);
-        if (id>=256) ++(s.kind==SPAN_VALUES ? value_compounds : structural_compounds);
-      }
-    }
+    auto spelled=spell_roles(output.wire,output.spans,v,
+      [&](const Span& s){return is_text_u8_enclosure(output,s.owner);},
+      [&](const Span& s,size_t,size_t,auto piece) {
+        if (!spelling_span(s)) return;
+        if (s.kind==SPAN_VALUES && first) {
+          first=false;
+          ++first_values;
+          first_exact+=prefix(s.wire_lo);
+        }
+        role_bytes[s.kind]+=s.wire_hi-s.wire_lo;
+        role_ids[s.kind]+=piece.size();
+        for (U16 id : piece) {
+          roles[id]|=U16(1u<<s.kind);
+          if (id>=256) ++(s.kind==SPAN_VALUES ? value_compounds : structural_compounds);
+        }
+      });
+    canonical+=spelled==t;
   }
 
   void print(std::ostream& out) const {
@@ -147,14 +145,11 @@ void measure(const std::vector<Doc>& docs, Bytes ccv, const std::string& name,
   std::map<std::pair<size_t,std::string>,std::vector<const Doc*>> groups;
   for (const auto& d : docs) groups[{d.split,d.modality}].push_back(&d);
   std::vector<Count> counts(groups.size());
-  std::vector<std::jthread> workers;
-  for (auto it=groups.cbegin(); it!=groups.cend(); ++it) {
-    const size_t index=workers.size();
-    workers.emplace_back([&,it,index] {
-      for (const Doc* d : it->second) counts[index].observe(*d,v,detokenize(d->wire));
-    });
-  }
-  workers.clear();
+  std::vector<const std::vector<const Doc*>*> partitions;
+  for(const auto& [key,group]:groups) partitions.push_back(&group);
+  tiles::Requests(std::min(groups.size(),tiles::hardware().workers)).map(groups.size(),[&](size_t i) {
+    for (const Doc* d : *partitions[i]) counts[i].observe(*d,v,detokenize(d->wire));
+  });
   size_t index=0;
   for (const auto& [group,records] : groups) {
     report<<name<<'\t'<<v.size<<'\t'<<splits[group.first]<<'\t'<<group.second;

@@ -4,11 +4,9 @@
 #pragma once
 #include "homestuck_tape.h"
 #include <algorithm>
-#include <atomic>
 #include <map>
 #include <set>
 #include <sstream>
-#include <thread>
 
 namespace hs {
 struct ActionRow {
@@ -18,20 +16,23 @@ struct ActionRow {
     std::vector<tape::Cut> cuts;
     Buffer runs;
     U64 changes=0;
+    U64 pending=0;
+    U16 key=0;
+    void flush() {
+        if(!pending) return;
+        append_varint(pending,runs);
+        runs.push_back(U8(key));runs.push_back(U8(key>>8));
+        ++changes;pending=0;
+    }
+    void scopes(U64 n,U16 value) {
+        if(key!=value) flush();
+        key=value;pending+=n;
+    }
     void observe(const fs::path& dir,const Vocab& book) {
         tape::Reader input(dir/storage,offset,packed?UINT64_MAX:count,packed);
         count=input.left();
         IDs saved(std::min<U64>(count,ZSTD_DStreamOutSize()/sizeof(U16)));
         IDTransducer tx(&book,false);
-        U64 start=0;
-        U16 prior=tx.current_scope_u16();
-        auto flush=[&](U64 at) {
-            append_varint(at-start,runs);
-            runs.push_back(U8(prior));
-            runs.push_back(U8(prior>>8));
-            ++changes;
-            start=at;
-        };
         // Byte trees hand off after support and before the first value.
         // A field uses its actual joint stage boundaries.
         U64 cut=0,end=0;
@@ -40,13 +41,13 @@ struct ActionRow {
             input.read(std::span(saved).first(n));
             for (U64 i=0;i<n;++i) {
                 const auto scope=tx.current_scope_u16();
-                if (scope!=prior) {flush(lo+i);prior=scope;}
+                scopes(1,scope);
                 if (!cut && tx.awaiting_values()) {cut=lo+i;end=tx.wire_size();}
                 tx.push_id(saved[i]);
             }
             lo+=n;
         }
-        flush(count);
+        flush();
         const auto forest=std::move(tx).finish();
         if (!forest.is_strict_valid() || (!packed && wire!=forest.wire.size()))
             throw std::runtime_error("incomplete archived observation "+path);
@@ -142,12 +143,9 @@ inline void catalog(const fs::path& root,const fs::path& declarations,const Voca
         e.cuts=field.cuts;
     }
     std::sort(rows.begin(),rows.end(),[](auto& a,auto& b){return a.path<b.path;});
-    std::atomic<size_t> next=0;
-    std::vector<std::jthread> pool;
-    for (unsigned i=0;i<6;++i) pool.emplace_back([&]{
-        for (size_t j;(j=next.fetch_add(1))<rows.size();) rows[j].observe(root,book);
+    tiles::Requests(tiles::hardware().workers).map(rows.size(),[&](size_t j) {
+        rows[j].observe(root,book);
     });
-    pool.clear();
     ActionIndex index(root);
     for (const auto& e:rows) index.append(e);
     index.publish(root);
@@ -158,49 +156,16 @@ inline void catalog(const fs::path& root,const fs::path& declarations,const Voca
 // actions. The final action of a document has no successor in that document.
 inline void windows(const fs::path& root,const fs::path& report,U64 capacity) {
     tape::Source source(root.string(),"clodtok-768.ccv",10,"",(root/"actions.tsv").string());
-    struct Metric {
-        U64 ids=0,run_bytes=0,reads=0,active=0,x=0,y=0,scope=0,mask=0,cut=0,wire=0;
-    };
-    std::vector<Metric> measured(source.rows.size());
-    std::atomic<size_t> next=0;
-    std::vector<std::jthread> pool;
-    for (unsigned i=0;i<6;++i) pool.emplace_back([&]{
-        IDs x(capacity),y(capacity),scopes(capacity),reference(capacity);
-        std::vector<float> mask(capacity);
-        for (size_t j;(j=next.fetch_add(1))<source.rows.size();) {
-            const auto& e=source.rows[j];
-            auto& m=measured[j];
-            const auto cut=e.cuts[e.prompt(e.cuts.size(),0.5)];
-            m.ids=e.total;
-            m.run_bytes=e.runs.size();
-            tape::Window w(source,e,0.5);
-            tape::Reader reader(root/e.storage,e.offset,e.total,e.compressed);
-            U16 current=0;
-            reader.read({&current,1});
-            IDTransducer replay(&source.book,false);
-            for (U64 lo=0;lo<w.pairs;) {
-                const auto n=std::min(capacity,w.pairs-lo);
-                w.copy(std::span(x).first(n),std::span(y).first(n),std::span(scopes).first(n),
-                       std::span(mask).first(n));
-                reader.read(std::span(reference).first(n));
-                ++m.reads;
-                for (U64 k=0;k<n;++k) {
-                    m.x+=x[k]!=current;
-                    m.y+=y[k]!=reference[k];
-                    m.scope+=scopes[k]!=replay.current_scope_u16();
-                    m.mask+=mask[k]!=float(lo+k+1>=cut.ids);
-                    m.active+=mask[k]!=0;
-                    replay.push_id(current);
-                    if (lo+k+1==cut.ids) m.cut+=replay.wire_size()!=cut.wire;
-                    current=reference[k];
-                }
-                lo+=n;
-            }
-            replay.push_id(current);
-            m.wire+=replay.wire_size()!=e.wire;
-        }
+    std::vector<WindowMetric> measured(source.rows.size());
+    tiles::Requests(tiles::hardware().workers).map(source.rows.size(),[&](size_t j) {
+        const auto& e=source.rows[j];
+        auto& m=measured[j];
+        const auto cut=e.cuts[release_count(e.cuts.size(),0.5)-1];
+        m.run_bytes=e.runs.size();
+        tape::Window w(source,e,0.5);
+        auto reader=source.open_tape(e);
+        m.observe(w,source.book,capacity,cut,e.wire,[&](auto dst){reader.read(dst);});
     });
-    pool.clear();
     std::ofstream out(report);
     out.exceptions(std::ios::badbit|std::ios::failbit);
     out<<"modality\tsplit\tcapacity\tobservations\tparents\tids\tnext_pairs\twindow_reads\t"
@@ -208,7 +173,7 @@ inline void windows(const fs::path& root,const fs::path& report,U64 capacity) {
     for (U64 holdout=0;holdout<2;++holdout) {
         for (const auto& [name,g]:source.groups[holdout]) {
             std::set<std::string_view> parents;
-            Metric m;
+            WindowMetric m;
             for (size_t i:g) {
                 parents.insert(source.rows[i].parent);
                 const auto& a=measured[i];

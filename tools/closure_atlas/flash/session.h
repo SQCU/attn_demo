@@ -36,7 +36,7 @@ struct Tick {
     Buffer avm;
     static constexpr U32 clock=fourcc('C','T','R','L'), shown=fourcc('F','R','A','M'),
                          events=fourcc('E','X','E','C'), assets=fourcc('L','O','A','D');
-    Forest tokenize(U64& size) const {
+    Buffer tokenize(U64& size,Written& roles) const {
         Buffer raw(control.begin(),control.end());
         std::vector<ByteSpan> spans{{0,raw.size(),kNoParent,clock}};
         auto add=[&](U32 role,const auto& bytes) {
@@ -50,7 +50,7 @@ struct Tick {
         if (!avm.empty()) add(events,avm);
         if (!links.empty()) add(assets,links);
         size=raw.size();
-        return Transducer::take_wire(encode_spans(raw,spans,fourcc('T','I','C','K'),true),false);
+        return encode_spans(raw,spans,fourcc('T','I','C','K'),true,&roles);
     }
     static Tick read(const tape::Library& src,U64 n) {
         const auto& row=src.rows.at(n);
@@ -97,15 +97,20 @@ struct Writer {
     }
     void append(const Tick& tick) {
         ActionRow row{movie+"/tick/"+std::to_string(ticks),movie,"runtime","interaction","session.u16"};
-        auto f=tick.tokenize(row.source);
-        row.wire=f.wire.size();
-        auto actions=encode_ids(f,source.book);
+        Written roles;
+        const auto encoded=tick.tokenize(row.source,roles);
+        row.wire=encoded.size();
+        auto actions=encode_written(encoded,roles,source.book,[&](const auto& s,size_t lo,size_t,auto run) {
+            if(s.kind==SPAN_VALUES && row.cuts.empty()) row.cuts.push_back({0,s.wire_lo,lo});
+            scope_runs(s,encoded,run,roles.trace,source.book,s.text,
+                [&](size_t n,U16 value){row.scopes(n,value);});
+        });
+        row.flush();
+        if(row.cuts.empty()) row.cuts.push_back({0,row.wire-1,actions.size()-1});
         little_endian(actions);
         ids.write(reinterpret_cast<const char*>(actions.data()),actions.size()*2);
-        ids.flush();
         row.offset=offset;
         row.count=actions.size();
-        row.observe(dir,source.book);
         index.append(row);
         ++ticks;
         offset+=actions.size();wire+=row.wire;bytes+=row.source;

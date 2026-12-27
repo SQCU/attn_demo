@@ -2,14 +2,11 @@
 // Either is replayable without the other. Uses the shared CCA3 writer and CCV1.
 #include "homestuck_tape.h"
 #include "cca/gif_field.h"
-#include <atomic>
 #include <chrono>
 #include <map>
 #include <complex>
 #include <iomanip>
-#include <mutex>
 #include <sstream>
-#include <thread>
 extern "C" {
 #include <libavcodec/avcodec.h>
 }
@@ -205,49 +202,35 @@ struct Result {
 Planes observations(const program::Graph& graph,const Shape& g,U& holds) {
     Planes events(g);
     std::vector<U8> live(g.n);
-    for(U d=0;d<=g.depth();++d) {
-        auto** series=graph.shells[d].observed;
-        for(U t=0;t<g.n;++t) if(series[t]) {
-            live[t]=1;
-            for(auto* p=series[t]->first;p;p=p->next) {
-                auto* q=p->payload();
-                for(U c=0;c<4;++c) {
-                    auto* body=q;
-                    q+=std::popcount(p->mask[c]);
-                    Bytes carry(q,p->more[c]);
-                    q+=p->more[c];
-                    for(U bits=p->mask[c];bits;bits&=bits-1) {
-                        U z=*body++;
-                        if(z==255) z+=read_int(carry);
-                        events.push(4*d+c,U32(t),p->base+std::countr_zero(bits),int32_t(zigzag_nz_decode(z)));
-                    }
-                }
+    graph.observations(tiles::Team::local().resume(),[&](U d,U32 t,U base,const program::RankWord& word) {
+        live[t]=1;
+        for(U32 c=0;c<4;++c) {
+            auto* body=word.digits(c).data();
+            auto carry=word.excess(c);
+            for(U bits=word.mask[c];bits;bits&=bits-1) {
+                U z=*body++;
+                if(z==255) z+=read_int(carry);
+                events.push(4*d+c,t,base+std::countr_zero(bits),int32_t(zigzag_nz_decode(z)));
             }
         }
-    }
+    });
     events.finish();
     holds=std::count(live.begin()+1,live.end(),0);
     return events;
 }
-void measure_roles(const program::Publication& p,const Count& report,Result& r) {
-    auto cut=report.cuts.begin();
+void measure_roles(const program::Publication& p,Result& r) {
+    p.cuts([&](U stage,U bytes,U ids){r.cuts.push_back({stage,bytes,ids});});
     p.visit([&](U id,const program::Role& s) {
         const auto bytes=s.length,n=s.count;
         if(s.kind==SPAN_SUPPORT) {r.support+=bytes;r.placement_ids+=n;}
         else if(s.kind==SPAN_VALUES) {r.values+=bytes;r.value_ids+=n;}
         else r.metadata_ids+=n;
         if(id!=SIZE_MAX && id%2) {r.motion_ids+=n;r.motion_wire+=bytes;}
-        if(cut!=report.cuts.end() && s.kind==SPAN_CLOSE && s.wire_offset+bytes==cut->bytes) {
-            r.cuts.push_back({cut->stage,cut->bytes,s.dst+n});
-            ++cut;
-        }
     });
     r.ids=p.id_count;
 }
-void check_replay(const Source& s,Bytes raw,const Vocab& v,Bytes wire,const IDs& ids,
+void check_replay(const Source& s,Bytes raw,const Vocab& v,const Forest& f,const IDs& ids,
                   const Count& count,const Planes& events,Result& r,bool all_cuts) {
-    auto f=detokenize_ids(ids,v,false);
-    r.exact_wire=f.is_strict_valid() && std::ranges::equal(f.wire,wire);
     r.exact_ids=encode_ids(f,v)==ids;
     Field field=detokenize(f);
     r.exact_clock=field.clock==s.clock;
@@ -274,8 +257,10 @@ void check_replay(const Source& s,Bytes raw,const Vocab& v,Bytes wire,const IDs&
 }
 
 std::string encode(const Source& s,const Vocab& book,const fs::path& folder,bool direct) {
-    auto raw=read(s.path);
-    const auto& graph=program::encode(raw,&book,true);
+    tape::Mapping input(s.path);
+    input.prefetch();
+    auto raw=input.bytes();
+    const auto& graph=program::encode({raw,&book,true},{program::Sink::Paired});
     const auto rows=graph.source.height,cols=graph.source.width,n=graph.source.size;
     const Shape g(rows,cols,n);
     U holds=0,runs=0,skipped=0;
@@ -289,15 +274,21 @@ std::string encode(const Source& s,const Vocab& book,const fs::path& folder,bool
     for(U i=0;i<n-1;++i) pairs+=graph.g.pivot[i].depth;
     Direct audit;
     Result r;
-    Buffer wire;
-    graph.publication.copy(wire);
-    measure_roles(graph.publication,count,r);
+    const U wire_bytes=graph.publication.wire_bytes;
+    measure_roles(graph.publication,r);
     r.changed=events.count-count.image;
     auto path=folder/(s.path+".u16.zst");
     r.storage=persist(path,graph.publication);
+    const auto ids=recover(path);
+    const auto forest=detokenize_ids(ids,book,false);
+    r.exact_wire=forest.is_strict_valid() && wire_bytes==forest.wire.size();
+    graph.publication.bytes([&](auto view) {
+        if(r.exact_wire) r.exact_wire=std::ranges::equal(view.items,
+            Bytes(forest.wire).subspan(view.rank,view.items.size()));
+    });
     if(direct) {
         Field observed(s.clock);
-        auto coded=measurements(observed,Transducer::take_wire(Buffer(wire),false));
+        auto coded=measurements(observed,forest);
         audit.measure(observed.layout,events,coded,r.rows);
     } else {
         Blocks source(events);
@@ -307,11 +298,11 @@ std::string encode(const Source& s,const Vocab& book,const fs::path& folder,bool
             r.rows+=std::popcount(moving);
         }
     }
-    check_replay(s,raw,book,wire,recover(path),count,events,r,direct);
+    check_replay(s,raw,book,forest,ids,count,events,r,direct);
     std::ostringstream o;
     o<<s.path<<"\tok";
     for (U n:{g.w,g.h,g.n,g.n*g.row_size(),holds,r.changed,r.rows,count.image,count.motion,
-              U(count.cuts.size()),count.layers,U(wire.size()),r.support,r.values,r.ids,r.exact_clock,
+              U(count.cuts.size()),count.layers,wire_bytes,r.support,r.values,r.ids,r.exact_clock,
               r.exact_wire,r.exact_ids,r.key_errors,r.wrong,r.exact_changes,U(raw.size()),indices,
               skipped,stats.restored,runs,stats.painted,stats.lifted,stats.packets,count.carry_bytes,
               r.storage,audit.comparisons,r.exact_prefix,events.octets(),r.motion_wire,r.motion_ids,
@@ -409,8 +400,10 @@ int main(int argc,char** argv) {
     if (std::string_view(argv[1])=="replay") return replay(v,argv[3],argv[4]);
     if (std::string_view(argv[1])=="cuts" && argc==6) return cuts(v,argv[3],argv[4],argv[5]);
     if (std::string_view(argv[1])=="tokenize") {
-        auto raw=read(argv[3]);
-        const auto& p=program::encode(raw,&v).publication;
+        tape::Mapping input(argv[3]);
+        input.prefetch();
+        auto raw=input.bytes();
+        const auto& p=program::encode({raw,&v},{program::Sink::DictionaryIDs}).publication;
         auto stored=persist(argv[4],p);
         std::cerr<<p.wire_bytes<<" CCC bytes, "<<p.id_count<<" IDs, "<<stored<<" disk bytes\n";
         return 0;
@@ -428,17 +421,10 @@ int main(int argc,char** argv) {
            "\tmotion_wire\tmotion_ids\tmetadata_ids\tplacement_ids\tvalue_ids\tmax_direct_error"
            "\tevent_tracks\tthrough_last_event\tcoefficient_tracks\tthrough_last_coefficient"
            "\tfilter_weights\tancestor_pairs\tstage_wire_id_prefixes\n";
-    std::atomic<U> cursor=0;
-    std::mutex output;
-    std::vector<std::jthread> workers;
-    for (size_t i=0;i<std::stoul(argv[6]);++i) workers.emplace_back([&]{
-        for (U j;(j=cursor.fetch_add(1))<docs.size();) {
-            std::string row;
-            try {row=encode(docs[j],v,root,argc>7 && std::string_view(argv[7])=="direct");}
-            catch (const std::exception& e) {row=docs[j].path+"\t"+e.what()+"\n";}
-            std::lock_guard lock(output);
-            stats<<row<<std::flush;
-        }
+    std::vector<std::string> rows(docs.size());
+    tiles::Requests(std::stoul(argv[6])).map(docs.size(),[&](size_t j) {
+        try {rows[j]=encode(docs[j],v,root,argc>7 && std::string_view(argv[7])=="direct");}
+        catch (const std::exception& e) {rows[j]=docs[j].path+"\t"+e.what()+"\n";}
     });
-    workers.clear();
+    for(const auto& row:rows) stats<<row;
 }

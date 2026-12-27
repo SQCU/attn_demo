@@ -6,7 +6,6 @@
 #include <numeric>
 #include <map>
 #include <iomanip>
-#include <thread>
 #include <sstream>
 
 namespace {
@@ -195,28 +194,23 @@ void measure(const Book& book,const Vocab& v,const fs::path& input,const fs::pat
     expand_content(bare,true,v,work,expanded);
     const bool a=expanded==rewritten && std::ranges::equal(tags::decode(expanded,mode),source);
     exact_a+=a;
-    const auto wire=encode_bytes(rewritten,fourcc('T','E','X','T'));
+    Written roles;
+    const auto wire=encode_bytes(rewritten,fourcc('T','E','X','T'),{},&roles);
     wire_len+=wire.size();
-    Transducer tx(false);
-    tx.feed(wire);
-    const auto forest=std::move(tx).finish();
-    full.clear();
     size_t compared=0;
     bool match=true;
-    for (const auto& s:forest.spans) if (spelling_span(s)) {
-      auto begin=full.size();
-      append_spelling(forest,s,v,work,full);
+    full=encode_written(wire,roles,v,[&](const auto& s,size_t,size_t,auto run) {
       raw[s.kind]+=s.wire_hi-s.wire_lo;
-      positions[s.kind]+=full.size()-begin;
-      for (size_t i=begin;i<full.size();++i) {
-        ++freq[full[i]][s.kind];
-        compound[s.kind]+=full[i]>=256;
-        if (s.kind==SPAN_VALUES) {
-          match &= compared<bare.size() && bare[compared]==full[i];
+      positions[s.kind]+=run.size();
+      for(auto id:run) {
+        ++freq[id][s.kind];
+        compound[s.kind]+=id>=256;
+        if(s.kind==SPAN_VALUES) {
+          match &= compared<bare.size() && bare[compared]==id;
           ++compared;
         }
       }
-    }
+    });
     values_same+=match && compared==bare.size();
     const auto decoded=detokenize_ids(full,v);
     const bool ok=decoded.is_strict_valid() && decoded.wire==wire;
@@ -349,9 +343,9 @@ int main(int argc,char** argv) {
                           {"import-4.7",oracle/"ctok-4.7.ccv","ctok-4.7"}};
   fit_prefix(input,store.parent_path()/"books",stats,jobs);
   std::vector<Run> runs(jobs.size());
-  std::vector<std::jthread> pool;
-  for (size_t i=0;i<jobs.size();++i) pool.emplace_back([&,i]{execute(jobs[i],runs[i],input,oracle,store);});
-  pool.clear();
+  tiles::Requests(jobs.size()).map(jobs.size(),[&](size_t i) {
+    execute(jobs[i],runs[i],input,oracle,store);
+  });
   std::ofstream markers(stats/"markers.tsv"),totals(stats/"text.tsv"),freq(stats/"text-frequency.tsv"),
       agreement(stats/"agreement.tsv"),edits(stats/"edits.tsv"),glyphs(stats/"unicode-tiling.tsv");
   glyphs<<"book\tview\tcodepoint\tscalars\tmarked_bytes\tsplit\tinternal_cuts\tstandalone\tinside_larger_piece\n";

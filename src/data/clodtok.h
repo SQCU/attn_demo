@@ -369,6 +369,13 @@ struct Vocab {
   struct Edge {U32 child=0, sibling=0; U16 id=0; U8 label=0;};
   std::vector<U32> pairs;
   std::vector<Edge> arcs;
+  // The immutable pair dispatch is installed at dictionary load. Each
+  // cache group reads one copy. Deep, sparse edges stay shared.
+  std::vector<U32> cache_pairs;
+  const U32* table(size_t group) const {
+    return group && group*pairs.size()<=cache_pairs.size()?
+           cache_pairs.data()+(group-1)*pairs.size():pairs.data();
+  }
 
   std::span<const U8> word(U32 id) const noexcept {
     return {pool.data() + off[id], off[id + 1] - off[id]};
@@ -463,6 +470,10 @@ struct Vocab {
     }
     pairs=std::move(starts);
     arcs=std::move(nodes);
+    const auto replicas=tiles::hardware().groups(tiles::hardware().workers)-1;
+    cache_pairs.resize(replicas*pairs.size());
+    for(size_t j=0;j<replicas;++j)
+      std::copy(pairs.begin(),pairs.end(),cache_pairs.begin()+j*pairs.size());
 
     method      = m;
     size        = n;
@@ -492,31 +503,33 @@ struct Vocab {
     std::span<const U16> encoded{};
     std::span<tiles::View<U16>> fragments{};
     bool reversed=false;
-    std::span<const tiles::View<U8>> slices{};
-    size_t bytes() const {
-      return slices.empty()?input.size():slices.back().rank+slices.back().items.size();
-    }
-    // Gather at most one dictionary tile and its two dependency halos.
-    // An interval already in one producer page costs no copy.
+    struct Source {
+      size_t size;
+      tiles::Bytes (*window)(const Source*,tiles::Arena&,size_t,size_t);
+    };
+    const Source* source=nullptr;
+    size_t bytes() const {return source?source->size:input.size();}
     tiles::Bytes window(tiles::Arena& a,size_t begin,size_t end) const {
-      if(slices.empty()) return input.subspan(begin,end-begin);
-      auto* s=std::upper_bound(slices.data(),slices.data()+slices.size(),begin,
-                  [](size_t n,const auto& item){return n<item.rank;})-1;
-      if(end<=s->rank+s->items.size()) return s->items.subspan(begin-s->rank,end-begin);
-      auto* data=a.array<U8>(end-begin);
-      for(size_t i=begin;i<end;++s) {
-        auto r=s->items.subspan(i-s->rank);
-        auto n=std::min(r.size(),end-i);
-        tiles::copy_bytes(data+i-begin,r.data(),n);
-        i+=n;
-      }
-      return {data,end-begin};
+      if(source) return source->window(source,a,begin,end);
+      return input.subspan(begin,end-begin);
+    }
+    tiles::View<U16> fragment(size_t i) const {
+      auto x=fragments[i];
+      return {dst+(reversed?count-x.rank-x.items.size():x.rank),x.items};
+    }
+    void scatter(tiles::Worker& w,U16* output) const {
+      if(fragments.empty()) {
+        if(count) std::memcpy(output+dst,encoded.data(),encoded.size_bytes());
+      } else tiles::map_tiles(w,{fragments.size(),0,0,1,tiles::hardware().l1/4},
+        [this,output](tiles::Worker&,size_t i) {
+          auto z=fragment(i);
+          if(!z.items.empty()) std::memcpy(output+z.rank,z.items.data(),z.items.size_bytes());
+        },[](tiles::Worker&){});
     }
     template<class Sink> void emit(Sink sink) const {
       if(fragments.empty()) {tiles::emit(dst,encoded,sink);return;}
-      for(auto view:fragments) {
-        const auto rank=reversed?count-view.rank-view.items.size():view.rank;
-        tiles::emit(dst+rank,view.items,sink);
+      for(size_t i=0;i<fragments.size();++i) {
+        auto z=fragment(i);tiles::emit(z.rank,z.items,sink);
       }
     }
   };
@@ -544,9 +557,11 @@ struct Vocab {
   };
   struct Step {U64 count;U32 next;};
   struct Route {
-    Step* exits;
-    U32 size;
-    Step at(U32 i) const {return exits?exits[i]:Step{0,i};}
+    Step* exits=nullptr;
+    U32 size=0;
+    Step only{};
+    Step at(U32 i) const {return size>1?exits[i]:size?only:Step{0,i};}
+    Step& operator[](U32 i) {return size>1?exits[i]:only;}
   };
   struct Action {U16 id,length;};
   struct Ring {
@@ -562,15 +577,16 @@ struct Vocab {
     U32 inputs,outputs;
     U16* words;
     Action* deferred;
+    tiles::Arena work;
   };
 
   // A zero-dimensional matrix is the identity. A 1x1 cost can always
   // be divided out since no decision can distinguish two paths there.
-  static Matrix compose(tiles::Worker& w,Matrix right,Matrix left) {
+  static Matrix compose(tiles::Worker&,tiles::Arena& dest,Matrix right,Matrix left) {
     if(!left.rows || !right.rows) return left.rows?left:right;
     Matrix c{nullptr,left.rows,right.cols};
     if(c.rows==1 && c.cols==1) return c;
-    c.weights=w.output.array<Gain>(c.rows*c.cols);
+    c.weights=dest.array<Gain>(c.rows*c.cols);
     for(U32 i=0;i<c.rows;++i) for(U32 k=0;k<c.cols;++k) {
       Gain v{0,UINT64_MAX};
       for(U32 j=0;j<left.cols;++j) {
@@ -581,33 +597,36 @@ struct Vocab {
     }
     return c;
   }
-  static Route follow(tiles::Worker& w,Route left,Route right) {
+  static Route follow(tiles::Worker&,tiles::Arena& dest,Route left,Route right) {
     if(!left.size || !right.size) return left.size?left:right;
-    auto* a=w.output.array<Step>(left.size);
+    Route a{left.size>1?dest.array<Step>(left.size):nullptr,left.size};
     for(U32 i=0;i<left.size;++i) {
       auto u=left.at(i),v=right.at(u.next);
       a[i]={u.count+v.count,v.next};
     }
-    return {a,left.size};
+    return a;
   }
 
   template<bool Reverse> struct Reader {
     const Vocab* book;
     tiles::Bytes bytes;
     size_t origin,extent;
+    const U32* dispatch;
     U8 operator[](size_t i) const {return bytes[(Reverse?extent-i-1:i)-origin];}
-    static Reader view(const Vocab* book,const Piece& piece,size_t k,tiles::Arena& a) {
+    static Reader view(const Vocab* book,const Piece& piece,size_t k,tiles::Worker& worker) {
+      auto& a=worker.temporary;
+      const U32* dispatch=book->table(worker.group);
       const auto n=piece.bytes();
-      if(piece.slices.empty()) return {book,piece.input,0,n};
+      if(!piece.source) return {book,piece.input,0,n,dispatch};
       const auto halo=size_t(book->max_len-1);
       auto lo=k?k*book->grain-halo:0;
       auto hi=std::min(n,(k+1)*book->grain+halo+tiles::hardware().line/2);
       if(Reverse) {auto end=n-lo;lo=n-hi;hi=end;}
-      return {book,piece.window(a,lo,hi),lo,n};
+      return {book,piece.window(a,lo,hi),lo,n,dispatch};
     }
     template<class F> [[gnu::always_inline]] void edges(size_t i,F match) const {
       if(i+1>=extent || book->max_len==1 || !book->method) return;
-      U32 j=book->pairs[pair_key((*this)[i],(*this)[i+1])];
+      U32 j=dispatch[pair_key((*this)[i],(*this)[i+1])];
       for(U32 n=2;j;++n) {
         const auto& e=book->arcs[j];
         if(e.id) match(e.id,n);
@@ -640,7 +659,7 @@ struct Vocab {
     Part span(size_t k) const {
       auto [a,m]=seam(k);
       auto [b,n]=seam(k+1);
-      return {a,b,m,n,nullptr,nullptr};
+      return {a,b,m,n,nullptr,nullptr,{}};
     }
 
     // The ring and the optional decisions live for one tile. Only an
@@ -688,10 +707,11 @@ struct Vocab {
         i+=word.length;
       }
     }
-    Matrix transfer(tiles::Worker& w,const Part& p) const {
+    Matrix transfer(tiles::Worker& w,Part& p) const {
       auto mark=w.temporary.mark();
       Ring dp(w.temporary,book->window());
-      auto* costs=w.output.array<Gain>(p.inputs*p.outputs);
+      p.work.enter(w.output);
+      auto* costs=p.work.array<Gain>(p.inputs*p.outputs);
       for(U32 col=0;col<p.outputs;++col) {
         reduce(p,dp,{},col,nullptr);
         for(U32 row=0;row<p.inputs;++row)
@@ -704,26 +724,27 @@ struct Vocab {
       auto mark=w.temporary.mark();
       Ring ring(w.temporary,book->window());
       const auto size=p.end-p.start;
-      auto* path=(p.inputs==1?w.temporary:w.output).array<Action>(size);
+      if(p.inputs>1) p.work.enter(w.output);
+      auto* path=(p.inputs==1?w.temporary:p.work).array<Action>(size);
       reduce(p,ring,right,UINT32_MAX,path);
-      auto* steps=w.output.array<Step>(p.inputs);
+      Route steps{p.inputs>1?p.work.array<Step>(p.inputs):nullptr,p.inputs};
       for(U32 i=0;i<p.inputs;++i) {
         const auto v=ring.at(p.start+i);
         const auto savings=v.gain.saved-right.at(v.out,0).saved;
         steps[i]={size+v.out-i-savings,v.out};
       }
       if(p.inputs==1) {
-        p.words=w.output.array<U16>(steps[0].count);
+        p.words=w.destination.array<U16>(steps[0].count);
         trace(p,path,0,steps[0],p.words);
       } else p.deferred=path;
       w.temporary.restore(mark);
-      return {steps,p.inputs};
+      return steps;
     }
   };
 
   // With both halos present, a cut with one exit is unconditional.
   // No continuation or neighbouring producer can change this spelling.
-  tiles::Range interior(tiles::Bytes bytes) const {
+  tiles::Range interior(tiles::Bytes bytes,size_t group) const {
     const size_t h=max_len-1,n=bytes.size();
     if(!method || !h) return {0,n};
     const auto reach=tiles::hardware().line/2;
@@ -736,8 +757,8 @@ struct Vocab {
       if(b==n-h-reach) return tiles::Range{};
       return method==1?tiles::Range{n-b,n-a}:tiles::Range{a,b};
     };
-    if(method==1) return find(Reader<true>{this,bytes,0,n});
-    return find(Reader<false>{this,bytes,0,n});
+    if(method==1) return find(Reader<true>{this,bytes,0,n,table(group)});
+    return find(Reader<false>{this,bytes,0,n,table(group)});
   }
   size_t window() const {return std::bit_ceil(size_t(max_len)+1);}
   template<bool Backward,class Done>
@@ -750,7 +771,7 @@ struct Vocab {
     if(n<=1) {
       if(n) {
         auto mark=origin.temporary.mark();
-        auto reader=R::view(this,piece,0,origin.temporary);
+        auto reader=R::view(this,piece,0,origin);
         auto one=reader.span(0);
         auto step=reader.resolve(origin,one,{}).at(0);
         piece.count=step.count;
@@ -760,54 +781,56 @@ struct Vocab {
       done(origin);
       return;
     }
-    auto* parts=origin.output.array<Part>(n);
-    auto* costs=origin.output.array<Matrix>(n);
-    auto* routes=origin.output.array<Route>(n);
-    auto* coupled=origin.output.make<U32>(0u);
-    auto publish=[=](W& worker) {
-      // Keep each compact result in the page that produced it. Only an
-      // entrance with several alternatives still has a pending traceback.
-      auto* views=worker.output.array<tiles::View<U16>>(n);
-      result->fragments={views,n};
-      auto write=[=](W& lane,size_t i,Route prefix) {
-        auto& p=parts[i];
-        const auto enter=prefix.at(0),step=routes[i].at(enter.next);
-        auto* words=p.words;
-        if(p.inputs!=1) {
-          words=lane.output.array<U16>(step.count);
-          R::trace(p,p.deferred,enter.next,step,words);
-        }
-        views[Backward?n-i-1:i]={enter.count,{words,step.count}};
-        if(i+1==n) result->count=enter.count+step.count;
-      };
-      tiles::scan_tree<false>(worker,std::span<const Route>(routes,n),Route{},follow,write,done);
+    // A cost summary can feed its left neighbour as soon as both
+    // are published. Ready exit maps simultaneously flow to the right.
+    auto* table=origin.output.make<tiles::Arena>();
+    table->enter(origin.output);
+    auto* parts=table->array<Part>(n);
+    auto* routes=table->array<Route>(n);
+    auto* views=origin.output.array<tiles::View<U16>>(n);
+    result->fragments={views,n};
+    auto* pending=table->make<size_t>(size_t(2));
+    auto retire=[=](W& worker) {
+      worker.arrived(*pending,[=](W& q) {
+        for(size_t i=0;i<n;++i) parts[i].work.retire(q.output);
+        table->retire(q.output);
+        done(q);
+      });
     };
-    auto resolve=[=,this](W& worker) {
-      if(!*coupled) {publish(worker);return;}
-      auto local=[=,this](W& w,size_t i,Matrix right) {
-        if(!costs[i].weights) return;
-        auto mark=w.temporary.mark();
-        auto reader=R::view(this,*result,i,w.temporary);
-        routes[i]=reader.resolve(w,parts[i],right);
-        w.temporary.restore(mark);
-      };
-      tiles::scan_tree<true>(worker,std::span<const Matrix>(costs,n),Matrix{},compose,local,publish);
+    auto write=[=](W& lane,size_t i,Route prefix) {
+      auto& p=parts[i];
+      const auto enter=prefix.at(0),step=routes[i].at(enter.next);
+      auto* words=p.words;
+      if(p.inputs!=1) {
+        words=lane.destination.array<U16>(step.count);
+        R::trace(p,p.deferred,enter.next,step,words);
+      }
+      views[Backward?n-i-1:i]={enter.count,{words,step.count}};
+      if(i+1==n) result->count=enter.count+step.count;
     };
+    auto* offsets=tiles::ordered_scan(*table,origin,n,Route{},follow,write,retire);
+    auto local=[=,this](W& w,size_t i,Matrix right) {
+      if(parts[i].inputs==1 && parts[i].outputs==1) return;
+      auto mark=w.temporary.mark();
+      auto reader=R::view(this,*result,i,w);
+      routes[i]=reader.resolve(w,parts[i],right);
+      w.temporary.restore(mark);
+      offsets->supply(w,i,routes[i]);
+    };
+    auto* costs=tiles::ordered_scan<true>(*table,origin,n,Matrix{},compose,local,retire);
     tiles::map_tiles(origin,{n,window()*sizeof(State),pairs.size()*sizeof(U32),1,grain*3},
       [=,this](W& w,size_t i) {
         auto mark=w.temporary.mark();
-        auto reader=R::view(this,*result,i,w.temporary);
+        auto reader=R::view(this,*result,i,w);
         auto& p=parts[i];
         p=reader.span(i);
         if(p.inputs==1 && p.outputs==1) {
           routes[i]=reader.resolve(w,p,{});
-          costs[i]={nullptr,1,1};
-        } else {
-          std::atomic_ref<U32>(*coupled).store(1,std::memory_order_relaxed);
-          costs[i]=reader.transfer(w,p);
-        }
+          offsets->supply(w,i,routes[i]);
+          costs->supply(w,i,Matrix{nullptr,1,1});
+        } else costs->supply(w,i,reader.transfer(w,p));
         w.temporary.restore(mark);
-      },resolve);
+      },[](W&){});
   }
   template<class Done>
   void schedule(tiles::Worker& w,Piece& piece,Done done) const {
@@ -815,34 +838,61 @@ struct Vocab {
     else schedule_role<false>(w,piece,done);
   }
 
-  template<class Done>
-  void spell_views(tiles::Worker& w,std::span<Piece> roles,Done done) const {
-    if(roles.empty()) {done(w);return;}
-    auto* pending=w.output.make<size_t>(roles.size());
-    const auto finish=[=](tiles::Worker& lane){lane.arrived(*pending,done);};
-    // Disjoint roles do not depend on one another. Tiny intervals share
-    // a physical range but no dictionary edge across the disclosure.
-    tiles::map_tiles(w,{roles.size(),0,pairs.size()*sizeof(U32),1,sizeof(Piece)},
-      [=,this](tiles::Worker& lane,size_t i){schedule(lane,roles[i],finish);},
-      [](tiles::Worker&){});
+  // A physical range owns adjacent declarations. Its exits are scanned
+  // as soon as all words in the range have a length. Each piece follows
+  // the same tile recurrence as a seam in a coefficient disclosure.
+  static size_t role_grain() {
+    return std::max<size_t>(1,tiles::hardware().l1/(4*sizeof(Piece)));
   }
-  void spell(std::span<Piece> pieces,Scratch&,std::vector<U16>& ids) const {
+  template<class Send>
+  void spell_views(std::span<Piece> pieces,size_t base,Send send,tiles::Team& team=tiles::Team::local(),
+                   tiles::Pages* retained=nullptr) const {
     if(pieces.empty()) return;
-    auto& team=tiles::Team::local();
-    auto& origin=team.begin();
-    spell_views(origin,pieces,[](tiles::Worker&){});
+    using W=tiles::Worker;
+    const auto stride=role_grain();
+    const auto n=tiles::ceil_div(pieces.size(),stride);
+    auto& w=team.begin(retained);
+    auto row=[=](size_t i){return pieces.subspan(i*stride,std::min(stride,pieces.size()-i*stride));};
+    auto offsets=tiles::ordered_scan(w.output,w,n,size_t(0),
+      [](W&,tiles::Arena&,size_t a,size_t b){return a+b;},
+      [=](W& q,size_t i,size_t start) {
+        for(auto& p:row(i)) {
+          p.dst=base+start;start+=p.count;
+        }
+        send(q,row(i));
+      },[](W&){});
+    tiles::map_tiles(w,{n,window()*sizeof(State),pairs.size()*sizeof(U32),1,stride*sizeof(Piece)},
+      [=,this](W& lane,size_t i) {
+        auto run=row(i);
+        auto* pending=lane.output.make<size_t>(run.size());
+        auto completed=[=](W& q) {
+          q.arrived(*pending,[=](W& worker) {
+            size_t total=0;
+            for(auto& p:run) total+=p.count;
+            offsets->supply(worker,i,total);
+          });
+        };
+        for(auto& p:run) schedule(lane,p,completed);
+      },[](W&){});
     team.finish();
-    size_t size=ids.size();
-    for(auto& p:pieces) {p.dst=size;size+=p.count;}
-    if(size>ids.capacity()) ids.reserve(std::max(size,ids.capacity()+ids.capacity()/2));
-    for(auto& p:pieces) p.emit([&](auto view){
-      ids.insert(ids.end(),view.items.begin(),view.items.end());
-    });
+  }
+  void spell(std::span<Piece> pieces,std::vector<U16>& ids) const {
+    if(pieces.empty()) return;
+    spell_views(pieces,ids.size(),[](tiles::Worker&,std::span<Piece>){});
+    ids.resize(pieces.back().dst+pieces.back().count);
+    auto& team=tiles::Team::local();
+    auto& w=team.resume();
+    auto* destination=ids.data();
+    tiles::map_tiles(w,{pieces.size(),0,0,1,sizeof(Piece)},
+      [=](tiles::Worker& q,size_t i) {
+        pieces[i].scatter(q,destination);
+      },[](tiles::Worker&){});
+    team.finish();
   }
   void append(tiles::Bytes bytes,Scratch& work,std::vector<U16>& ids) const {
     if(bytes.empty()) return;
     Piece p{bytes};
-    spell({&p,1},work,ids);
+    spell({&p,1},ids);
   }
   std::vector<U16> tile(tiles::Bytes bytes) const {
     std::vector<U16> ids;
@@ -904,7 +954,7 @@ static inline void append_content(std::span<const U8> raw, bool text, const Voca
   spelling_intervals(raw,text,vocab.method,work,[&](std::span<const U8> interval, bool) {
     work.pieces.push_back({interval});
   });
-  vocab.spell(work.pieces,work,ids);
+  vocab.spell(work.pieces,ids);
 }
 
 static inline void expand_content(std::span<const U16> ids, bool text, const Vocab& vocab,
@@ -925,44 +975,56 @@ static inline void expand_content(std::span<const U16> ids, bool text, const Voc
   if (marked) land_unmark(buffer,raw);
 }
 
-static inline void append_spelling(const Forest& f, const Span& s, const Vocab& vocab,
-                                   Vocab::Scratch& work, std::vector<U16>& ids) {
-  work.pieces.clear();
-  spelling_intervals(f,s,vocab.method,work,[&](std::span<const U8> interval, bool) {
-    work.pieces.push_back({interval});
-  });
-  vocab.spell(work.pieces,work,ids);
-}
-
-// Map complete spelling intervals to a traceback, scan their exact
-// lengths, scatter once into the caller's contiguous ID vector. Only
-// marked content needs storage beyond a view into the input forest.
-template<class Report>
-static inline std::vector<U16> encode_ids(const Forest& f,const Vocab& vocab,Report report) {
-  Vocab::Scratch marking;
-  std::vector<std::vector<U8>> text;
-  for(size_t i=0;i<f.spans.size();++i) {
-    const U8* copy=nullptr;
-    spelling_intervals(f,f.spans[i],vocab.method,marking,[&](std::span<const U8> s,bool marked){
-      if (marked) {
-        if (!copy) {
-          copy=text.emplace_back(marking.marked).data();
+// A writer can supply its declarations directly. An external CCC wire
+// supplies the identical intervals from the reader. Both use the same
+// schedule, including structural words and the text marking operation.
+template<class Roles,class Declare,class Finish>
+static inline auto prepare_roles(std::span<const U8> wire,const Roles& spans,
+                                          const Vocab& vocab,Declare declare,Finish finish) {
+  Vocab::Scratch work;
+  tiles::Storage stable;
+  for(size_t i=0;i<spans.size();++i) {
+    const auto& s=spans[i];
+    if(s.kind==SPAN_STREAM || s.kind==SPAN_ENCLOSURE || s.wire_lo==s.wire_hi) continue;
+    const auto bytes=wire.subspan(s.wire_lo,s.wire_hi-s.wire_lo);
+    U8* copy=nullptr;
+    spelling_intervals(bytes,s.kind==SPAN_VALUES && declare(s),vocab.method,work,[&](auto b,bool marked) {
+      if(marked) {
+        if(!copy) {
+          copy=stable.arena().array<U8>(work.marked.size());
+          tiles::copy_bytes(copy,work.marked.data(),work.marked.size());
         }
-        s={copy+(s.data()-marking.marked.data()),s.size()};
+        b={copy+(b.data()-work.marked.data()),b.size()};
       }
-      marking.pieces.push_back({s,i});
+      work.pieces.push_back({b,i});
     });
   }
-  std::vector<U16> ids;
-  auto& pieces=marking.pieces;
-  vocab.spell(pieces,marking,ids);
-  size_t at=0,count=0;
-  for(size_t i=0;i<f.spans.size();++i) {
-    const auto prev=count;
-    while(at<pieces.size() && pieces[at].role==i) count+=pieces[at++].count;
-    report(f.spans[i],prev,count);
-  }
-  return ids;
+  return finish(std::span<Vocab::Piece>(work.pieces));
+}
+template<class Roles,class Declare,class Report>
+static inline std::vector<U16> spell_roles(std::span<const U8> wire,const Roles& spans,
+                                          const Vocab& vocab,Declare declare,Report report) {
+  return prepare_roles(wire,spans,vocab,declare,[&](auto pieces) {
+    std::vector<U16> ids;
+    vocab.spell(pieces,ids);
+    size_t at=0,count=0;
+    for(size_t i=0;i<spans.size();++i) {
+      const auto before=count;
+      while(at<pieces.size() && pieces[at].role==i) count+=pieces[at++].count;
+      report(spans[i],before,count,std::span<const U16>(ids).subspan(before,count-before));
+    }
+    return ids;
+  });
+}
+template<class Report>
+static inline std::vector<U16> encode_ids(const Forest& f,const Vocab& v,Report report) {
+  return spell_roles(f.wire,f.spans,v,[&](const Span& s){return is_text_u8_enclosure(f,s.owner);},
+    [&](const Span& s,size_t lo,size_t hi,auto){report(s,lo,hi);});
+}
+template<class Report>
+static inline std::vector<U16> encode_written(std::span<const U8> bytes,const Written& emitted,
+                                             const Vocab& v,Report report) {
+  return spell_roles(bytes,emitted.spans,v,[](const auto& r){return r.text;},report);
 }
 static inline std::vector<U16> encode_ids(const Forest& f, const Vocab& vocab) {
   return encode_ids(f,vocab,[](const Span&,size_t,size_t){});
@@ -988,7 +1050,9 @@ class IDTransducer {
     const Span& s = tx_.last_leaf();
     if (s.kind != SPAN_LITERAL) {
       expected_.clear();
-      append_spelling(tx_.forest(),s,*vocab_,work_,expected_);
+      const Forest& f=tx_.forest();
+      append_content(std::span<const U8>(f.wire).subspan(s.wire_lo,s.wire_hi-s.wire_lo),
+                     s.kind==SPAN_VALUES && is_text_u8_enclosure(f,s.owner),*vocab_,work_,expected_);
       if (malformed || expected_ != seen_) {
         ++noncanonical_spans_;
         tx_.mark_enclosure_noncanonical(s.parent ? s.owner : kNoParent);
@@ -1066,6 +1130,15 @@ public:
     for (U16 id : ids) push_id(id);
   }
 
+  // Read the action before overwriting a possibly aliased scope destination.
+  void push_scoped(std::span<const U16> ids,std::span<U16> scopes) {
+    for(size_t i=0;i<ids.size();++i) {
+      const auto id=ids[i];
+      scopes[i]=current_scope_u16();
+      push_id(id);
+    }
+  }
+
   Forest snapshot() const {
     Forest f = tx_.snapshot();
     apply_audit_flags(f);
@@ -1100,23 +1173,161 @@ static inline Forest detokenize_ids(std::span<const U16> ids, const Vocab& vocab
 // The destination may alias the actions (the command-line scope export).
 static inline void replay_scopes(std::span<const U16> ids, std::span<U16> scopes, const Vocab& vocab) {
   IDTransducer tx(&vocab,false);
-  for (size_t i=0;i<ids.size();++i) {
-    const auto id=ids[i];
-    scopes[i]=tx.current_scope_u16();
-    tx.push_id(id);
-  }
+  tx.push_scoped(ids,scopes);
 }
 
-// Encode CCA3 wire into IDs and the pre-action enclosing closure scope of each ID.
-static inline std::pair<std::vector<U16>, std::vector<U16>> encode_to_ids_with_scopes(
-    std::span<const U8> wire,
-    const Vocab& vocab) {
-  Transducer intervals(false);
-  intervals.feed(wire);
-  std::vector<U16> ids = encode_ids(std::move(intervals).finish(), vocab);
-  std::vector<U16> scopes(ids.size(), 0);
-  replay_scopes(ids,scopes,vocab);
-  return {std::move(ids), std::move(scopes)};
+// Translate sparse boundaries to pre-action keys. A compound takes
+// the state at its first octet, including inside a header.
+template<class Key,class Emit> inline void scope_slice(SpanKind kind,U64& pos,
+        std::span<const U16> run,const Vocab& v,Key key,bool text_end,U64 hi,Emit emit) {
+    if(run.empty()) return;
+    if(kind==SPAN_VALUES || kind==SPAN_SUPPORT || kind==SPAN_META || kind==SPAN_CLOSE) {
+        const bool end=text_end && marks_text(v.method) && run.back()==kLandEow;
+        if(run.size()>end) emit(run.size()-end,key(pos));
+        if(end) emit(size_t(1),key(hi));
+        return;
+    }
+    for(U16 id:run) {
+        emit(size_t(1),key(pos));
+        pos+=v.word(id).size();
+    }
+}
+template<class Role,class Emit> inline void scope_runs(
+    const Role& s,std::span<const U8> wire,std::span<const U16> run,
+    const ScopeTrace& trace,const Vocab& v,bool text,Emit emit) {
+    U64 pos=s.wire_lo;
+    scope_slice(s.kind,pos,run,v,[&](U64 offset){return trace.at(offset);},
+                text && s.wire_hi>s.wire_lo && wire[s.wire_hi-1]!=kLandEow,s.wire_hi,emit);
+}
+
+// Directory of rank views retained by a window. Each disclosure has
+// one writer. The cursor owns just the ID pages and these descriptors.
+struct ActionViews {
+    using Size=tiles::Size;
+    using Worker=tiles::Worker;
+    using Storage=tiles::Storage;
+    template<class T> using View=tiles::View<T>;
+    template<class T> using List=tiles::List<T>;
+    struct Part {View<U16> ids;Size depth;SpanKind kind;U16 scope;};
+    Storage retained;
+    std::span<List<Part>> segments;
+    Size first=0,length=SIZE_MAX;
+    Size group=0,part=0,offset=0;
+    void open(Size n) {
+        segments={retained.arena().array<List<Part>>(n),n};
+        std::fill(segments.begin(),segments.end(),List<Part>{});
+    }
+    void add(Worker& w,Size index,Size depth,SpanKind kind,View<U16> z,U16 scope) {
+        auto& span=segments[index];
+        span.arena=&w.destination;
+        auto lo=std::max(z.rank,first);
+        auto hi=std::min(z.rank+z.items.size(),first+std::min(length,SIZE_MAX-first));
+        if(lo<hi) span.push_back({{lo-first,z.items.subspan(lo-z.rank,hi-lo)},depth,kind,scope});
+    }
+    void write(std::span<U16> ids,std::span<U16> scopes) const {
+        auto& team=tiles::Team::local();
+        tiles::map_tiles(team.resume(),{segments.size()},[this,ids,scopes](Worker&,Size i) {
+            for(auto entry:segments[i]) {
+                auto z=entry.ids;
+                std::memcpy(ids.data()+z.rank,z.items.data(),z.items.size_bytes());
+                std::fill_n(scopes.data()+z.rank,z.items.size(),entry.scope);
+            }
+        },[](Worker&){});
+        team.finish();
+    }
+    void read(std::span<U16> dst,std::span<U16> scopes={}) {
+        while(!dst.empty()) {
+            while(group<segments.size() && part==segments[group].size()) {++group;part=0;}
+            if(group==segments.size()) throw std::length_error("end of ID window");
+            const auto& entry=segments[group][part];
+            const auto view=entry.ids.items.subspan(offset);
+            const auto n=std::min(dst.size(),view.size());
+            std::memcpy(dst.data(),view.data(),n*sizeof(U16));
+            if(!scopes.empty()) {
+                std::fill_n(scopes.data(),n,entry.scope);
+                scopes=scopes.subspan(n);
+            }
+            if(n==view.size()) {++part;offset=0;} else offset+=n;
+            dst=dst.subspan(n);
+        }
+    }
+};
+
+template<class Source> struct ActionCursor {
+    U64 position=0,pairs=0,source_bytes=0,prompt=0;
+    U16 carry=0,key=0;
+    ActionCursor(U64 n,U64 size,U64 release):pairs(n?n-1:0),source_bytes(size),prompt(release) {}
+    void copy(std::span<U16> x,std::span<U16> y,std::span<U16> scopes,std::span<float> mask) {
+        const size_t n=x.size();
+        if(!n || n!=y.size() || n!=scopes.size() || n!=mask.size() || n>pairs-position)
+            throw std::invalid_argument("mismatched window");
+        auto& src=*static_cast<Source*>(this);
+        if(!position) src.read({&carry,1},{&key,1});
+        x.front()=carry;scopes.front()=key;
+        src.read(y.first(n-1),scopes.subspan(1));
+        src.read(y.last(1),{&key,1});
+        std::copy_n(y.data(),n-1,x.data()+1);
+        carry=y.back();
+        const size_t skip=prompt>position+1?std::min<U64>(n,prompt-position-1):0;
+        std::fill_n(mask.begin(),skip,0.f);
+        std::fill(mask.begin()+skip,mask.end(),1.f);
+        position+=n;
+    }
+};
+
+// Only an externally supplied wire needs interpretation. Its roles and
+// sparse boundary trace expire as soon as the scoped ID views are placed.
+struct WireWindow:ActionCursor<WireWindow> {
+    ActionViews directory;
+    size_t count=0;
+    WireWindow(std::span<const U8> wire,const Vocab& v,U64 size,size_t release):
+            ActionCursor(0,size,0) {
+        ScopeTrace trace;
+        Transducer reader(false,&trace);
+        reader.feed(wire);
+        trace.record(wire.size(),reader.current_scope_u16());
+        auto f=std::move(reader).finish();
+        prepare_roles(wire,f.spans,v,[&](const Span& s){return is_text_u8_enclosure(f,s.owner);},
+            [&](std::span<Vocab::Piece> pieces) {
+                const auto stride=Vocab::role_grain();
+                directory.open(tiles::ceil_div(pieces.size(),stride));
+                v.spell_views(pieces,0,[&](tiles::Worker& lane,std::span<Vocab::Piece> row) {
+                    auto group=size_t(row.data()-pieces.data())/stride;
+                    for(auto& p:row) {
+                        const auto& s=f.spans[p.role];
+                        const auto* next=&p+1;
+                        const bool last=next==pieces.data()+pieces.size() || next->role!=p.role;
+                        if(release && last && s.wire_hi==release) prompt=p.dst+p.count;
+                        const bool text=last && s.kind==SPAN_VALUES && is_text_u8_enclosure(f,s.owner);
+                        U64 origin=s.wire_lo;
+                        p.emit([&](auto z){
+                            size_t pos=0;
+                            scope_slice(s.kind,origin,z.items,v,
+                                [&](U64 offset){return trace.at(offset);},
+                                text && z.rank+z.items.size()==p.dst+p.count &&
+                                    wire[s.wire_hi-1]!=kLandEow,
+                                s.wire_hi,[&](size_t n,U16 key) {
+                                    directory.add(lane,group,SIZE_MAX,s.kind,
+                                        {z.rank+pos,z.items.subspan(pos,n)},key);
+                                    pos+=n;
+                                });
+                        });
+                    }
+                },tiles::Team::local(),&directory.retained.pages());
+                if(!pieces.empty()) count=pieces.back().dst+pieces.back().count;
+            });
+        pairs=count?count-1:0;
+    }
+    void read(std::span<U16> ids,std::span<U16> scopes){directory.read(ids,scopes);}
+};
+
+static inline std::pair<std::vector<U16>,std::vector<U16>> encode_to_ids_with_scopes(
+    std::span<const U8> wire,const Vocab& vocab,size_t release=0,size_t* prompt=nullptr) {
+    WireWindow row(wire,vocab,wire.size(),release);
+    std::vector<U16> ids(row.count),scopes(row.count);
+    row.directory.write(ids,scopes);
+    if(prompt) *prompt=row.prompt;
+    return {std::move(ids),std::move(scopes)};
 }
 
 // ---------------------------------------------------------------------------

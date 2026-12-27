@@ -26,6 +26,7 @@
 // Compiles cleanly with -std=c++20 -fno-exceptions -fno-rtti.
 #pragma once
 
+#include "tile.h"
 #include <algorithm>
 #include <array>
 #include <bit>
@@ -128,12 +129,13 @@ constexpr U32 fourcc(char a, char b, char c, char d) noexcept {
   return U32(U8(a)) | (U32(U8(b)) << 8) | (U32(U8(c)) << 16) | (U32(U8(d)) << 24);
 }
 
-static inline void append_varint(U64 v, std::vector<U8>& out) {
-  while (v >= 0x80u) {
-    out.push_back(U8((v & 0x7Fu) | 0x80u));
-    v >>= 7;
-  }
-  out.push_back(U8(v));
+inline U8* number(U8* out,U64 x) {
+  do {*out++=U8(x&127)|U8((x>=128)<<7);x>>=7;}while(x);
+  return out;
+}
+static inline void append_varint(U64 v,std::vector<U8>& out) {
+  U8 buf[10];
+  out.insert(out.end(),buf,number(buf,v));
 }
 
 static inline U32 pyramid_height(U64 extent) noexcept {
@@ -220,24 +222,8 @@ static inline U64 popcnt_sum_words(const U8* p, U64 n_words) noexcept {
   return sum;
 }
 
-static inline U64 nonzero_mask_u8_64(const U8* p, U64 n) noexcept {
-  if (n == 64) {
-#if defined(__aarch64__) && defined(__AARCH64EL__)
-    static constexpr uint8x16_t kBitPos = {
-        1, 2, 4, 8, 16, 32, 64, 128, 1, 2, 4, 8, 16, 32, 64, 128};
-    auto lane16 = [&](const U8* q) -> U64 {
-      uint8x16_t nz = vtstq_u8(vld1q_u8(q), vdupq_n_u8(0xFF));
-      uint8x16_t b  = vandq_u8(nz, kBitPos);
-      U64 lo = vaddv_u8(vget_low_u8(b));
-      U64 hi = vaddv_u8(vget_high_u8(b));
-      return lo | (hi << 8);
-    };
-    return lane16(p) | (lane16(p + 16) << 16) | (lane16(p + 32) << 32) | (lane16(p + 48) << 48);
-#endif
-  }
-  U64 mask = 0;
-  for (U64 k = 0; k < n; ++k) mask |= U64(p[k] != 0) << k;
-  return mask;
+static inline U64 magnitude(I64 v) noexcept {
+  return v<0?U64(0)-U64(v):U64(v);
 }
 
 static inline U64 nonzero_mask_i64_64(const I64* p, U64 n) noexcept {
@@ -246,18 +232,27 @@ static inline U64 nonzero_mask_i64_64(const I64* p, U64 n) noexcept {
   return mask;
 }
 
-static inline U64 nonzero_mask_u64_64(const U64* p, U64 n) noexcept {
-  U64 mask = 0;
-  for (U64 k = 0; k < n; ++k) mask |= U64(p[k] != 0) << k;
-  return mask;
-}
-
-static inline void pack_codes(const U64* codes, U64 n, U8 b, std::vector<U8>& out) noexcept {
-  if (!n || !b) return;
-  const U64 bytes = (n * b + 7) >> 3;
-  const size_t base = out.size();
-  out.resize(base + bytes, 0);
-  U8* dst = out.data() + base;
+// Every interior octet has one writer. Only the two boundary octets
+// can belong to another tile when positions are narrower than a byte.
+static inline void pack_codes(const U64* codes,U64 n,U8 b,U8* base,U64 bit) noexcept {
+  if(!n || !b) return;
+  U8* dst=base+bit/8;
+  if(b<8) {
+    const U8 mask=U8((1u<<b)-1);
+    auto shift=unsigned(bit&7);
+    while(n) {
+      unsigned lo=shift;
+      U8 value=0;
+      do {
+        value|=U8((*codes++&mask)<<shift);
+        shift+=b;
+      } while(--n && shift<8);
+      if(lo || shift<8) std::atomic_ref<U8>(*dst).fetch_or(value,std::memory_order_relaxed);
+      else *dst=value;
+      shift=0;++dst;
+    }
+    return;
+  }
   switch (b) {
     case 8:
       for (U64 i = 0; i < n; ++i) dst[i] = U8(codes[i]);
@@ -271,20 +266,6 @@ static inline void pack_codes(const U64* codes, U64 n, U8 b, std::vector<U8>& ou
     case 64:
       for (U64 i = 0; i < n; ++i) store_le64(dst + i * 8, codes[i]);
       return;
-    case 4: {
-      U64 i = 0;
-      for (; i + 1 < n; i += 2) dst[i >> 1] = U8((codes[i] & 0xFu) | ((codes[i + 1] & 0xFu) << 4));
-      if (i < n) dst[i >> 1] = U8(codes[i] & 0xFu);
-      return;
-    }
-    case 2: {
-      for (U64 i = 0; i < n; ++i) dst[i >> 2] |= U8((codes[i] & 3u) << ((i & 3u) * 2u));
-      return;
-    }
-    case 1: {
-      for (U64 i = 0; i < n; ++i) dst[i >> 3] |= U8((codes[i] & 1u) << (i & 7u));
-      return;
-    }
     default: return;
   }
 }
@@ -345,80 +326,251 @@ static inline void unpack_values(const U8* src, U64 n, U8 spec, I64* dst) noexce
 // 3. Encoder: Pure Nested Void-Algebra Enclosures (Bricken Pervasion)
 // ---------------------------------------------------------------------------
 
+enum FrameKind : U8 {
+  FR_ABSORB    = 0, // post-close or non-magic pass-through
+  FR_MAGIC     = 1, // matching 4-byte "CCA3"
+  FR_BODY      = 2, // awaiting child mark (0x01..0x7F) or 0x00 close (for stream OR any enclosure!)
+  FR_EXTENT    = 3, // reading varint(extent)
+  FR_SPEC      = 4, // reading 1-byte val_spec
+  FR_META_LEN  = 5, // reading varint(meta_len)
+  FR_META      = 6, // reading meta_len bytes verbatim
+  FR_SUPPORT   = 7, // reading 64-ary bit-vector pyramid words
+  FR_VALUES    = 8, // reading packed values
+};
+
+// Header formation and the reader share these transitions. A dictionary
+// boundary can occur inside a header, so its pre-action state belongs
+// to the first octet consumed by that word.
+struct ScopeKey {
+  U64 hash=0;
+  U32 depth=1;
+  U8 spec=0;
+  ScopeKey child(U8 mark) const {
+    return {splitmix64(hash^(U64(mark)<<8)^U64(depth+1)),depth+1,spec};
+  }
+  void specify(U8 b) {hash=splitmix64(hash^(U64(b)<<16)^0x53504543ULL);spec=b;}
+  void metadata(std::span<const U8> bytes) {
+    if(bytes.empty()) return;
+    U64 h=0x4d4554415f534350ULL;
+    for(auto b:bytes) h=splitmix64(h^b);
+    hash=splitmix64(hash^h);
+  }
+  U16 before(FrameKind phase) const noexcept {
+    const U64 h=splitmix64(hash^(U64(phase)<<40)^(U64(spec)<<32)^U64(depth));
+    return U16(h^(h>>16)^(h>>32)^(h>>48));
+  }
+};
 struct ScopeBindings {
   U64 extent   = 0;
   U8  val_spec = 0xFF; // sentinel: unset at stream root
   bool has_ext = false;
+  ScopeKey key{};
+  U32 tag=0;
 };
 
-// Concatenation of ordered sparse subtrees is associative. Only the
-// coincident boundary word at each height can need a bitwise union.
-template<class Column>
-struct SupportRun {
-  std::array<Column,kMaxLevels> level;
-  std::array<U64,kMaxLevels> first{},back;
+enum SpanKind : U8 {
+  SPAN_LITERAL   = 0, // unbound / lifted / absorbing exterior bytes
+  SPAN_STREAM    = 1, // root container [0, wire.size())
+  SPAN_ENCLOSURE = 2, // recursive enclosure container
+  SPAN_HEADER    = 3, // bound magic or mark+varint+spec
+  SPAN_META      = 4, // bound opaque metadata
+  SPAN_SUPPORT   = 5, // bound 64-ary bit-vector pyramid
+  SPAN_VALUES    = 6, // bound packed values
+  SPAN_CLOSE     = 7, // bound 0x00 close marker
+  SPAN_PENDING   = 8, // incomplete prefix pause (NOT a violation; does NOT increment lifted_count)
+};
+
+// Optional, sparse state boundaries of a supplied wire. A word query
+// needs only the label at its first consumed byte. There is no trace
+// entry for each value, bit or ID.
+struct ScopeTrace {
+  struct Point {U64 offset;U16 scope;};
+  std::vector<Point> changes;
+  void record(U64 pos,U16 value) {
+    if(changes.empty() || changes.back().scope!=value) changes.push_back({pos,value});
+  }
+  U16 at(U64 offset) const {
+    auto next=std::upper_bound(changes.begin(),changes.end(),offset,
+      [](U64 i,const Point& x){return i<x.offset;});
+    return (next-1)->scope;
+  }
+};
+inline bool text_payload(U8 spec,U32 tag) {
+  return spec_bit_width(spec)==8 && !spec_is_signed(spec) && !spec_prior_xor(spec) &&
+         (tag==fourcc('T','E','X','T') || tag==fourcc('C','H','A','T'));
+}
+
+// Optional direct account of the roles written at a transport boundary.
+// An observer consuming our own output never has to discover the roles
+// or the scope changes again by reconstructing a reader.
+struct Written {
+  struct Role {SpanKind kind;U64 wire_lo,wire_hi;bool text;};
+  std::vector<Role> spans;
+  ScopeTrace trace;
+  void put(SpanKind kind,size_t lo,size_t hi,U16 before,bool text=false) {
+    if(lo==hi) return;
+    spans.push_back({kind,lo,hi,text});
+    trace.record(lo,before);
+  }
+  void begin() {
+    spans.clear();trace.changes.clear();
+    put(SPAN_HEADER,0,4,ScopeKey{}.before(FR_MAGIC));
+  }
+  void close(size_t pos,ScopeKey key) {
+    put(SPAN_CLOSE,pos,pos+1,key.before(FR_BODY));
+  }
+};
+
+struct Header {
+  U8 data[22];
+  U8 size=0;
+  ScopeBindings bindings;
+  U8 mark() const {return *data;}
+  std::span<const U8> bytes() const {return {data,size};}
+
+  // extent/spec are the effective bindings. 'declare' selects which of
+  // them the current observation establishes. Inherit every equal fact.
+  Header(ScopeBindings parent,U64 extent,U8 spec,U8 declare,U64 meta,U8 roles,
+         ScopeKey* state=nullptr,U16* before=nullptr):bindings(parent) {
+    const bool ext=(declare&BIT_EXTENT) && (!parent.has_ext || extent!=parent.extent);
+    const bool type=(declare&BIT_SPEC) && spec!=parent.val_spec;
+    U8 m=roles|(ext?BIT_EXTENT:0)|(type?BIT_SPEC:0)|(meta?BIT_META:0);
+    if(!m) m=BIT_EXTENT;
+    data[size++]=m;
+    if(state) {
+      before[0]=state->before(FR_BODY);
+      *state=state->child(m);
+    }
+    auto varint=[&](U64 x,FrameKind k) {
+      const auto start=size;
+      size=U8(number(data+start,x)-data);
+      if(state) std::fill(before+start,before+size,state->before(k));
+    };
+    if(m&BIT_EXTENT) {
+      varint(extent,FR_EXTENT);
+      bindings.extent=extent;bindings.has_ext=true;
+    }
+    if(m&BIT_SPEC) {
+      if(state) {
+        before[size]=state->before(FR_SPEC);
+        state->specify(spec);
+      }
+      data[size++]=spec;
+      bindings.val_spec=spec;
+    }
+    if(m&BIT_META) varint(meta,FR_META_LEN);
+  }
+  ScopeBindings write(std::vector<U8>& wire,std::span<const U8> meta={}) const {
+    wire.insert(wire.end(),data,data+size);
+    if(!meta.empty()) wire.insert(wire.end(),meta.begin(),meta.end());
+    return bindings;
+  }
+};
+inline U8 disclosure_bits(bool support,bool values,bool leaf,bool accumulate=false) {
+  return U8((support?BIT_SUPPORT:0)|(values?BIT_VALUES:0)|(leaf?BIT_LEAF:0)|
+            (accumulate && support?BIT_ACCUM:0));
+}
+
+// Ordered sparse placement. The same boundary-word product is used
+// for opaque octets, explicitly placed integers and coefficient ranks.
+// The sink chooses how to retain literal interiors and concatenate them.
+template<class Stream>
+struct RankedMasks {
+  struct Column {
+    U64 low,high,begin,end;
+    Stream* inside;
+    template<class Sink> void append(Sink s,Stream b) {
+      if(!b.size) return;
+      if(!inside) inside=s.storage.template make<Stream>();
+      s.append(*inside,b);
+    }
+    template<class Sink> void merge(Sink s,Column b) {
+      const bool left=low==high,right=b.low==b.high;
+      if(high==b.low) {
+        const U64 joint=end|b.begin;
+        if(left) begin=joint;
+        if(right) b.end=joint;
+        if(!left && !right) append(s,s.word(joint));
+      } else {
+        if(!left) append(s,s.word(end));
+        if(!right) append(s,s.word(b.begin));
+      }
+      if(b.inside) append(s,*b.inside);
+      high=b.high;end=b.end;
+    }
+  };
+  Column* level;
   U32 height;
-  explicit SupportRun(U64 extent):height(pyramid_height(extent)) {back.fill(UINT64_MAX);}
-  void add_word(U64 word,U64 bits) {
-    if (!bits) return;
-    for (U32 i=0;i<height;++i) {
-      auto& col=level[i];
-      if (back[i]==word) {
-        col.back()|=bits;
-        break;
-      }
-      if (!col.size()) first[i]=word;
-      col.push_back(bits);
-      back[i]=word;
-      bits=U64(1)<<(word&63);
-      word>>=6;
-    }
+  template<class Sink> void merge(Sink s,RankedMasks rhs) {
+    if(!rhs.height) return;
+    if(!height) {*this=rhs;return;}
+    for(U32 h=0;h<height;++h) level[h].merge(s,rhs.level[h]);
   }
-  void add(U64 site) {add_word(site>>6,U64(1)<<(site&63));}
-  void bits_at(U64 site,U64 bits) {
-    const unsigned shift=unsigned(site&63);
-    add_word(site>>6,bits<<shift);
-    if (shift) add_word((site>>6)+1,bits>>(64-shift));
-  }
-  static void write_runs(std::span<const SupportRun> runs,std::vector<U8>& out,U32 root_bytes) {
-    const U32 height=runs.empty()?1:runs[0].height;
-    if (height==1 || (runs.size()==1 && !runs[0].level[height-1].size())) {
-      U64 mask=0;
-      for (auto& r:runs) if(r.level[0].size()) mask|=r.level[0].data()[0];
-      for (U32 b=0;b<root_bytes;++b) out.push_back(U8(mask>>(b*8)));
-      return;
+  template<class Sink> Stream expose(Sink s,U64 extent,bool occupied) const {
+    const auto width=root_support_bytes(extent,occupied?BIT_VALUES:0);
+    if(!width) return {};
+    if(!height) return s.word(0,width);
+    Stream result{};
+    for(U32 i=height;i-->0;) {
+      const auto& c=level[i];
+      s.append(result,s.word(c.begin,i+1==height?width:8));
+      if(c.inside) s.append(result,*c.inside);
+      if(c.low!=c.high) s.append(result,s.word(c.end));
     }
-    for (U32 i=height;i-->0;) {
-      U64 prev=UINT64_MAX;
-      for (auto& r:runs) {
-        const auto& src=r.level[i];
-        if (!src.size()) continue;
-        const auto n=src.size();
-        const bool join=prev==r.first[i];
-        if(join) {
-          U8* p=out.data()+out.size()-8;
-          store_le64(p,load_le64(p)|src.data()[0]);
-        }
-        prev=r.back[i];
-        const auto* bytes=reinterpret_cast<const U8*>(src.data());
-        out.insert(out.end(),bytes+8*join,bytes+8*n);
-      }
-    }
+    return result;
   }
-  void write(std::vector<U8>& out,U32 root_bytes) const {write_runs({this,1},out,root_bytes);}
 };
-using SparsePyramid=SupportRun<std::vector<U64>>;
-struct WordSlice {
-  U64* begin=nullptr;
-  size_t used=0;
-  void push_back(U64 v) {begin[used++]=v;}
-  U64& back() {return begin[used-1];}
-  size_t size() const {return used;}
-  const U64* data() const {return begin;}
+struct Placement {
+  struct Level {U64 first,last,*words;size_t n;};
+  Level level[kMaxLevels];
+  U32 height;
+  Placement(tiles::Arena& a,U64 extent,size_t capacity):height(pyramid_height(extent)) {
+    for(U32 h=0;h<height;++h) {
+      extent=tiles::ceil_div(extent,64);
+      level[h]={0,0,a.array<U64>(std::min<U64>(capacity,extent)),0};
+    }
+  }
+  void word(U64 i,U64 mask) {
+    for(U32 h=0;h<height && mask;++h) {
+      auto& col=level[h];
+      if(col.n && i==col.last) {col.words[col.n-1]|=mask;break;}
+      if(!col.n) col.first=i;
+      col.words[col.n++]=mask;col.last=i;
+      mask=U64(1)<<(i&63);i>>=6;
+    }
+  }
+  void add(U64 base,U64 bits=1) {
+    auto shift=base&63;
+    word(base>>6,bits<<shift);
+    if(shift) word((base>>6)+1,bits>>(64-shift));
+  }
+  template<class Sink> RankedMasks<typename Sink::Part> release(Sink s) const {
+    if(!level[0].n) return {};
+    using Column=typename RankedMasks<typename Sink::Part>::Column;
+    auto* columns=s.storage.template array<Column>(height);
+    for(U32 i=0;i<height;++i) {
+      const auto& v=level[i];
+      auto& c=columns[i];
+      c={v.first,v.last,v.words[0],v.words[v.n-1],nullptr};
+      if(v.n>2) {
+        const auto n=8*(v.n-2);
+        auto* data=s.storage.template array<U8>(n);
+        if constexpr(std::endian::native==std::endian::little)
+          std::memcpy(data,v.words+1,n);
+        else for(size_t j=0;j<n;++j) data[j]=U8(v.words[1+j/8]>>(8*(j&7)));
+        c.append(s,s.literal({data,n}));
+      }
+    }
+    return {columns,height};
+  }
 };
-struct SparseOctets {
-  std::span<const SupportRun<WordSlice>> support;
-  std::span<const U8> values;
+struct MaskSink {
+  tiles::Arena& storage;
+  tiles::Bytes little(U64 word,size_t n) const {
+    auto* data=storage.array<U8>(n);
+    for(size_t i=0;i<n;++i) data[i]=U8(word>>(8*i));
+    return {data,n};
+  }
 };
 
 struct EnclosureSpec {
@@ -438,266 +590,274 @@ struct EnclosureSpec {
   std::span<const U64> sparse_sites;
   std::span<const I64> sparse_values;
   std::vector<EnclosureSpec> children;
-  const SparseOctets* sparse_octets = nullptr;
 };
 
-static inline void emit_pyramid_dense_levels(
-    U32 H, std::array<std::vector<U64>, kMaxLevels>& levels, std::vector<U8>& out, U32 root_bytes = 8) {
-  if (H == 1) {
-    const U64 mask = levels[0].empty() ? U64(0) : levels[0][0];
-    for (U32 b = 0; b < root_bytes; ++b) out.push_back(U8((mask >> (b * 8)) & 0xFFu));
-    return;
+// Contiguous sink for the same ordered support product used by field
+// disclosures. Segments point into the worker table, including edges.
+struct Plain:MaskSink {
+  struct Link {Link* next;tiles::Bytes bytes;};
+  struct Part {Link *head,*tail;size_t size;};
+  void append(Part& a,Part b) const {
+    if(!b.size) return;
+    if(a.tail) a.tail->next=b.head;else a.head=b.head;
+    a.tail=b.tail;a.size+=b.size;
   }
-  for (U32 l = 0; l + 1 < H; ++l) {
-    const auto& child = levels[l];
-    const U64 pw = (child.size() + 63) >> 6;
-    levels[l + 1].resize(pw);
-    for (U64 w = 0; w < pw; ++w) {
-      const U64 base = w << 6;
-      const U64 len  = std::min<U64>(64, child.size() - base);
-      levels[l + 1][w] = nonzero_mask_u64_64(child.data() + base, len);
-    }
+  Part literal(tiles::Bytes b) const {
+    auto* p=storage.make<Link>(nullptr,b);
+    return {p,p,b.size()};
   }
-  for (U32 l = H; l-- > 0;) {
-    if (l + 1 == H) {
-      const size_t base = out.size();
-      out.resize(base + 8);
-      store_le64(out.data() + base, levels[l][0]);
-      if (levels[l][0] == 0) break; // explicit void: emit 0 child words!
-    } else {
-      for (U64 m : levels[l]) {
-        if (m) {
-          const size_t base = out.size();
-          out.resize(base + 8);
-          store_le64(out.data() + base, m);
-        }
-      }
-    }
-  }
-}
+  Part word(U64 bits,size_t width=8) const {return literal(little(bits,width));}
+};
 
-static inline ScopeBindings append_enclosure(
-    const EnclosureSpec& enc,
-    const ScopeBindings& inherited,
-    std::vector<U8>& wire, bool open_for_children = false) {
-  const U64 eff_ext = enc.has_extent ? enc.extent : inherited.extent;
-  const bool need_ext = !inherited.has_ext || eff_ext != inherited.extent;
-  const bool explicit_bw = (enc.bit_width != 0xFF && enc.bit_width != 0xFE);
-  const bool inherit_spec = (enc.bit_width == 0xFE && inherited.val_spec != 0xFF);
-
-  std::vector<U8> sup_body, octets;
-  std::vector<U64> codes;
-  U8 eff_bw = 0;
-  bool eff_signed   = inherit_spec ? spec_is_signed(inherited.val_spec) : enc.is_signed;
-  bool eff_obs_zero = inherit_spec ? spec_observed_zero(inherited.val_spec) : enc.observed_zero;
-  bool eff_prior_xor = inherit_spec ? spec_prior_xor(inherited.val_spec)
-                                    : (enc.prior_xor || !enc.prior_bytes.empty());
-  bool actually_has_support = false;
-  bool actually_has_values  = false;
-
-  const auto code_width = [&](U64 peak) {
-    if (!inherit_spec && !explicit_bw) return min_power2_width(peak, !codes.empty());
-    const U8 spec = inherit_spec ? inherited.val_spec : make_val_spec(enc.bit_width, eff_signed);
-    return std::max(spec_bit_width(spec), min_power2_width(peak, peak != 0));
+struct SectionWriter {
+  using Worker=tiles::Worker;
+  using Support=RankedMasks<Plain::Part>;
+  struct Summary {
+    Support support;
+    size_t count;
+    U64 peak;
   };
+  struct Chunk {
+    const U8* bytes;
+    const U64* codes;
+    size_t count,start;
+  };
+  const EnclosureSpec& e;
+  ScopeBindings inherited;
+  std::vector<U8>& wire;
+  Written* record;
+  bool leaf;
+  ScopeBindings child;
+  U64 extent;
+  bool explicit_bw,inherit_spec,sign,observed,difference,support,octets,placed;
+  // An optional projection of signed observations for an inherited one-bit section.
+  enum { Sign=64, Whole=65 };
+  U8 plane=Whole,width=0;
+  size_t length=0,grain=0,n=0;
+  Chunk* chunks=nullptr;
+  U8* destination=nullptr;
+  tiles::Neighbours<Summary> runs;
 
-  if (enc.emit_support && eff_ext > 0 &&
-      (!enc.raw_bytes.empty() || !enc.dense_i64.empty() ||
-       !enc.sparse_sites.empty() || enc.sparse_octets || enc.emit_values)) {
-    actually_has_support = true;
-    const U32 H = pyramid_height(eff_ext);
-    if (enc.sparse_octets) {
-      actually_has_values = enc.emit_values && !enc.sparse_octets->values.empty();
-      eff_bw=8;
-      eff_signed=false;
-      eff_obs_zero=false;
-    } else if (!enc.raw_bytes.empty()) {
-      std::array<std::vector<U64>, kMaxLevels> levels;
-      const U64 leaf_words = (eff_ext + 63) >> 6;
-      levels[0].resize(leaf_words);
-      octets.reserve(eff_ext);
-      if (!enc.prior_bytes.empty()) eff_prior_xor = true;
-      const bool use_prior = eff_prior_xor;
-      for (U64 w = 0; w < leaf_words; ++w) {
-        const U64 base = w << 6;
-        const U64 len  = std::min<U64>(64, eff_ext - base);
-        if (!use_prior) {
-          const U64 m  = nonzero_mask_u8_64(enc.raw_bytes.data() + base, len);
-          levels[0][w] = m;
-          U64 bits = m;
-          while (bits) {
-            const unsigned k = unsigned(std::countr_zero(bits));
-            octets.push_back(enc.raw_bytes[base + k]);
-            bits &= bits - 1;
-          }
-        } else {
-          U8 xbuf[64];
-          for (U64 k = 0; k < len; ++k) {
-            const U64 idx = base + k;
-            const U8 pv = (idx < enc.prior_bytes.size()) ? enc.prior_bytes[idx] : 0;
-            const U8 rv = (idx < enc.raw_bytes.size()) ? enc.raw_bytes[idx] : 0;
-            xbuf[k] = U8(rv ^ pv);
-          }
-          const U64 m  = nonzero_mask_u8_64(xbuf, len);
-          levels[0][w] = m;
-          U64 bits = m;
-          while (bits) {
-            const unsigned k = unsigned(std::countr_zero(bits));
-            octets.push_back(xbuf[k]);
-            bits &= bits - 1;
-          }
+  // Rank and the value representation are separate. An explicit site
+  // with value zero is distinct from an unmentioned coordinate.
+  SectionWriter(const EnclosureSpec& input,ScopeBindings parent,std::vector<U8>& out,bool last,Written* log):
+      e(input),inherited(parent),wire(out),record(log),leaf(last) {
+    extent=e.has_extent?e.extent:parent.extent;
+    explicit_bw=e.bit_width!=0xff && e.bit_width!=0xfe;
+    inherit_spec=e.bit_width==0xfe && parent.val_spec!=0xff;
+    sign=inherit_spec?spec_is_signed(parent.val_spec):e.is_signed;
+    observed=inherit_spec?spec_observed_zero(parent.val_spec):e.observed_zero;
+    difference=!e.prior_bytes.empty() || (inherit_spec?spec_prior_xor(parent.val_spec):e.prior_xor);
+    support=e.emit_support && extent && (!e.raw_bytes.empty() || !e.dense_i64.empty() ||
+                                        !e.sparse_sites.empty() || e.emit_values);
+    octets=support && !e.raw_bytes.empty();
+    placed=support && !octets && e.dense_i64.empty();
+    if(octets) {
+      length=std::min<U64>(extent,std::max(e.raw_bytes.size(),e.prior_bytes.size()));
+      if(!explicit_bw) sign=false;
+    } else if(support && !placed) length=std::min<U64>(extent,e.dense_i64.size());
+    else if(placed || (!e.emit_support && e.emit_values)) {
+      length=placed?e.sparse_sites.size():e.sparse_values.size();
+      if(sign && !observed) {
+        auto x=e.sparse_values.first(std::min(length,e.sparse_values.size()));
+        observed=x.size()!=length || std::find(x.begin(),x.end(),I64(0))!=x.end();
+      }
+    }
+  }
+  U64 code(I64 v) const {
+    return sign?(observed?zigzag_std_encode(v):zigzag_nz_encode(v)):U64(v);
+  }
+  Summary occupied(Worker& w,size_t j) {
+    auto& scratch=w.temporary;
+    const auto saved=scratch.mark();
+    const auto lo=j*grain,hi=std::min(length,lo+grain),size=hi-lo;
+    Placement mask(scratch,extent,!support?0:placed?size:tiles::ceil_div(size,64));
+    auto& result=chunks[j];
+    result={};
+    size_t count=0;
+    U64 peak=0;
+    if(plane!=Whole) {
+      if(placed) for(size_t i=lo;i<hi;++i) mask.add(e.sparse_sites[i]);
+      count=size;peak=1;
+    } else if(octets) {
+      auto* out=scratch.array<U8>(size);
+      for(auto i=lo;i<hi;i+=64) {
+        const auto k=std::min<size_t>(64,hi-i);
+        U8 local[64];
+        const U8* bytes;
+        if(!difference && i+k<=e.raw_bytes.size()) bytes=e.raw_bytes.data()+i;
+        else {
+          for(size_t t=0;t<k;++t)
+            local[t]=(i+t<e.raw_bytes.size()?e.raw_bytes[i+t]:0)^(i+t<e.prior_bytes.size()?e.prior_bytes[i+t]:0);
+          bytes=local;
         }
+        auto bits=tiles::ballot({bytes,k});
+        mask.word(i>>6,bits);
+        if(e.emit_values) count+=tiles::gather(out+count,{bytes,k},bits);
       }
-      actually_has_values = enc.emit_values && !octets.empty();
-      const U32 rbytes = (H == 1) ? root_support_bytes(eff_ext, actually_has_values ? U8(BIT_SUPPORT | BIT_VALUES) : BIT_SUPPORT) : 8u;
-      emit_pyramid_dense_levels(H, levels, sup_body, rbytes);
-      if (!explicit_bw) {
-        eff_signed = false;
-        eff_bw = inherit_spec ? spec_bit_width(inherited.val_spec) : U8(8);
-      } else {
-        eff_bw = enc.bit_width;
+      if(count==size && !difference) result.bytes=e.raw_bytes.data()+lo;
+      else if(count) {
+        auto* dst=w.output.array<U8>(count);
+        tiles::copy_bytes(dst,out,count);result.bytes=dst;
       }
-    } else if (!enc.dense_i64.empty()) {
-      std::array<std::vector<U64>, kMaxLevels> levels;
-      const U64 leaf_words = (eff_ext + 63) >> 6;
-      levels[0].resize(leaf_words);
-      U64 max_code = 0;
-      for (U64 w = 0; w < leaf_words; ++w) {
-        const U64 base = w << 6;
-        const U64 len  = std::min<U64>(64, eff_ext - base);
-        const U64 m    = nonzero_mask_i64_64(enc.dense_i64.data() + base, len);
-        levels[0][w]   = m;
-        U64 bits = m;
-        while (bits) {
-          const unsigned k = unsigned(std::countr_zero(bits));
-          const I64 v = enc.dense_i64[base + k];
-          const U64 c = eff_signed ? (eff_obs_zero ? zigzag_std_encode(v) : zigzag_nz_encode(v)) : U64(v);
-          max_code = std::max(max_code, c);
-          codes.push_back(c);
-          bits &= bits - 1;
-        }
-      }
-      actually_has_values = enc.emit_values && !codes.empty();
-      const U32 rbytes = (H == 1) ? root_support_bytes(eff_ext, actually_has_values ? U8(BIT_SUPPORT | BIT_VALUES) : BIT_SUPPORT) : 8u;
-      emit_pyramid_dense_levels(H, levels, sup_body, rbytes);
-      eff_bw = code_width(max_code);
     } else {
-      // Sparse (including empty void pyramid when sparse_sites is empty).
-      if (eff_signed && !eff_obs_zero) {
-        for (size_t i = 0; i < enc.sparse_sites.size(); ++i) {
-          const I64 v = (i < enc.sparse_values.size()) ? enc.sparse_values[i] : 0;
-          if (v == 0) { eff_obs_zero = true; break; }
+      auto* out=scratch.array<U64>(size);
+      auto take=[&](I64 x){auto u=code(x);peak=std::max(peak,u);out[count++]=u;};
+      if(placed || !support) {
+        for(auto i=lo;i<hi;++i) {
+          if(placed) mask.add(e.sparse_sites[i]);
+          if(e.emit_values) take(i<e.sparse_values.size()?e.sparse_values[i]:0);
         }
+      } else for(auto i=lo;i<hi;i+=64) {
+        auto bits=nonzero_mask_i64_64(e.dense_i64.data()+i,std::min<size_t>(64,hi-i));
+        mask.word(i>>6,bits);
+        if(e.emit_values) for(;bits;bits&=bits-1) take(e.dense_i64[i+std::countr_zero(bits)]);
       }
-      U64 max_code = 0;
-      codes.reserve(enc.sparse_sites.size());
-      for (size_t i = 0; i < enc.sparse_sites.size(); ++i) {
-        const I64 v = (i < enc.sparse_values.size()) ? enc.sparse_values[i] : 0;
-        const U64 c = eff_signed ? (eff_obs_zero ? zigzag_std_encode(v) : zigzag_nz_encode(v)) : U64(v);
-        max_code = std::max(max_code, c);
-        codes.push_back(c);
+      if(count) {
+        auto* dst=w.output.array<U64>(count);
+        std::copy_n(out,count,dst);result.codes=dst;
       }
-      actually_has_values = enc.emit_values && !codes.empty();
-      const U32 rbytes = (H == 1) ? root_support_bytes(eff_ext, actually_has_values ? U8(BIT_SUPPORT | BIT_VALUES) : BIT_SUPPORT) : 8u;
-      SparsePyramid support(eff_ext);
-      for (auto site:enc.sparse_sites) support.add(site);
-      support.write(sup_body,rbytes);
-      eff_bw = code_width(max_code);
     }
-  } else if (!enc.emit_support && enc.emit_values && !enc.sparse_values.empty()) {
-    // Inherited-support value enclosure (e.g. progressive bit-plane refinement!):
-    // 0 support pyramid bytes!
-    actually_has_values = true;
-    if (eff_signed && !eff_obs_zero)
-      eff_obs_zero = std::find(enc.sparse_values.begin(), enc.sparse_values.end(), I64(0)) != enc.sparse_values.end();
-    U64 max_code = 0;
-    codes.resize(enc.sparse_values.size());
-    for (size_t i = 0; i < enc.sparse_values.size(); ++i) {
-      const I64 v = enc.sparse_values[i];
-      codes[i] = eff_signed ? (eff_obs_zero ? zigzag_std_encode(v) : zigzag_nz_encode(v)) : U64(v);
-      max_code = std::max(max_code, codes[i]);
+    result.count=count;
+    auto masks=mask.release(Plain{w.output});
+    scratch.restore(saved);
+    return {masks,count,peak};
+  }
+  void emit(Worker& w,Summary x) {
+    const bool valued=x.count!=0;
+    if(octets) width=explicit_bw?e.bit_width:inherit_spec?spec_bit_width(inherited.val_spec):U8(8);
+    else if(support || length) {
+      width=min_power2_width(x.peak,valued);
+      if(explicit_bw || inherit_spec)
+        width=std::max(width,inherit_spec?spec_bit_width(inherited.val_spec):e.bit_width);
+    } else if(explicit_bw) width=e.bit_width;
+    else if(inherited.val_spec!=0xff) {
+      width=spec_bit_width(inherited.val_spec);
+      sign=spec_is_signed(inherited.val_spec);observed=spec_observed_zero(inherited.val_spec);
+      difference=spec_prior_xor(inherited.val_spec);
     }
-    eff_bw = code_width(max_code);
-  } else {
-    // Pure container / empty enclosure (may still set inherited val_spec!).
-    if (explicit_bw) {
-      eff_bw = enc.bit_width;
-    } else if (inherited.val_spec != 0xFF) {
-      eff_bw = spec_bit_width(inherited.val_spec);
-      eff_signed = spec_is_signed(inherited.val_spec);
-      eff_obs_zero = spec_observed_zero(inherited.val_spec);
-      eff_prior_xor = spec_prior_xor(inherited.val_spec);
+    auto spec=make_val_spec(width,sign,observed,difference);
+    const bool typed=valued || explicit_bw || difference || (observed && !inherit_spec);
+    U16 labels[sizeof(Header::data)];
+    const auto at=wire.size();
+    ScopeKey key=inherited.key;
+    const Header h(inherited,extent,spec,U8(BIT_EXTENT|(typed?BIT_SPEC:0)),e.meta.size(),
+                   disclosure_bits(support,valued,leaf,e.accum_support),record?&key:nullptr,labels);
+    child=h.write(wire,e.meta);
+    if(record) {
+      record->put(SPAN_HEADER,at,at+h.size,labels[0]);
+      for(U32 j=1;j<h.size;++j) record->trace.record(at+j,labels[j]);
+      record->put(SPAN_META,at+h.size,wire.size(),key.before(FR_META));
+      key.metadata(e.meta);
+      child.key=key;
+      if(!e.meta.empty()) child.tag=e.meta.size()<4?0:load_le32(e.meta.data());
     }
-  }
-
-  const U8 eff_spec = make_val_spec(eff_bw, eff_signed, eff_obs_zero, eff_prior_xor);
-  const bool force_spec = explicit_bw || eff_prior_xor || (eff_obs_zero && !inherit_spec);
-  const bool need_spec = (actually_has_values || force_spec) &&
-                         (eff_spec != inherited.val_spec);
-  const bool is_leaf = enc.children.empty() && !open_for_children;
-
-  U8 mark = 0;
-  if (need_ext)                mark |= BIT_EXTENT;
-  if (need_spec)               mark |= BIT_SPEC;
-  if (!enc.meta.empty())       mark |= BIT_META;
-  if (actually_has_support)    mark |= BIT_SUPPORT;
-  if (actually_has_values)     mark |= BIT_VALUES;
-  if (is_leaf)                 mark |= BIT_LEAF;
-  if (enc.accum_support && actually_has_support) mark |= BIT_ACCUM;
-  if (mark == 0)               mark = BIT_EXTENT; // non-leaf repeating its inherited extent
-
-  wire.push_back(mark);
-  if (mark & BIT_EXTENT) append_varint(eff_ext, wire);
-  if (mark & BIT_SPEC)   wire.push_back(eff_spec);
-  if (mark & BIT_META) {
-    append_varint(enc.meta.size(), wire);
-    wire.insert(wire.end(), enc.meta.begin(), enc.meta.end());
-  }
-  if (mark & BIT_SUPPORT) {
-    if (enc.sparse_octets) {
-      const auto& support = enc.sparse_octets->support;
-      SupportRun<WordSlice>::write_runs(support,wire,pyramid_height(eff_ext)==1 ? root_support_bytes(eff_ext,mark) : 8);
-    } else wire.insert(wire.end(), sup_body.begin(), sup_body.end());
-  }
-  if (mark & BIT_VALUES) {
-    if (enc.sparse_octets) {
-      const auto& data=enc.sparse_octets->values;
-      wire.insert(wire.end(),data.begin(),data.end());
-    } else if (!enc.raw_bytes.empty() && eff_bw == 8 && !eff_signed) {
-      wire.insert(wire.end(), octets.begin(), octets.end());
-    } else {
-      if (!octets.empty()) codes.assign(octets.begin(), octets.end());
-      pack_codes(codes.data(), codes.size(), eff_bw, wire);
+    const auto payload=wire.size();
+    if(support) {
+      auto masks=x.support.expose(Plain{w.output},extent,valued);
+      for(auto* p=masks.head;p;p=p->next) wire.insert(wire.end(),p->bytes.begin(),p->bytes.end());
     }
+    if(record) record->put(SPAN_SUPPORT,payload,wire.size(),key.before(FR_SUPPORT));
+    if(!valued || !width) return;
+    const auto base=wire.size();
+    wire.resize(base+tiles::ceil_div(width*x.count,8));
+    if(record) record->put(SPAN_VALUES,base,wire.size(),key.before(FR_VALUES),text_payload(spec,child.tag));
+    destination=wire.data()+base;
+    tiles::map_tiles(w,{n,0,0,1,grain},[this](Worker& lane,size_t i) {
+      auto& part=chunks[i];
+      if(!part.count) return;
+      auto bit=part.start*width;
+      if(octets && width==8) {
+        tiles::copy_bytes(destination+bit/8,part.bytes,part.count);
+        return;
+      }
+      if(plane!=Whole) {
+        // Each physical tile starts on a 64-bit boundary. Project the
+        // selected bit from the borrowed observations at the final offset.
+        for(size_t j=0;j<part.count;j+=64) {
+          const size_t n=std::min<size_t>(64,part.count-j);
+          auto* v=e.sparse_values.data()+i*grain+j;
+          U64 bits=0;
+          if(plane==Sign) {
+            for(size_t k=0;k<n;++k) bits|=U64(v[k]<0)<<k;
+          } else {
+            for(size_t k=0;k<n;++k) bits|=((magnitude(v[k])>>plane)&1)<<k;
+          }
+          U8 word[8];
+          store_le64(word,bits);
+          tiles::copy_bytes(destination+(bit+j)/8,word,tiles::ceil_div(n,8));
+        }
+        return;
+      }
+      const auto* codes=part.codes;
+      auto mark=lane.temporary.mark();
+      if(octets) {
+        auto* u=lane.temporary.array<U64>(part.count);
+        std::copy_n(part.bytes,part.count,u);codes=u;
+      }
+      pack_codes(codes,part.count,width,destination,bit);
+      lane.temporary.restore(mark);
+    },[](Worker&){});
   }
+  ScopeBindings write() {
+    auto& team=tiles::Team::local();
+    auto& w=team.begin();
+    const auto item=octets?1:sizeof(U64);
+    grain=std::max<size_t>(64,tiles::hardware().l1/(4*item)/64*64);
+    n=std::max<size_t>(1,tiles::ceil_div(length,grain));
+    chunks=w.output.array<Chunk>(n);
+    runs.open(w.output,n,this,[](void*,Worker& q,Summary x,Summary y) {
+        x.support.merge(Plain{q.output},y.support);
+        x.count+=y.count;x.peak=std::max(x.peak,y.peak);return x;
+      },[](void* p,Worker& q,Summary x){static_cast<SectionWriter*>(p)->emit(q,x);});
+    auto* offsets=tiles::ordered_scan(w.output,w,n,size_t(0),
+        [](Worker&,tiles::Arena&,size_t a,size_t b){return a+b;},
+        [this](Worker& r,size_t i,size_t start) {
+            chunks[i].start=start;
+            runs.offer(r,i,summaries[i]);
+        },[](Worker&){});
+    summaries=w.output.array<Summary>(n);
+    tiles::map_tiles(w,{n,0,0,1,grain*item},[this,offsets](Worker& q,size_t i) {
+        summaries[i]=occupied(q,i);
+        offsets->supply(q,i,summaries[i].count);
+    },[](Worker&){});
+    team.finish();
+    return child;
+  }
+  Summary* summaries=nullptr;
+};
 
-  if (!is_leaf) {
-    ScopeBindings child_scope = inherited;
-    if (mark & BIT_EXTENT) { child_scope.extent = eff_ext; child_scope.has_ext = true; }
-    if (mark & BIT_SPEC)   { child_scope.val_spec = eff_spec; }
-    if (open_for_children) return child_scope;
-    for (const auto& ch : enc.children) append_enclosure(ch, child_scope, wire);
+static inline ScopeBindings append_enclosure(const EnclosureSpec& enc,const ScopeBindings& parent,
+                                            std::vector<U8>& wire,bool open_for_children=false,Written* log=nullptr) {
+  const bool leaf=enc.children.empty() && !open_for_children;
+  auto bindings=SectionWriter(enc,parent,wire,leaf,log).write();
+  if(open_for_children) return bindings;
+  for(const auto& ch:enc.children) append_enclosure(ch,bindings,wire,false,log);
+  if(!leaf) {
+    if(log) log->close(wire.size(),bindings.key);
     wire.push_back(kClose);
   }
-  return inherited;
+  return parent;
 }
-
-static inline std::vector<U8> encode_enclosure(const EnclosureSpec& root, bool close_stream = false) {
-  std::vector<U8> wire(kMagic, kMagic + 4);
-  ScopeBindings empty{};
-  append_enclosure(root, empty, wire);
-  if (close_stream) wire.push_back(kClose);
+static inline std::vector<U8> encode_enclosure(const EnclosureSpec& root,bool close_stream=false,Written* log=nullptr) {
+  std::vector<U8> wire(kMagic,kMagic+4);
+  if(log) log->begin();
+  append_enclosure(root,{},wire,false,log);
+  if(log) log->trace.record(wire.size(),ScopeKey{}.before(FR_BODY));
+  if(close_stream) {
+    if(log) log->close(wire.size(),{});
+    wire.push_back(kClose);
+  }
   return wire;
 }
-
-static inline std::vector<U8> encode_close() { return {kClose}; }
+static inline std::vector<U8> encode_close() {return {kClose};}
 
 // Convenience 1: raw bytes -> 1 self-closing leaf enclosure (or 0-extent leaf for empty bytes).
 // Optional prior_bytes enables BIT_PRIOR_XOR differential lane pervasion.
 static inline std::vector<U8> encode_bytes(
     std::span<const U8> src,
     U32 kind_tag = fourcc('B','Y','T','E'),
-    std::span<const U8> prior_bytes = {}) {
+    std::span<const U8> prior_bytes = {},Written* log=nullptr) {
   U8 tag[4];
   store_le32(tag, kind_tag);
   EnclosureSpec root{};
@@ -711,7 +871,7 @@ static inline std::vector<U8> encode_bytes(
   root.prior_bytes  = prior_bytes;
   root.emit_support = !src.empty();
   root.emit_values  = !src.empty();
-  return encode_enclosure(root);
+  return encode_enclosure(root,false,log);
 }
 
 // Convenience 2: hierarchical byte spans [(lo, hi, parent_idx, tag), ...] ->
@@ -726,8 +886,8 @@ struct ByteSpan {
 static inline std::vector<U8> encode_spans(
     std::span<const U8> src,
     std::span<const ByteSpan> spans,
-    U32 kind_tag = fourcc('S','P','A','N'), bool retain_tags = false) {
-  if (spans.empty()) return encode_bytes(src, kind_tag);
+    U32 kind_tag = fourcc('S','P','A','N'), bool retain_tags = false,Written* log=nullptr) {
+  if (spans.empty()) return encode_bytes(src,kind_tag,{},log);
   // Resolve the physical nesting of an interleaved source once. Parents
   // in a declared preorder are retained exactly. For a mux DAG the source
   // retains the other edges, as before. No stack or packet budget cuts.
@@ -756,12 +916,14 @@ static inline std::vector<U8> encode_spans(
   root.bit_width=8;
   root.emit_support=root.emit_values=false;
   root.meta=role;
-  std::vector<ScopeBindings> frames{append_enclosure(root,{},wire,true)};
+  if(log) log->begin();
+  std::vector<ScopeBindings> frames{append_enclosure(root,{},wire,true,log)};
   open.clear();
   for (size_t i=0;i<spans.size();++i) {
     const auto& part=spans[i];
     const U32 parent=parents[i];
     while (!open.empty() && open.back()!=parent) {
+      if(log) log->close(wire.size(),frames.back().key);
       wire.push_back(kClose);
       open.pop_back();
       frames.pop_back();
@@ -778,100 +940,108 @@ static inline std::vector<U8> encode_spans(
     e.emit_support=e.emit_values=e.extent>0;
     e.raw_bytes=src.subspan(part.lo,e.extent);
     const bool inner=i+1<parents.size() && parents[i+1]==i;
-    auto scope=append_enclosure(e,frames.back(),wire,inner);
+    auto scope=append_enclosure(e,frames.back(),wire,inner,log);
     if (inner) {open.push_back(U32(i)); frames.push_back(scope);}
   }
+  if(log) for(size_t i=0;i<frames.size();++i)
+    log->close(wire.size()+i,frames[frames.size()-1-i].key);
   wire.insert(wire.end(),frames.size(),kClose);
   return wire;
 }
 
-// Convenience 4: In-wire MSB-first progressive bit-planes using PURE Bricken Pervasion!
-// Outer enclosure declares (extent=N, val_spec=1-bit unsigned, meta=[kind_tag, top_p, user_meta]) ONCE.
-// Inside it:
-//   - Every refinement plane is a 1-byte mark (BIT_VALUES|BIT_LEAF = 0x30) + raw 1-bit values!
-//   - Every significance shell is a 1-byte mark (BIT_SUPPORT|BIT_VALUES|BIT_LEAF|BIT_ACCUM = 0x78)
-//     + 64-ary pyramid + 1 sign bit/site, accumulating onto the enclosing scope's active sites!
-static inline void append_progressive_bitplane_children(
-    std::span<const I64> dense,
-    U8 min_plane,
-    U8 top_plane,
-    std::vector<U8>& wire,
-    const ScopeBindings& parent_scope) {
-  const U64 N = dense.size();
-  std::vector<U64> sig_mags;
-
-  for (int p = top_plane; p >= int(min_plane); --p) {
-    const U64 bit = U64(1) << p;
-    // 1. Refinement bits for inherited active sites: 1-BYTE MARK (0x30) + ceil(|sig|/8) bytes!
-    if (!sig_mags.empty()) {
-      std::vector<I64> ref_bits(sig_mags.size());
-      for (size_t i = 0; i < sig_mags.size(); ++i) ref_bits[i] = (sig_mags[i] & bit) ? 1 : 0;
-      EnclosureSpec rs{};
-      rs.has_extent    = false; // inherit extent
-      rs.bit_width     = 0xFE;  // inherit 1-bit unsigned
-      rs.emit_support  = false; // inherit active sites (0 pyramid bytes!)
-      rs.emit_values   = true;
-      rs.sparse_values = ref_bits;
-      append_enclosure(rs, parent_scope, wire);
+// Stable rank is (first significant plane descending, original ordinal).
+// One inventory of occupied inputs serves every refinement. The next
+// position in a refinement is fixed by the previously disclosed sites.
+static inline void append_progressive_enclosure(std::vector<U8>& wire,U32 kind_tag,
+    std::span<const U8> meta,std::span<const I64> dense,U8 min_plane=0) {
+  using W=tiles::Worker;
+  using Counts=std::array<size_t,64>;
+  struct Item {U64 site;I64 value;};
+  struct Part {std::span<Item> items;Counts prefix;};
+  auto plus=[](W&,tiles::Arena&,Counts left,const Counts& right) {
+    for(size_t i=0;i<left.size();++i) left[i]+=right[i];
+    return left;
+  };
+  const auto grain=std::max<size_t>(64,tiles::hardware().l1/(sizeof(Item)*4*64)*64);
+  const auto n=std::max<size_t>(1,tiles::ceil_div(dense.size(),grain));
+  auto& team=tiles::Team::local();
+  auto& w=team.begin();
+  auto* parts=w.output.array<Part>(n);
+  Counts totals{},base{};
+  tiles::Storage store;
+  U64* sites=nullptr;
+  I64* values=nullptr;
+  size_t active=0;
+  auto publish=[&](W& lane) {
+    for(int bit=63;bit>=int(min_plane);--bit) {
+      base[bit]=active;
+      active+=totals[bit];
     }
-    // 2. Newly-significant sites crossing [2^p, 2^(p+1)): 1-BYTE MARK (0x78) + pyramid + sign bits!
-    std::vector<U64> new_sites;
-    std::vector<I64> new_signs;
-    const U64 hi_mask = ~((bit << 1) - 1);
-    for (U64 i = 0; i < N; ++i) {
-      const I64 v = dense[i];
-      if (!v) continue;
-      const U64 m = v < 0 ? (U64(-(v + 1)) + 1) : U64(v);
-      if ((m & hi_mask) == 0 && (m & bit) != 0) {
-        new_sites.push_back(i);
-        new_signs.push_back(v < 0 ? 1 : 0);
+    if(!active) return;
+    sites=store.arena().array<U64>(active);
+    values=store.arena().array<I64>(active);
+    tiles::map_tiles(lane,{n,0,0,1,grain*sizeof(Item)},[&](W&,size_t j) {
+      auto& part=parts[j];
+      for(auto entry:part.items) {
+        auto bit=std::bit_width(magnitude(entry.value))-1;
+        const auto slot=base[bit]+part.prefix[bit]++;
+        sites[slot]=entry.site;
+        values[slot]=entry.value;
+      }
+    },[](W&){});
+  };
+  auto* offsets=tiles::ordered_scan(w.output,w,n,Counts{},plus,
+      [&](W& lane,size_t j,const Counts& start) {
+        if(j+1==n) totals=plus(lane,lane.temporary,start,parts[j].prefix);
+        parts[j].prefix=start;
+      },publish);
+  tiles::map_tiles(w,{n,0,0,1,grain*sizeof(I64)},[&](W& lane,size_t j) {
+    auto& part=parts[j];
+    part.prefix={};
+    const auto end=std::min(dense.size(),(j+1)*grain);
+    auto mark=lane.temporary.mark();
+    auto* items=lane.temporary.array<Item>(end-j*grain);
+    size_t count=0;
+    for(size_t i=j*grain;i<end;i+=64) {
+      auto bits=nonzero_mask_i64_64(dense.data()+i,std::min<size_t>(64,end-i));
+      for(;bits;bits&=bits-1) {
+        const auto site=i+std::countr_zero(bits);
+        const auto bit=std::bit_width(magnitude(dense[site]))-1;
+        ++part.prefix[bit];
+        if(bit>=min_plane) items[count++]={site,dense[site]};
       }
     }
-    if (!new_sites.empty() || sig_mags.empty()) {
-      EnclosureSpec ss{};
-      ss.has_extent    = false; // inherit extent
-      ss.bit_width     = 0xFE;  // inherit 1-bit unsigned
-      ss.emit_support  = true;
-      ss.emit_values   = !new_sites.empty();
-      ss.accum_support = true;  // union onto parent scope's active sites!
-      ss.sparse_sites  = new_sites;
-      ss.sparse_values = new_signs;
-      append_enclosure(ss, parent_scope, wire);
-      for (U64 idx : new_sites) {
-        const I64 v = dense[idx];
-        sig_mags.push_back(v < 0 ? (U64(-(v + 1)) + 1) : U64(v));
-      }
-    }
-  }
-}
-
-static inline void append_progressive_enclosure(
-    std::vector<U8>& wire,
-    U32 kind_tag,
-    std::span<const U8> meta,
-    std::span<const I64> dense,
-    U8 min_plane = 0) {
-  const U64 N = dense.size();
-  U64 max_mag = 0;
-  for (I64 v : dense) {
-    const U64 m = v < 0 ? (U64(-(v + 1)) + 1) : U64(v);
-    if (m > max_mag) max_mag = m;
-  }
-  const U8 top_p = (max_mag && N) ? U8(std::bit_width(max_mag) - 1) : min_plane;
-
-  // Compute the peak only over this stage. Its siblings may arrive later.
-  const U8 spec = make_val_spec(1, false);
-  wire.push_back(BIT_EXTENT | BIT_SPEC | BIT_META);
-  append_varint(N, wire);
-  wire.push_back(spec);
-  append_varint(6 + meta.size(), wire);
+    part.items={lane.output.array<Item>(count),count};
+    if(count) std::copy_n(items,count,part.items.begin());
+    lane.temporary.restore(mark);
+    offsets->supply(lane,j,part.prefix);
+  },[](W&){});
+  team.finish();
+  int top=63;
+  while(top>=0 && !totals[top]) --top;
+  const auto spec=make_val_spec(1,false);
+  const auto scope=Header({},dense.size(),spec,BIT_EXTENT|BIT_SPEC,6+meta.size(),0).write(wire);
   U8 tag[4];
-  store_le32(tag, kind_tag);
-  wire.insert(wire.end(), tag, tag + 4);
-  wire.push_back(top_p);
+  store_le32(tag,kind_tag);
+  wire.insert(wire.end(),tag,tag+4);
+  wire.push_back(top<0?min_plane:U8(top));
   wire.push_back(min_plane);
-  if (!meta.empty()) wire.insert(wire.end(), meta.begin(), meta.end());
-  if (max_mag) append_progressive_bitplane_children(dense, min_plane, top_p, wire, {N, spec, true});
+  if(!meta.empty()) wire.insert(wire.end(),meta.begin(),meta.end());
+  for(int p=top;p>=int(min_plane);--p) {
+    auto disclose=[&](size_t lo,size_t count,bool initial) {
+      if(!count) return;
+      EnclosureSpec e;
+      e.bit_width=0xfe;
+      e.emit_support=e.accum_support=initial;
+      if(initial) e.sparse_sites={sites+lo,count};
+      e.sparse_values={values+lo,count};
+      SectionWriter out(e,scope,wire,true,nullptr);
+      out.plane=initial?U8(SectionWriter::Sign):U8(p);
+      out.write();
+    };
+    disclose(0,base[p],false);
+    disclose(base[p],totals[p],true);
+  }
   wire.push_back(kClose);
 }
 
@@ -882,10 +1052,19 @@ static inline std::vector<U8> encode_progressive_bitplanes(
   return wire;
 }
 
+// Choose from complete releases. The final child remains available for
+// prediction when there is more than one stage. A singleton can still
+// have its enclosing close as a continuation.
+inline size_t release_count(size_t n,double fraction) {
+  if(!n || fraction<0) return 0;
+  return std::clamp<size_t>(size_t(std::nearbyint(std::clamp(fraction,0.,1.)*n)),1,n>1?n-1:1);
+}
+
 // Each stage is a sibling, including empty stages. No mark or peak depends on a later stage.
 static inline void append_stage_children(
     std::vector<U8>& wire, U32 kind_tag, std::span<const std::span<const I64>> stages,
-    bool progressive, U8 min_plane, ScopeBindings parent_scope = {0, 0xFF, true}) {
+    bool progressive, U8 min_plane, ScopeBindings parent_scope = {0, 0xFF, true},
+    size_t release=0,size_t* cut=nullptr) {
   for (auto stage : stages) {
     if (progressive) {
       append_progressive_enclosure(wire, kind_tag, {}, stage, min_plane);
@@ -897,21 +1076,23 @@ static inline void append_stage_children(
       e.dense_i64 = stage;
       append_enclosure(e, parent_scope, wire);
     }
+    if(cut && release && !--release) *cut=wire.size();
   }
 }
 
 static inline std::vector<U8> encode_stages(
     U32 kind_tag, std::span<const U8> meta, std::span<const std::span<const I64>> stages,
-    bool /*nest_chain*/ = false, bool progressive = false, U8 min_plane = 0) {
+    bool /*nest_chain*/ = false, bool progressive = false, U8 min_plane = 0,
+    double release_fraction=-1,size_t* cut=nullptr) {
   std::vector<U8> wire(kMagic, kMagic + 4);
-  wire.push_back(BIT_EXTENT | BIT_META | (stages.empty() ? BIT_LEAF : 0));
-  append_varint(0, wire);
-  append_varint(4 + meta.size(), wire);
+  Header({},0,0,BIT_EXTENT,4+meta.size(),disclosure_bits(false,false,stages.empty())).write(wire);
   U8 tag[4];
   store_le32(tag, kind_tag);
   wire.insert(wire.end(), tag, tag + 4);
   if (!meta.empty()) wire.insert(wire.end(), meta.begin(), meta.end());
-  append_stage_children(wire, kind_tag, stages, progressive, min_plane);
+  if(cut) *cut=0;
+  append_stage_children(wire,kind_tag,stages,progressive,min_plane,{0,0xff,true},
+                        release_count(stages.size(),release_fraction),cut);
   if (!stages.empty()) wire.push_back(kClose);
   return wire;
 }
@@ -939,7 +1120,6 @@ public:
     if (stream_closed_) return false;
     const ScopeBindings& inh = stack_[depth_];
     const U64 eff_ext = has_extent ? extent : inh.extent;
-    const bool need_ext = has_extent && (!inh.has_ext || eff_ext != inh.extent);
     const bool explicit_bw = (bit_width != 0xFE && bit_width != 0xFF);
     U8 eff_spec = inh.val_spec;
     bool need_spec = false;
@@ -948,22 +1128,8 @@ public:
       eff_spec = make_val_spec(bw, is_signed, observed_zero, prior_xor);
       need_spec = (eff_spec != inh.val_spec);
     }
-    U8 mark = 0;
-    if (need_ext)      mark |= BIT_EXTENT;
-    if (need_spec)     mark |= BIT_SPEC;
-    if (!meta.empty()) mark |= BIT_META;
-    // If no operand bits are set, emit BIT_EXTENT with current extent so mark != 0 and !BIT_LEAF.
-    if (mark == 0) mark |= BIT_EXTENT;
-    wire_.push_back(mark);
-    if (mark & BIT_EXTENT) append_varint(eff_ext, wire_);
-    if (mark & BIT_SPEC)   wire_.push_back(eff_spec);
-    if (mark & BIT_META) {
-      append_varint(meta.size(), wire_);
-      wire_.insert(wire_.end(), meta.begin(), meta.end());
-    }
-    ScopeBindings next = inh;
-    if (mark & BIT_EXTENT) { next.extent = eff_ext; next.has_ext = true; }
-    if (mark & BIT_SPEC)   { next.val_spec = eff_spec; }
+    const auto next=Header(inh,eff_ext,eff_spec,U8((has_extent?BIT_EXTENT:0)|
+            (need_spec?BIT_SPEC:0)),meta.size(),0).write(wire_,meta);
     if (++depth_==stack_.size()) stack_.push_back(next);
     else stack_[depth_]=next;
     return true;
@@ -1051,18 +1217,6 @@ public:
 // ---------------------------------------------------------------------------
 // 4. Codomain: Flat Preorder Forest (ONE Enclosure Concept, Zero Pointers)
 // ---------------------------------------------------------------------------
-
-enum SpanKind : U8 {
-  SPAN_LITERAL   = 0, // unbound / lifted / absorbing exterior bytes
-  SPAN_STREAM    = 1, // root container [0, wire.size())
-  SPAN_ENCLOSURE = 2, // recursive enclosure container
-  SPAN_HEADER    = 3, // bound magic or mark+varint+spec
-  SPAN_META      = 4, // bound opaque metadata
-  SPAN_SUPPORT   = 5, // bound 64-ary bit-vector pyramid
-  SPAN_VALUES    = 6, // bound packed values
-  SPAN_CLOSE     = 7, // bound 0x00 close marker
-  SPAN_PENDING   = 8, // incomplete prefix pause (NOT a violation; does NOT increment lifted_count)
-};
 
 static constexpr U8 FLAG_COMPLETE = 1u << 0;
 static constexpr U8 FLAG_INTACT   = 1u << 1;
@@ -1421,24 +1575,9 @@ struct Forest {
 static inline bool is_text_u8_enclosure(const Forest& f, U32 enc_idx) noexcept {
   if (enc_idx >= f.enclosures.size()) return false;
   const auto& e = f.enclosures[enc_idx];
-  if (spec_bit_width(e.val_spec) != 8 || spec_is_signed(e.val_spec) || spec_prior_xor(e.val_spec))
-    return false;
-  if (e.meta_hi - e.meta_lo < 4 || e.meta_hi > f.wire.size()) return false;
-  const U8* m = f.wire.data() + e.meta_lo;
-  return (std::memcmp(m, "TEXT", 4) == 0 || std::memcmp(m, "CHAT", 4) == 0);
+  return e.meta_hi-e.meta_lo>=4 && e.meta_hi<=f.wire.size() &&
+         text_payload(e.val_spec,load_le32(f.wire.data()+e.meta_lo));
 }
-
-enum FrameKind : U8 {
-  FR_ABSORB    = 0, // post-close or non-magic pass-through
-  FR_MAGIC     = 1, // matching 4-byte "CCA3"
-  FR_BODY      = 2, // awaiting child mark (0x01..0x7F) or 0x00 close (for stream OR any enclosure!)
-  FR_EXTENT    = 3, // reading varint(extent)
-  FR_SPEC      = 4, // reading 1-byte val_spec
-  FR_META_LEN  = 5, // reading varint(meta_len)
-  FR_META      = 6, // reading meta_len bytes verbatim
-  FR_SUPPORT   = 7, // reading 64-ary bit-vector pyramid words
-  FR_VALUES    = 8, // reading packed values
-};
 
 struct Frame {
   FrameKind kind      = FR_ABSORB;
@@ -1463,6 +1602,7 @@ struct Frame {
 };
 
 class Transducer {
+  ScopeTrace* trace_=nullptr;
   Forest   out_;
   std::vector<Frame> stack_{Frame{},Frame{}};
   U32      sp_ = 1;
@@ -1754,7 +1894,7 @@ class Transducer {
   }
 
 public:
-  explicit Transducer(bool bind = true) : bind_(bind) {
+  explicit Transducer(bool bind = true,ScopeTrace* trace=nullptr) : trace_(trace),bind_(bind) {
     out_.spans.push_back({0, 0, SPAN_STREAM, FLAG_INTACT, 0, 0, 0, 0, 0, 0});
     stack_[0] = {FR_ABSORB, 0, 0, 0, 0, kNoParent, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, false, false};
     stack_[1] = {FR_MAGIC,  0, 0, 0, 0, kNoParent, 0, 0, 0, 4, 0, 0, 0, 0, 0, 0, 0, false, false};
@@ -1764,8 +1904,7 @@ public:
   // Strictly pre-action enclosing closure scope hash (depends ONLY on bytes consumed so far).
   U16 current_scope_u16() const noexcept {
     const Frame& f = stack_[sp_];
-    const U64 h = splitmix64(f.scope_hash ^ (U64(f.kind) << 40) ^ (U64(f.val_spec) << 32) ^ U64(sp_));
-    return U16((h ^ (h >> 16) ^ (h >> 32) ^ (h >> 48)) & 0xFFFFu);
+    return ScopeKey{f.scope_hash,sp_,f.val_spec}.before(f.kind);
   }
 
   bool in_values_frame() const noexcept { return stack_[sp_].kind == FR_VALUES; }
@@ -1791,15 +1930,6 @@ public:
     return consume_loaded(chunk,stop_on_leaf);
   }
 
-  // A producer handing off a complete buffer can give it directly to
-  // the same parser. All interior spans keep offsets into this owner.
-  static Forest take_wire(std::vector<U8>&& bytes,bool bind) {
-    Transducer reader(bind);
-    reader.out_.wire=std::move(bytes);
-    if (!reader.out_.wire.empty()) reader.consume_loaded(reader.out_.wire,false);
-    return std::move(reader).finish();
-  }
-
 private:
   size_t consume_loaded(std::span<const U8> chunk, bool stop_on_leaf) {
     const U32 initial_leaf = last_leaf_;
@@ -1808,6 +1938,7 @@ private:
 
     while (in < end) {
       if (stop_on_leaf && initial_leaf != last_leaf_) break;
+      if(trace_) trace_->record(wire_pos_,current_scope_u16());
       Frame& f = stack_[sp_];
       switch (f.kind) {
         case FR_ABSORB: {
@@ -1884,7 +2015,7 @@ private:
           child.sites_lo   = f.sites_lo;
           child.sites_hi   = f.sites_hi;
           child.saved_scope_sites = scope_count_;
-          child.scope_hash = splitmix64(f.scope_hash ^ (U64(b) << 8) ^ U64(sp_ + 1));
+          child.scope_hash = ScopeKey{f.scope_hash,sp_,f.val_spec}.child(b).hash;
           child.has_ext    = f.has_ext;
           child.has_spec   = f.has_spec;
           if (++sp_==stack_.size()) stack_.push_back(child);
@@ -1926,7 +2057,8 @@ private:
           }
           f.val_spec = spb;
           f.has_spec = true;
-          f.scope_hash = splitmix64(f.scope_hash ^ (U64(spb) << 16) ^ 0x53504543ULL);
+          ScopeKey key{f.scope_hash,sp_,f.val_spec};
+          key.specify(spb);f.scope_hash=key.hash;
           out_.enclosures[f.enc_idx].val_spec = spb;
           out_.spans[f.span_idx].val_spec     = spb;
           begin_next_phase();
@@ -1964,9 +2096,9 @@ private:
           if (f.rem == 0) {
             push_span(f.span_idx, f.enc_idx, SPAN_META, FLAG_COMPLETE | FLAG_INTACT,
                       f.start_pos, wire_pos_, f.val_spec, f.mark);
-            U64 mh = 0x4d4554415f534350ULL;
-            for (U64 p = f.meta_lo; p < f.meta_hi; ++p) mh = splitmix64(mh ^ out_.wire[p]);
-            f.scope_hash = splitmix64(f.scope_hash ^ mh);
+            ScopeKey key{f.scope_hash,sp_,f.val_spec};
+            key.metadata({out_.wire.data()+f.meta_lo,size_t(f.meta_hi-f.meta_lo)});
+            f.scope_hash=key.hash;
             f.hdr_lo = wire_pos_;
             begin_next_phase();
           }

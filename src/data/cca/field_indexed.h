@@ -2,7 +2,7 @@
 // views. An opaque run writes a local paint claim, a transparent run
 // advances only the source ordinal. No index plane is allocated.
 #pragma once
-#include "field_resident.h"
+#include "field_geometry.h"
 
 namespace cca::field::program {
 constexpr U32 transparent_white=0x00ffffffu;
@@ -34,9 +34,11 @@ struct Reader {
 };
 
 struct Frame;
+struct Slice;
 struct Paint {
-    Paint* next;
-    Paint* later;
+    Paint* neighbour;
+    Slice* owner;
+    U32 octets;
     const Frame* source;
     U32 column;
     // (palette index, local row, width minus one, local column).
@@ -48,6 +50,7 @@ struct Paint {
     Stripe* first;
     Stripe* last;
     void add(Arena& a,U32 x,U32 y,U32 n,U32 value) {
+        octets+=n;
         const U32 command=x+((n-1)<<5)+(y<<10)+(value<<15);
         if(last) {
             auto& prev=last->data[last->used-1];
@@ -67,8 +70,7 @@ struct Paint {
 };
 
 struct Slice {
-    Slice* previous;
-    Paint* head;
+    Size readers;
     Arena pages;
     // Lookup is private to a single descriptor and expires with its
     // expansion. Only the linked occupied claims cross that boundary.
@@ -92,37 +94,12 @@ struct Frame {
             s.pages.enter(w.output);
             cell=s.pages.make<Paint>();
             cell->source=this;cell->column=col;
-            cell->next=s.head;s.head=cell;
+            cell->owner=&s;++s.readers;
         }
         return cell;
     }
     U32 outside(U32 background) const {return transparent<256?transparent_white:background;}
-    void draw(Resident& target,const Paint& p,Patch& undo) const {
-        if(dispose==3) undo.reset();
-        for(auto* page=p.first;page;page=page->next) {
-            if(page->next) prefetch(page->next);
-            for(U32 i=0;i<page->used;++i) {
-                auto v=page->data[i];
-                U32 col=v&31,n=1+((v>>5)&31),row=(v>>10)&31;
-                if(dispose==3) target.remember(undo,col,row,n);
-                target.change.set(col,row,n,colors[v>>15]);
-                target.result.tally.painted+=n;
-            }
-        }
-    }
-    void dispose_at(Resident& target,const Patch& undo,U32 background) const {
-        if(dispose==3) target.restore(undo);
-        if(dispose==2) {
-            U32 l=std::max(x,target.left)-target.left;
-            U32 r=std::min(right,target.left+side)-target.left;
-            const U32 color=outside(background);
-            for(U32 j=std::max(target.top,y);j<std::min(bottom,target.top+side);++j) {
-                target.change.set(l,j-target.top,r-l,color);
-                target.result.tally.restored+=r-l;
-            }
-        }
-    }
-    void expand_present(Worker& w);
+    template<class Submit> void expand_present(Worker& w,Submit submit);
 };
 
 struct Source {
@@ -185,17 +162,6 @@ struct Source {
         frame=a.array<Frame*>(size);
         for(auto* f=head;f;f=f->next) frame[f->tick]=f;
     }
-    Size disclose(Worker& w,Publication& pub) const {
-        auto* b=w.output.array<U8>(32+3*Size(size));
-        auto* p=b;
-        for(U32 v:{width,height,size,loops,1u,100u}) p=number(p,v);
-        for(auto* f=head;f;f=f->next) p=number(p,f->delay);
-        static constexpr U8 tag[]={'H','C','0','1'};
-        pub.root.put(w,SPAN_HEADER,{kMagic,4});
-        pub.root.raw(w,{b,Size(p-b)},0,tag);
-        pub.end.close(w);
-        return Size(p-b);
-    }
 };
 
 // The dictionary stores the last run as a unit. Extending a phrase
@@ -220,7 +186,7 @@ struct Run {
     U16 parent,count;
     U8 first,last;
 };
-inline void Frame::expand_present(Worker& w) {
+template<class Submit> inline void Frame::expand_present(Worker& w,Submit submit) {
     auto scratch=w.temporary.mark();
     auto* dict=w.temporary.array<Run>(4096);
     auto* stack=w.temporary.array<U16>(4096);
@@ -278,26 +244,14 @@ inline void Frame::expand_present(Worker& w) {
             }
         }
     }
+    // One publication per intersecting square. Empty claims contribute
+    // only a prerequisite count. A later interval can never read the
+    // descriptor lookup, so it stays in the frame's local scratch.
+    for(U32 j=start;j<stop;++j) {
+        auto** lookup=slices[j-start].lookup;
+        for(U32 i=x/side;i<ceil_div(right,side);++i)
+            submit(w,i,j,lookup?lookup[i-x/side]:nullptr);
+    }
     w.temporary.restore(scratch);
-}
-
-inline void scan_paint(Resident& target,Paint* p,U32 background) {
-    const Frame* pending=nullptr;
-    Patch undo;
-    while(p) {
-        const Frame& frame=*p->source;
-        if(pending) {
-            pending->dispose_at(target,undo,background);
-            if(pending->tick+1<frame.tick) target.arrive(pending->tick+1);
-        }
-        frame.draw(target,*p,undo);
-        target.arrive(frame.tick);
-        pending=frame.dispose==2 || frame.dispose==3?&frame:nullptr;
-        p=p->later;
-    }
-    if(pending && pending->tick+1<target.g.n) {
-        pending->dispose_at(target,undo,background);
-        target.arrive(pending->tick+1);
-    }
 }
 } // namespace cca::field::program

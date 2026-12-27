@@ -32,19 +32,21 @@ struct GPURequest {
     MTL4CommitOptions* registration;
     id<MTLBuffer> allocation;
     id<MTLResidencySet> pages;
-    void open(id<MTLDevice> d,id<MTL4CommandQueue> q,id<MTLComputePipelineState> p,ProjectionSlot* slot) {
+    void open(id<MTLDevice> d,id<MTL4CommandQueue> q,id<MTLComputePipelineState> p,ProjectionSlot* slot,
+              id<MTLBuffer> output,OutputDeck* deck,Size hint) {
         queue=q;pipeline=p;
         command=[d newCommandBuffer];
         allocator=[d newCommandAllocator];
         auto desc=[MTL4ArgumentTableDescriptor new];
-        desc.maxBufferBindCount=4;
+        desc.maxBufferBindCount=6;
         NSError* error=nil;
         table=[d newArgumentTableWithDescriptor:desc error:&error];
         require(command && allocator && table,@"Metal 4 tile arguments",error);
         constexpr Size a=ProjectionSlot::sites*sizeof(I16x4);
         constexpr Size b=a+ProjectionSlot::taps*sizeof(Incidence);
         constexpr Size c=b+ProjectionSlot::rows*sizeof(Measurement);
-        constexpr Size bytes=c+ProjectionSlot::rows*16*4*sizeof(int32_t);
+        constexpr Size e=c+ProjectionSlot::rows*sizeof(uint32_t);
+        constexpr Size bytes=e+ProjectionSlot::directory*sizeof(uint32_t);
         allocation=[d newBufferWithLength:bytes options:MTLResourceStorageModeShared];
         require(allocation!=nil,@"shared projection pages");
         auto* base=static_cast<Byte*>(allocation.contents);
@@ -52,8 +54,11 @@ struct GPURequest {
         slot->factors=reinterpret_cast<Incidence*>(base+a);
         slot->row=reinterpret_cast<Measurement*>(base+b);
         slot->result=reinterpret_cast<decltype(slot->result)>(base+c);
+        slot->payload=reinterpret_cast<uint32_t*>(base+e);
+        slot->deck=deck;slot->hint=hint;
         NSUInteger i=0;
-        for(Size offset:{Size(0),a,b,c}) [table setAddress:allocation.gpuAddress+offset atIndex:i++];
+        for(Size offset:{Size(0),a,b,c,e}) [table setAddress:allocation.gpuAddress+offset atIndex:i++];
+        [table setAddress:output.gpuAddress atIndex:5];
         pages=[d newResidencySetWithDescriptor:[MTLResidencySetDescriptor new] error:&error];
         require(pages!=nil,@"projection residency set",error);
         [pages addAllocation:allocation];[pages commit];[queue addResidencySet:pages];
@@ -84,6 +89,9 @@ struct GPURequest {
 };
 
 struct GPU {
+    id<MTLBuffer> output;
+    id<MTLResidencySet> residency;
+    OutputDeck deck;
     std::unique_ptr<GPURequest[]> queue;
     std::unique_ptr<ProjectionSlot[]> slots;
     void open(Devices& engines,Size depth) {
@@ -99,8 +107,18 @@ struct GPU {
         require(p!=nil,@"sparse_q32 pipeline",error);
         auto q=[d newMTL4CommandQueue];
         require(q!=nil,@"Metal 4 queue");
+        require(p.threadExecutionWidth==32,@"32-lane Metal rank contraction");
+        const Size maximum=std::min<Size>(UINT32_MAX,d.maxBufferLength)/CCC_PAGE_BYTES;
+        const Size pages=std::min(maximum,option("CCCTOK_GPU_PAGES",
+                 std::max<Size>(depth*CCC_SLOT_PAGES,d.recommendedMaxWorkingSetSize/32/CCC_PAGE_BYTES)));
+        output=[d newBufferWithLength:pages*CCC_PAGE_BYTES options:MTLResourceStorageModeShared];
+        require(output!=nil,@"shared rank pages");
+        deck.bind(static_cast<Byte*>(output.contents),pages);
+        residency=[d newResidencySetWithDescriptor:[MTLResidencySetDescriptor new] error:&error];
+        require(residency!=nil,@"rank page residency",error);
+        [residency addAllocation:output];[residency commit];[q addResidencySet:residency];
         slots.reset(new ProjectionSlot[depth]);queue.reset(new GPURequest[depth]);
-        for(Size i=0;i<depth;++i) queue[i].open(d,q,p,slots.get()+i);
+        for(Size i=0;i<depth;++i) queue[i].open(d,q,p,slots.get()+i,output,&deck,i*deck.words/depth);
         engines.projections=slots.get();engines.projection_count=depth;
     }
 };
@@ -189,9 +207,11 @@ struct ANE {
         auto coefficients=[NSData dataWithBytes:blob length:sizeof(blob)];
         auto weights=@{@"@model_path/weights/c.bin":@{@"offset":@0,@"data":coefficients}};
         requests.reset(new ColorRequest[depth]);slots.reset(new ColorSlot[depth]);
-        auto count=std::min<Size>(2,depth);
+        // Each slot owns its mapped request and model handle. An
+        // independent request must never queue behind another handle.
+        auto lane=dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0);
         models=[NSMutableArray new];
-        for(Size i=0;i<count;++i) {
+        for(Size i=0;i<depth;++i) {
             id desc=message(NSClassFromString(@"_ANEInMemoryModelDescriptor"),
                             "modelWithMILText:weights:optionsPlist:",text,weights,nil);
             id model=message(NSClassFromString(@"_ANEInMemoryModel"),
@@ -215,9 +235,7 @@ struct ANE {
             ok=message<BOOL>(model,"loadWithQoS:options:error:",21u,@{},&error);
             require(ok,@"load colour transform",error);
             [models addObject:model];
-            auto lane=dispatch_queue_create("cca.colour",dispatch_queue_attr_make_with_qos_class(
-                                                    DISPATCH_QUEUE_SERIAL,QOS_CLASS_USER_INITIATED,0));
-            for(Size j=i;j<depth;j+=count) requests[j].open(model,lane,&slots[j]);
+            requests[i].open(model,lane,&slots[i]);
         }
         d.colors=slots.get();d.color_count=depth;
     }
@@ -249,12 +267,12 @@ struct Machine {
 
 Devices& devices(){static Machine machine;return machine.product;}
 void ColorSlot::send(Ticket ticket) {
-    completed=ticket;
+    arm(ticket,this);
     auto* p=static_cast<ColorRequest*>(backend);
     dispatch_async_f(p->queue,p,ColorRequest::execute);
 }
 void ProjectionSlot::send(Ticket ticket) {
-    completed=ticket;
+    arm(ticket,this);
     static_cast<GPURequest*>(backend)->submit(outputs);
 }
 } // namespace cca::tiles

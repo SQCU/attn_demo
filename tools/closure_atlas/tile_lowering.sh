@@ -18,7 +18,7 @@ dump "$image" > "$tmp/image"
 awk '
 /^[_a-zA-Z].*:$/ && !/^[[:xdigit:]]+:/ {
     use=($0 ~ /^__Z(Z)?N(K)?3cca/ &&
-         $0 ~ /(Layout9transformILb0ENS|Projection5applyILb0|Projection6reduceILb0Ed|Projection[0-9]+(contract|project|accumulate|publish).*ILb0)/)
+         $0 ~ /(7program(9Projector|6Digits|7Machine|18lift_changed_sites))/)
 }
 use {print}
 ' "$tmp/image" > "$out/forward.arm64"

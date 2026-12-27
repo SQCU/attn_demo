@@ -1,7 +1,7 @@
 // Inverse of a disclosed HC01 field. Source expansion and encoding
 // live in the tile graph, independent of this display consumer.
 #pragma once
-#include "field_project.h"
+#include "field_geometry.h"
 #include <tuple>
 namespace cca::field {
 using U=U64;

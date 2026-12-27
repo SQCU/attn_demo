@@ -2,6 +2,7 @@
 // Shared buffers contain actual inputs and results of the CCC operators.
 #pragma once
 #include "tile.h"
+#include "tile_page.h"
 #include <array>
 
 namespace cca::tiles {
@@ -31,6 +32,11 @@ struct DeviceSlot {
         return true;
     }
     void release() {taken.store(false,std::memory_order_release);}
+    template<class Slot> void arm(Ticket t,Slot* p) {
+        completed=t;
+        t.task->resource=p;
+        t.task->cancel=[](void* p){static_cast<Slot*>(p)->release();};
+    }
     void finish(bool ok,uint64_t ns) {
         success=ok;nanos=ns;
         completed.post();
@@ -39,12 +45,8 @@ struct DeviceSlot {
 struct ColorSlot:DeviceSlot {
     static constexpr Size span=8192;
     _Float16 *x=nullptr,*y=nullptr;
-    // The input observations of an asynchronous request remain local
-    // to this slot, independent of other users of a worker's scratch.
-    Pages held;
-    Arena history;
     Size used=0;
-    void reset() {held.clear();history.bind(held);used=0;}
+    void reset() {used=0;}
     inline void put(I16x4 q) {
         for(unsigned c=0;c<4;++c) x[c*span+used]=_Float16(q[c]);
         ++used;
@@ -59,17 +61,112 @@ struct ColorSlot:DeviceSlot {
 // table. The input vector at offset is packed by increasing set bit.
 struct Incidence {int64_t weight;uint32_t offset,mask;};
 struct Measurement {uint32_t start,count,own,mask;};
-struct Destination {void* stream;uint64_t base;uint32_t tick,active;};
+// The device and host address the same persistent set of pages. The
+// occupancy bitmap describes physical capacity only. On a full pool the
+// next complete, unclaimed row runs on an available CPU lane.
+struct OutputDeck {
+    Byte* base=nullptr;
+    Size words=0;
+    std::unique_ptr<std::atomic<uint64_t>[]> vacant;
+    void bind(Byte* address,Size pages) {
+        base=address;words=ceil_div(pages,64);
+        vacant.reset(new std::atomic<uint64_t>[words]);
+        for(Size i=0;i<words;++i) vacant[i].store(~uint64_t(0),std::memory_order_relaxed);
+        if(pages%64) vacant[words-1].store((uint64_t(1)<<(pages%64))-1,std::memory_order_relaxed);
+    }
+    bool take(Size& hint,uint32_t& page) {
+        for(Size n=0;n<words;++n) {
+            auto j=(hint+n)%words;
+            auto word=vacant[j].load(std::memory_order_relaxed);
+            while(word) {
+                auto bit=std::countr_zero(word);
+                if(vacant[j].compare_exchange_weak(word,word&(word-1),std::memory_order_acquire,
+                                                   std::memory_order_relaxed)) {
+                    page=uint32_t(64*j+bit);
+                    hint=j;
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+    void put(uint32_t page) {
+        vacant[page/64].fetch_or(uint64_t(1)<<(page%64),std::memory_order_release);
+    }
+};
+struct HeldRankPages:Retained {
+    OutputDeck* deck;
+    uint32_t* index;
+    Size n;
+    Readers readers;
+    void retire() {
+        while(n) deck->put(index[--n]);
+    }
+    void open(Worker& w,OutputDeck* d,uint32_t* pages,Size count,Size clients) {
+        index=w.output.array<uint32_t>(count);
+        if(count) std::memcpy(index,pages,count*sizeof(uint32_t));
+        n=count;deck=d;
+        readers={clients,this,[](void* p,Worker&){static_cast<HeldRankPages*>(p)->retire();}};
+        recycle=[](Retained* p){static_cast<HeldRankPages*>(p)->retire();};
+        w.retain(this);
+    }
+};
+
 struct ProjectionSlot:DeviceSlot {
-    static constexpr Size rows=8192,taps=65536,sites=65536;
+    static constexpr Size rows=CCC_SLOT_ROWS,taps=65536,sites=65536;
+    static constexpr Size directory=1+CCC_SLOT_PAGES;
     I16x4* values=nullptr;
     Incidence* factors=nullptr;
     Measurement* row=nullptr;
-    std::array<int32_t,4>* result=nullptr;
-    Destination target[rows];
-    Size terms=0,cells=0,outputs=0;
-    void reset(){terms=cells=outputs=0;}
+    uint32_t *result=nullptr,*payload=nullptr;
+    OutputDeck* deck=nullptr;
+    const Byte** target[rows];
+    Size terms=0,cells=0,outputs=0,limit=0,reserved=0,hint=0;
+    void reset(){
+        terms=cells=outputs=limit=reserved=0;
+        payload[0]=0;
+    }
+    bool room(Size input,Size links,Size count,Size live) {
+        if(input>sites-cells || links>taps-terms || count>rows-outputs) return false;
+        // 12-byte header, at most 4 digits and 20 carry bytes per
+        // occupied site. Both bounds are multiples of four.
+        const Size end=limit+12*count+24*live;
+        auto need=ceil_div(end,CCC_PAGE_STEP);
+        while(reserved<need) {
+            if(!deck->take(hint,payload[1+reserved])) return false;
+            ++reserved;
+        }
+        limit=end;
+        return true;
+    }
+    void trim(Size count) {
+        while(reserved>count) deck->put(payload[reserved--]);
+    }
+    Readers* transfer(Worker& w,Size clients) {
+        // Publish addresses only. Ranks, presence, digit bytes and
+        // carry bytes already occupy their final shared allocation.
+        trim(ceil_div(payload[0],CCC_PAGE_STEP));
+        Readers* readers=nullptr;
+        if(reserved) {
+            auto* owned=w.output.make<HeldRankPages>();
+            owned->open(w,deck,payload+1,reserved,clients);
+            reserved=0;readers=&owned->readers;
+        }
+        for(Size j=0;j<outputs;++j)
+            *target[j]=result[j]==UINT32_MAX?nullptr:deck->base+result[j];
+        return readers;
+    }
+    void release(){trim(0);DeviceSlot::release();}
     void send(Ticket);
+};
+
+// All synchronous exits release their slot. A successful submission
+// transfers responsibility to the completion ticket, even on cancellation.
+template<class Slot> struct SlotLease {
+    Slot* slot;
+    void dispatch(Ticket t) {std::exchange(slot,nullptr)->send(t);}
+    void release(){if(auto* p=std::exchange(slot,nullptr)) p->release();}
+    ~SlotLease(){release();}
 };
 
 struct Devices {
@@ -95,7 +192,7 @@ struct Devices {
 Devices& devices();
 #else
 inline Devices& devices() {static Devices d;return d;}
-inline void ColorSlot::send(Ticket t) {completed=t;finish(false,0);}
-inline void ProjectionSlot::send(Ticket t) {completed=t;finish(false,0);}
+inline void ColorSlot::send(Ticket t) {arm(t,this);finish(false,0);}
+inline void ProjectionSlot::send(Ticket t) {arm(t,this);finish(false,0);}
 #endif
 } // namespace cca::tiles

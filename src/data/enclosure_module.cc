@@ -4,6 +4,7 @@
 #include <pybind11/stl.h>
 #include <cstdint>
 #include <functional>
+#include <optional>
 #include <span>
 #include <stdexcept>
 #include <string>
@@ -53,26 +54,17 @@ std::pair<py::bytes,std::span<T>> fresh_bytes(size_t n) {
   return {py::reinterpret_steal<py::bytes>(obj),std::span<T>(data,n)};
 }
 
-py::bytes owned_bytes(const std::vector<uint8_t>& v) {
-  auto [result,out]=fresh_bytes<uint8_t>(v.size());
-  { Unlock unlock; std::copy(v.begin(),v.end(),out.begin()); }
+template<class T>
+py::bytes to_bytes(const std::vector<T>& v) {
+  auto [result,out]=fresh_bytes<T>(v.size());
+  { Unlock unlock; if(!v.empty()) std::memcpy(out.data(),v.data(),out.size_bytes()); }
   return result;
 }
 
-py::bytes to_bytes(const std::vector<uint8_t>& v) {
-  return py::bytes(reinterpret_cast<const char*>(v.data()), v.size());
-}
-
-py::bytes to_u16_bytes(const std::vector<uint16_t>& v) {
-  return py::bytes(reinterpret_cast<const char*>(v.data()), v.size() * sizeof(uint16_t));
-}
-
-py::bytes to_u32_bytes(const std::vector<uint32_t>& v) {
-  return py::bytes(reinterpret_cast<const char*>(v.data()), v.size() * sizeof(uint32_t));
-}
-
-py::bytes to_u64_bytes(const std::vector<uint64_t>& v) {
-  return py::bytes(reinterpret_cast<const char*>(v.data()), v.size() * sizeof(uint64_t));
+// A live stream or display cursor can change under another call.
+// Snapshot that borrowed state while its Python owner is exclusive.
+py::bytes snapshot_bytes(const std::vector<uint8_t>& v) {
+  return py::bytes(reinterpret_cast<const char*>(v.data()),v.size());
 }
 
 std::span<const uint16_t> view_u16_any(const py::buffer_info& b) {
@@ -285,7 +277,7 @@ PYBIND11_MODULE(_enclosure, m) {
          py::arg("is_signed") = true, py::arg("bit_width") = 0xFF,
          py::arg("observed_zero") = false, py::arg("meta") = py::bytes(""))
       .def("write_close_stream", &cca::StreamWriter::write_close_stream)
-      .def("bytes", [](const cca::StreamWriter& w) { return to_bytes(w.bytes()); })
+      .def("bytes", [](const cca::StreamWriter& w) { return snapshot_bytes(w.bytes()); })
       .def_property_readonly("size", &cca::StreamWriter::size)
       .def_property_readonly("depth", &cca::StreamWriter::depth);
 
@@ -376,7 +368,7 @@ PYBIND11_MODULE(_enclosure, m) {
         auto bytes = view<uint8_t>(b);
         std::vector<uint16_t> ids;
         { Unlock unlock; ids = v.tile(bytes); }
-        return to_u16_bytes(ids);
+        return to_bytes(ids);
       });
 
   m.def("cca_tokenize_bytes", [](py::buffer data, uint32_t kind_tag, py::object prior_obj) {
@@ -396,15 +388,18 @@ PYBIND11_MODULE(_enclosure, m) {
 
   m.def("cca_tokenize_stages", [](uint32_t kind_tag, py::buffer meta_buf,
                                   const std::vector<py::buffer>& stage_bufs, bool nest_chain,
-                                  bool progressive, uint8_t min_plane) {
+                                  bool progressive, uint8_t min_plane,std::optional<double> release) -> py::object {
     auto mb = meta_buf.request();
     auto meta = view<uint8_t>(mb);
     StageViews views(stage_bufs);
     std::vector<uint8_t> out;
-    { Unlock unlock; out = cca::encode_stages(kind_tag, meta, views.stages, nest_chain, progressive, min_plane); }
+    size_t cut=0;
+    { Unlock unlock; out=cca::encode_stages(kind_tag,meta,views.stages,nest_chain,progressive,
+                                             min_plane,release.value_or(-1),&cut); }
+    if(release) return py::make_tuple(to_bytes(out),cut);
     return to_bytes(out);
   }, py::arg("kind_tag"), py::arg("meta"), py::arg("stages"), py::arg("nest_chain") = false,
-     py::arg("progressive_bitplanes") = false, py::arg("min_plane") = 0);
+     py::arg("progressive_bitplanes") = false, py::arg("min_plane") = 0, py::arg("release_fraction")=py::none());
 
   m.def("cca_tokenize_bitplanes", [](uint32_t kind_tag, py::buffer meta_buf,
                                      py::buffer dense_buf, uint8_t min_plane) {
@@ -441,26 +436,49 @@ PYBIND11_MODULE(_enclosure, m) {
   }, py::arg("kind_tag"), py::arg("shared_meta"), py::arg("arrivals"),
      py::arg("progressive_bitplanes") = false, py::arg("min_plane") = 0, py::arg("close_stream") = true);
 
-  // Source adapters stop at the same CCA3 byte boundary as every other
-  // producer. Frame descriptors own independent views of the caller bytes.
-  m.def("cca_tokenize_gif_field", [](py::buffer data,bool cuts) -> py::object {
+  using Sink=cca::field::program::Sink;
+  using Publication=cca::field::program::Publication;
+  auto materialize=[](const Publication& p,bool actions) {
+    auto& team=cca::tiles::Team::local();
+    if(actions) {
+      auto ids=fresh_bytes<uint16_t>(p.id_count),scopes=fresh_bytes<uint16_t>(p.id_count);
+      {Unlock unlock;p.write(team,ids.second,scopes.second);}
+      return std::pair{ids.first,scopes.first};
+    }
+    auto wire=fresh_bytes<uint8_t>(p.wire_bytes);
+    {Unlock unlock;p.write(team,wire.second);}
+    return std::pair{wire.first,py::bytes("")};
+  };
+  auto publish=[materialize](py::buffer data,const cca::Vocab* v,bool cuts) -> py::object {
     auto b=data.request();
     auto bytes=view<uint8_t>(b);
-    std::vector<uint8_t> wire;
-    cca::field::Count report;
-    { Unlock unlock; wire=cca::field::tokenize_gif(bytes,report); }
-    if (!cuts) return owned_bytes(wire);
+    const auto& p=[&]() -> const Publication& {
+      Unlock unlock;
+      return cca::field::program::encode({bytes,v},{v?Sink::DictionaryIDs:Sink::BytesOnly}).publication;
+    }();
+    auto [body,scopes]=materialize(p,v!=nullptr);
     py::list ends;
-    for(const auto& c:report.cuts) ends.append(py::make_tuple(c.stage,c.bytes));
-    return py::make_tuple(owned_bytes(wire),ends);
+    if(cuts) p.cuts([&](size_t stage,size_t bytes,size_t ids) {
+      ends.append(py::make_tuple(stage,v?ids:bytes));
+    });
+    if(v) {
+      if(cuts) return py::make_tuple(body,scopes,ends);
+      return py::make_tuple(body,scopes);
+    }
+    if(cuts) return py::make_tuple(body,ends);
+    return body;
+  };
+  m.def("cca_tokenize_gif_field",[publish](py::buffer data,bool cuts) {
+    return publish(data,nullptr,cuts);
   },py::arg("data"),py::arg("cuts")=false);
-#ifdef CCCTOK_ZSTD
-  using Tapes=cca::tape::Source;
-  using Window=cca::tape::Window;
-  py::class_<Window>(m,"CCAActionWindow")
-      .def_readonly("pairs",&Window::pairs)
-      .def_readonly("raw_bytes",&Window::source_bytes)
-      .def("copy_into",[](Window& w,py::buffer x,py::buffer y,py::buffer scopes,py::buffer mask){
+  m.def("cca_tokenize_gif_ids",[publish](py::buffer data,const cca::Vocab& book,bool cuts) {
+    return publish(data,&book,cuts);
+  },py::arg("data"),py::arg("vocab"),py::arg("cuts")=false);
+  auto window=[&]<class Cursor>(const char* name) {
+    py::class_<Cursor>(m,name)
+      .def_property_readonly("pairs",[](const Cursor& c){return c.pairs;})
+      .def_property_readonly("raw_bytes",[](const Cursor& c){return c.source_bytes;})
+      .def("copy_into",[](Cursor& w,py::buffer x,py::buffer y,py::buffer scopes,py::buffer mask){
         auto a=x.request(true),b=y.request(true),c=scopes.request(true),d=mask.request(true);
         auto outputs=[]<class T>(py::buffer_info& data,T) {
           return std::span(static_cast<T*>(data.ptr),view<T>(data).size());
@@ -470,15 +488,22 @@ PYBIND11_MODULE(_enclosure, m) {
         Unlock unlock;
         w.copy(xs,ys,ss,ms);
       });
+  };
+  window.operator()<cca::WireWindow>("CCAWireWindow");
+  m.def("cca_action_window",[](py::buffer data,const cca::Vocab& v,uint64_t size,size_t cut) {
+    auto input=data.request();
+    auto wire=view<uint8_t>(input);
+    Unlock unlock;
+    return std::make_unique<cca::WireWindow>(wire,v,size,cut);
+  });
+#ifdef CCCTOK_ZSTD
+  using Tapes=cca::tape::Source;
+  using Window=cca::tape::Window;
+  window.operator()<Window>("CCAActionWindow");
   py::class_<Tapes>(m,"CCAFieldTapes")
       .def(py::init<const std::string&,const std::string&,uint64_t,const std::string&,const std::string&,const std::string&>(),
            py::arg("root"),py::arg("dictionary"),py::arg("modulus"),py::arg("originals"),
            py::arg("catalog")="",py::arg("observation")="",py::call_guard<Unlock>())
-      .def("window",[](const Tapes& t,bool holdout,const std::string& modality,size_t ordinal,double fraction){
-        const auto& e=t.row(holdout,modality,ordinal);
-        if (e.storage.empty()) throw std::invalid_argument("Window reads require an action index");
-        return std::make_unique<Window>(t,e,fraction);
-      },py::keep_alive<0,1>(),py::call_guard<Unlock>())
       .def("identity",[](const Tapes& t,bool holdout,const std::string& modality,size_t ordinal){
         const auto& e=t.row(holdout,modality,ordinal);
         return py::make_tuple(e.parent,e.path,e.modality,e.total);
@@ -487,49 +512,36 @@ PYBIND11_MODULE(_enclosure, m) {
       .def("count",[](const Tapes& t,bool holdout,const std::string& modality){
         return t.domain(holdout,modality).size();
       })
-      .def("read",[](const Tapes& t,bool holdout,const std::string& modality,size_t ordinal,
-                     double fraction,bool actions) -> py::tuple {
+      .def("window",[](const Tapes& t,bool holdout,const std::string& modality,size_t ordinal,
+                       double fraction,const cca::Vocab* book) {
+        return std::make_unique<Window>(t,t.row(holdout,modality,ordinal),fraction,book);
+      },py::arg("holdout"),py::arg("modality"),py::arg("ordinal"),py::arg("fraction"),
+        py::arg("vocab")=nullptr,py::keep_alive<0,1>(),py::call_guard<Unlock>())
+      .def("read",[materialize](const Tapes& t,bool holdout,const std::string& modality,size_t ordinal,
+                                 double fraction,bool actions,const cca::Vocab* book) -> py::tuple {
         const auto& row=t.row(holdout,modality,ordinal);
         uint64_t end=0,source_bytes=row.source_bytes;
-        if (actions) {
-          if (t.originals) throw std::invalid_argument("Originals supply wire bytes");
-          auto input=[&] {Unlock unlock;return t.open_tape(row);}();
-          const auto n=input.left();
-          // These two freshly allocated strings remain private until both
-          // reads finish. NumPy borrows exactly this storage in draw().
-          auto ids=fresh_bytes<uint16_t>(n),scopes=fresh_bytes<uint16_t>(n);
-          {
+        if(t.originals) {
+          const auto& p=[&]() -> const Publication& {
             Unlock unlock;
-            input.read(ids.second);
-            if (row.runs.empty()) cca::replay_scopes(ids.second,scopes.second,t.book);
-            else cca::tape::ScopeCursor{row.runs}.read(scopes.second);
-          }
-          if (fraction>=0) end=row.cuts.empty()?n-1:
-              row.cuts[row.prompt(row.cuts.size(),fraction)].ids;
-          return py::make_tuple(row.parent,row.modality,source_bytes,end,ids.first,scopes.first);
+            return t.publish(row,{actions?Sink::DictionaryIDs:Sink::BytesOnly},source_bytes,book);
+          }();
+          end=cca::tape::Entry::release(p,fraction,actions);
+          auto [data,scopes]=materialize(p,actions);
+          return py::make_tuple(row.parent,row.modality,source_bytes,end,data,scopes);
         }
-        std::vector<uint8_t> wire;
-        {
-          Unlock unlock;
-          if (t.originals) {
-            const auto path=t.root/row.path;
-            source_bytes=std::filesystem::file_size(path);
-            std::vector<uint8_t> data(source_bytes);
-            std::ifstream file(path,std::ios::binary);
-            file.exceptions(std::ios::badbit|std::ios::failbit);
-            file.read(reinterpret_cast<char*>(data.data()),data.size());
-            cca::field::Count count;
-            wire=cca::field::tokenize_gif(data,count);
-            if (fraction>=0) end=count.cuts.empty()?wire.size()-1:
-                count.cuts[row.prompt(count.cuts.size(),fraction)].bytes;
-          } else {
-            wire=cca::tape::replay(t.open_tape(row),t.book).wire;
-            if (fraction>=0) end=row.cuts.empty()?wire.size()-1:
-                row.cuts[row.prompt(row.cuts.size(),fraction)].wire;
-          }
+        if(actions) {
+          auto input=[&] {Unlock unlock;return Window(t,row,fraction);}();
+          auto ids=fresh_bytes<uint16_t>(input.pairs+1),scopes=fresh_bytes<uint16_t>(input.pairs+1);
+          {Unlock unlock;input.read(ids.second,scopes.second);}
+          return py::make_tuple(row.parent,row.modality,source_bytes,input.prompt,ids.first,scopes.first);
         }
-        return py::make_tuple(row.parent,row.modality,source_bytes,end,owned_bytes(wire),py::bytes(""));
-      });
+        auto f=[&]{Unlock unlock;return cca::tape::replay(t.open_tape(row),t.book);}();
+        if(fraction>=0) end=row.cuts.empty()?f.wire.size()-1:
+            row.cuts[cca::release_count(row.cuts.size(),fraction)-1].wire;
+        return py::make_tuple(row.parent,row.modality,source_bytes,end,to_bytes(f.wire),py::bytes(""));
+      },py::arg("holdout"),py::arg("modality"),py::arg("ordinal"),py::arg("fraction"),
+        py::arg("actions"),py::arg("vocab")=nullptr);
 #endif
   using Field=cca::field::Field;
   using Displays=cca::field::Displays;
@@ -539,7 +551,7 @@ PYBIND11_MODULE(_enclosure, m) {
         bool valid;
         { Unlock unlock; valid=d.next(); }
         if (!valid) throw py::stop_iteration();
-        return to_bytes(d.pixels);
+        return snapshot_bytes(d.pixels);
       });
   py::class_<Field>(m,"CCAField")
       .def_property_readonly("width",[](const Field& f){return f.clock.width;})
@@ -623,7 +635,7 @@ PYBIND11_MODULE(_enclosure, m) {
   m.def("cca_encode_ids", [](const cca::Forest& forest, const cca::Vocab& vocab) {
     std::vector<uint16_t> ids;
     { Unlock unlock; ids = cca::encode_ids(forest, vocab); }
-    return to_u16_bytes(ids);
+    return to_bytes(ids);
   }, py::arg("forest"), py::arg("vocab"));
 
   m.def("clodtok_encode_content", [](py::buffer data, const cca::Vocab& vocab, bool text) {
@@ -631,7 +643,7 @@ PYBIND11_MODULE(_enclosure, m) {
     auto bytes = view<uint8_t>(b);
     std::vector<uint16_t> ids;
     { Unlock unlock; cca::Vocab::Scratch work; cca::append_content(bytes,text,vocab,work,ids); }
-    return to_u16_bytes(ids);
+    return to_bytes(ids);
   }, py::arg("data"), py::arg("vocab"), py::arg("text"));
 
   m.def("clodtok_decode_content", [](py::buffer data, const cca::Vocab& vocab, bool text) {
@@ -642,13 +654,19 @@ PYBIND11_MODULE(_enclosure, m) {
     return to_bytes(bytes);
   }, py::arg("ids"), py::arg("vocab"), py::arg("text"));
 
-  m.def("cca_encode_to_ids_with_scopes", [](py::buffer wire_buf, const cca::Vocab& vocab) {
+  m.def("cca_encode_to_ids_with_scopes", [](py::buffer wire_buf, const cca::Vocab& vocab,
+                                         std::optional<size_t> release) -> py::tuple {
     auto b = wire_buf.request();
     auto wire = view<uint8_t>(b);
-    std::pair<std::vector<uint16_t>, std::vector<uint16_t>> res;
-    { Unlock unlock; res = cca::encode_to_ids_with_scopes(wire, vocab); }
-    return std::make_pair(to_u16_bytes(res.first), to_u16_bytes(res.second));
-  }, py::arg("wire"), py::arg("vocab"));
+    auto cursor=[&] {
+      Unlock unlock;
+      return cca::WireWindow(wire,vocab,wire.size(),release.value_or(0));
+    }();
+    auto ids=fresh_bytes<uint16_t>(cursor.count),scopes=fresh_bytes<uint16_t>(cursor.count);
+    {Unlock unlock;cursor.directory.write(ids.second,scopes.second);}
+    if(release) return py::make_tuple(ids.first,scopes.first,cursor.prompt);
+    return py::make_tuple(ids.first,scopes.first);
+  }, py::arg("wire"), py::arg("vocab"), py::arg("release_byte")=py::none());
 
   m.def("cca_detokenize_ids", [](py::buffer id_buf, const cca::Vocab& vocab, bool bind_and_audit) {
     auto b = id_buf.request();
@@ -667,10 +685,10 @@ PYBIND11_MODULE(_enclosure, m) {
     cca::EngramBatchKeys res;
     { Unlock unlock; res = cca::engram_extract_keys(ids, scopes, num_buckets); }
     return std::make_tuple(
-        to_u64_bytes(res.serial_keys),
-        to_u64_bytes(res.enclosure_keys),
-        to_u64_bytes(res.mixed_keys),
-        to_u32_bytes(res.buckets_24head));
+        to_bytes(res.serial_keys),
+        to_bytes(res.enclosure_keys),
+        to_bytes(res.mixed_keys),
+        to_bytes(res.buckets_24head));
   }, py::arg("ids_u16"), py::arg("scopes_u16"), py::arg("num_buckets") = 131072);
 
   m.def("cca_land_mark", [](py::buffer data_buf, bool capscode) {

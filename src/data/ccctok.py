@@ -17,11 +17,11 @@ def tokenize(data, kind_tag=0x45545942, prior_bytes=None):
 
 
 def tokenize_stages(kind_tag, meta, stages, nest_chain=False, *, progressive_bitplanes=False,
-                    min_plane=0):
-    """Encode sibling stages, optionally as independent progressive bit-plane enclosures."""
+                    min_plane=0, release_fraction=None):
+    """Encode sibling stages and optionally report a cut between complete sibling enclosures."""
     return _native().cca_tokenize_stages(
         kind_tag, meta, stages, bool(nest_chain), bool(progressive_bitplanes),
-        int(min_plane),
+        int(min_plane), release_fraction,
     )
 
 

@@ -7,6 +7,50 @@ using cca::tape::IDs;
 using cca::tape::recover;
 using cca::tape::little_endian;
 
+// The same comparison consumes original fields and archived observations.
+// Read an independent action stream at exactly the window cursor's cuts.
+struct WindowMetric {
+    U64 ids=0,run_bytes=0,reads=0,active=0,x=0,y=0,scope=0,mask=0,cut=0,wire=0;
+    U64 prefix=0,last=0;
+    template<class Read> void observe(tape::Window& w,const Vocab& book,U64 capacity,
+                                      tape::Cut boundary,U64 bytes,Read read) {
+        ids=w.pairs+1;
+        prefix=ids;
+        auto& a=tiles::Team::local().resume().temporary;
+        auto mark=a.mark();
+        capacity=std::min(w.pairs,capacity);
+        auto* inputs=a.array<U16>(capacity);
+        auto* targets=a.array<U16>(capacity);
+        auto* keys=a.array<U16>(capacity);
+        auto* reference=a.array<U16>(capacity);
+        auto* weights=a.array<float>(capacity);
+        U16 current=0;
+        read(std::span<U16>(&current,1));
+        IDTransducer replay(&book,false);
+        for(U64 pos=0;pos<w.pairs;) {
+            auto n=std::min(capacity,w.pairs-pos);
+            w.copy({inputs,n},{targets,n},{keys,n},{weights,n});
+            read(std::span<U16>(reference,n));
+            ++reads;
+            for(U64 i=0;i<n;++i) {
+                if(inputs[i]!=current) {++x;prefix=std::min(prefix,pos+i);}
+                y+=targets[i]!=reference[i];
+                scope+=keys[i]!=replay.current_scope_u16();
+                mask+=weights[i]!=float(pos+i+1>=boundary.ids);
+                active+=weights[i]!=0;
+                replay.push_id(current);
+                if(pos+i+1==boundary.ids) cut+=replay.wire_size()!=boundary.wire;
+                current=reference[i];
+            }
+            pos+=n;
+            if(pos==w.pairs && targets[n-1]!=current) {last=1;prefix=std::min(prefix,pos);}
+        }
+        replay.push_id(current);
+        wire+=replay.wire_size()!=bytes;
+        a.restore(mark);
+    }
+};
+
 inline int present(IDs ids,const Vocab& v,std::string_view request) {
     if (request=="wire") {
         auto f=detokenize_ids(ids,v,false);

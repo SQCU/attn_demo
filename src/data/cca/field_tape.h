@@ -1,7 +1,8 @@
 // Storage framing lies outside ccctok and clodtok. A .u16.zst file is
 // exactly the little-endian action stream used by a slice of a U16 tape.
 #pragma once
-#include "../clodtok.h"
+#include "field_program.h"
+#include <optional>
 #include <bit>
 #include <cmath>
 #include <filesystem>
@@ -21,51 +22,82 @@ inline void little_endian(std::span<U16> ids) {
     if constexpr(std::endian::native==std::endian::big)
         for(auto& id:ids) id=U16((id>>8)|(id<<8));
 }
+// Acquisition owns the descriptor and mapping. Neither the tokenizer
+// nor a tape cursor has a refill loop or an intermediate file buffer.
+class Mapping {
+    const U8* base=nullptr;
+    size_t length=0;
+public:
+    Mapping()=default;
+    explicit Mapping(const fs::path& path) {open(path);}
+    Mapping(const Mapping&)=delete;
+    Mapping(Mapping&& m) noexcept:base(std::exchange(m.base,nullptr)),length(std::exchange(m.length,0)) {}
+    ~Mapping(){if (base) munmap(const_cast<U8*>(base),length);}
+    void open(const fs::path& path) {
+        const auto size=fs::file_size(path);
+        void* p=nullptr;
+        if(size) {
+            const int fd=::open(path.c_str(),O_RDONLY);
+            if (fd<0) throw std::runtime_error("cannot open "+path.string());
+            p=mmap(nullptr,size,PROT_READ,MAP_PRIVATE,fd,0);
+            ::close(fd);
+            if (p==MAP_FAILED) throw std::runtime_error("cannot map "+path.string());
+        }
+        if(base) munmap(const_cast<U8*>(base),length);
+        base=static_cast<const U8*>(p);
+        length=size;
+    }
+    void prefetch() const {
+        if(length) (void)madvise(const_cast<U8*>(base),length,MADV_WILLNEED);
+    }
+    tiles::Bytes bytes() const {return {base,length};}
+    tiles::Bytes range(U64 offset,U64 bytes) const {
+        if (offset>length || bytes>length-offset) throw std::runtime_error("range outside mapping");
+        return this->bytes().subspan(offset,bytes);
+    }
+};
+
 // Sequentially consume the requested ID interval. A single display
 // document can be much longer than a batch. Keep the decompressor at
 // the exact last ID requested, including across lookahead boundaries.
 class Reader {
-    std::ifstream in;
+    Mapping source;
     std::unique_ptr<ZSTD_DStream,decltype(&ZSTD_freeDStream)> z{nullptr,ZSTD_freeDStream};
-    std::vector<U8> block;
     ZSTD_inBuffer input{};
     U64 remaining=0;
-    void refill() {
-        in.read(reinterpret_cast<char*>(block.data()),block.size());
-        if (!in.gcount()) throw std::runtime_error("truncated ID file");
-        input={block.data(),size_t(in.gcount()),0};
-    }
 public:
-    Reader(const fs::path& path,U64 offset=0,U64 count=UINT64_MAX,bool compressed=true):
-        in(path,std::ios::binary) {
-        if (!in) throw std::runtime_error("cannot open "+path.string());
-        remaining=count;
+    Reader(const fs::path& path,U64 offset=0,U64 count=UINT64_MAX,bool compressed=true):source(path) {
+        auto bytes=source.bytes();
         if (!compressed) {
-            in.seekg(2*offset);
-            return;
+            if(count==UINT64_MAX && offset<=bytes.size()/2) count=bytes.size()/2-offset;
+            if(offset>bytes.size()/2 || count>bytes.size()/2-offset)
+                throw std::runtime_error("action range outside tape");
+            remaining=count;
+            bytes=bytes.subspan(2*offset,2*count);
+        } else {
+            const U64 size=ZSTD_getFrameContentSize(bytes.data(),bytes.size());
+            if (size>=ZSTD_CONTENTSIZE_ERROR || size%2 || offset ||
+                (count!=UINT64_MAX && count!=size/2)) throw std::runtime_error("invalid ID framing");
+            remaining=size/2;
+            z.reset(ZSTD_createDStream());
+            if (!z) throw std::bad_alloc();
         }
-        z.reset(ZSTD_createDStream());
-        if (!z) throw std::bad_alloc();
-        block.resize(std::min<uintmax_t>(ZSTD_DStreamInSize(),fs::file_size(path)));
-        refill();
-        const U64 size=ZSTD_getFrameContentSize(block.data(),input.size);
-        if (size>=ZSTD_CONTENTSIZE_ERROR || size%2 || offset ||
-            (count!=UINT64_MAX && count!=size/2)) throw std::runtime_error("invalid ID framing");
-        remaining=size/2;
+        input={bytes.data(),bytes.size(),0};
     }
     U64 left() const {return remaining;}
     void read(std::span<U16> dst) {
         if (dst.size()>remaining) throw std::runtime_error("ID range outside document");
         if (!z) {
-            if (!in.read(reinterpret_cast<char*>(dst.data()),dst.size_bytes()))
-                throw std::runtime_error("incomplete ID tape");
+            if(!dst.empty()) std::memcpy(dst.data(),static_cast<const U8*>(input.src)+input.pos,dst.size_bytes());
+            input.pos+=dst.size_bytes();
         } else {
             ZSTD_outBuffer output{dst.data(),dst.size_bytes(),0};
             size_t more=1;
             while (more && (output.pos<output.size || dst.size()==remaining)) {
-                if (input.pos==input.size) refill();
+                auto before=input.pos+output.pos;
                 more=ZSTD_decompressStream(z.get(),&output,&input);
                 if (ZSTD_isError(more)) throw std::runtime_error(ZSTD_getErrorName(more));
+                if(more && input.pos+output.pos==before) throw std::runtime_error("truncated ID file");
             }
             if (output.pos!=output.size || (!more && dst.size()!=remaining))
                 throw std::runtime_error("incomplete ID file");
@@ -98,30 +130,7 @@ inline Forest replay(Reader input,const Vocab& book,U64 stop=UINT64_MAX,U64* use
     return std::move(tx).finish();
 }
 
-// Scope runs are index data on disk. The only training-facing quantity
-// is the pre-action state at each requested position, never a run length.
-class Mapping {
-    const U8* base=nullptr;
-    size_t length=0;
-public:
-    Mapping()=default;
-    Mapping(const Mapping&)=delete;
-    ~Mapping(){if (base) munmap(const_cast<U8*>(base),length);}
-    void open(const fs::path& path) {
-        length=fs::file_size(path);
-        const int fd=::open(path.c_str(),O_RDONLY);
-        if (fd<0) throw std::runtime_error("cannot open "+path.string());
-        void* p=mmap(nullptr,length,PROT_READ,MAP_PRIVATE,fd,0);
-        ::close(fd);
-        if (p==MAP_FAILED) throw std::runtime_error("cannot map "+path.string());
-        base=static_cast<const U8*>(p);
-    }
-    std::span<const U8> range(U64 offset,U64 bytes) const {
-        if (offset>length || bytes>length-offset) throw std::runtime_error("scope data outside index");
-        return {base+offset,size_t(bytes)};
-    }
-};
-
+// Scope lengths are storage metadata only. Expose the pre-action key.
 struct ScopeCursor {
     std::span<const U8> input;
     U64 left=0;
@@ -165,9 +174,15 @@ struct Entry {
 
     // A cut is a boundary after both the spatial and temporal parts.
     // A singleton stage still has its closing root in the continuation.
-    static size_t prompt(size_t n,double fraction) {
-        const auto count=size_t(std::nearbyint(std::clamp(fraction,0.,1.)*n));
-        return std::clamp<size_t>(count,1,n>1?n-1:1)-1;
+    static U64 release(const field::program::Publication& p,double fraction,bool ids) {
+        if(fraction<0) return 0;
+        size_t n=0;
+        p.cuts([&](U64,U64,U64){++n;});
+        if(!n) return (ids?p.id_count:p.wire_bytes)-1;
+        auto index=release_count(n,fraction);
+        U64 end=0;
+        p.cuts([&](U64,U64 bytes,U64 actions){if(index && !--index) end=ids?actions:bytes;});
+        return end;
     }
 };
 struct Library {
@@ -181,6 +196,7 @@ struct Library {
                      const fs::path& roster={},const fs::path& actions={},const std::string& observation={}):
         root(dir),originals(!roster.empty()) {
         if (originals) {
+            if(!name.empty() && fs::is_regular_file(root/name)) read_dictionary(root/name);
             read_index(roster);
         } else {
             read_dictionary(root/name);
@@ -264,41 +280,52 @@ struct Library {
         std::sort(rows.begin(),rows.end(),[](const Entry& a,const Entry& b){return a.path<b.path;});
         if (rows.empty()) throw std::runtime_error("No field records in "+input.string());
     }
+    const field::program::Publication& publish(const Entry& e,field::program::Sink sink,
+                                                U64& size,const Vocab* use=nullptr) const {
+        Mapping src(root/e.path);
+        src.prefetch();
+        size=src.bytes().size();
+        if(!use && !book_bytes.empty()) use=&book;
+        return field::program::encode({src.bytes(),use},sink).publication;
+    }
     Reader open_tape(const Entry& e) const {
         if (e.storage.empty()) return Reader(root/"fields"/(e.path+".u16.zst"));
         return Reader(root/e.storage,e.offset,e.total,e.compressed);
     }
 };
 
-// The whole observation is available for draw(). For training windows a
-// cursor advances over the same tape, keeping one target for the next input.
-class Window {
-    Reader stream;
+// Live and archived fields expose the same adjacent-action cursor.
+// The live directory pins destination pages only. Neither the source
+// mapping nor the producer's command graph follows it to the consumer.
+class Window:public ActionCursor<Window> {
+    std::optional<Reader> stream;
+    std::optional<ActionViews> views;
+    std::optional<IDTransducer> replay;
     ScopeCursor scope;
-    U64 position=0,prompt=0;
-    U16 carry=0;
 public:
-    const U64 pairs,source_bytes;
-    Window(const Library& owner,const Entry& e,double fraction):
-        stream(owner.open_tape(e)),scope{e.runs},
-        prompt(fraction<0?0:e.cuts[e.prompt(e.cuts.size(),fraction)].ids),
-        pairs(e.total-1),source_bytes(e.source_bytes) {
-        stream.read({&carry,1});
+    Window(ActionViews&& directory,U64 n,U64 size,U64 release):
+            ActionCursor(n,size,release),views(std::move(directory)) {}
+    Window(const Library& owner,const Entry& e,double fraction,const Vocab* override_book=nullptr):
+            ActionCursor(0,e.source_bytes,0),scope{e.runs} {
+        if(owner.originals) {
+            auto& directory=views.emplace();
+            const auto& p=owner.publish(e,{field::program::Sink::TrainingWindow,&directory},
+                                       source_bytes,override_book);
+            pairs=p.id_count-1;
+            prompt=Entry::release(p,fraction,true);
+        } else {
+            stream.emplace(owner.open_tape(e));
+            pairs=stream->left()-1;
+            if(e.runs.empty()) replay.emplace(&owner.book,false);
+            if(fraction>=0) prompt=e.cuts.empty()?pairs:e.cuts[release_count(e.cuts.size(),fraction)-1].ids;
+        }
     }
-    void copy(std::span<U16> x,std::span<U16> y,std::span<U16> scopes,std::span<float> mask) {
-        const size_t n=x.size();
-        if (!n || n!=y.size() || n!=scopes.size() || n!=mask.size() || n>pairs-position)
-            throw std::invalid_argument("mismatched window");
-        stream.read(y);
-        x[0]=carry;
-        std::copy_n(y.begin(),n-1,x.begin()+1);
-        carry=y.back();
-        scope.read(scopes);
-        // Position i predicts action i+1. The first reply target counts.
-        const size_t skip=prompt>position+1?std::min<U64>(n,prompt-position-1):0;
-        std::fill_n(mask.begin(),skip,0.f);
-        std::fill(mask.begin()+skip,mask.end(),1.f);
-        position+=n;
+    void read(std::span<U16> ids,std::span<U16> scopes) {
+        if(ids.empty()) return;
+        if(views) {views->read(ids,scopes);return;}
+        stream->read(ids);
+        if(replay) replay->push_scoped(ids,scopes);
+        else scope.read(scopes);
     }
 };
 

@@ -1,378 +1,196 @@
-// HC01 disclosures. A Packet is the sparse image of one rank interval
-// in one support. A role is the logical byte view committed to an output.
-// Fragment boundaries, executor slots and codebook IDs carry no rank.
+// One order of header, support and value roles. Physical completion
+// and dictionary boundaries have no authority to change this order.
 #pragma once
-#include "../clodtok.h"
+#include "field_order.h"
 
 namespace cca::field::program {
-using namespace tiles;
-using Size=std::size_t;
-using Bytes=tiles::Bytes;
-
-struct Packet {
-    Packet* next;
-    U64 base;
-    U32 tick;
-    U16 mask[4];
-    U8 more[4];
-    const U8* payload() const {return reinterpret_cast<const U8*>(this+1);}
+struct Extents {
+    Size bytes=0,ids=0;
 };
-
-// A column owns only occupied 64-bit words. A single boundary word at
-// each height can coincide with the next segment. Merge these by OR.
-struct Column {
-    struct Slice {Slice* next;Size used,capacity;U64* data;};
-    Slice *head,*tail;
-    U64 first,last;
-    Size count;
-    void append(Arena& dst,U64 rank,U64 bits) {
-        if(!count) first=rank;
-        if(!tail || tail->used==tail->capacity) {
-            const Size n=std::min<Size>(512,4+count);
-            auto* p=dst.make<Slice>();
-            p->capacity=n;p->data=dst.array<U64>(n);
-            if(!tail) head=p;else tail->next=p;
-            tail=p;
-        }
-        tail->data[tail->used++]=bits;
-        last=rank;++count;
-    }
-    void merge(Column& other) {
-        if(!other.count) return;
-        if(!count) {*this=other;return;}
-        if(last==other.first) {
-            tail->data[tail->used-1]|=*other.head->data++;
-            --other.head->used;
-            if(!--other.count) return;
-        }
-        tail->next=other.head;tail=other.tail;
-        last=other.last;count+=other.count;
-    }
-};
-struct Support {
-    Column* levels;
-    U32 height;
-    static Support start(Arena& dst,Size extent) {
-        const U32 depth=std::max<U32>(1,U32(ceil_div(std::bit_width(extent-1),6)));
-        auto cols=dst.array<Column>(depth);
-        std::fill_n(cols,depth,Column{});
-        return {cols,depth};
-    }
-    void word(Arena& dst,U64 i,U64 value) {
-        for(U32 h=0;h<height && value;++h) {
-            auto& col=levels[h];
-            if(col.count && col.last==i) {
-                col.tail->data[col.tail->used-1]|=value;
-                return;
-            }
-            col.append(dst,i,value);
-            value=U64(1)<<(i&63);
-            i>>=6;
-        }
-    }
-    void add(Arena& dst,U64 rank,U16 mask) {
-        const auto j=rank>>6,q=rank&63;
-        word(dst,j,U64(mask)<<q);
-        if(q>48) word(dst,j+1,mask>>(64-q));
-    }
-    void merge(Support right) {
-        if(!right.height) return;
-        if(!height) {*this=right;return;}
-        for(U32 h=0;h<height;++h) levels[h].merge(right.levels[h]);
-    }
-    // A word that straddles two local strips is merged before either
-    // slice is published. The mask hierarchy is never flattened.
-    template<class Sink> void visit(Arena& dst,U64 extent,Sink send) const {
-        const Size width=std::min<U64>(8,ceil_div(extent,8));
-        if(!height || !levels[0].count) {
-            static constexpr U8 vacant[8]{};
-            send(Bytes(vacant,width));
-            return;
-        }
-        for(U32 h=height;h-->0;) for(auto* s=levels[h].head;s;s=s->next) {
-            if(!s->used) continue;
-            auto n=h+1==height?width:8*s->used;
-            if constexpr(std::endian::native==std::endian::little)
-                send(Bytes(reinterpret_cast<const U8*>(s->data),n));
-            else {
-                auto* p=dst.array<U8>(n);
-                for(Size j=0;j<n;++j) p[j]=U8(s->data[j>>3]>>(8*(j&7)));
-                send(Bytes(p,n));
-            }
-        }
-    }
-};
-
-inline U8* number(U8* out,U64 x) {
-    do {*out++=U8(x&127)|U8((x>=128)<<7);x>>=7;}while(x);
-    return out;
-}
-
-// A physical split can affect a dictionary word. The only cuts that
-// create independent legs are certified by Vocab::interior. Unresolved
-// tails and heads form one ordinary dictionary input, across any number
-// of adjacent storage pages.
-struct Leg {
-    Vocab::Piece piece;
-    Leg* next;
-};
-struct Strand {
-    Bytes raw;
-    Leg* middle;
-    void prepare(Worker& w,const Vocab* book) {
-        if(!book) return;
-        auto cut=book->interior(raw);
-        if(cut.lo==cut.hi) return;
-        middle=w.output.make<Leg>();
-        middle->piece.input=raw.subspan(cut.lo,cut.hi-cut.lo);
-        book->schedule(w,middle->piece,[](Worker&){});
-    }
-};
-
-struct Role {
-    SpanKind kind;
-    Leg *first,*last;
-    Size wire_offset,dst,count,length;
-    void add(Leg* part) {
-        if(last) last->next=part;else first=part;
-        last=part;length+=part->piece.bytes();
-    }
-    template<class Sink> void bytes(Sink sink) const {
-        Size i=wire_offset;
-        for(auto* p=first;p;p=p->next) {
-            const auto& x=p->piece;
-            if(x.slices.empty()) tiles::emit(i,x.input,sink);
-            else for(auto v:x.slices) tiles::emit(i+v.rank,v.items,sink);
-            i+=x.bytes();
-        }
-    }
-    template<class Sink> void ids(Sink sink) const {
-        for(auto* p=first;p;p=p->next) p->piece.emit(sink);
-    }
-};
-
-struct Writer {
-    struct Raw {Raw* previous;View<U8> view;};
-    Worker& w;
-    Role& role;
-    const Vocab* book;
-    Raw* last=nullptr;
-    Size count=0,total=0;
-    void append(Bytes b) {
-        if(b.empty()) return;
-        last=w.temporary.make<Raw>(last,View<U8>{total,b});
-        ++count;
-        total+=b.size();
-    }
-    void flush() {
-        if(!count) return;
-        auto* p=w.output.make<Leg>();
-        if(count==1) p->piece.input=last->view.items;
-        else {
-            auto* views=w.output.array<View<U8>>(count);
-            p->piece.slices={views,count};
-            while(last) {views[--count]=last->view;last=last->previous;}
-        }
-        last=nullptr;count=total=0;
-        role.add(p);
-        if(book) book->schedule(w,p->piece,[](Worker&){});
-    }
-    void append(Strand part) {
-        if(!part.middle) {append(part.raw);return;}
-        const auto inner=part.middle->piece.input;
-        const auto start=Size(inner.data()-part.raw.data());
-        append(part.raw.first(start));
-        flush();
-        role.add(part.middle);
-        append(part.raw.subspan(start+inner.size()));
-    }
-};
-
 struct Disclosure {
     Role spans[10];
-    Size length;
+    ScopeKey key;
+    Size length,index;
     const Vocab* dictionary;
-    Writer open(Worker& w,SpanKind kind) {
-        auto& s=spans[length++];
-        s.kind=kind;
-        return {w,s,dictionary};
+    Completion completion;
+    bool consume;
+    void* owner;
+    void (*counted)(void*,Worker&,Size,Extents);
+
+    void append(Worker& w,SpanKind kind,Strand source) {
+        if(!source.size) return;
+        source.close(w,dictionary);
+        auto& r=spans[length++];
+        r.kind=kind;r.length=source.size;r.source=source;
+        r.scope=key.before(kind==SPAN_SUPPORT?FR_SUPPORT:kind==SPAN_VALUES?FR_VALUES:
+                           kind==SPAN_META?FR_META:kind==SPAN_CLOSE?FR_BODY:FR_MAGIC);
     }
-    void put(Worker& w,SpanKind kind,Bytes bytes) {
-        if(bytes.empty()) return;
-        auto output=open(w,kind);
-        output.append(bytes);output.flush();
-    }
-    void placement(Worker& w,Support support,U64 extent,bool values) {
-        if(extent==1 && values) return;
-        auto output=open(w,SPAN_SUPPORT);
-        support.visit(w.output,extent,[&](Bytes b){output.append(b);});
-        output.flush();
+    void put(Worker& w,SpanKind kind,Bytes data) {
+        append(w,kind,Strand::literal(w,dictionary,data));
     }
     void header(Worker& w,U64 extent,U64 parent,Bytes meta,bool leaf,bool valued) {
-        U8 mark=BIT_SUPPORT;
-        if(valued) mark|=BIT_VALUES;
-        if(leaf) mark|=BIT_LEAF;
-        if(extent!=parent) mark|=BIT_EXTENT;
-        if(!parent) mark|=BIT_SPEC;
-        if(!meta.empty()) mark|=BIT_META;
-        auto* h=w.output.array<U8>(22);
-        auto* p=h;
-        *p++=mark;
-        if(mark&BIT_EXTENT) p=number(p,extent);
-        if(mark&BIT_SPEC) *p++=make_val_spec(8,false);
-        if(mark&BIT_META) p=number(p,meta.size());
-        put(w,SPAN_HEADER,{h,Size(p-h)});
+        auto* before=w.output.array<U16>(sizeof(Header::data));
+        auto spec=make_val_spec(8,false);
+        ScopeBindings inherited{parent,parent?spec:U8(0xff),parent!=0};
+        auto* h=w.output.make<Header>(inherited,extent,spec,U8(BIT_EXTENT|BIT_SPEC),meta.size(),
+                                       disclosure_bits(true,valued,leaf),&key,before);
+        put(w,SPAN_HEADER,h->bytes());
+        spans[length-1].header_scopes=before;
         put(w,SPAN_META,meta);
+        key.metadata(meta);
     }
-    // Raw child octets are sparse too. Unlike a coefficient digit, an
-    // absent raw octet inherits zero. In particular a carry may be zero.
     void raw(Worker& w,std::span<U8> b,U64 parent,Bytes meta) {
-        Support s=Support::start(w.output,b.size());
+        auto m=w.temporary.mark();
+        Placement mask(w.temporary,b.size(),ceil_div(b.size(),64));
         Size used=0;
         for(Size i=0;i<b.size();i+=64) {
-            const Size n=std::min<Size>(64,b.size()-i);
-            const U64 active=tiles::ballot(b.subspan(i,n));
-            s.word(w.output,i>>6,active);
-            for(auto m=active;m;m&=m-1) b[used++]=b[i+std::countr_zero(m)];
+            auto bits=tiles::ballot(b.subspan(i,std::min<Size>(64,b.size()-i)));
+            mask.word(i>>6,bits);
+            used+=tiles::gather(b.data()+used,b.subspan(i,std::min<Size>(64,b.size()-i)),bits);
         }
         header(w,b.size(),parent,meta,parent!=0,used!=0);
-        placement(w,s,b.size(),used!=0);
+        append(w,SPAN_SUPPORT,mask.release(Spelled(w,dictionary)).expose(Spelled(w,dictionary),b.size(),used!=0));
         put(w,SPAN_VALUES,b.first(used));
+        w.temporary.restore(m);
     }
-    void close(Worker& w){put(w,SPAN_CLOSE,{&kClose,1});}
-};
-
-// All views in one run share clock and spatial shell. Canonical rank is
-// already known when a packet arrives. No address array or pixel raster.
-struct Series {
-    Packet *first,*last;
-    Size values[4],carry[4];
-    void append(Packet* p) {
-        if(last) last->next=p;else first=p;
-        last=p;
-        for(int c=0;c<4;++c) {
-            values[c]+=std::popcount(p->mask[c]);
-            carry[c]+=p->more[c];
+    void close(Worker& w) {put(w,SPAN_CLOSE,{&kClose,1});}
+    void count(Worker& w) {
+        Extents amount;
+        for(Size i=0;i<length;++i) {
+            auto& r=spans[i];
+            amount.bytes+=r.length;
+            for(auto* p=r.source.first;p;p=p->next) r.count+=p->piece.count;
+            amount.ids+=r.count;
+            if(consume) r.consumed(w);
         }
+        counted(owner,w,index,amount);
     }
-    void absorb(Series& s) {
-        if(!s.first) return;
-        if(last) last->next=s.first;else first=s.first;
-        last=s.last;
-        for(int c=0;c<4;++c) {values[c]+=s.values[c];carry[c]+=s.carry[c];}
-    }
-};
-
-// The output for one occupied strip. Absolute rank is fixed by
-// geometry before the strip is computed. Neither a neighbouring strip
-// nor an outer depth is needed to construct it.
-struct Strip {
-    Strip* next;
-    Support cover[4];
-    Strand body[4];
-    std::span<U8> excess[4];
-    void encode(Worker& w,const Series& samples,U64 base,U64 width,U64 extent,const Vocab* dict) {
-        auto& arena=w.output;
-        U8 *value[4],*carry[4];
-        for(int c=0;c<4;++c) if(samples.values[c]) {
-            cover[c]=Support::start(arena,extent);
-            auto n=samples.values[c],e=samples.carry[c];
-            auto* b=arena.array<U8>(n+e);
-            body[c].raw={b,n};excess[c]={b+n,e};
-            value[c]=b;carry[c]=b+n;
+    void commit(Worker& w) {
+        Size n=1;
+        for(Size i=0;i<length;++i) for(auto* p=spans[i].source.first;p;p=p->next) ++n;
+        completion={n,this,[](void* ctx,Worker& q){static_cast<Disclosure*>(ctx)->count(q);}};
+        for(Size i=0;i<length;++i) for(auto* p=spans[i].source.first;p;p=p->next) {
+            p->listener=&completion;
+            p->event(w);
         }
-        for(auto* p=samples.first;p;p=p->next) {
-            const auto* src=p->payload();
-            for(int c=0;c<4;++c) if(p->mask[c]) {
-                cover[c].add(arena,base+c*width+p->base,p->mask[c]);
-                const auto n=std::popcount(p->mask[c]);
-                tiles::copy_bytes(value[c],src,n);
-                value[c]+=n;src+=n;
-                if(auto m=p->more[c]) {
-                    tiles::copy_bytes(carry[c],src,m);
-                    carry[c]+=m;src+=m;
-                }
-            }
-        }
-        // Independent interiors can already be spelled. Only their
-        // ordinal offsets will be supplied by the ordered fold.
-        for(auto& b:body) if(!b.raw.empty()) b.prepare(w,dict);
-    }
-};
-struct Part {
-    Strip *first,*last;
-    Size values[4],carry[4];
-    void add(Strip* s) {
-        if(last) last->next=s;else first=s;
-        last=s;
-        for(int c=0;c<4;++c) {
-            values[c]+=s->body[c].raw.size();
-            carry[c]+=s->excess[c].size();
-        }
+        completion.arrive(w);
     }
 };
 
 struct Layer {
     Disclosure out;
-    U64 extent;
-    Size values,carry;
-    // The fold only handles ordered edges and carries. Each fragment's
-    // rank support, digits and independent spelling are already owned.
-    void close(Worker& w,U64 id,U64 parent,std::span<Part*> occupied) {
-        if(occupied.empty()) return;
-        for(auto* s:occupied) for(int c=0;c<4;++c) {
-            values+=s->values[c];
-            carry+=s->carry[c];
+    U64 extent,clock;
+    Size id,values,carry;
+    Neighbours<Fragment> order;
+    static Fragment adjacent(void* ctx,Worker& w,Fragment left,Fragment right) {
+        left.merge(w,static_cast<Layer*>(ctx)->out.dictionary,right);
+        return left;
+    }
+    void open(Arena& a,Size i,const Domain& d,U64 parent) {
+        id=i;extent=d.extent;clock=parent;
+        if(d.slots) order.open(a,d.slots,this,adjacent,[](void* ctx,Worker& w,Fragment f) {
+            static_cast<Layer*>(ctx)->publish(w,f);
+        });
+    }
+
+    // Raw excess is a child. Its own *relative* masks need the prefix
+    // lengths of earlier excess fragments, independently of the digits.
+    struct Extra {
+        Layer* owner;
+        Carry run;
+        CarryPage** pages;
+        Neighbours<Support> order;
+        Arena table;
+        Size remaining=2;
+        void retire(Worker& w) {
+            w.arrived(remaining,[this](Worker& q){table.retire(q.output);});
         }
-        if(!values) return;
-        auto* key=w.output.array<U8>(10);
-        auto length=number(key,id)-key;
-        out.header(w,extent,parent,{key,Size(length)},false,true);
-        auto* place=&out.spans[out.length++];
-        place->kind=SPAN_SUPPORT;
-        auto value=out.open(w,SPAN_VALUES);
-        Support support{};
-        for(auto* s:occupied) for(int c=0;c<4;++c) if(s->values[c]) {
-            for(auto* z=s->first;z;z=z->next) if(!z->body[c].raw.empty()) {
-                support.merge(z->cover[c]);
-                value.append(z->body[c]);
-            }
-        }
-        value.flush();
-        if(extent==1) {
-            *place=out.spans[--out.length];
-            out.spans[out.length]={};
-        } else {
-            Writer mask{w,*place,out.dictionary};
-            support.visit(w.output,extent,[&](Bytes b){mask.append(b);});
-            mask.flush();
-        }
-        if(carry) {
-            auto support=Support::start(w.output,carry);
-            Size rank=0,used=0;
-            Role content{};
-            content.kind=SPAN_VALUES;
-            Writer suffix{w,content,out.dictionary};
-            for(auto* s:occupied) for(int c=0;c<4;++c) if(s->carry[c])
-                for(auto* z=s->first;z;z=z->next) {
-                    auto b=z->excess[c];
-                    if(b.empty()) continue;
-                    Size active=0;
-                    for(Size i=0;i<b.size();) {
-                        const Size j=rank&63;
-                        const Size n=std::min<Size>(64-j,b.size()-i);
-                        const auto m=tiles::ballot(b.subspan(i,n));
-                        support.word(w.output,rank>>6,m<<j);
-                        for(auto bits=m;bits;bits&=bits-1) b[active++]=b[i+std::countr_zero(bits)];
-                        rank+=n;i+=n;
+        void start(Worker& w) {
+            table.enter(w.output);
+            pages=table.array<CarryPage*>(run.pages);
+            Size j=0;
+            for(auto* p=run.first;p;p=p->next) pages[j++]=p;
+            order.open(table,run.pages,this,
+                [](void* ctx,Worker& q,Support a,Support b) {
+                    a.merge(Spelled(q,static_cast<Extra*>(ctx)->owner->out.dictionary),b);return a;
+                },[](void* ctx,Worker& q,Support support) {
+                    auto* self=static_cast<Extra*>(ctx);
+                    auto& out=self->owner->out;
+                    bool live=self->run.data.size!=0;
+                    const auto parent=out.key;
+                    out.header(q,self->run.size,self->owner->extent,{},true,live);
+                    out.append(q,SPAN_SUPPORT,support.expose(Spelled(q,out.dictionary),self->run.size,live));
+                    out.append(q,SPAN_VALUES,self->run.data);
+                    out.key=parent;
+                    out.close(q);out.commit(q);
+                    self->retire(q);
+                });
+            auto local=[this](Worker& q,Size i,Size prefix) {
+                const auto& p=*pages[i];
+                auto mark=q.temporary.mark();
+                Placement mask(q.temporary,run.size,ceil_div(p.length+(prefix&63),64));
+                for(auto r:p.words) {
+                    auto data=r.word->excess(p.channel);
+                    while(!data.empty()) {
+                        auto n=std::min<Size>(64,data.size());
+                        mask.add(prefix,ballot(data.first(n)));
+                        prefix+=n;data=data.subspan(n);
                     }
-                    used+=active;suffix.append(Bytes(b.first(active)));
                 }
-            out.header(w,carry,extent,{},true,used!=0);
-            out.placement(w,support,carry,used!=0);
-            if(used) {suffix.flush();out.spans[out.length++]=content;}
+                auto s=mask.release(Spelled(q,owner->out.dictionary));
+                q.temporary.restore(mark);
+                p.users->drop(q);
+                order.offer(q,i,s);
+            };
+            auto* offsets=ordered_scan(table,w,run.pages,Size(0),
+                [](Worker&,Arena&,Size a,Size b){return a+b;},local,
+                [this](Worker& q){retire(q);});
+            map_tiles(w,{run.pages,0,0,1,sizeof(CarryPage)},
+              [this,offsets](Worker& q,Size i){offsets->supply(q,i,pages[i]->length);},
+              [](Worker&){});
         }
-        out.close(w);
+    };
+    void publish(Worker& w,Fragment f) {
+        values=f.digits.size;carry=f.extra.size;
+        if(!values) {out.commit(w);return;}
+        auto* key=w.output.array<U8>(10);
+        const auto n=Size(number(key,id)-key);
+        out.header(w,extent,clock,{key,n},false,true);
+        out.append(w,SPAN_SUPPORT,f.support.expose(Spelled(w,out.dictionary),extent,true));
+        out.append(w,SPAN_VALUES,f.digits);
+        if(!carry) {out.close(w);out.commit(w);return;}
+        auto* path=w.output.make<Extra>();
+        path->owner=this;path->run=f.extra;
+        path->start(w);
+    }
+};
+
+struct Sink {
+    enum Kind {BytesOnly,DictionaryIDs,Paired,TrainingWindow,ByteDestination,IDDestination};
+    Kind kind=Paired;
+    ActionViews* window=nullptr;
+    std::span<U8> bytes{};
+    std::span<U16> ids{},scopes{};
+    bool spelling() const {return kind!=BytesOnly && kind!=ByteDestination;}
+    bool keep_wire() const {return kind==Paired || kind==BytesOnly;}
+    void send(Worker& w,const Role& r,Size index,Size layers,const Vocab* v) const {
+        if(kind==ByteDestination) {
+            if(r.wire_offset>bytes.size() || r.length>bytes.size()-r.wire_offset)
+                throw std::length_error("CCC byte destination");
+            r.bytes([&](auto z){tiles::copy_bytes(bytes.data()+z.rank,z.items.data(),z.items.size());});
+        }
+        if(kind==IDDestination) {
+            if(r.dst>ids.size() || r.count>ids.size()-r.dst ||
+                (!scopes.empty() && r.dst+r.count>scopes.size())) throw std::length_error("CCC ID destination");
+            for(auto* p=r.source.first;p;p=p->next) p->piece.scatter(w,ids.data());
+            if(!scopes.empty()) r.scoped(*v,[&](auto z,U16 key) {
+                std::fill_n(scopes.data()+z.rank,z.items.size(),key);
+            });
+        }
+        if(kind==TrainingWindow) {
+            const Size depth=!index || index>layers?SIZE_MAX:(index-1)/2;
+            r.scoped(*v,[&](auto z,U16 scope){window->add(w,index,depth,r.kind,z,scope);});
+        }
     }
 };
 
@@ -380,45 +198,74 @@ struct Publication {
     Disclosure root,end;
     Layer* layer;
     Size n,wire_bytes,id_count;
-    template<class Sink> void visit(Sink sink) const {
-        auto send=[&](const Disclosure& d,Size id) {
-            for(Size i=0;i<d.length;++i) sink(id,d.spans[i]);
-        };
-        send(root,SIZE_MAX);
-        for(Size i=0;i<n;++i) send(layer[i].out,i);
-        send(end,SIZE_MAX);
-    }
-    void assign() {
-        wire_bytes=0;id_count=0;
-        auto add=[&](Disclosure& d) {
-            for(Size i=0;i<d.length;++i) {
-                auto& s=d.spans[i];
-                s.wire_offset=wire_bytes;s.dst=id_count;
-                wire_bytes+=s.length;
-                for(auto* p=s.first;p;p=p->next) {
-                    p->piece.dst=id_count;
-                    id_count+=p->piece.count;
-                }
-                s.count=id_count-s.dst;
+    Sink sink;
+    Arena table;
+    Disclosure& at(Size i) {return i==0?root:i==n+1?end:layer[i-1].out;}
+    const Disclosure& at(Size i) const {return i==0?root:i==n+1?end:layer[i-1].out;}
+    void publish(Worker& w,Size index,Extents start) {
+        auto& d=at(index);
+        for(Size i=0;i<d.length;++i) {
+            auto& r=d.spans[i];
+            r.wire_offset=start.bytes;r.dst=start.ids;
+            for(auto* p=r.source.first;p;p=p->next) {
+                p->piece.dst=start.ids;
+                start.ids+=p->piece.count;
             }
-        };
-        add(root);
-        for(Size i=0;i<n;++i) add(layer[i].out);
-        add(end);
+            start.bytes+=r.length;
+            sink.send(w,r,index,n,d.dictionary);
+            if(sink.kind==Sink::ByteDestination) r.consumed(w);
+        }
+        if(index==n+1) {wire_bytes=start.bytes;id_count=start.ids;}
     }
-    template<class Sink> void bytes(Sink sink) const {
-        visit([&](Size,const Role& r){r.bytes(sink);});
+    void open(Worker& w,Size layers,const Vocab* v,Sink target) {
+        n=layers;sink=target;
+        if(sink.kind==Sink::TrainingWindow) sink.window->open(n+2);
+        layer=zeros<Layer>(w.output,n);
+        table.enter(w.output);
+        auto* offsets=ordered_scan(table,w,n+2,Extents{},
+            [](Worker&,Arena&,Extents x,Extents y){return Extents{x.bytes+y.bytes,x.ids+y.ids};},
+            [this](Worker& q,Size i,Extents offset){publish(q,i,offset);},
+            [this](Worker& q){table.retire(q.output);});
+        for(Size i=0;i<n+2;++i) {
+            auto& d=at(i);
+            d.index=i;d.owner=offsets;
+            d.consume=!sink.keep_wire() && sink.kind!=Sink::ByteDestination;
+            d.dictionary=sink.spelling()?v:nullptr;
+            d.counted=[](void* p,Worker& q,Size index,Extents e) {
+                static_cast<decltype(offsets)>(p)->supply(q,index,e);
+            };
+        }
     }
-    template<class Sink> void ids(Sink sink) const {
-        visit([&](Size,const Role& r){r.ids(sink);});
+    template<class F> void visit(F send) const {
+        for(Size index=0;index<n+2;++index) {
+            const auto& d=at(index);
+            for(Size j=0;j<d.length;++j) send(!index || index>n?SIZE_MAX:index-1,d.spans[j]);
+        }
     }
-    void copy(std::vector<U8>& result) const {
-        result.clear();result.reserve(wire_bytes);
-        bytes([&](auto v){result.insert(result.end(),v.items.begin(),v.items.end());});
+    template<class F> void bytes(F send) const {
+        visit([&](Size,const Role& r){r.bytes(send);});
     }
-    void copy(std::vector<U16>& result) const {
-        result.clear();result.reserve(id_count);
-        ids([&](auto v){result.insert(result.end(),v.items.begin(),v.items.end());});
+    template<class F> void ids(F send) const {
+        visit([&](Size,const Role& r){r.ids(send);});
+    }
+    template<class F> void cuts(F send) const {
+        for(Size i=0;i<n;i+=2) {
+            const auto& d=at(i+(layer[i+1].values?2:1));
+            if(!d.length) continue;
+            const auto& last=d.spans[d.length-1];
+            send(i/2,last.wire_offset+last.length,last.dst+last.count);
+        }
+    }
+    template<class T> void write(Team& team,std::span<T> destination,std::span<U16> scopes={}) const {
+        Sink target;
+        if constexpr(std::is_same_v<T,U16>) {target.kind=Sink::IDDestination;target.ids=destination;target.scopes=scopes;}
+        else {target.kind=Sink::ByteDestination;target.bytes=destination;}
+        auto& w=team.resume();
+        map_tiles(w,{n+2},[this,target](Worker& q,Size i) {
+            const auto& d=at(i);
+            for(Size j=0;j<d.length;++j) target.send(q,d.spans[j],i,n,d.dictionary);
+        },[](Worker&){});
+        team.finish();
     }
 };
 } // namespace cca::field::program

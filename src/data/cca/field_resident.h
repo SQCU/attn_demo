@@ -1,72 +1,8 @@
-// A resident square owns every 2x2 lift wholly inside it. The one low
-// crossing the boundary is another sparse input to the same operation.
+// Rank queries on interval summaries feed independent integer lifts.
 #pragma once
-#include "field_project.h"
+#include "field_time.h"
 
 namespace cca::field::program {
-constexpr U32 side=32,steps=5;
-constexpr U32 root_slot=3*(side-1);
-constexpr U32 first_row(U32 level) {return 3*(side-(side>>level));}
-constexpr U32 row_number(U32 level,U32 y,U32 band) {
-    return first_row(level)+(band?(side>>(level+1))+2*y+band-1:y);
-}
-constexpr U32 interval(U32 x,U32 n) {
-    return (UINT32_MAX>>(32-n))<<x;
-}
-
-struct Low {
-    Low* next;
-    U32 tick,value;
-};
-struct Region {
-    U32 column;
-    Low* lows;
-    Stream* fragment[root_slot+1];
-    Arena records;
-    Metrics tally;
-};
-
-struct State {
-    // Unwritten coordinates always inherit the enclosing low. The bit
-    // planes are local to one live view, independent of canvas extent.
-    U32 occupied[63];
-    U32 cells[1365];
-    U32 seed;
-    static constexpr U32 rows(U32 k) {return 64-(64>>k);}
-    static constexpr U32 offset(U32 k) {return (4096-(4096>>(2*k)))/3;}
-    U32 get(U32 k,U32 x,U32 y) const {
-        return occupied[rows(k)+y]&(1u<<x)?cells[offset(k)+(side>>k)*y+x]:seed;
-    }
-    void set(U32 k,U32 x,U32 y,U32 value) {
-        occupied[rows(k)+y]|=1u<<x;
-        cells[offset(k)+(side>>k)*y+x]=value;
-    }
-};
-struct Patch {
-    U32 mask[side];
-    U32 pixels[side][side];
-    void reset() {std::fill_n(mask,side,0);}
-    void set(U32 x,U32 y,U32 n,U32 color) {
-        mask[y]|=interval(x,n);
-        std::fill_n(pixels[y]+x,n,color);
-    }
-    U32 read(U32 x,U32 y,U32 old) const {
-        return mask[y]&(1u<<x)?pixels[y][x]:old;
-    }
-};
-
-struct Row {
-    U16 valid,count;
-    Quad data[side/2];
-    void clear() {valid=count=0;}
-    void put(U32 i,const Quad& value) {
-        const U16 active=U16((value[0]!=0)+(value[1]!=0)+(value[2]!=0)+(value[3]!=0));
-        data[count]=value;
-        count+=bool(active);
-        valid|=U16(bool(active)<<i);
-    }
-};
-
 inline Quad unpack(U32 p) {
     return {U8(p),U8(p>>8),U8(p>>16),U8(p>>24)};
 }
@@ -99,153 +35,164 @@ struct Bands {
     }
 };
 
-// Only these views escape a spatial owner. They live in the borrowed
-// colour slot until the contraction has read its last input.
+struct Sample {
+    Quad* values;
+    U32 tick;
+    U16 mask,channels;
+    U32 size() const {return std::popcount(mask);}
+    void count() {
+        U32 n=0;
+        for(U32 i=0;i<size();++i) for(auto c:values[i]) n+=c!=0;
+        channels=U16(n);
+    }
+};
 struct Signal {
-    Samples history[root_slot+1];
-    U64 base[root_slot+1];
-    void receive(tiles::ColorSlot& slot,Metrics& m) {
-        if(!slot.success) throw std::runtime_error("ANE colour projection failed");
-        ++m.device.ane_calls;
-        m.device.ane_ns+=slot.nanos;
-        m.device.ane_color+=slot.used;
-        m.device.ane_lanes+=slot.span;
-        for(auto& h:history) for(auto* s=h.head;s;s=s->next) {
-            if(s->offset==UINT32_MAX) continue;
-            auto* p=s->values();
-            for(int i=0,n=std::popcount(s->mask);i<n;++i) p[i]=slot.get(s->offset+i);
-            s->count();
+    Arena pages;
+    std::span<Sample> rows[root_slot+1];
+    std::span<Low> lows;
+    Size present;
+    Metrics tally;
+    template<class F> void each(F visit) {
+        for(auto row:rows) for(auto& sample:row) visit(sample);
+    }
+};
+struct Local {
+    // The initial low can precede all 64 observed changes in a panel.
+    U16 mask[65];
+    U32 times[65];
+    U32 entries=0,sites=0;
+    Quad values[16*64+1];
+    void put(U32 time,U32 x,Quad q) {
+        if(!(q[0]|q[1]|q[2]|q[3])) return;
+        if(!entries || times[entries-1]!=time) {
+            mask[entries]=0;
+            times[entries++]=time;
+        }
+        mask[entries-1]|=U16(1u<<x);
+        values[sites++]=q;
+    }
+    void write(Signal& output,U32 slot) const {
+        if(!entries) return;
+        auto* data=output.pages.array<Quad>(sites);
+        std::memcpy(data,values,sites*sizeof(Quad));
+        auto* span=output.pages.array<Sample>(entries);
+        output.rows[slot]={span,entries};
+        output.present+=sites;
+        for(U32 j=0;j<entries;++j) {
+            span[j]={data,times[j],mask[j],0};
+            data+=std::popcount(mask[j]);
         }
     }
 };
-struct Resident {
-    const Geometry& g;
-    Worker& w;
-    Region& result;
-    U32 depth,left,top,levels;
-    State state;
-    Patch change;
-    Arena& store;
-    Signal& signal;
-    tiles::ColorSlot* colour;
-    U32 root;
-    bool first;
-    Resident(const Geometry& geometry,Worker& worker,Region& r,U32 d,U32 band,U32 background,
-             Arena& a,Signal& signal,tiles::ColorSlot* slot):
-        g(geometry),w(worker),result(r),depth(d),left(r.column*side),top(band*side),
-        levels(std::min(d,steps)),store(a),signal(signal),colour(slot),root(0xff808080u),first(true) {
-        state.seed=background;
-        std::fill_n(state.occupied,63,0);
-        change.reset();
+
+// Pairwise floor means on four separate unsigned octets.
+inline U32 mean4(U32 l,U32 r) {return (l&r)+(((l^r)&0xfefefefeu)>>1);}
+struct Cell {
+    Timeline a,b,c,d,next;
+    U32 used;
+    U64 active() const {return a.mask|b.mask|c.mask|d.mask;}
+    void start(Arena& a) {
+        next={0,mean4(mean4(this->a.initial,c.initial),mean4(b.initial,d.initial)),
+                a.array<U32>(std::popcount(active()))};
+        used=0;
     }
-    void send(const Row& row,U32 index,U32 tick) {
-        if(!row.valid) return;
-        auto* s=signal.history[index].reserve(store,tick,row.valid);
-        if(colour && colour->used+row.count<=colour->span) {
-            s->offset=U32(colour->used);
-            for(U32 i=0;i<row.count;++i) colour->put(row.data[i]);
-        } else {
-            result.tally.device.cpu_color+=row.count;
-            for(U32 i=0;i<row.count;++i) s->values()[i]=opponent(row.data[i]);
-            s->count();
+    void lift(U64 t,U32 x,U32 tick,Local* rows) {
+        const auto [a0,a1]=a.pair(t);
+        const auto [b0,b1]=b.pair(t);
+        const auto [c0,c1]=c.pair(t);
+        const auto [d0,d1]=d.pair(t);
+        const auto before=Bands::analyze(a0,b0,c0,d0);
+        const auto after=Bands::analyze(a1,b1,c1,d1);
+        rows[0].put(tick,x,delta(after.x,before.x));
+        rows[1].put(tick,x,delta(after.y,before.y));
+        rows[2].put(tick,x,delta(after.xy,before.xy));
+        if(after.low!=before.low) {
+            next.mask|=t;
+            next.value[used++]=pack(after.low);
         }
     }
-    // Merge restore and paint claims at this clock before lifting.
-    U32 inherited(U32 x,U32 y) const {return change.read(x,y,state.get(0,x,y));}
-    void remember(Patch& undo,U32 x,U32 y,U32 n) const {
-        undo.mask[y]|=interval(x,n);
-        for(U32 k=x;k<x+n;++k) undo.pixels[y][k]=inherited(k,y);
-    }
-    void restore(const Patch& undo) {
-        for(U32 y=0;y<side;++y) {
-            auto m=undo.mask[y];
-            change.mask[y]|=m;result.tally.restored+=std::popcount(m);
-            while(m) {
-                auto x=std::countr_zero(m);
-                change.pixels[y][x]=undo.pixels[y][x];m&=m-1;
+};
+
+inline void lift_changed_sites(Worker& w,Signal& output,const Geometry& g,Owner owner,
+                               Panel& interval,Interval prefix,U32 seed,bool initial) {
+    auto mark=w.temporary.mark();
+    output.pages.enter(w.output);
+    output.tally.painted=interval.painted;
+    output.tally.restored=interval.restored;
+    auto& tmp=w.temporary;
+    Plane field,next;
+    interval.expand(tmp,field,prefix,seed);
+    auto* src=&field;
+    auto* dst=&next;
+    for(U32 k=0;k<owner.levels();++k) {
+        dst->reset();
+        const auto extent=g.axis[owner.depth-k];
+        const auto width=std::min(side>>k,extent.x-(owner.left()>>k));
+        const auto height=std::min(side>>k,extent.y-(owner.top()>>k));
+        for(U32 j=0;j<height;j+=2) {
+            const U32 below=j+(j+1<height),y=j/2;
+            const auto sites=src->active[j]|src->active[below];
+            if(!sites) continue;
+            const U32 pairs=(sites|(sites>>1))&0x55555555u;
+            Cell cell[16];
+            U16 lanes[64]{};
+            U64 mask=0;
+            for(auto m=pairs;m;m&=m-1) {
+                const U32 i=std::countr_zero(m),right=i+(i+1<width),x=i/2;
+                auto& q=cell[x];
+                q.a=src->read(i,j,seed);q.b=src->read(right,j,seed);
+                q.c=src->read(i,below,seed);q.d=src->read(right,below,seed);
+                q.start(tmp);
+                for(U64 p=q.active();p;p&=p-1) lanes[std::countr_zero(p)]|=U16(1u<<x);
+                mask|=q.active();
             }
-        }
-    }
-    void terminal(U32 tick,U32 v) {
-        if(v==root) return;
-        Row row;
-        row.clear();
-        row.put(0,delta(unpack(v),unpack(root)));
-        send(row,root_slot,tick);
-        root=v;
-    }
-    void arrive(U32 t) {
-        if(first && levels==depth && t) terminal(0,state.seed);
-        first=false;
-        bool live=true;
-        for(U32 k=0;k<levels && live;++k) live=lift(k,t);
-        if(levels==depth) {
-            if(live && change.mask[0]) terminal(t,change.pixels[0][0]);
-            else if(!t) terminal(0,state.seed);
-        } else if(live && change.mask[0]) {
-            result.lows=w.output.make<Low>(result.lows,t,change.pixels[0][0]);
-        }
-        change.mask[0]=0;
-    }
-    // In-place reduction. (y,x) in the new patch overwrites storage
-    // whose last read is at most (2y+1,2x+1) in the old one.
-    bool lift(U32 k,U32 t) {
-        const auto& extent=g.axis[depth-k];
-        const U32 span=side>>k;
-        const U32 width=std::min(span,extent.x-(left>>k));
-        const U32 rows=std::min(span,extent.y-(top>>k));
-        U32 next=0;
-        for(U32 j=0;j<rows;j+=2) {
-            const U32 y=j/2,below=j+(j+1<rows);
-            const U32 active=change.mask[j]|change.mask[below];
-            U32 out=0;
-            if(active) {
-                Row horizontal,vertical,diagonal;
-                horizontal.clear();vertical.clear();diagonal.clear();
-                auto m=(active|(active>>1))&0x55555555u;
-                result.tally.lifted+=std::popcount(m);
-                for(;m;m&=m-1) {
-                    const U32 i=std::countr_zero(m),x=i/2,right=i+(i+1<width);
-                    U32 a=state.get(k,i,j),b=state.get(k,right,j);
-                    U32 c=state.get(k,i,below),d=state.get(k,right,below);
-                    U32 A=change.read(i,j,a),B=change.read(right,j,b);
-                    U32 C=change.read(i,below,c),D=change.read(right,below,d);
-                    if(!((A^a)|(B^b)|(C^c)|(D^d))) continue;
-                    state.set(k,i,j,A);state.set(k,right,j,B);
-                    state.set(k,i,below,C);state.set(k,right,below,D);
-                    auto old=Bands::analyze(a,b,c,d),now=Bands::analyze(A,B,C,D);
-                    horizontal.put(x,delta(now.x,old.x));
-                    vertical.put(x,delta(now.y,old.y));
-                    diagonal.put(x,delta(now.xy,old.xy));
-                    if(now.low!=old.low) {
-                        out|=1u<<x;
-                        change.pixels[y][x]=pack(now.low);
-                    }
+            Local rows[3];
+            // The set bits are independent evaluations of the same
+            // difference, packed in local rank. No earlier evaluation
+            // is needed to obtain a pixel or its prior value.
+            for(U64 bits=mask;bits;bits&=bits-1) {
+                const auto i=std::countr_zero(bits);
+                auto tick=interval.events[i].tick;
+                output.tally.lifted+=std::popcount(lanes[i]);
+                for(U32 m=lanes[i];m;m&=m-1) {
+                    auto x=std::countr_zero(m);
+                    cell[x].lift(bits&-bits,x,tick,rows);
                 }
-                send(horizontal,row_number(k,y,0),t);
-                send(vertical,row_number(k,y,1),t);
-                send(diagonal,row_number(k,y,2),t);
             }
-            change.mask[j]=change.mask[below]=0;
-            change.mask[y]=out;next|=out;
-        }
-        return next!=0;
-    }
-    void finish() {
-        if(first && levels==depth) terminal(0,state.seed);
-        auto send=[&](U32 i,U64 base) {signal.base[i]=base;};
-        for(U32 k=0;k<levels;++k) {
-            auto hi=g.axis[depth-k],lo=g.axis[depth-k-1];
-            U32 x=left>>(k+1),y=top>>(k+1);
-            const U32 count=std::min(side>>(k+1),lo.y-y);
-            for(U32 i=0;i<count;++i) {
-                const U64 start=U64(lo.y)*(hi.x-lo.x)+U64(y+i)*hi.x+x;
-                send(row_number(k,i,0),U64(y+i)*(hi.x-lo.x)+x);
-                send(row_number(k,i,1),start);
-                send(row_number(k,i,2),start+lo.x);
+            for(auto m=pairs;m;m&=m-1) {
+                auto x=std::countr_zero(m)/2;
+                auto& q=cell[x].next;
+                if(q.mask || q.initial!=seed) dst->set(tmp,x,y,q);
             }
+            for(U32 b=0;b<3;++b) rows[b].write(output,row_number(k,y,b));
         }
-        if(levels==depth) send(root_slot,0);
+        std::swap(src,dst);
     }
-};
+    const auto low=src->read(0,0,seed);
+    if(owner.depth>steps) {
+        auto* out=output.pages.array<Low>(std::popcount(low.mask));
+        const U32 pos=(owner.y%side)*side+owner.x%side;
+        U32 n=0;
+        for(auto m=low.mask;m;m&=m-1) {
+            out[n]={interval.events[std::countr_zero(m)].tick,pos,low.value[n]};
+            ++n;
+        }
+        output.lows={out,n};
+    } else {
+        Local terminal;
+        if(initial) {
+            U32 first=low.initial;
+            if(!interval.events.front().tick && (low.mask&1)) first=low.value[0];
+            terminal.put(0,0,delta(unpack(first),unpack(0xff808080u)));
+        }
+        for(auto m=low.mask;m;m&=m-1) {
+            const auto tick=interval.events[std::countr_zero(m)].tick;
+            if(!tick) continue;
+            const auto [before,after]=low.pair(m&-m);
+            terminal.put(tick,0,delta(unpack(after),unpack(before)));
+        }
+        terminal.write(output,root_slot);
+    }
+    tmp.restore(mark);
+}
 } // namespace cca::field::program

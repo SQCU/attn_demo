@@ -29,6 +29,11 @@ class EngramKeys(NamedTuple):
     buckets_24head: bytes
 
 
+def action_window(wire, vocab, raw_bytes, release_byte=0):
+    """Retain the scoped actions of a supplied CCC wire for adjacent training pairs."""
+    return _native().cca_action_window(wire, vocab, raw_bytes, release_byte)
+
+
 def field_tapes(root, *, dictionary="clodtok-768.ccv", holdout_mod=10, originals="", catalog="",
                 observation=""):
     """Open an original roster, a field library, or a mixed action catalog."""
@@ -52,6 +57,13 @@ def vocab(ccv1_bytes):
     return table
 
 
+def tokenize_gif_ids(data, vocab, *, cuts=False):
+    """Publish field IDs and pre-action scopes. Optional cut offsets count IDs."""
+    result = _native().cca_tokenize_gif_ids(data, vocab, cuts)
+    pair = IdsWithScopes(*result[:2])
+    return (pair, result[2]) if cuts else pair
+
+
 def encode_content(data, vocab, *, text: bool) -> bytes:
     """Spell one complete byte string with the same rule used inside ccctok."""
     return _native().clodtok_encode_content(data, vocab, text)
@@ -67,10 +79,11 @@ def encode_ids(forest, vocab):
     return _native().cca_encode_ids(forest, vocab)
 
 
-def encode_to_ids_with_scopes(wire, vocab) -> IdsWithScopes:
-    """Encode CCA3 wire to packed (ids_u16, scopes_u16) with strictly pre-action scope hashes."""
-    ids_u16, scopes_u16 = _native().cca_encode_to_ids_with_scopes(wire, vocab)
-    return IdsWithScopes(ids_u16=ids_u16, scopes_u16=scopes_u16)
+def encode_to_ids_with_scopes(wire, vocab, *, release_byte: int | None = None
+                              ) -> IdsWithScopes | tuple[bytes, bytes, int]:
+    """Spell the wire and record the pre-action scope, optionally counting IDs at a release."""
+    result = _native().cca_encode_to_ids_with_scopes(wire, vocab, release_byte)
+    return IdsWithScopes(*result) if release_byte is None else result
 
 
 def detokenize_ids(ids, vocab, *, bind_and_audit=True):

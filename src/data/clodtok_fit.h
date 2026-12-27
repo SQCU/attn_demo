@@ -323,51 +323,59 @@ struct FitResult {
   U32 unique_controls = 0, shared_controls = 0;
 };
 
-static inline void recount(Corpus& c, const FitOptions& opt, Book& book, FitResult* report) {
+static inline void recount(Corpus& c, const FitOptions& opt, Book& book, FitResult* report,tiles::Team& team) {
   const auto bytes = serialize(book, opt.method);
   Vocab vocab;
   if (!vocab.load_ccv1(bytes)) throw std::logic_error("unreadable clodtok seed");
   const size_t n = c.sources.size();
   Counts counts(book.size(),n);
-  std::vector<std::array<RoleStats,9>> stats(n);
-  std::vector<U16> roles(report ? n*book.size() : 0);
-  const size_t lanes = std::min<size_t>(n, opt.workers);
-  auto run = [&](size_t lane) {
-    Vocab::Scratch work;
-    std::vector<U16> ids;
-    for (size_t g=lane; g<n; g+=lanes) {
-      auto& source = c.sources[g];
-      U64* histogram = counts.row(g);
-      source.tokens = 0;
-      for (size_t j=source.first; j<source.end; ++j) {
-        const Sample& s = c.samples[j];
-        ids.clear();
-        vocab.append(c.interval(s),work,ids);
-        source.tokens += ids.size();
-        for (U16 id : ids) ++histogram[id];
-        if (!report) continue;
-        auto& r = stats[g][s.role];
-        r.atoms += s.length;
-        ++r.intervals;
-        r.ids += ids.size();
-        for (U16 id : ids) {
-          if (id < 256) continue;
-          ++r.compounds;
-          roles[g*book.size()+id] |= U16(1u<<s.role);
-          if (s.marked) {
-            const auto word = vocab.word(id);
-            r.marker_compounds += std::any_of(word.begin(),word.end(),[](U8 b) {
-              return kLandBow <= b && b <= kLandCaps;
-            });
-          }
+  const size_t lanes=team.size();
+  Counts local(book.size(),lanes);
+  std::vector<std::array<RoleStats,9>> stats(lanes);
+  std::vector<U16> roles(report?lanes*book.size():0);
+  // Count the production views directly. Each worker owns one histogram.
+  // A refill is a physical cache boundary and never divides a spelling.
+  std::vector<Vocab::Piece> pieces;
+  const auto budget=tiles::hardware().share*lanes;
+  for(size_t g=0;g<n;++g) {
+    auto& source=c.sources[g];
+    std::fill(local.bins.begin(),local.bins.end(),0);
+    for(size_t j=source.first;j<source.end;) {
+      pieces.clear();
+      size_t bytes=0;
+      do {
+        auto s=c.interval(c.samples[j]);
+        pieces.push_back({s,j++});
+        bytes+=s.size()+sizeof(Vocab::Piece);
+      } while(j<source.end && bytes<budget);
+      vocab.spell_views(pieces,0,[&](tiles::Worker& lane,std::span<Vocab::Piece> span) {
+        auto* histogram=local.row(lane.id);
+        for(const auto& p:span) {
+          const auto& s=c.samples[p.role];
+          auto& r=stats[lane.id][s.role];
+          r.atoms+=s.length;++r.intervals;r.ids+=p.count;
+          p.emit([&](auto view) {
+            for(U16 id:view.items) {
+              ++histogram[id];
+              if(!report || id<256) continue;
+              ++r.compounds;
+              roles[lane.id*book.size()+id]|=U16(1u<<s.role);
+              if(s.marked) {
+                const auto word=vocab.word(id);
+                r.marker_compounds+=std::any_of(word.begin(),word.end(),[](U8 b) {
+                  return kLandBow<=b && b<=kLandCaps;
+                });
+              }
+            }
+          });
         }
-      }
+      },team);
     }
-  };
-  std::vector<std::jthread> threads;
-  for (size_t i=1; i<lanes; ++i) threads.emplace_back(run,i);
-  run(0);
-  threads.clear();
+    auto* row=counts.row(g);
+    for(size_t l=0;l<lanes;++l)
+      for(size_t i=0;i<book.size();++i) row[i]+=local.row(l)[i];
+    source.tokens=std::accumulate(row,row+book.size(),U64(0));
+  }
   if (!report) {
     counts.score(book,c,opt.floor);
     return;
@@ -377,7 +385,7 @@ static inline void recount(Corpus& c, const FitOptions& opt, Book& book, FitResu
   constexpr unsigned values = 1u<<SPAN_VALUES;
   for (size_t id=256; id<book.size(); ++id) {
     U16 kinds = 0;
-    for (size_t g=0; g<n; ++g) kinds |= roles[g*book.size()+id];
+    for (size_t g=0; g<lanes; ++g) kinds |= roles[g*book.size()+id];
     report->unique_controls += (kinds & ~values) != 0;
     report->shared_controls += (kinds & ~values) != 0 && (kinds & values);
   }
@@ -400,7 +408,8 @@ static inline FitResult fit(std::span<const Source> sources, const FitOptions& o
   Book book = Seed(data,opt,target).finish();
   FitResult result;
   result.seed_size = U32(book.size());
-  for (U32 i=0; i<opt.iterations; ++i) recount(data,opt,book,nullptr);
+  tiles::Team team(opt.workers);
+  for (U32 i=0; i<opt.iterations; ++i) recount(data,opt,book,nullptr,team);
   if (book.size() > opt.size) {
     std::vector<U32> order(book.size()-256);
     std::iota(order.begin(),order.end(),256u);
@@ -411,7 +420,7 @@ static inline FitResult fit(std::span<const Source> sources, const FitOptions& o
     for (const U32 id : order) book[dst++] = book[id];
     book.resize(opt.size);
   }
-  recount(data,opt,book,&result);
+  recount(data,opt,book,&result,team);
   return result;
 }
 } // namespace cca::clodtok

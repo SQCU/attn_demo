@@ -50,8 +50,10 @@ struct Meter {
         add(g,"vocabulary",v.size);add(g,"maxlen",v.max_len);
     }
     void run(const Vocab& v) const {
-        auto bytes=read(name);
-        const auto& graph=program::encode(bytes,&v);
+        tape::Mapping input(name);
+        input.prefetch();
+        auto bytes=input.bytes();
+        const auto& graph=program::encode({bytes,&v},{program::Sink::Paired});
         auto tally=graph.report();
         const auto& g=graph.g;
         add("source","octets",bytes.size());add("source","width",graph.source.width);

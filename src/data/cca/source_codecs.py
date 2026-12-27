@@ -915,31 +915,6 @@ def _chat_bytes(src, parent, p_bytes, r_bytes):
                            len(p_bytes) + len(r_bytes), True, cut)
 
 
-def _encode_stages_with_beam_cut(
-    kind_tag: int,
-    meta: bytes,
-    stages: list[np.ndarray],
-    *,
-    is_chat: bool,
-    coarse_stage_fraction: float,
-) -> tuple[bytes, int]:
-    """Encode coarse-to-fine stages into sibling CCA3 enclosures and compute exact Bricken-beam prompt_byte_cut."""
-    wire = ccctok.tokenize_stages(kind_tag, meta, stages)
-    if not is_chat:
-        return wire, 0
-    forest = ccctok.detokenize(wire)
-    # Enclosures: 0=root container, 1..S = sibling stage enclosures (stage 0..S-1)
-    n_stages = len(stages)
-    enclosures = forest.enclosures
-    if len(enclosures) <= 2 or n_stages < 2:
-        return wire, 0
-    coarse_stages = max(1, min(n_stages - 1, int(round(n_stages * coarse_stage_fraction))))
-    fine_enc_idx = 1 + coarse_stages
-    if fine_enc_idx < len(enclosures):
-        return wire, int(enclosures[fine_enc_idx].wire_lo)
-    return wire, 0
-
-
 def _sample_sectioned_articles(cfg, src: IndexedCorpusSource, split: str, counter: int, is_chat: bool) -> SampledDocument:
     jsonl_path = Path(src.jsonl_path)
     index_path = Path(src.index_tsv)
@@ -1295,11 +1270,9 @@ def _sample_media(cfg, src, split, counter, is_chat, modality, state):
             case _: raise ValueError(f"Unknown modality {modality}")
         if cfg.require_nonempty_media and not any(stage.any() for stage in stages):
             continue
-        if progressive:
-            wire, cut = ccctok.tokenize_stages(tag, meta, stages, progressive_bitplanes=True), 0
-        else:
-            wire, cut = _encode_stages_with_beam_cut(tag, meta, stages, is_chat=is_chat,
-                                                     coarse_stage_fraction=cfg.coarse_stage_fraction)
+        wire, cut = ccctok.tokenize_stages(
+            tag, meta, stages, progressive_bitplanes=progressive,
+            release_fraction=cfg.coarse_stage_fraction if is_chat else -1)
         return SampledDocument(parent, src.src_id, src.name, modality, wire, raw_bytes, is_chat, cut)
     raise RuntimeError(f"No {modality} observation for {src.name} {split}")
 
@@ -1347,15 +1320,15 @@ def field_source(cfg, src, state):
     return state[key]
 
 
-def field_draw(cfg, src, split, counter, is_chat, modality, state, *, actions=False, window=False):
+def field_draw(cfg, src, split, counter, is_chat, modality, state, *, actions=False, window=False, vocab=None):
     library = field_source(cfg, src, state)
     group = modality or (src.modalities[0] if len(src.modalities) == 1 else "")
     domain = split == "holdout", group
     index = choose(counter, library.count(*domain))
     fraction = cfg.coarse_stage_fraction if is_chat else -1
     if window:
-        return library.window(*domain, index, fraction)
-    return library.read(*domain, index, fraction, actions)
+        return library.window(*domain, index, fraction, vocab)
+    return library.read(*domain, index, fraction, actions, vocab)
 
 
 def has_split(cfg, src, split, state, modality=None):

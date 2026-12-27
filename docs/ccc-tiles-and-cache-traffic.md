@@ -1,5 +1,7 @@
 # CCC as maps on resident tiles
 
+This page records the earlier schedule and its measurements. See [the current tile program](ccc-end-to-end-tile-program.md) for the implementation of the [verbatim assignment](ccc-tile-assignment-verbatim.md).
+
 The target operation consumes the changes and enclosure relation revealed in one release. It emits canonical CCC bytes and optionally their dictionary spelling. The inverse recovers the observations. The storage hierarchy, work distribution and completion order are parameters of an implementation. None can change the extent, the retained sites, an ID or a disclosure boundary.
 
 ## The assignment

@@ -489,33 +489,21 @@ def check_handoff_seam(
     Returns (seam_preserved_ids, naive_concat_ids, seam_straddle_count_on_preserved).
     """
 
-    def _greedy_tile(buf: bytes) -> list[int]:
-        ids: list[int] = []
-        i = 0
-        n = len(buf)
-        while i < n:
-            matched = False
-            for length in (4, 3, 2):
-                if i + length <= n and buf[i : i + length] in compound_table:
-                    ids.append(compound_table[buf[i : i + length]])
-                    i += length
-                    matched = True
-                    break
-            if not matched:
-                ids.append(buf[i])
-                i += 1
-        return ids
+    from .. import clodtok
 
-    # Faithful explicit handoff: tile actor segment and env segment independently
-    # across the committed policy boundary -> 0 tokens can straddle the seam.
-    actor_ids = _greedy_tile(actor_bytes)
-    env_ids = _greedy_tile(env_bytes)
-    preserved = tuple(actor_ids + env_ids)
+    # The example assigns arbitrary external labels to compounds. Only the
+    # lookup at the boundary changes labels. The native spelling is shared.
+    words = tuple(compound_table)
+    pieces = tuple(bytes((i,)) for i in range(256)) + words
+    book = clodtok.vocab(clodtok.pack_ccv1(clodtok.VOCAB_METHODS["mingram"], pieces, (0.,) * len(pieces)))
+    labels = tuple(range(256)) + tuple(compound_table[w] for w in words)
 
-    # Naive concatenation fuses actor tail + env head into a compound token!
-    naive = tuple(_greedy_tile(actor_bytes + env_bytes))
+    def spell(raw: bytes) -> tuple[int, ...]:
+        return tuple(labels[i] for i in memoryview(clodtok.encode_content(raw, book, text=False)).cast("H"))
 
-    # Count straddles on the preserved sequence (strictly 0 by construction)
+    preserved = spell(actor_bytes) + spell(env_bytes)
+    naive = spell(actor_bytes + env_bytes)
+    # Count straddles on the preserved sequence.
     inv_len = {tid: len(tok) for tok, tid in compound_table.items()}
     pos = 0
     seam = len(actor_bytes)

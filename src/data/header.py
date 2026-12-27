@@ -43,7 +43,7 @@ _BYTE_EXPORTS = (
 )
 _ID_EXPORTS = (
     "IdsWithScopes", "EngramKeys", "field_tapes", "id_transducer", "engram_cursor", "vocab",
-    "encode_ids", "encode_to_ids_with_scopes", "detokenize_ids", "detokenize_ids_into", "engram_extract_keys",
+    "tokenize_gif_ids", "action_window", "encode_ids", "encode_to_ids_with_scopes", "detokenize_ids", "detokenize_ids_into", "engram_extract_keys",
     "land_mark", "land_unmark",
 )
 _PUBLIC_CCA = (

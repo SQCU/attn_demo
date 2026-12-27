@@ -3,8 +3,6 @@
 #include "homestuck_markup.h"
 #include "homestuck_catalog.h"
 #include <bit>
-#include <thread>
-#include <atomic>
 #include <bitset>
 #include <sstream>
 
@@ -242,13 +240,10 @@ int main(int argc,char** argv) {
   }
   if (action!="compare" || argc!=6) return 2;
   std::vector<Totals> result(paths.size());
-  std::atomic<size_t> cursor=0;
-  std::vector<std::jthread> pool;
-  for (unsigned k=0;k<8;++k) pool.emplace_back([&]{
-    for (size_t i;(i=cursor.fetch_add(1))<paths.size();)
-      result[i]=replay(paths[i],v,argv[4],argv[3]);
+  tiles::Requests requests(tiles::hardware().workers);
+  requests.map(paths.size(),[&](size_t i) {
+    result[i]=replay(paths[i],v,argv[4],argv[3]);
   });
-  pool.clear();
   std::ofstream keys(fs::path(argv[5]).parent_path()/"engram.tsv");
   keys.exceptions(std::ios::badbit|std::ios::failbit);
   keys<<"view\ttarget\thead\tfamily\tvalue_scopes\tqueries\tfilled_bucket\tmatching_key\tmatching_successor\n";

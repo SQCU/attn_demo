@@ -27,6 +27,9 @@
 #endif
 #ifdef __APPLE__
 #include <sys/sysctl.h>
+#include <mach/mach.h>
+#include <mach/thread_policy.h>
+#include <pthread.h>
 #endif
 #ifdef CCCTOK_MESH
 #include <mesh-call.h>
@@ -55,7 +58,7 @@ constexpr Size align(Size n,Size a) {return (n+a-1)&~(a-1);}
 
 struct Topology {
     Size workers=option("CCCTOK_WORKERS",std::max(1u,std::thread::hardware_concurrency()));
-    Size line=64,l1=32<<10,share=256<<10;
+    Size line=64,l1=32<<10,share=256<<10,group_size=1;
     Topology() {
 #ifdef __APPLE__
         auto read=[](const char* key,Size fallback) {
@@ -74,14 +77,25 @@ struct Topology {
                 return read(path,fallback);
             };
             l1=std::min(l1,capacity("l1dcachesize",l1));
-            share=std::min(share,capacity("l2cachesize",share)/capacity("cpusperl2",1));
+            Size members=std::max<Size>(capacity("cpusperl2",1),1);
+            auto shared=capacity("sharesl2",0);
+            for(Size k=0;k<n && k<sizeof(Size)*8;++k) if(k!=i && (shared&(Size(1)<<k))) {
+                char path[80];
+                std::snprintf(path,sizeof(path),"hw.perflevel%zu.cpusperl2",k);
+                members+=read(path,0);
+            }
+            group_size=std::max(group_size,members);
+            share=std::min(share,capacity("l2cachesize",share)/members);
         }
 #elif defined(__linux__) && defined(_SC_LEVEL1_DCACHE_SIZE)
         if(auto n=sysconf(_SC_LEVEL1_DCACHE_SIZE);n>0) l1=n;
         if(auto n=sysconf(_SC_LEVEL1_DCACHE_LINESIZE);n>0) line=n;
         if(auto n=sysconf(_SC_LEVEL2_CACHE_SIZE);n>0) share=n;
+        group_size=workers;
 #endif
+        group_size=std::min(workers,option("CCCTOK_CACHE_WORKERS",group_size));
     }
+    Size groups(Size n) const {return ceil_div(n,group_size);}
 };
 inline const Topology& hardware() {
     static const Topology machine;
@@ -246,35 +260,46 @@ class Storage {
         Arena arena;
         Item* next;
     };
+    // One borrower per originating thread. A training consumer can
+    // return a document on any thread, even after the borrower exits.
     struct Cache {
-        Item* spare=nullptr;
+        std::atomic<Item*> spare{nullptr};
+        Item* borrow() {
+            auto* p=spare.load(std::memory_order_acquire);
+            while(p && !spare.compare_exchange_weak(p,p->next,std::memory_order_acquire)) {}
+            return p?p:new Item;
+        }
+        void give(Item* p) {
+            p->next=spare.load(std::memory_order_relaxed);
+            while(!spare.compare_exchange_weak(p->next,p,std::memory_order_release,std::memory_order_relaxed)) {}
+        }
         ~Cache() {
-            while(spare) {
-                auto* p=spare;
-                spare=p->next;
-                delete p;
+            auto* p=spare.load();
+            while(p) {
+                auto* q=p;
+                p=p->next;
+                delete q;
             }
         }
     };
-    static Cache& local() {thread_local Cache pool;return pool;}
+    static auto local() {
+        thread_local auto pool=std::make_shared<Cache>();
+        return pool;
+    }
+    std::shared_ptr<Cache> owner;
     Item* item;
     void recycle() {
-        if(!item) return;
-        auto& spare=local().spare;
-        item->next=spare;spare=item;item=nullptr;
+        if(item) owner->give(std::exchange(item,nullptr));
     }
 public:
-    Storage() {
-        auto& spare=local().spare;
-        item=spare?spare:new Item;
-        if(spare) spare=spare->next;
+    Storage():owner(local()),item(owner->borrow()) {
         item->next=nullptr;item->pages.clear();item->arena.bind(item->pages);
     }
     Storage(const Storage&)=delete;
     Storage& operator=(const Storage&)=delete;
-    Storage(Storage&& x) noexcept:item(std::exchange(x.item,nullptr)) {}
+    Storage(Storage&& x) noexcept:owner(std::move(x.owner)),item(std::exchange(x.item,nullptr)) {}
     Storage& operator=(Storage&& x) noexcept {
-        recycle();item=std::exchange(x.item,nullptr);
+        recycle();owner=std::move(x.owner);item=std::exchange(x.item,nullptr);
         return *this;
     }
     ~Storage(){recycle();}
@@ -391,6 +416,32 @@ inline uint64_t ballot(Bytes lanes) {
     for(;i<lanes.size();++i) mask|=uint64_t(lanes[i]!=0)<<i;
     return mask;
 }
+// The writer of a 64-lane ballot owns exactly popcount(bits) octets.
+// Destination may trail source during in-place stable compaction.
+inline Size gather(Byte* dst,Bytes x,uint64_t bits) {
+    if(!bits) return 0;
+    if(std::popcount(bits)==x.size()) {
+        if(dst!=x.data()) std::memmove(dst,x.data(),x.size());
+        return x.size();
+    }
+    Size used=0;
+#if defined(__aarch64__)
+    Size i=0;
+    for(;i+16<=x.size();i+=16) {
+        auto m=uint16_t(bits>>i);
+        if(!m) continue;
+        Byte bytes[16];
+        compact16(bytes,vld1q_u8(x.data()+i),m);
+        auto n=std::popcount(m);
+        copy_bytes(dst+used,bytes,n);
+        used+=n;
+    }
+    if(i==64) return used;
+    bits&=~uint64_t(0)<<i;
+#endif
+    for(;bits;bits&=bits-1) dst[used++]=x[std::countr_zero(bits)];
+    return used;
+}
 inline void prefetch(const void* p) {
 #if defined(__aarch64__) && (defined(__clang__) || defined(__GNUC__))
     asm volatile("prfm pldl2keep, [%0]"::"r"(p));
@@ -403,9 +454,15 @@ inline void prefetch(const void* p) {
 
 class Team;
 struct Worker;
+struct Retained {
+    Retained* next;
+    void (*recycle)(Retained*);
+};
 struct Task {
     Task* next;
     void (*run)(Task*,Worker&);
+    void* resource=nullptr;
+    void (*cancel)(void*)=nullptr;
 };
 struct Ticket {
     Team* team;
@@ -416,9 +473,19 @@ struct Ticket {
 };
 struct alignas(128) Worker {
     Team* team;
-    Size id;
-    Arena output,temporary;
+    Size id,group,base,width;
+    Size near(Size rank) const {return base+rank%width;}
+    Arena output,temporary,destination;
     Arena::Cache cache;
+    Retained* held=nullptr;
+    void retain(Retained* p) {p->next=held;held=p;}
+    void release_all() {
+        while(held) {
+            auto* p=held;
+            held=p->next;
+            p->recycle(p);
+        }
+    }
     std::atomic<Task*> ready{nullptr};
     std::atomic<Size> generation{0};
     std::jthread thread;
@@ -434,6 +501,16 @@ struct alignas(128) Worker {
     template<class F> void arrived(Size& remaining,F resume) {
         if(std::atomic_ref<Size>(remaining).fetch_sub(1,std::memory_order_acq_rel)==1)
             resume(*this);
+    }
+};
+
+struct Readers {
+    Size remaining=1;
+    void* owner=nullptr;
+    void (*release)(void*,Worker&)=nullptr;
+    void retain(){std::atomic_ref<Size>(remaining).fetch_add(1,std::memory_order_relaxed);}
+    void drop(Worker& w) {
+        w.arrived(remaining,[this](Worker& lane){release(owner,lane);});
     }
 };
 
@@ -454,16 +531,12 @@ class Team {
     std::exception_ptr error;
     Pages storage;
     void consume(Worker& w) noexcept {
-        Size other=w.id;
         for(;;) {
             auto observed=signal.load(std::memory_order_acquire);
             auto t=w.pop();
             if(!t) {
-                for(Size i=1;!t&&i<n;++i) {
-                    if(++other==n) other=0;
-                    if(other==w.id && ++other==n) other=0;
-                    t=pool[other].pop();
-                }
+                for(Size i=1;!t&&i<w.width;++i) t=pool[w.near(w.id-w.base+i)].pop();
+                for(Size i=w.width;!t&&i<n;++i) t=pool[(w.base+i)%n].pop();
             }
             if(!t) {
                 if(!live.load(std::memory_order_acquire)) return;
@@ -483,11 +556,19 @@ class Team {
                     if(!cancelled.exchange(true)) error=std::current_exception();
                 }
 #endif
-            }
+            } else if(t->cancel) t->cancel(t->resource);
             if(live.fetch_sub(1,std::memory_order_acq_rel)==1) {publish(true);return;}
         }
     }
     void assist(Worker& w) {
+#ifdef __APPLE__
+        // CPU placement remains a scheduler decision. Equal tags request
+        // shared caches. Local queues continue to work if tags are ignored.
+        pthread_set_qos_class_self_np(QOS_CLASS_USER_INITIATED,0);
+        thread_affinity_policy_data_t a{integer_t(1+w.group)};
+        (void)thread_policy_set(pthread_mach_thread_np(pthread_self()),THREAD_AFFINITY_POLICY,
+              reinterpret_cast<thread_policy_t>(&a),THREAD_AFFINITY_POLICY_COUNT);
+#endif
         Size prev=0;
         for(;;) {
             epoch.wait(prev,std::memory_order_acquire);
@@ -506,6 +587,9 @@ public:
 #endif
             for(Size i=0;i<n;++i) {
                 pool[i].team=this;pool[i].id=i;
+                pool[i].group=i/hardware().group_size;
+                pool[i].base=pool[i].group*hardware().group_size;
+                pool[i].width=std::min(n-pool[i].base,hardware().group_size);
                 if(i) pool[i].thread=std::jthread([this,i]{assist(pool[i]);});
             }
 #if defined(__cpp_exceptions)
@@ -518,7 +602,7 @@ public:
         epoch.notify_all();
         for(Size i=1;i<n;++i) if(pool[i].thread.joinable()) pool[i].thread.join();
     }
-    ~Team() {stop();}
+    ~Team() {stop();for(Size i=0;i<n;++i) pool[i].release_all();}
     Size size() const {return n;}
     Size used() const {return storage.used();}
     Size reused() const {
@@ -530,17 +614,21 @@ public:
         return bytes;
     }
     // Returned views live through the next call to begin() on this team.
-    Worker& begin() {
+    Worker& begin(Pages* destination=nullptr) {
+        for(Size i=0;i<n;++i) pool[i].release_all();
         storage.clear();
         for(Size i=0;i<n;++i) {
             pool[i].cache={};
             pool[i].output.bind(storage,&pool[i].cache);
             pool[i].temporary.bind(storage,&pool[i].cache);
+            pool[i].destination.bind(destination?*destination:storage,destination?nullptr:&pool[i].cache);
             pool[i].ready.store(nullptr,std::memory_order_relaxed);
         }
         error=nullptr;cancelled=false;live=0;
         return pool[0];
     }
+    // Continue from published pages without opening a new document.
+    Worker& resume() {return pool[0];}
     void finish() {
         if(live.load(std::memory_order_relaxed)) {
             const auto current=epoch.fetch_add(1,std::memory_order_release)+1;
@@ -555,7 +643,18 @@ public:
         if(error) std::rethrow_exception(error);
 #endif
     }
+    // A caller that admits several documents owns one inner team per
+    // active lane. Binding is scoped, so nested archive consumers can
+    // use exactly the same entry points as single-document consumers.
+    class Binding {
+        Team* saved;
+    public:
+        explicit Binding(Team& t):saved(std::exchange(bound,&t)) {}
+        ~Binding(){bound=saved;}
+    };
+    inline static thread_local Team* bound=nullptr;
     static Team& local() {
+        if(bound) return *bound;
         thread_local Team team;
         return team;
     }
@@ -580,7 +679,29 @@ inline void Ticket::post() const {
     team->publish();
 }
 
-// The only work distribution operation. Ranges borrow stable views.
+// Independent documents have different view lifetimes. Reuse a set of
+// teams across rosters, keeping the caller as worker zero in each team.
+// CCCTOK_WORKERS explicitly sets the number of workers per document.
+class Requests {
+    Team queue;
+    std::unique_ptr<std::unique_ptr<Team>[]> teams;
+public:
+    explicit Requests(Size count):queue(count),teams(new std::unique_ptr<Team>[queue.size()]) {
+        const Size width=option("CCCTOK_WORKERS",std::max<Size>(1,hardware().workers/queue.size()));
+        for(Size i=0;i<queue.size();++i) teams[i]=std::make_unique<Team>(width);
+    }
+    template<class F> void map(Size n,F fn) {
+        auto& w=queue.begin();
+        std::atomic<Size> cursor=0;
+        for(Size i=0;i<std::min(n,queue.size());++i) w.submit(i,[&](Worker& lane) {
+            Team::Binding active(*teams[lane.id]);
+            for(Size j;(j=cursor.fetch_add(1,std::memory_order_relaxed))<n;) fn(j);
+        });
+        queue.finish();
+    }
+};
+
+// A map partitions a domain of borrowed stable views.
 // No dependency joins an unrelated grid. Continuations are trivial
 // captures by value or references to the owning document.
 template<class F,class Done,class Prefix=Identity>
@@ -623,43 +744,140 @@ inline void emit(Size rank,std::span<const T> x,Sink&& sink) {
     if(!x.empty()) sink(View<T>{rank,x});
 }
 
-// Exclusive scan of ordered associative transfers. At each branch the
-// second arriving child completes the reduction. On descent both outputs
-// are ready at once. Leaves need no level-by-level dispatch or padding.
-template<bool Right,class T,class Product,class Visit,class Complete>
-void scan_tree(Worker& first,std::span<const T> in,T unit,Product product,Visit visit,Complete complete) {
-    const auto n=in.size();
-    if(!n) {complete(first);return;}
-    struct Tree {
-        struct Cell {T value;Size waiting;};
-        Cell* nodes;
-        Size leaves,count,done;
-        Product product; Visit visit; Complete complete;
-        void down(Worker& worker,Size i,T state) {
-            while(i<leaves) {
-                const auto a=i*2+Right,b=i*2+!Right;
-                auto next=product(worker,state,nodes[a].value);
-                worker.submit(b,[this,b,next](Worker& w){down(w,b,next);});
-                i=a;
-            }
-            if(i-leaves<count) visit(worker,i-leaves,state);
-            worker.arrived(done,complete);
+// Every live sibling pair contracts immediately. Missing right edges
+// carry their left value unchanged, without padded jobs.
+template<class T> struct Neighbours {
+    struct Node {T value;Size waiting;bool both;};
+    Node* nodes;
+    Size width;
+    void* context;
+    T (*join)(void*,Worker&,T,T);
+    void (*publish)(void*,Worker&,T);
+    void open(Arena& storage,Size n,void* ctx,decltype(join) product,decltype(publish) ready) {
+        context=ctx;join=product;publish=ready;
+        width=std::bit_ceil(n);
+        nodes=storage.array<Node>(2*width);
+        for(Size i=1;i<width;++i) {
+            const auto level=std::bit_width(width)-std::bit_width(i)-1;
+            nodes[i].both=((2*i+1)<<level)<width+n;
+            nodes[i].waiting=1+nodes[i].both;
         }
-    };
-    // A perfect tree makes chronological order identical to leaf order.
-    const auto width=std::bit_ceil(n);
-    auto* tree=first.output.make<Tree>(first.output.array<typename Tree::Cell>(2*width),
-                                       width,n,width,product,visit,complete);
-    for(Size i=1;i<width;++i) tree->nodes[i].waiting=2;
-    for(Size j=0;j<width;++j) first.submit(j,[=](Worker& worker) {
-        auto i=width+j;
-        tree->nodes[i].value=j<n?in[j]:unit;
+    }
+    void offer(Worker& w,Size j,T value) {
+        Size i=width+j;
         while(i>1) {
-            i>>=1;
-            if(std::atomic_ref<Size>(tree->nodes[i].waiting).fetch_sub(1,std::memory_order_acq_rel)!=1) return;
-            tree->nodes[i].value=product(worker,tree->nodes[2*i+Right].value,tree->nodes[2*i+!Right].value);
+            nodes[i].value=value;
+            auto& p=nodes[i/2];
+            if(std::atomic_ref<Size>(p.waiting).fetch_sub(1,std::memory_order_acq_rel)!=1) return;
+            i/=2;
+            if(p.both) value=join(context,w,nodes[2*i].value,nodes[2*i+1].value);
         }
-        tree->down(worker,1,unit);
-    });
+        publish(context,w,value);
+    }
+};
+
+// Ordered scan with independent publication of interval summaries.
+// For each interior node, its left summary and its entering value suffice
+// to start the right child. A leaf never waits for a later interval.
+// Each cell owns two different page cursors, since the sums and prefixes
+// may be produced concurrently by different workers.
+template<bool Right,class T,class Product,class Visit,class Done>
+struct Scan {
+    struct Cell {
+        T total,prefix;
+        Size children=2,ready=2;
+        Arena sum_pages,prefix_pages;
+    };
+    Cell* nodes;
+    Size n,width,retiring;
+    Product product;
+    Visit visit;
+    Done done;
+
+    static Scan* start(Arena& table,Worker& first,Size count,T identity,
+                       Product combine,Visit use,Done complete) {
+        auto w=std::bit_ceil(count);
+        auto* cells=table.array<Cell>(2*w);
+        auto* s=table.make<Scan>(cells,count,w,2*count,combine,use,complete);
+        for(Size i=0;i<2*w;++i) {
+            cells[i].children=2;
+            cells[i].ready=2;
+        }
+        // All absent leaves are on the far right in scan order.
+        for(Size i=count;i<w;++i) {
+            cells[w+i].total=identity;
+            for(Size j=(w+i)/2;j;j/=2) {
+                if(--cells[j].children) break;
+                cells[j].total=identity;
+            }
+        }
+        s->enter(first,1,identity);
+        return s;
+    }
+    void retire(Worker& w) {
+        w.arrived(retiring,[this](Worker& q){
+            for(Size i=1;i<2*width;++i) {
+                nodes[i].sum_pages.retire(q.output);
+                nodes[i].prefix_pages.retire(q.output);
+            }
+            // The callback may return the scan's table to its reader.
+            auto complete=done;
+            complete(q);
+        });
+    }
+    bool exists(Size i) const {
+        return (i<<(std::bit_width(width)-std::bit_width(i))) < width+n;
+    }
+    void pair(Worker& w,Size parent) {
+        if(!exists(2*parent+1)) return;
+        w.arrived(nodes[parent].ready,[this,parent](Worker& q) {
+            q.submit(q.id+1,[this,parent](Worker& lane) {
+                auto& c=nodes[2*parent+1];
+                c.prefix_pages.enter(lane.output);
+                T a=product(lane,c.prefix_pages,nodes[parent].prefix,nodes[2*parent].total);
+                enter(lane,2*parent+1,a);
+            });
+        });
+    }
+    void leaf(Worker& w,Size i) {
+        w.arrived(nodes[i].ready,[this,i](Worker& q) {
+            const auto k=i-width;
+            visit(q,Right?n-1-k:k,nodes[i].prefix);
+            retire(q);
+        });
+    }
+    void enter(Worker& w,Size i,T value) {
+        while(i<width) {
+            nodes[i].prefix=value;
+            pair(w,i);
+            i*=2;
+        }
+        nodes[i].prefix=value;
+        leaf(w,i);
+    }
+    void supply(Worker& w,Size ordinal,T value) {
+        Size i=width+(Right?n-1-ordinal:ordinal);
+        nodes[i].total=value;
+        const auto terminal=i;
+        while(i>1) {
+            if(!(i&1)) pair(w,i/2);
+            auto& p=nodes[i/2];
+            if(std::atomic_ref<Size>(p.children).fetch_sub(1,std::memory_order_acq_rel)!=1) break;
+            i/=2;
+            if(!exists(2*i+1)) p.total=nodes[2*i].total;
+            else {
+                p.sum_pages.enter(w.output);
+                p.total=product(w,p.sum_pages,nodes[2*i].total,nodes[2*i+1].total);
+            }
+        }
+        leaf(w,terminal);
+        retire(w);
+    }
+};
+template<bool Right=false,class T,class Product,class Visit,class Done>
+auto ordered_scan(Arena& table,Worker& w,Size n,T identity,
+                  Product product,Visit visit,Done done) {
+    return Scan<Right,T,Product,Visit,Done>::start(table,w,n,identity,product,visit,done);
 }
+
 } // namespace cca::tiles
