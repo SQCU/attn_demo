@@ -18,7 +18,7 @@ struct Session:Library {
     using Library::Library;
     void open(const Entry& entry,U cut,bool key) {
         const auto stop=cut<entry.cuts.size()?entry.cuts[cut].ids:UINT64_MAX;
-        const auto forest=tape::replay(root/"fields"/(entry.path+".u16.zst"),book,stop,&used);
+        const auto forest=tape::replay(open_tape(entry),book,stop,&used);
         wire=forest.wire.size();
         player.reset();
         field=std::make_unique<Field>(detokenize(forest,UINT64_MAX,key));

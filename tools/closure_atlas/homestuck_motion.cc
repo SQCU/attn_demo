@@ -312,7 +312,7 @@ int replay(const Vocab& v,const fs::path& path,std::string_view beam) {
     else if (beam=="ids") return present(recover(path),v,beam);
     else if (beam!="full" && beam!="key") through=std::stoull(std::string(beam));
     auto readback=[&]() {
-        if (path!="-") return tape::replay(path,v,stop);
+        if (path!="-") return tape::replay(tape::Reader(path),v,stop);
         IDTransducer tx(&v,false);
         IDs buf((ZSTD_DStreamOutSize()+1)/2);
         while (stop && std::cin) {

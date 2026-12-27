@@ -84,8 +84,7 @@ inline IDs recover(const fs::path& path,U64 stop=UINT64_MAX) {
 
 // Feed ID chunks into the ordinary reader until the requested cut.
 // The ID list is never held alongside the reconstructed wire.
-inline Forest replay(const fs::path& path,const Vocab& book,U64 stop=UINT64_MAX,U64* used=nullptr) {
-    Reader input(path);
+inline Forest replay(Reader input,const Vocab& book,U64 stop=UINT64_MAX,U64* used=nullptr) {
     U64 n=std::min(input.left(),stop);
     if (used) *used=n;
     IDs scratch(std::min<U64>(n,ZSTD_DStreamOutSize()/sizeof(U16)));
@@ -265,12 +264,9 @@ struct Library {
         std::sort(rows.begin(),rows.end(),[](const Entry& a,const Entry& b){return a.path<b.path;});
         if (rows.empty()) throw std::runtime_error("No field records in "+input.string());
     }
-    IDs actions(const Entry& e,U64 end=UINT64_MAX) const {
-        if (e.storage.empty()) return recover(root/"fields"/(e.path+".u16.zst"),end);
-        Reader input(root/e.storage,e.offset,e.total,e.compressed);
-        IDs data(std::min(end,e.total));
-        input.read(data);
-        return data;
+    Reader open_tape(const Entry& e) const {
+        if (e.storage.empty()) return Reader(root/"fields"/(e.path+".u16.zst"));
+        return Reader(root/e.storage,e.offset,e.total,e.compressed);
     }
 };
 
@@ -284,7 +280,7 @@ class Window {
 public:
     const U64 pairs,source_bytes;
     Window(const Library& owner,const Entry& e,double fraction):
-        stream(owner.root/e.storage,e.offset,e.total,e.compressed),scope{e.runs},
+        stream(owner.open_tape(e)),scope{e.runs},
         prompt(fraction<0?0:e.cuts[e.prompt(e.cuts.size(),fraction)].ids),
         pairs(e.total-1),source_bytes(e.source_bytes) {
         stream.read({&carry,1});

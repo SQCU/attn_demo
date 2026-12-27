@@ -35,9 +35,9 @@ def field_tapes(root, *, dictionary="clodtok-768.ccv", holdout_mod=10, originals
     return _native().CCAFieldTapes(str(root), dictionary, holdout_mod, str(originals), str(catalog), observation)
 
 
-def id_transducer(vocab):
+def id_transducer(vocab, *, bind_and_audit=True):
     """Streaming uint16 ID transducer with pre-action scope hash and actor handoff."""
-    return _native().CCAIDTransducer(vocab)
+    return _native().CCAIDTransducer(vocab, bind_and_audit)
 
 
 def engram_cursor():
@@ -73,9 +73,14 @@ def encode_to_ids_with_scopes(wire, vocab) -> IdsWithScopes:
     return IdsWithScopes(ids_u16=ids_u16, scopes_u16=scopes_u16)
 
 
-def detokenize_ids(ids, vocab):
-    """Total detokenization of packed uint16 IDs through a CCAVocab into a CCAForest."""
-    return _native().cca_detokenize_ids(ids, vocab)
+def detokenize_ids(ids, vocab, *, bind_and_audit=True):
+    """Read packed uint16 IDs as a CCAForest.
+
+    For trusted tapes, bind_and_audit=False retains the wire, intervals and
+    enclosures needed by read_field. It skips per-site arrays and the audit
+    of dictionary spelling. Use the default to inspect arbitrary generations.
+    """
+    return _native().cca_detokenize_ids(ids, vocab, bind_and_audit)
 
 
 def detokenize_ids_into(ids, vocab, target):

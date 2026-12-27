@@ -54,7 +54,7 @@ def tokenize_gif_field(data, *, cuts=False):
 
 
 def read_field(wire, *, through=(1 << 64) - 1, key_only=False):
-    """Read the committed HC01 layers. The displays() iterator emits full BGRA8 frames."""
+    """Read committed HC01 layers from bytes or a decoded forest. displays() yields BGRA8."""
     return _native().cca_read_field(wire, int(through), bool(key_only))
 
 

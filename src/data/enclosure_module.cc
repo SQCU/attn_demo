@@ -44,6 +44,23 @@ struct StageViews {
   }
 };
 
+// Create an unpublished result with one writable span. Only publish the
+// bytes after the native producer has filled the complete requested range.
+template<class T>
+std::pair<py::bytes,std::span<T>> fresh_bytes(size_t n) {
+  if (n>size_t(PY_SSIZE_T_MAX)/sizeof(T)) throw std::length_error("Python buffer size");
+  auto* obj=PyBytes_FromStringAndSize(nullptr,Py_ssize_t(n*sizeof(T)));
+  if (!obj) throw py::error_already_set();
+  auto* data=reinterpret_cast<T*>(PyBytes_AS_STRING(obj));
+  return {py::reinterpret_steal<py::bytes>(obj),std::span<T>(data,n)};
+}
+
+py::bytes owned_bytes(const std::vector<uint8_t>& v) {
+  auto [result,out]=fresh_bytes<uint8_t>(v.size());
+  { Unlock unlock; std::copy(v.begin(),v.end(),out.begin()); }
+  return result;
+}
+
 py::bytes to_bytes(const std::vector<uint8_t>& v) {
   return py::bytes(reinterpret_cast<const char*>(v.data()), v.size());
 }
@@ -275,8 +292,8 @@ PYBIND11_MODULE(_enclosure, m) {
       .def_property_readonly("depth", &cca::StreamWriter::depth);
 
   py::class_<cca::IDTransducer>(m, "CCAIDTransducer")
-      .def(py::init([](const cca::Vocab& v) { return cca::IDTransducer(&v); }),
-           py::arg("vocab"), py::keep_alive<1, 2>())
+      .def(py::init([](const cca::Vocab& v,bool bind_and_audit) { return cca::IDTransducer(&v,bind_and_audit); }),
+           py::arg("vocab"), py::arg("bind_and_audit")=true, py::keep_alive<1, 2>())
       .def("push_id", &cca::IDTransducer::push_id, py::arg("id"))
       .def("push_ids", [](cca::IDTransducer& t, py::buffer id_buf) {
         auto b = id_buf.request();
@@ -432,10 +449,10 @@ PYBIND11_MODULE(_enclosure, m) {
     std::vector<uint8_t> wire;
     cca::field::Count report;
     { Unlock unlock; wire=cca::field::tokenize_gif(bytes,report); }
-    if (!cuts) return to_bytes(wire);
+    if (!cuts) return owned_bytes(wire);
     py::list ends;
     for(const auto& c:report.cuts) ends.append(py::make_tuple(c.stage,c.bytes));
-    return py::make_tuple(to_bytes(wire),ends);
+    return py::make_tuple(owned_bytes(wire),ends);
   },py::arg("data"),py::arg("cuts")=false);
 #endif
 #ifdef CCCTOK_ZSTD
@@ -472,16 +489,31 @@ PYBIND11_MODULE(_enclosure, m) {
         return t.domain(holdout,modality).size();
       })
       .def("read",[](const Tapes& t,bool holdout,const std::string& modality,size_t ordinal,
-                     double fraction,bool actions) {
+                     double fraction,bool actions) -> py::tuple {
         const auto& row=t.row(holdout,modality,ordinal);
         uint64_t end=0,source_bytes=row.source_bytes;
-        cca::tape::IDs ids,scopes;
+        if (actions) {
+          if (t.originals) throw std::invalid_argument("Originals supply wire bytes");
+          auto input=[&] {Unlock unlock;return t.open_tape(row);}();
+          const auto n=input.left();
+          // These two freshly allocated strings remain private until both
+          // reads finish. NumPy borrows exactly this storage in draw().
+          auto ids=fresh_bytes<uint16_t>(n),scopes=fresh_bytes<uint16_t>(n);
+          {
+            Unlock unlock;
+            input.read(ids.second);
+            if (row.runs.empty()) cca::replay_scopes(ids.second,scopes.second,t.book);
+            else cca::tape::ScopeCursor{row.runs}.read(scopes.second);
+          }
+          if (fraction>=0) end=row.cuts.empty()?n-1:
+              row.cuts[row.prompt(row.cuts.size(),fraction)].ids;
+          return py::make_tuple(row.parent,row.modality,source_bytes,end,ids.first,scopes.first);
+        }
         std::vector<uint8_t> wire;
         {
           Unlock unlock;
           if (t.originals) {
 #ifdef CCCTOK_GIFLIB
-            if (actions) throw std::invalid_argument("Originals supply wire bytes");
             const auto path=t.root/row.path;
             source_bytes=std::filesystem::file_size(path);
             std::vector<uint8_t> data(source_bytes);
@@ -496,26 +528,12 @@ PYBIND11_MODULE(_enclosure, m) {
             throw std::invalid_argument("Original GIFs need a build with giflib");
 #endif
           } else {
-            ids=t.actions(row);
-            if (actions) {
-              scopes.resize(ids.size());
-              if (row.runs.empty()) cca::replay_scopes(ids,scopes,t.book);
-              else cca::tape::ScopeCursor{row.runs}.read(scopes);
-            } else {
-              wire=cca::detokenize_ids(ids,t.book,false).wire;
-            }
-            if (fraction>=0) {
-              if (row.cuts.empty()) end=(actions?ids.size():wire.size())-1;
-              else {
-                auto cut=row.cuts[row.prompt(row.cuts.size(),fraction)];
-                end=actions?cut.ids:cut.wire;
-              }
-            }
+            wire=cca::tape::replay(t.open_tape(row),t.book).wire;
+            if (fraction>=0) end=row.cuts.empty()?wire.size()-1:
+                row.cuts[row.prompt(row.cuts.size(),fraction)].wire;
           }
         }
-        return py::make_tuple(row.parent,row.modality,source_bytes,
-                              end,actions?to_u16_bytes(ids):to_bytes(wire),
-                              to_u16_bytes(scopes));
+        return py::make_tuple(row.parent,row.modality,source_bytes,end,owned_bytes(wire),py::bytes(""));
       });
 #endif
   using Field=cca::field::Field;
@@ -540,6 +558,10 @@ PYBIND11_MODULE(_enclosure, m) {
       .def_readonly("motion_terms",&Field::motion)
       .def_property_readonly("changes",[](const Field& f){return f.changes.count;})
       .def("displays",[](const Field& f){return Displays(f);},py::keep_alive<0,1>());
+  m.def("cca_read_field",[](const cca::Forest& f,uint64_t through,bool key_only){
+    Unlock unlock;
+    return cca::field::detokenize(f,through,key_only);
+  });
   m.def("cca_read_field",[](py::buffer data,uint64_t through,bool key_only){
     auto b=data.request();
     auto wire=view<uint8_t>(b);
@@ -633,12 +655,12 @@ PYBIND11_MODULE(_enclosure, m) {
     return std::make_pair(to_u16_bytes(res.first), to_u16_bytes(res.second));
   }, py::arg("wire"), py::arg("vocab"));
 
-  m.def("cca_detokenize_ids", [](py::buffer id_buf, const cca::Vocab& vocab) {
+  m.def("cca_detokenize_ids", [](py::buffer id_buf, const cca::Vocab& vocab, bool bind_and_audit) {
     auto b = id_buf.request();
     auto ids = view_u16_any(b);
     Unlock unlock;
-    return cca::detokenize_ids(ids, vocab);
-  }, py::arg("ids"), py::arg("vocab"));
+    return cca::detokenize_ids(ids, vocab, bind_and_audit);
+  }, py::arg("ids"), py::arg("vocab"), py::arg("bind_and_audit")=true);
 
   m.def("cca_engram_extract_keys", [](py::buffer ids_buf, py::buffer scopes_buf, uint64_t num_buckets) {
     auto ib = ids_buf.request();
