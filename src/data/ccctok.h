@@ -1147,19 +1147,25 @@ struct Forest {
   // encode_bytes / encode_spans. For a complete document the caller supplies
   // its original byte extent. Inherited-site and signed numeric sections
   // have their own inverse and cannot be mistaken for byte leaves here.
-  bool restore_byte_tree(std::vector<U8>& out,U64 extent) const {
+  bool restore_byte_tree_into(std::span<U8> out) const {
+    const U64 extent=out.size();
     if (!is_strict_valid() || enclosures[0].extent!=extent) return false;
-    out.clear();
     U64 off=0;
     for (const auto& s:spans) if (s.kind==SPAN_SUPPORT) {
       const auto& e=enclosures[s.owner];
       if (e.extent>extent-off || (e.mark&BIT_ACCUM) || spec_is_signed(e.val_spec) ||
           spec_prior_xor(e.val_spec) || spec_bit_width(e.val_spec)!=8) return false;
-      out.resize(off+e.extent,0);
-      U64 v=s.wire_hi;
+      U64 v=s.wire_hi,cursor=0;
       if (!support_words(s,[&](U64 base,U64 mask) {
         const U64 count=std::popcount(mask);
         if (count>wire.size()-v || (count && !(e.mark&BIT_VALUES))) return false;
+        if (base<cursor || base>=e.extent) return false;
+        // A caller-owned buffer may be nonzero. Write inherited holes
+        // only where needed, including gaps between positive words.
+        const U64 end=std::min<U64>(base+64,e.extent);
+        const U64 zero_end=mask==UINT64_MAX ? base : end;
+        if (zero_end>cursor) std::memset(out.data()+off+cursor,0,zero_end-cursor);
+        cursor=end;
         if (mask==UINT64_MAX) {
           std::memcpy(out.data()+off+base,wire.data()+v,64);
           v+=64;
@@ -1167,9 +1173,16 @@ struct Forest {
           out[off+base+std::countr_zero(w)]=wire[v++];
         return true;
       }) || v-s.wire_hi!=s.data_hi-s.data_lo) return false;
+      if (cursor<e.extent) std::memset(out.data()+off+cursor,0,e.extent-cursor);
       off+=e.extent;
     }
     return off==extent;
+  }
+
+  bool restore_byte_tree(std::vector<U8>& out,U64 extent) const {
+    if (enclosures.empty() || enclosures[0].extent!=extent) return false;
+    out.resize(extent);
+    return restore_byte_tree_into(out);
   }
 
   // Restore dense int64 array for a single enclosure (capped at kMaxDenseRestore bytes!).

@@ -120,6 +120,7 @@ struct Tape {
     bool same=true;
     if (!framed) {
       Vocab::Scratch work;
+      if (media) b.reserve(std::stoull(row[6]));
       expand_content(ids,text(),v,work,b);
       if (repeated) {
         IDs again;
@@ -140,7 +141,8 @@ struct Tape {
         if (!f.restore_byte_tree(raw,extent))
           throw std::runtime_error("damaged archived release");
         if (repeated) same &= std::ranges::equal(encode_ids(f,v),slice);
-        tags::emit(b,raw);
+        if (lengths.size()==1) b=std::move(raw);
+        else tags::emit(b,raw);
         at+=n;
       }
       if (at!=ids.size()) throw std::runtime_error("unaccounted IDs");

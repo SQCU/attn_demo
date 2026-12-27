@@ -38,12 +38,12 @@ _CORPUS_EXPORTS = (
 
 _BYTE_EXPORTS = (
     "tokenize", "tokenize_stages", "tokenize_bitplanes", "encode_stream",
-    "tokenize_spans", "tokenize_gif_field", "read_field", "detokenize", "detokenize_outer_bytes", "beam",
+    "tokenize_spans", "tokenize_gif_field", "read_field", "detokenize", "detokenize_into", "detokenize_outer_bytes", "beam",
     "close_ancestors", "transducer", "stream_writer",
 )
 _ID_EXPORTS = (
     "IdsWithScopes", "EngramKeys", "field_tapes", "id_transducer", "engram_cursor", "vocab",
-    "encode_ids", "encode_to_ids_with_scopes", "detokenize_ids", "engram_extract_keys",
+    "encode_ids", "encode_to_ids_with_scopes", "detokenize_ids", "detokenize_ids_into", "engram_extract_keys",
     "land_mark", "land_unmark",
 )
 _PUBLIC_CCA = (

@@ -77,6 +77,11 @@ def detokenize_ids(ids, vocab):
     return _native().cca_detokenize_ids(ids, vocab)
 
 
+def detokenize_ids_into(ids, vocab, target):
+    """Restore byte-tree actions directly to caller storage. Same contract as detokenize_into."""
+    return _native().cca_detokenize_into(ids, target, vocab)
+
+
 def engram_extract_keys(ids_u16, scopes_u16, num_buckets=131072) -> EngramKeys:
     """Extract packed 12S/8E/4M SplitMix64 Engram keys and 24-head bucket indices."""
     serial_k, enc_k, mix_k, buckets = _native().cca_engram_extract_keys(

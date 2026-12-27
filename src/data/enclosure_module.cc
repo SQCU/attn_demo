@@ -547,6 +547,25 @@ PYBIND11_MODULE(_enclosure, m) {
     return cca::detokenize(wire);
   }, py::arg("wire"));
 
+  // Exact source-sized inverse for the byte-leaf profile. The caller
+  // supplies storage. The support walk never collects per-byte sites.
+  m.def("cca_detokenize_into", [](py::buffer input,py::buffer target,const cca::Vocab* vocab) {
+    auto i=input.request();
+    auto t=target.request(true);
+    auto size=view<uint8_t>(t).size();
+    std::span<uint8_t> dst(static_cast<uint8_t*>(t.ptr),size);
+    if (vocab) {
+      auto ids=view_u16_any(i);
+      Unlock unlock;
+      return cca::detokenize_ids(ids,*vocab,false).restore_byte_tree_into(dst);
+    }
+    auto wire=view<uint8_t>(i);
+    Unlock unlock;
+    cca::Transducer reader(false);
+    reader.feed(wire);
+    return std::move(reader).finish().restore_byte_tree_into(dst);
+  }, py::arg("input"),py::arg("target"),py::arg("vocab")=nullptr);
+
   m.def("cca_detokenize_outer_bytes", [](py::buffer wire_buf, uint64_t limit) {
     auto b = wire_buf.request();
     auto wire = view<uint8_t>(b);

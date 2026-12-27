@@ -63,6 +63,15 @@ def detokenize(wire):
     return _native().cca_detokenize(wire)
 
 
+def detokenize_into(wire, target):
+    """Restore a complete byte tree to a writable byte buffer of exactly the source size.
+
+    Return True on exact restoration. Discard the buffer contents on False.
+    Use detokenize for arbitrary prefixes and read_field for HC01 observations.
+    """
+    return _native().cca_detokenize_into(wire, target)
+
+
 def detokenize_outer_bytes(wire, limit=64 << 20):
     """Non-throwing total outer-byte recovery over all V* capped at `limit` bytes."""
     return _native().cca_detokenize_outer_bytes(wire, int(limit))
