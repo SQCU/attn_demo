@@ -49,10 +49,8 @@ struct Cover {
                 choose(end,r.u64(0),Paths::move(old[1],j)),
                 choose(end,r.u64(0),Paths::move(old[2],j))};
     }
-    V settle(V base,V stop,V active,V heads) {
+    V settle(V stop,V active,V length,V a,V first) {
         const V bit=1<<r.lane(),i=r.lane();
-        const V a=d.byte(min(base+i.u64(),d.size-1)),b=shuffle(a,(i+1)&31);
-        const V first=choose(((heads&bit)!=0)&active,d.root(a,b),0);
         // The score of spelling the interval literally is common to
         // every cover. The immutable book stores exact differences.
         V score=d.off.as(TY_GI64).addr((d.entries+2)&~1u);
@@ -78,7 +76,7 @@ struct Cover {
                         // a credit tie a longer numeric piece loses.
                         V replace=valid&((best==0)|more|(equal&((low>bl)|((low==bl)&preferred))));
                         V c=shuffle(a,end&31);
-                        V next=r.where((end<stop)&(node!=0),zero,[&]{return d.child(node,c);});
+                        V next=r.where((k<length)&(node!=0),zero,[&]{return d.child(node,c);});
                         return std::array{k+1,next,choose(replace,mask|bit,best),
                                            choose(replace,low,bl),choose(replace,high,bh)};
                     });
@@ -86,6 +84,46 @@ struct Cover {
                               choose(pending,y[4],x[2])};
             });
         return result[0];
+    }
+    // Transpose one selected start out of the stored extent planes.
+    // No second trie walk is needed to prove the single-entry case.
+    V lengths(V j,V shift,V starts) {
+        V i=r.lane();
+        auto extent=r.loop(std::array{r.u32(tiles::Extent),zero},
+            [&](auto x){return x[0]<stride;},[&](auto x) {
+                V k=x[0],plane=table.load(j*stride+k);
+                V next=r.where(j+1<rows,zero,[&]{return table.load((j+1)*stride+k);});
+                V digit=((join(plane,next)>>(shift+i).u64()).u32()&1);
+                return std::array{k+1,x[1]|(digit<<(k-tiles::Extent))};
+            })[1];
+        return choose(((starts>>i)&1)!=0,extent+2,1);
+    }
+    // Disjoint components share the same ballots. A full-length edge
+    // has cost one. In a pair-only component of even size the minimum
+    // forces every other edge. Size three compares the two possible
+    // first edges by their exact ordinal, including the numeric tie.
+    V resolve(V j,V shift,V l,V h,V live,V starts,V upper) {
+        V lane=r.lane(),bit=1<<lane,span=upper&(0-(1<<l));
+        V m=lengths(j,shift,starts),n=h-l;
+        V whole=shuffle(m,l)==n;
+        V pairs=(unite(choose(m>2,bit,0))&span)==0;
+        V even=pairs&((n&1)==0);
+        V three=pairs&(n==3),ready=whole|even|three;
+        V answer=choose(even,span&(0x55555555u<<(l&1)),zero);
+        V pending=live&(ready==0);
+        V need=unite(choose(pending|(live&three),bit,0));
+        return r.where(need!=0,answer,[&]{
+            V base=d.shape.load(4)+(j*32+shift).u64();
+            V a=d.byte(min(base+lane.u64(),d.size-1)),b=shuffle(a,(lane+1)&31);
+            V node=choose((m>1)&live,d.root(a,b),0);
+            V rank=r.where(live&three,zero,[&]{return d.off.load(d.entries+1+d.terminal(node));});
+            V left=tiles::prefer_first(shuffle(rank,l),shuffle(rank,(l+1)&31));
+            V direct=choose(three,1<<((l+1+left.u32())&31),answer);
+            V path=r.where(unite(choose(pending,bit,0))!=0,zero,[&]{
+                return settle(h,pending,m,a,node);
+            });
+            return choose(pending,path,direct);
+        });
     }
     // Each contest has one owner, the row containing its first byte.
     // Shift the window to the first true cut. A component may finish in
@@ -114,7 +152,7 @@ struct Cover {
                 V valid=(tail!=0)|(((n>>(shift&31))&1)==0);
                 V contest=(overlap&contiguous&(0-(1<<l)))!=0;
                 V live=valid&(l+shift<32)&contest;
-                V path=settle(d.shape.load(4)+(j*32+shift).u64(),h,live,starts);
+                V path=resolve(j,shift,l,h,live,starts,contiguous);
                 V extra=unite(choose(live&(lane==l),path&blocked,0));
                 V consumed=unite(choose(live,bit,0))&overlap;
                 return std::array{extra,consumed};
