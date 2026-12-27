@@ -307,7 +307,7 @@ struct Run {
         // independently. An endpoint in either direction uses fp16.
         const auto plane_flops=2.*2*16*16*d.ane_lanes/wall;
         const auto interface_gbs=2.*2*16*2*d.ane_lanes/wall*1e-9;
-        tile_cost::Roof::profile().report(field,traffic,plane_flops,interface_gbs,2*tokens/wall*1e-9);
+        tile_cost::Roof::profile().report(field,traffic,plane_flops,interface_gbs,tokens/wall);
         field("spatial_quads",quads);field("spatial_evaluations",classes);
         field("cpu_basis_sites",d.cpu_color);field("air_basis_sites",d.air_color);
         field("ane_basis_sites",d.ane_color);field("ane_plane_sites",d.ane_lanes);
@@ -319,8 +319,11 @@ struct Run {
         if(d.ane_calls) {
             const auto per=1e-3/d.ane_calls;
             field("spatial_gather_gpu_us",d.gather_ns*per);
+            field("spatial_issue_to_ready_us",d.ready_ns*per);
+            field("spatial_ready_to_submit_us",d.queue_ns*per);
             field("spatial_submit_host_us",d.ane_submit_ns*per);
             field("spatial_submit_to_reply_us",d.reply_ns*per);
+            field("spatial_reply_to_finish_us",(double(d.ane_ns)-d.ready_ns-d.queue_ns-d.reply_ns)*per);
             field("spatial_scatter_gpu_us",d.scatter_ns*per);
             field("spatial_chain_us",d.ane_ns*per);
             field("spatial_issue_interval_us",wall*1e6/d.ane_calls);
@@ -337,7 +340,7 @@ struct Run {
         field("air_q32_rows",d.q32_rows);
         auto extent=d.q32_inputs+d.q32_outputs;
         field("air_q32_logical_bytes",extent);
-        tile_cost::Roof::profile().integer(field,2*d.gpu_lanes,extent,wall);
+        tile_cost::Roof::profile().integer(field,2*d.gpu_lanes,extent,wall,tokens/wall);
         field("active_q32_intops_s",2*(d.gpu_lanes+d.cpu_wide_lanes)/wall);
         field("ane_basis_interface_GB_s",interface_gbs);
         field("ane_conv_nonzero_flops_s",4.*tiles::lift_nonzeros()*d.ane_color/wall);

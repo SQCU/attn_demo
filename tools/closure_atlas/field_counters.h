@@ -43,7 +43,7 @@ struct Roof {
     // Logical, once per distinct table item in a release, with shared
     // filter coefficients treated as resident. Neither this measure nor
     // the dense sweep measures physical DRAM traffic due to one kernel.
-    template<class F> void integer(F field,uint64_t ops,uint64_t bytes,double wall) const {
+    template<class F> void integer(F field,uint64_t ops,uint64_t bytes,double wall,double tokens_s) const {
         if(!bytes) return;
         double i=double(ops)/bytes;
         field("air_q32_ops_B",i);
@@ -55,15 +55,16 @@ struct Roof {
             field("air_q32_ridge_ops_B",air_g/air_bw);
             field("air_q32_Gop_s_roof",roof);
             field("air_q32_roof_fraction",ops/wall*1e-9/roof);
+            if(ops) field("air_q32_roof_tokens_s",tokens_s*roof*1e9/(ops/wall));
         }
     }
-    template<class F> void report(F field,const Traffic& t,double flops,double interface_GB_s,double id_GB_s) const {
+    template<class F> void report(F field,const Traffic& t,double flops,double interface_GB_s,double tokens_s) const {
         if(memory>0) {
             auto b=t.bw[Traffic::Total];
             field("dram_GB_s_peak",memory);
             field("controller_peak_fraction_low",b.low/memory);
             field("controller_peak_fraction_high",b.high/memory);
-            field("id_bytes_peak_fraction",id_GB_s/memory);
+            field("id_bytes_peak_fraction",tokens_s*2e-9/memory);
         }
         if(ane_t>0 && ane_bw>0 && interface_GB_s>0) {
             // The same occupied sites contribute work and interface bytes.
@@ -75,6 +76,7 @@ struct Roof {
             field("ane_basis_FLOP_B",intensity);
             field("ane_basis_GFlop_s_roof",ceiling);
             field("ane_basis_roof_fraction",flops*1e-9/ceiling);
+            field("ane_basis_roof_tokens_s",tokens_s*ceiling*1e9/flops);
             field("ane_basis_compute_fraction",flops*1e-12/ane_t);
         }
     }

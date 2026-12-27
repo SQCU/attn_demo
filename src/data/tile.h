@@ -1067,7 +1067,7 @@ public:
 #ifdef __APPLE__
         const Size workers=hardware().workers;
         const Size width=option("CCCTOK_REQUEST_WORKERS",
-                                std::min(workers,ceil_div(3*workers,queue.size())));
+                                std::min(workers,ceil_div(2*workers,queue.size())));
 #else
         const Size width=std::max<Size>(1,hardware().workers/queue.size());
 #endif

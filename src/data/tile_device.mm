@@ -289,6 +289,7 @@ struct Transform:Endpoint {
     MTL4CommitOptions* acquired;
     MTL4CommitFeedbackHandler publish;
     std::atomic<unsigned> finished{0};
+    std::atomic<uint64_t> awaiting{0};
     uint64_t elapsed=0;
     NSDictionary* policy;
     NSArray *input,*output,*index;
@@ -312,6 +313,7 @@ struct Transform:Endpoint {
         auto* self=this;
         publish=^(id<MTL4CommitFeedback> info) {
             auto elapsed=info.GPUEndTime-info.GPUStartTime;
+            self->current->op.ready_ns=st_tile::now_ns()-self->since;
             self->current->op.gather_ns=uint64_t(elapsed>0?elapsed*1e9:0);
             if(info.error) {
                 NSLog(@"AIR acquisition %@",info.error);
@@ -354,6 +356,16 @@ struct Transform:Endpoint {
         pipe->complete(*current,ok && !(prior&4u),elapsed);
     }
     void landed(bool ok,uint64_t ns) {elapsed=ns;arrive(1,ok);}
+    // A failed submission and its asynchronous answer can refer to
+    // the same request. Exactly one of them owns the result continuation.
+    void answer(uint64_t epoch,bool ok,NSError* error) {
+        if(!awaiting.compare_exchange_strong(epoch,0,std::memory_order_acq_rel)) return;
+        const auto now=st_tile::now_ns();
+        current->op.reply_ns=now-submitted;
+        if(!ok) NSLog(@"ANE spatial contraction %@",error);
+        if(!ok || current->op.kind==Kernel::Basis) landed(ok,now-since);
+        else out.commit(options);
+    }
     void prepare_request() {
         id sk=message(signal_cls,"signalEventWithValue:symbolIndex:eventType:sharedEvent:",
                         seq,uint32_t(0),int64_t(0),consumed);
@@ -362,12 +374,9 @@ struct Transform:Endpoint {
              "requestWithInputs:inputIndices:outputs:outputIndices:weightsBuffer:perfStats:procedureIndex:sharedEvents:",
              input,index,output,index,nil,nil,@0,events);
         auto* self=this;
+        const auto epoch=seq;
         message<void>(request,"setCompletionHandler:",^(BOOL ok,NSError* error){
-            auto now=st_tile::now_ns();
-            self->current->op.reply_ns=now-self->submitted;
-            if(!ok) NSLog(@"ANE spatial contraction %@",error);
-            if(!ok || self->current->op.kind==Kernel::Basis) self->landed(ok,now-self->since);
-            else self->out.commit(self->options);
+            self->answer(epoch,ok,error);
         });
     }
     void enqueue() {
@@ -375,15 +384,14 @@ struct Transform:Endpoint {
         unsigned status=0;
         NSError* error=nil;
         submitted=st_tile::now_ns();
+        current->op.queue_ns=submitted-since-current->op.ready_ns;
+        awaiting.store(seq,std::memory_order_release);
         const auto ok=message<BOOL>(lane.prog_obj,
               "processRequest:model:qos:qIndex:modelStringID:options:returnValue:error:",
               request,lane.model_obj,21u,lane.qos_q_idx,lane.string_id,policy,&status,&error);
         current->op.submit_ns=st_tile::now_ns()-submitted;
         request=nil;
-        if(!ok) {
-            NSLog(@"ANE submission %u %@",status,error);
-            landed(false,0);
-        }
+        if(!ok) answer(seq,false,error);
         arrive(2,ok);
     }
     void lower(Launch& l,Allocation& slab) {
@@ -469,7 +477,7 @@ struct Machine {
             // A pair of spatial planes occupies 128 bytes per representative.
             // A full tile has two 16-channel columns for each occupied site.
             const Size spatial=std::bit_floor(std::max<Size>(16,
-                option("CCCTOK_ANE_SITES",hardware().share/4)));
+                option("CCCTOK_ANE_SITES",hardware().share/8)));
             engines.reset(new Stream[slots+depth]);
             dispatch.reset(new Endpoint[slots]);
             product.air={engines.get(),slots};
