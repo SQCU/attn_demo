@@ -965,7 +965,7 @@ struct EngramMap {
         v.set(w,5,mixed,4*n,TILE_I64,false);
         v.set(w,6,output,24*n,TILE_I32,false);
         v.args.shape[0]=n;v.args.shape[1]=leaves;v.args.shape[2]=buckets;
-        v.threads=n;
+        v.threads=n;v.row_threads=1;
         v.map(w,{Kernel::Engram,n,292*n,768*n},{n,0,0,32,292},
               [op=*this](Worker&,Size i){op.entry(i);},[](Worker&){});
     }

@@ -331,6 +331,9 @@ struct ScopeTrace {
   struct Point {U64 offset;U16 scope;U16 pad[3]{};};
   std::vector<Point> changes;
   void record(U64 pos,U16 value) {
+    // Several rewrites may consume no bytes. Only the final scope
+    // at that address has an extent in the output.
+    if(!changes.empty() && changes.back().offset==pos) changes.pop_back();
     if(changes.empty() || changes.back().scope!=value) changes.push_back({pos,value});
   }
   void expand(std::span<U16> out) const {
@@ -347,7 +350,8 @@ struct ScopeTrace {
       v.set(w,0,changes.data(),changes.size(),TILE_I64,true);
       v.set(w,1,part.data(),part.size(),TILE_I16,false);
       v.args.shape[0]=changes.size();v.args.shape[1]=base;
-      v.threads=part.size();
+      v.args.shape[2]=part.size();
+      v.row_threads=grain;v.threads=align(part.size(),32);
       v.map(w,{Kernel::ScopeRuns,part.size(),part.size_bytes()+sizeof(Point)*changes.size(),
                 part.size()*std::bit_width(changes.size())},
             {ceil_div(part.size(),grain),0,0,1,grain*2},
