@@ -43,15 +43,14 @@ while IFS="$tab" read -r file status w h n rest; do
   }
   decode() { "$ff" -loglevel error -nostdin -y -threads 1 -f "$1" -i "$2" -fps_mode passthrough -pix_fmt "$3" -f rawvideo "$4"; }
   size() { wc -c < "$1" | tr -d ' '; }
-  encode -c:v ljpeg -pix_fmt bgra -f image2pipe "$work/ljpg"
-  decode mjpeg "$work/ljpg" bgra "$work/ljpg.bgra"
-  if cmp -s "$work/in" "$work/ljpg.bgra"; then lx=1;else lx=0;fi
   encode -c:v libx264rgb -pix_fmt bgr24 -preset medium -qp 0 -f h264 "$work/rgb"
   decode h264 "$work/rgb" bgra "$work/rgb.bgra"
   alpha=0
+  channels=bgr24
   if cmp -s "$work/in" "$work/rgb.bgra"; then
     xx=1
   else
+    channels=bgra
     encode -vf alphaextract -pix_fmt gray -c:v libx264 -preset medium -qp 0 -f h264 "$work/alpha"
     alpha=$(size "$work/alpha")
     "$ff" -loglevel error -nostdin -y -threads 1 -f h264 -i "$work/rgb" -threads 1 -f h264 -i "$work/alpha" \
@@ -59,6 +58,9 @@ while IFS="$tab" read -r file status w h n rest; do
       -fps_mode passthrough -pix_fmt bgra -f rawvideo "$work/bgra"
     if cmp -s "$work/in" "$work/bgra"; then xx=1;else xx=0;fi
   fi
+  encode -c:v ljpeg -pix_fmt "$channels" -f image2pipe "$work/ljpg"
+  decode mjpeg "$work/ljpg" bgra "$work/ljpg.bgra"
+  if cmp -s "$work/in" "$work/ljpg.bgra"; then lx=1;else lx=0;fi
   awk -F "$tab" -v p="$file" -v j="$(size "$work/ljpg")" -v x="$(size "$work/rgb")" -v a="$alpha" \
     -v je="$lx" -v xe="$xx" 'BEGIN{OFS="\t"} $1==p {print p,$3,$4,$5,$24,$14,$17,j,x,a,je,xe}' \
     "$out/motion.tsv" >> "$out/reference.tsv"
