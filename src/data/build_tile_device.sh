@@ -17,10 +17,13 @@ ln -sfn "$mesh/rdma/mesh-ane-stream.hpp" st_ane_stream.hpp
 revision=2b2fce015a6e0c7cab5d37ee3a4784d5a3a65004
 emitter="$PWD/mesh-$revision"
 mkdir -p "$emitter"
-git -C "$mesh" archive "$revision" compiler/ocaml compiler/mesh_compiler/csrc | tar -xf - -C "$emitter"
+git -C "$mesh" archive "$revision" compiler/ocaml compiler/mesh_compiler/csrc \
+    compiler/mesh_compiler/term_schema.py rdma/mesh-as4-ane.h rdma/mesh-sme2.h \
+    rdma/mesh-matrix-codec.h rdma/mesh-fabric-epoch.h | tar -xf - -C "$emitter"
+python3 "$emitter/compiler/mesh_compiler/term_schema.py" mfx > "$emitter/mfx_wire.h"
 csrc="$emitter/compiler/mesh_compiler/csrc"
 cc -std=c17 -O2 -c "$csrc/mesh_air_emitter.c" -o air_archive.o
-cc -std=c17 -O2 -I"$emitter/compiler/ocaml" -I"$mesh/rdma/.build" -I"$csrc" -c "$src/air/mesh.c" -o air_instructions.o
+cc -std=c17 -O2 -I"$emitter/compiler/ocaml" -I"$emitter" -I"$csrc" -c "$src/air/mesh.c" -o air_instructions.o
 c++ -std=c++20 -O2 -I"$csrc" -I"$src" "$src/air/emit.cc" air_archive.o air_instructions.o -o emit_air
 ./emit_air > ccctok_air.inc
 c++ -std=c++20 -O3 -mcpu=native -fobjc-arc -fPIC -mmacosx-version-min=26.0 \
