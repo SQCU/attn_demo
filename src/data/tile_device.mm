@@ -24,25 +24,23 @@ void require(bool ok,NSString* where,NSError* error=nil) {
 struct Allocation {
     id<MTLBuffer> memory;
     id<MTLResidencySet> resident;
-    bool requested=false;
     void retain_pages() {
-        if(requested) return;
+        if(resident) return;
+        NSError* error=nil;
+        resident=[memory.device newResidencySetWithDescriptor:[MTLResidencySetDescriptor new] error:&error];
+        require(resident!=nil,@"tile residency",error);
+        [resident addAllocation:memory];[resident commit];
         [resident requestResidency];
-        requested=true;
     }
-    ~Allocation(){if(requested) [resident endResidency];}
-    void attach(id<MTLDevice> d,id<MTLBuffer> m) {
+    ~Allocation(){[resident endResidency];}
+    void attach(id<MTLBuffer> m) {
         require(m!=nil,@"shared tile storage");
         memory=m;
-        NSError* error=nil;
-        resident=[d newResidencySetWithDescriptor:[MTLResidencySetDescriptor new] error:&error];
-        require(resident!=nil,@"tile residency",error);
-        [resident addAllocation:m];[resident commit];
     }
     void borrow(id<MTLDevice> d,const void* address,Size n) {
         const auto ptr=uintptr_t(address),lo=ptr&~uintptr_t(vm_page_size-1);
         const Size size=align(ptr-lo+n,vm_page_size);
-        attach(d,[d newBufferWithBytesNoCopy:reinterpret_cast<void*>(lo) length:size
+        attach([d newBufferWithBytesNoCopy:reinterpret_cast<void*>(lo) length:size
                   options:MTLResourceStorageModeShared deallocator:nil]);
     }
     MTLGPUAddress translate(const void* p) const {
@@ -102,6 +100,13 @@ struct Command {
     id<MTL4CommandBuffer> command;
     id<MTL4ArgumentTable> args;
     id<MTL4ComputeCommandEncoder> enc;
+    // The driver caps residency SETS per command. The number of
+    // allocations in one set can follow the ragged publication list.
+    // Its lifetime ends at this command's feedback, before any owner
+    // can reuse or free the borrowed memory.
+    id<MTLResidencySet> working;
+    void use(const Allocation& a) {[working addAllocation:a.memory];}
+    void discharge() {[working removeAllAllocations];[working commit];}
     void open(id<MTLDevice> d,Queue q) {
         queue=q;
         command=[d newCommandBuffer];
@@ -110,12 +115,16 @@ struct Command {
         desc.maxBufferBindCount=13;
         NSError* error=nil;
         args=[d newArgumentTableWithDescriptor:desc error:&error];
+        auto set=[MTLResidencySetDescriptor new];
+        set.initialCapacity=hardware().workers*4;
+        working=[d newResidencySetWithDescriptor:set error:&error];
+        require(working!=nil,@"command page set",error);
         require(q && command && arena && args,@"AIR argument table",error);
     }
     void begin(Allocation& slab) {
         [arena reset];
         [command beginCommandBufferWithAllocator:arena];
-        [command useResidencySet:slab.resident];
+        use(slab);
         enc=[command computeCommandEncoder];
         [enc setArgumentTable:args];
     }
@@ -137,6 +146,8 @@ struct Command {
     void end() {
         [enc endEncoding];
         enc=nil;
+        [working commit];
+        [command useResidencySet:working];
         [command endCommandBuffer];
     }
     void commit(MTL4CommitOptions* opts=nil) {
@@ -185,6 +196,7 @@ struct Endpoint {
                         uint64_t(elapsed>0?elapsed*1e9:0);
             if(self->since) self->current->op.scatter_ns=uint64_t(elapsed>0?elapsed*1e9:0);
             if(info.error) NSLog(@"AIR dispatch %@",info.error);
+            self->out.discharge();
             self->landed(!info.error,ns);
         };
         stream.state=op;
@@ -203,6 +215,7 @@ struct Endpoint {
                 t.record(m);
                 t.submit_commands();
             } catch(...) {
+                t.out.discharge();
                 t.pipe->complete(*t.current,*t.last,false,0);
             }
         }
@@ -216,7 +229,7 @@ struct Endpoint {
         ++pipe->commands;
         for(;;) {
             auto& slab=last==current?first:mapping(library->device,last->slab());
-            if(&slab!=&first) [out.command useResidencySet:slab.resident];
+            if(&slab!=&first) out.use(slab);
             lower(*last,slab);
             ++pipe->operations;
             auto* next=last->next;
@@ -229,7 +242,7 @@ struct Endpoint {
     static MTLGPUAddress address(Command& cmd,Allocation& page,mesh_tile x,const void* remote,const void* mapping) {
         if(x.slab_idx==local_slab) return page.memory.gpuAddress+x.byte_off;
         auto& a=*static_cast<const Allocation*>(mapping);
-        [cmd.command useResidencySet:a.resident];
+        cmd.use(a);
         return a.translate(remote);
     }
     MTLGPUAddress address(Allocation& page,mesh_tile x,const void* remote,const void* mapping) {
@@ -239,12 +252,12 @@ struct Endpoint {
     // may cover many page sets, with a different base and origin each.
     // The only shared coordinate is a range of independent tensor columns.
     void planes(Launch& l,Allocation& slab,Command& cb,Allocation* plane,bool gather) {
-        if(plane) [cb.command useResidencySet:plane->resident];
+        if(plane) cb.use(*plane);
         auto enc=cb.enc;
         for(auto* q=&l;q;q=q->peer) {
             if(gather && !q->op.tensor_sites) continue;
             auto& here=q==&l?slab:mapping(library->device,q->slab());
-            if(q!=&l) [cb.command useResidencySet:here.resident];
+            if(q!=&l) cb.use(here);
             auto base=here.memory.gpuAddress;
             [cb.args setAddress:base+q->x.byte_off atIndex:0];
             [cb.args setAddress:here.translate(q->shape) atIndex:1];
@@ -305,7 +318,7 @@ struct Endpoint {
         }
         auto& g=*l.op.dictionary;
         auto& b=*static_cast<const Book*>(g.table);
-        [out.command useResidencySet:b.resident];
+        out.use(b);
         l.stripe={g.size,g.words,Slot32(std::countr_zero(g.grain)),Slot32(g.reverse),Slot32(b.entries),
                 Slot32(g.index!=nullptr),l.op.origin,g.planes,Slot32(b.extended),Slot32(b.longest)};
         auto lut=b.memory.gpuAddress;
@@ -367,7 +380,7 @@ struct Transform:Endpoint {
         require(ring.init(d,1,n)&&result.init(d,1,n),@"ANE surface pair");
         auto& source=ring.slot_for(1);
         auto& dest=result.slots.front();
-        x.attach(d,source.mtl_buf);y.attach(d,dest.mtl_buf);
+        x.attach(source.mtl_buf);y.attach(dest.mtl_buf);
         x.retain_pages();y.retain_pages();
         input=@[source.ane_obj];output=@[dest.ane_obj];index=@[@0];
         acquired=[MTL4CommitOptions new];
@@ -376,7 +389,9 @@ struct Transform:Endpoint {
             auto elapsed=info.GPUEndTime-info.GPUStartTime;
             self->current->op.ready_ns=st_tile::now_ns()-self->since;
             self->current->op.gather_ns=uint64_t(elapsed>0?elapsed*1e9:0);
+            self->in.discharge();
             if(info.error) {
+                self->out.discharge();
                 NSLog(@"AIR acquisition %@",info.error);
                 self->request=nil;
                 self->pipe->complete(*self->current,false,st_tile::now_ns()-self->since);
@@ -427,7 +442,10 @@ struct Transform:Endpoint {
         if(!awaiting.compare_exchange_strong(epoch,0,std::memory_order_acq_rel)) return;
         const auto now=st_tile::now_ns();
         current->op.reply_ns=now-submitted;
-        if(!ok) NSLog(@"ANE spatial contraction %@",error);
+        if(!ok) {
+            out.discharge();
+            NSLog(@"ANE contraction %@",error);
+        }
         if(!ok || current->op.kind==Kernel::Basis) landed(ok,now-since);
         else out.commit(options);
     }
@@ -464,9 +482,9 @@ struct Transform:Endpoint {
         auto& b=*static_cast<const Book*>(g.table);
         auto& v=*g.views;
         const auto length=align(l.op.lanes,1024);
-        [cb.command useResidencySet:plane.resident];
+        cb.use(plane);
         if(gather) {
-            [cb.command useResidencySet:b.resident];
+            cb.use(b);
             l.stripe={g.size,pitch,0,0,Slot32(b.entries),0,l.op.origin,0,0,0};
             auto src=address(cb,slab,l.x,g.source,v.source);
             auto bad=address(cb,slab,l.y,g.dst,v.destination);
@@ -628,7 +646,7 @@ std::shared_ptr<void> compile_table(std::span<const Slot16> pairs,std::span<cons
         b->off=align(b->children+children.size_bytes(),16);
         b->pool=align(b->off+off.size_bytes()+priority.size_bytes(),16);
         b->entries=off.size()-1;
-        b->attach(d,[d newBufferWithLength:b->pool+pool.size_bytes() options:MTLResourceStorageModeShared]);
+        b->attach([d newBufferWithLength:b->pool+pool.size_bytes() options:MTLResourceStorageModeShared]);
         b->retain_pages();
         auto* p=static_cast<Byte*>(b->memory.contents);
         std::memcpy(p,pairs.data(),pairs.size_bytes());
