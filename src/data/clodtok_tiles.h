@@ -14,7 +14,7 @@ using tiles::Team;
 struct alignas(128) Traffic {
     U64 tiles=0,blocks=0,starts=0,lookbehind=0,joins=0,triples=0;
     U64 tree_nodes=0,tree_cells=0,output=0,local_cells=0,max_cells=0;
-    U64 unresolved=0;
+    U64 unresolved=0,crossings=0,resolved=0;
 };
 
 // A directory slot covers 64 logical input bytes. It points at the
@@ -250,6 +250,8 @@ struct Word {
     U64* choices;
     U64 extents[std::bit_width(kMaxPieceLen-2)];
     U16 reach;
+    U8 begin,end,overhang;
+    U64 fixed;
     template<bool R> void load(const Match<R>& x,Size s,const U32* words,U32 stride) {
         using namespace tiles;
         auto a=words,b=words+stride;
@@ -466,13 +468,13 @@ struct Word {
 // Child scores and trie results die with the register tile.
 struct Trace {
     Trace *left,*right;
-    U16 cols;
+    U16 cols,overhang;
     U8* split;
     U32* skip;
     U64* masks;
     void choose(tiles::Selection* y,Size i,Size j,U32 a,U32 b,U32 rank) const {
         const auto at=a*cols+b;
-        if(j-i==1) {y[i]={masks[at],rank,b};return;}
+        if(j-i==1) {y[i]={masks[at],rank,b+overhang};return;}
         const auto mid=i+(j-i)/2;
         const U32 k=split[at];
         auto down=[y](const Trace* p,Size l,Size h,U32 u,U32 v,U32 base) {
@@ -532,31 +534,62 @@ template<bool R> struct Block {
                 const Match<R> view(book,input,w,s,std::min<Size>(s+64,in.size));
                 words[i].map(view,s,U32(std::min<Size>(64,hi-s)));
             }
+            auto& word=words[i];
+            word.begin=word.overhang=0;word.end=U8(std::min<Size>(64,hi-s));word.fixed=0;
+        }
+        // Every seam reads the original relation. The components between
+        // the nearest uncrossed boundaries are disjoint. Each result
+        // contributes a prefix to one word and a suffix to its neighbour.
+        for(Size i=1;i<n;++i) {
+            auto incoming=ports(i)-1;
+            if(!incoming) continue;
+            if(meter) ++meter->crossings;
+            auto& a=words[i-1];auto& b=words[i];
+            const U64 left=~a.crossed&~below(ports(i-1)-1);
+            const U64 right=~b.crossed&~below(incoming);
+            const U32 l=std::bit_width(left),r=std::countr_zero(right);
+            if(l<=r || r>b.end) continue;
+            // The clipped component has at most 64 starts. Both ends
+            // have one state. Its common credit cancels in all products.
+            const U32 cut=l-1,shift=64-cut;
+            auto align=[=](U64 low,U64 high){return (low>>cut)|(high<<shift);};
+            Word join;
+            join.starts=align(a.starts,b.starts);
+            join.crossed=align(a.crossed,b.crossed|below(incoming));
+            join.changes=align(a.changes,b.changes);
+            for(unsigned j=0;j<std::size(join.extents);++j)
+                join.extents[j]=align(a.extents[j],b.extents[j]);
+            auto m=w.temporary.mark();
+            auto starts=join.closed(w.temporary,x,lo+64*(i-1)+cut,0,shift+r);
+            w.temporary.restore(m);
+            a.end=U8(cut);b.begin=U8(r);
+            a.fixed|=starts<<cut;b.fixed|=starts>>shift;
+            a.overhang=U8(std::countr_zero((starts>>shift)|(U64(1)<<r)));
+            if(meter) ++meter->resolved;
         }
         for(Size i=0;i<n;++i) {
-            auto start=lo+64*i;
-            auto width=U32(std::min<Size>(64,hi-start));
-            const U32 rows=ports(i),cols=ports(i+1);
-            auto& p=tree[2*i];
             const auto& word=words[i];
-            if(rows==1 && cols==1 && !(word.starts&word.crossed)) {
-                p=Product::forced(below(width)&~word.crossed);
+            const U32 rows=word.begin?1:ports(i),cols=word.end<64 && i+1<n?1:ports(i+1);
+            auto& p=tree[2*i];
+            const auto interior=bits(word.begin,word.end);
+            if(rows==1 && cols==1 && !(word.starts&word.crossed&interior)) {
+                p=Product::forced(word.fixed|(interior&~word.crossed));
             } else {
                 if(meter) ++meter->unresolved;
                 auto entries=rows*cols;
                 auto* keep=entries>1?w.temporary.array<Path>(entries):nullptr;
                 auto saved=w.temporary.mark();
-                p=word.reduce(w.temporary,x,start,0,width,rows,cols);
+                p=word.reduce(w.temporary,x,lo+64*i,word.begin,word.end,rows,cols);
                 if(keep) std::copy_n(p.entries,entries,keep);
                 w.temporary.restore(saved);
                 p.entries=keep;
                 if(keep) {
                     auto* choices=words[i].choices=w.temporary.array<U64>(entries);
                     for(U32 j=0;j<entries;++j) {
-                        choices[j]=keep[j].value;
+                        choices[j]=keep[j].value|word.fixed;
                         keep[j].value=std::popcount(choices[j]);
                     }
-                }
+                } else p.only|=word.fixed;
             }
         }
     }
@@ -592,7 +625,7 @@ template<bool R> struct Block {
     void select(tiles::Selection* y,Size i,Size j,U32 a,U32 b,U32 rank) const {
         if(i+1==j) {
             auto p=tree[2*i];
-            y[i]={p.entries?words[i].choices[a*p.cols+b]:p.only,rank,b};
+            y[i]={p.entries?words[i].choices[a*p.cols+b]:p.only,rank,b+words[i].overhang};
             return;
         }
         auto m=i+(j-i)/2;
@@ -608,6 +641,7 @@ template<bool R> struct Block {
         const auto size=Size(p.rows)*p.cols;
         t->cols=p.cols;
         if(i+1==j) {
+            t->overhang=words[i].overhang;
             t->masks=mem.array<U64>(size);
             std::copy_n(words[i].choices,size,t->masks);
             return t;
