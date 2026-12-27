@@ -204,7 +204,7 @@ struct TimeGrid {
             while(p->parent) p=p->parent;
             ready(w,p->lines[0].slots[0]);
         }
-        map_tiles(w,{source->size,4096*(sizeof(Run)+2),0,1,sizeof(Frame)},
+        map_tiles(w,{source->size,sizeof(CodeWindow),0,1,sizeof(Frame)},
           [this](Worker& r,Size i) {
             source->frame[i]->expand_present(r,[this](Worker& q,U32 x,U32 y,Paint* p) {
                 auto& slot=first->lines[y].at(x);

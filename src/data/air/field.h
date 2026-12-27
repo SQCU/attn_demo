@@ -10,10 +10,11 @@ template<int Phase> void indexed_shape(Region& r) {
     V p=a.slab.as(TY_GI32),s=a.slab,row=a.row,lane=a.lane;
     auto get=[&](unsigned i){return s.load(row+i);};
     V words=get(0)>>3,hints=get(1)>>2,starts=get(2)>>2,hits=get(3)>>2,counts=get(4)>>2;
-    V extent=get(5),width=extent.u32(),height=(extent>>32).u32();
-    V corner=get(6),x=corner.u32(),y=(corner>>32).u32();
-    V limit=get(7),right=limit.u32(),bottom=(limit>>32).u32();
-    V layout=get(8),columns=layout.u32();
+    V sums=get(5)>>3;
+    V extent=get(6),width=extent.u32(),height=(extent>>32).u32();
+    V corner=get(7),x=corner.u32(),y=(corner>>32).u32();
+    V limit=get(8),right=limit.u32(),bottom=(limit>>32).u32();
+    V layout=get(9),columns=layout.u32();
     V k=(r.gid()>>5)-a.origin.u32(),dx=k%columns,dy=k/columns;
     V col=((x>>5)+dx)<<5,top=((y>>5)+dy)<<5,left=max(x,col),n=min(right,col+32)-left;
     V i=top+lane,live=(i>=y)&(i<bottom),line=choose(live,i-y,0);
@@ -31,7 +32,11 @@ template<int Phase> void indexed_shape(Region& r) {
             })[0];
     };
     V first=owner(begin),end=owner(begin+n-1)+1;
-    V total=p.load(starts+end.u64())-p.load(starts+first.u64());
+    auto head=[&](V i) {
+        V j=(max(i,r.u32(1))-1)>>5;
+        return p.load(starts+i.u64())+s.load(sums+j.u64()).u32();
+    };
+    V total=head(end)-head(first);
     V keep=live&(total!=0),slots=choose(keep,min(n,total)+3,0);
     V sum=a.sum(slots);
     if constexpr(Phase==1) return;

@@ -6,6 +6,7 @@
 #include "frontier.h"
 #include "clock.h"
 #include "field.h"
+#include "lzw.h"
 #include "channels.h"
 #include "engram.h"
 #include "display.h"

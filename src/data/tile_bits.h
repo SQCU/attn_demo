@@ -239,6 +239,23 @@ struct mesh_tile {
 // Transpose of a live pair of bit matrices. Rows are changes of two
 // masks, columns are the beginnings of maximal common supports. There
 // are popcount(starts) output pairs for this invocation, no empty tiles.
+// A column owns at most 32 compressed sub-blocks. A link below 256
+// is its own literal. All other links name an earlier phrase in the
+// same reset interval, in the global ordinal coordinates of the frame.
+struct CodeWindow {
+    Slot64 lengths,source,links,blocks;
+    Slot32 bits,minimum,epoch,head,capacity,carry,filled,reserved;
+};
+struct PhraseTable {
+    Slot64 links,first,words,bases,starts,groups,hints;
+    Slot32 count,extent,alpha,used;
+};
+template<class T> inline auto width_change(T width,T clear) {
+    return ((clear*0+1)<<width)-(clear+1);
+}
+template<class T> inline auto code_link(T ordinal,T epoch,T symbol,T clear) {
+    return ordinal-epoch+symbol+254-clear;
+}
 // Compressed phrase index. The last run length and phrase length occupy
 // 12 bits each, followed by an eight-bit palette index. Both references
 // name shorter prefixes in the same immutable index.
@@ -252,7 +269,7 @@ struct IndexedWord {
 // ends. Only a nonempty intersection has an IndexedHit. Its destination
 // is a prefix within one square, never an offset into an index plane.
 struct IndexedShape {
-    Slot64 words,hints,starts,hits,counts;
+    Slot64 words,hints,starts,hits,counts,groups;
     Slot32 width,height,x,y,right,bottom,columns,interlace;
     static constexpr unsigned shift=7;
 };

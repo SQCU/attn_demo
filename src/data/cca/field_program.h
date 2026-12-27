@@ -38,7 +38,7 @@ struct Graph {
         pub.end.commit(w);
     }
     void start(Worker& w,Release release,Sink sink,Devices& devices) {
-        source.parse_view(w.output,release.source);
+        source.parse_view(w,release.source);
         g.build(w.output,source.width,source.height,source.size);
         grid.plan(w,source,g);
         machine.open(w,grid,devices,release.observe);

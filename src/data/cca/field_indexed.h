@@ -97,7 +97,9 @@ struct Slice {
 struct Frame {
     Frame* next;
     Palette colors;
-    const U8* data;
+    const Port* payload;
+    List<U8> lengths;
+    Size data;
     Size encoded;
     Arena grammar;
     Slice* slices;
@@ -119,6 +121,9 @@ struct Frame {
         return cell;
     }
     U32 outside(U32 background) const {return transparent<256?transparent_white:background;}
+    template<class Submit> void read(Worker& w,CodeWindow* packet,Submit submit);
+    template<class Submit> void map(Worker& w,const CodeWindow& packet,Submit submit);
+    template<class Submit> void project(Worker& w,const PhraseTable& p,U32 active,Submit submit);
     template<class Submit> void expand_present(Worker& w,Submit submit);
 };
 
@@ -127,7 +132,10 @@ struct Source {
     Frame** frame;
     U32 width,height,background,loops,size;
     U64 indices;
-    void parse_view(Arena& a,Bytes input) {
+    void parse_view(Worker& w,Bytes input) {
+        auto& a=w.output;
+        auto view=borrow(w.team->pages(),input.data(),input.size(),1,1,TILE_U8);
+        auto* port=a.make<Port>(bind_port(w,view,input.data()));
         Reader r{input};
         auto* file=r.take(13);
         if(std::memcmp(file,"GIF",3)) throw std::invalid_argument("expected indexed GIF stream");
@@ -175,7 +183,12 @@ struct Source {
             transparent=256;dispose=delay=0;
             f->code_bits=r.byte();
             if(!f->code_bits || f->code_bits>8) throw std::invalid_argument("indexed code width");
-            f->data=r.bytes.data();r.skip();f->encoded=r.bytes.data()-f->data;
+            f->payload=port;f->lengths.arena=&a;
+            f->data=Size(r.bytes.data()-input.data())+1;
+            while(auto length=r.byte()) {
+                f->lengths.push_back(U8(length));
+                f->encoded+=length;r.take(length);
+            }
             indices+=U64(f->width)*f->height;
         }
         if(!size) throw std::invalid_argument("missing graphic");
@@ -184,36 +197,108 @@ struct Source {
     }
 };
 
-// The dictionary stores the last run as a unit. Extending a phrase
-// either grows that run or links exactly one new colour to its prefix.
-struct Codes {
-    const U8* p;
-    U32 available,filled;
-    U64 word;
-    U32 next(U32 width) {
-        while(filled<width) {
-            if(!available) {
-                available=*p++;
-                if(!available) throw std::invalid_argument("short index plane");
-            }
-            if(available>=4) {
-                U32 packed;
-                std::memcpy(&packed,p,4);
-                word|=U64(packed)<<filled;filled+=32;
-                p+=4;available-=4;
-            } else {
-                word|=U64(*p++)<<filled;--available;filled+=8;
+// A source packet ends between compressed sub-blocks. The four
+// carried scalars describe the next bit and the current code width.
+// No lane ever grows a dictionary. A new definition always points to
+// the preceding observation, including the KwKwK case.
+struct Phrases {
+    static void codes(const Pages& s,mesh_tile x,mesh_tile y) {
+        auto& a=*tiles::row<CodeWindow>(s,x,0);
+        auto* dst=reinterpret_cast<U32*>(s.data()+a.links);
+        const auto* len=s.data()+a.lengths;
+        const auto* p=RowPool::source(s,y)+a.source;
+        U32 spans[32],n=std::min<U64>(32,a.blocks),bytes=0;
+        for(U32 i=0;i<n;++i) spans[i]=bytes+=len[i];
+        const U32 clear=1u<<(a.minimum-1);
+        U64 bits=a.carry;
+        U32 have=a.filled,used=a.head,width=a.bits,epoch=a.epoch;
+        for(U32 j=0;j<n;++j) {
+            auto* last=p+spans[j]+j;
+            auto* at=p+(j?spans[j-1]:0)+j;
+            while(at<last || have>=width) {
+                while(have<width && at<last) {
+                    if(last-at>=4) {
+                        U32 next;std::memcpy(&next,at,4);
+                        bits|=U64(next)<<have;have+=32;at+=4;
+                    } else {bits|=U64(*at++)<<have;have+=8;}
+                }
+                if(have<width) break;
+                const U32 symbol=U32(bits)&((1u<<width)-1);
+                have-=width;bits>>=width;
+                if(symbol==clear) {width=a.minimum;epoch=0;continue;}
+                if(symbol==clear+1 || symbol>=clear+2+epoch) {
+                    a.head=used;a.blocks=0;return;
+                }
+                dst[used]=symbol<clear?symbol:code_link(used,epoch,symbol,clear);
+                if(++used==a.capacity) {a.head=used;a.blocks=0;return;}
+                if(++epoch>=std::max(2u,width_change(width,clear)) && width<12) ++width;
             }
         }
-        auto value=word&((1u<<width)-1);
-        word>>=width;filled-=width;
-        return value;
+        a.lengths+=n;a.source+=bytes+n;a.blocks-=n;
+        a.head=used;a.bits=width;a.epoch=epoch;
+        a.carry=U32(bits);a.filled=have;
     }
-};
-struct Run {
-    U32 parent,jump;
-    U16 size,tail,holds,starts;
-    U8 first,last;
+
+    static void lengths(const Pages& s,mesh_tile x,mesh_tile,Range rows) {
+        const auto& p=*tiles::row<PhraseTable>(s,x,0);
+        auto* link=reinterpret_cast<const U32*>(s.data()+p.links);
+        auto* words=reinterpret_cast<IndexedWord*>(s.data()+p.words);
+        auto* first=s.data()+p.first;
+        auto* starts=reinterpret_cast<Size*>(s.data()+p.bases);
+        for(Size j=rows.lo;j<rows.hi;++j) {
+            U32 pos=0;
+            for(Size i=j*32;i<std::min<Size>(p.count,(j+1)*32);++i) {
+                U32 len=1,q=link[i];
+                while(q>=256) {q=link[q-256];++len;}
+                first[i]=U8(q);
+                words[i]={pos+=len,0,len<<12,0};
+            }
+            starts[j]=pos;
+        }
+    }
+
+    // The last letter of definition k is the first of the observation
+    // after k's prefix. Traversal reads only immutable links and heads.
+    // The high half of each prefix counts transparent source positions.
+    static void runs(const Pages& s,mesh_tile x,mesh_tile,Range rows) {
+        auto& p=*tiles::row<PhraseTable>(s,x,0);
+        auto* link=reinterpret_cast<const U32*>(s.data()+p.links);
+        auto* first=s.data()+p.first;
+        auto* words=reinterpret_cast<IndexedWord*>(s.data()+p.words);
+        auto* bases=reinterpret_cast<Size*>(s.data()+p.bases);
+        auto* starts=reinterpret_cast<U32*>(s.data()+p.starts);
+        auto* groups=reinterpret_cast<Size*>(s.data()+p.groups);
+        auto* hints=reinterpret_cast<U32*>(s.data()+p.hints);
+        for(Size j=rows.lo;j<rows.hi;++j) {
+            Size total=0;
+            for(Size i=j*32;i<std::min<Size>(p.count,(j+1)*32);++i) {
+                auto& w=words[i];
+                const U32 len=w.size(),origin=U32(bases[j]+w.end-len);
+                if(origin>=p.extent) break;
+                const U32 end=origin+len,kept=std::min(end,p.extent);
+                U32 k=U32(i),last=256,back=k,jump=k,tail=0,colour=256,holds=0,n=0;
+                const U32 goal=len>32 && !(len&1)?(std::has_single_bit(len)?len/2:len&(len-1)):len-1;
+                for(U32 t=len;t;--t) {
+                    auto ref=link[k];
+                    U32 c=ref<256?ref:first[ref-255];
+                    if(t==len) colour=c;
+                    if(t==goal) jump=k;
+                    if(t+tail==len && c==colour) ++tail;
+                    else if(t+tail==len) back=k;
+                    n+=c!=last && c!=p.alpha;
+                    holds+=c==p.alpha && t<=kept-origin;
+                    last=c;k=ref-256;
+                }
+                w={end,back,(colour<<24)|(len<<12)|tail,jump};
+                total+=n+(Size(holds)<<32);
+                starts[i+1]=U32(total);
+                constexpr U32 group=1u<<IndexedShape::shift;
+                for(U32 q=ceil_div(origin,group);q*group<kept;++q) hints[q]=U32(i);
+                if(kept==p.extent) p.used=U32(i+1);
+            }
+            groups[j]=total;
+        }
+    }
 };
 
 // The two references are a shorter phrase and a dyadic prefix. Jumps
@@ -234,6 +319,8 @@ inline void index_shape(const Pages& slab,mesh_tile view,mesh_tile,Range rows) {
     auto* words=reinterpret_cast<const IndexedWord*>(slab.data()+a.words);
     auto* hints=reinterpret_cast<const U32*>(slab.data()+a.hints);
     auto* prefix=reinterpret_cast<const U32*>(slab.data()+a.starts);
+    auto* groups=reinterpret_cast<const Size*>(slab.data()+a.groups);
+    auto head=[&](U32 i){return i?prefix[i]+U32(groups[(i-1)>>5]):0u;};
     auto* hits=reinterpret_cast<IndexedHit*>(slab.data()+a.hits);
     auto* counts=reinterpret_cast<U32*>(slab.data()+a.counts);
     auto owner=[&](U32 at) {
@@ -261,7 +348,7 @@ inline void index_shape(const Pages& slab,mesh_tile view,mesh_tile,Range rows) {
             }
             U32 begin=line*a.width+(left-a.x);
             U32 first=owner(begin),end=owner(begin+n-1)+1;
-            const U32 capacity=std::min(n,prefix[end]-prefix[first]);
+            const U32 capacity=std::min(n,head(end)-head(first));
             if(!capacity) continue;
             U32 shape=left%side|((n-1)<<5)|((end-first-1)<<10)|((i%side)<<15)|
                       (slots<<20)|(U32(left==a.x)<<31);
@@ -319,65 +406,71 @@ inline void index_rows(const Pages& slab,mesh_tile view,mesh_tile,Range rows) {
 }
 
 template<class Submit> inline void Frame::expand_present(Worker& w,Submit submit) {
-    auto scratch=w.temporary.mark();
     grammar.enter(w.output);
-    auto* dict=w.temporary.array<Run>(4096);
-    constexpr U32 no_phrase=4096;
-    const U32 clear=1u<<code_bits,finish=clear+1;
-    for(U32 i=0;i<clear;++i)
-        dict[i]={0,0,1,1,U16(i==transparent),U16(i!=transparent),U8(i),U8(i)};
-    const Size extent=Size(width)*height;
-    // Even an all-literal stream cannot have more codes than the packed
-    // extent divided by its minimum code width. This is a reservation.
-    const auto capacity=std::min(extent,8*encoded/(code_bits+1));
-    constexpr Size quantum=Size(1)<<IndexedShape::shift;
-    auto* words=grammar.array<IndexedWord>(capacity);
-    auto* starts=grammar.array<U32>(capacity+1);
-    auto* hints=grammar.array<U32>(ceil_div(extent,quantum)+1);
-    Codes codes{data,0,0,0};
-    U32 bits=code_bits+1,used=finish+1,prev=no_phrase;
-    U32 ordinal=0,decoded=0;
-    Size hint=0;
-    starts[0]=0;
-    while(decoded<extent) {
-        const auto symbol=codes.next(bits);
-        if(symbol==clear) {bits=code_bits+1;used=finish+1;prev=no_phrase;continue;}
-        if(symbol==finish || symbol>used || (symbol==used && prev==no_phrase))
-            throw std::invalid_argument("incomplete indexed phrase");
-        if(prev!=no_phrase && used<4096) {
-            auto v=dict[prev];
-            const U8 end=symbol==used?v.first:dict[symbol].first;
-            if(v.last==end) ++v.tail;
-            else {v.parent=ordinal-1;v.tail=1;v.starts+=end!=transparent;}
-            v.last=end;++v.size;v.holds+=end==transparent;
-            v.jump=ordinal-1;
-            if(v.size>side && !(v.size&1)) {
-                const auto goal=std::has_single_bit(v.size)?U32(v.size/2):U32(v.size&(v.size-1));
-                while(words[v.jump].size()>goal) v.jump=words[v.jump].jump;
-            }
-            dict[used++]=v;
-            if(used>=(1u<<bits) && bits<12) ++bits;
-        }
-        prev=symbol;
-        const auto& v=dict[prev];
-        decoded+=v.size;
-        words[ordinal]={decoded,v.parent,U32(v.tail)|(U32(v.size)<<12)|(U32(v.last)<<24),v.jump};
-        starts[ordinal+1]=starts[ordinal]+v.starts;
-        while(hint*quantum<std::min<Size>(decoded,extent)) hints[hint++]=ordinal;
-        skipped+=v.holds;
-        if(decoded>extent) {
-            for(auto j=decoded;j>extent;--j)
-                skipped-=select_run(words,words[ordinal],j-1-decoded+v.size).index()==transparent;
-        }
-        ++ordinal;
-    }
-    hints[hint]=ordinal;
-    w.temporary.restore(scratch);
+    auto& slab=w.team->pages();
+    const Size capacity=std::min(Size(width)*height,8*encoded/(code_bits+1));
+    if(!capacity) throw std::invalid_argument("short index plane");
+    auto links=byte_offset(slab,grammar.array<U32>(capacity));
+    auto* packet=grammar.make<CodeWindow>(byte_offset(slab,lengths.data),data,links,
+        lengths.size(),code_bits+1,code_bits+1,0u,0u,U32(capacity),0u,0u,0u);
+    read(w,packet,submit);
+}
+template<class Submit> inline void Frame::read(Worker& w,CodeWindow* packet,Submit submit) {
+    auto view=borrow(w.team->pages(),packet,1,sizeof(CodeWindow)/8,8,TILE_I64);
+    const Size n=std::min<Size>(32,packet->blocks),bytes=std::min<Size>(255*n,encoded);
+    RowPool::offer(w,Kernel::ReadCodes,Phrases::codes,view,n,bytes+sizeof(CodeWindow),bytes*14,
+        [this,packet,submit](Worker& q){
+            if(packet->blocks) read(q,packet,submit);
+            else map(q,*packet,submit);
+        },payload);
+}
+template<class Submit> inline void Frame::map(Worker& w,const CodeWindow& pkt,Submit submit) {
+    auto& slab=w.team->pages();
+    const Size n=pkt.head,blocks=ceil_div(n,32),extent=Size(width)*height;
+    if(!n) throw std::invalid_argument("short index plane");
+    grammar.enter(w.output);
+    auto* p=grammar.make<PhraseTable>();
+    p->links=pkt.links;p->count=U32(n);p->alpha=transparent;p->extent=U32(extent);
+    p->first=byte_offset(slab,grammar.array<U8>(n));
+    p->words=byte_offset(slab,grammar.array<IndexedWord>(n));
+    auto* bases=grammar.array<Size>(blocks+1);
+    p->bases=byte_offset(slab,bases);
+    auto plan=borrow(slab,p,1,sizeof(*p)/8,8,TILE_I64);
+    plan.stride_r=0;plan.rows=Slot32(blocks);
+    RowPool::offer(w,Kernel::Phrases,Phrases::lengths,plan,n,21*n+8*blocks,4*extent,
+        [=,this](Worker& q) {
+            tiles::ranks(q,blocks,bases,[=,this](Worker& t,Size total) {
+                if(total<extent) throw std::invalid_argument("short index plane");
+                grammar.enter(t.output);
+                auto& mem=t.team->pages();
+                const Size count=std::lower_bound(bases+1,bases+blocks+1,extent)-bases;
+                auto* prefix=grammar.array<Size>(count+1);
+                auto* starts=grammar.array<U32>(n+1);
+                starts[0]=0;
+                p->starts=byte_offset(mem,starts);
+                p->groups=byte_offset(mem,prefix);
+                p->hints=byte_offset(mem,grammar.array<U32>(ceil_div(extent,1<<IndexedShape::shift)+1));
+                auto view=plan;view.rows=Slot32(count);
+                RowPool::offer(t,Kernel::Runs,Phrases::runs,view,n,29*n+16*count,12*extent,
+                    [=,this](Worker& lane) {
+                        tiles::ranks(lane,count,prefix,[=,this](Worker& r,Size sum) {
+                            skipped=sum>>32;
+                            project(r,*p,U32(sum),submit);
+                        });
+                    });
+            });
+        });
+}
+template<class Submit> inline void Frame::project(Worker& w,const PhraseTable& p,U32 active,Submit submit) {
+    grammar.enter(w.output);
+    auto& mem=w.team->pages();
+    auto* hints=reinterpret_cast<U32*>(mem.data()+p.hints);
+    hints[ceil_div(p.extent,1<<IndexedShape::shift)]=p.used;
     if(start==stop) {grammar.retire(w.output);return;}
     const U32 lo=x/side,hi=U32(ceil_div(right,side)),columns=hi-lo;
     const Size squares=Size(columns)*(stop-start),bound=Size(columns)*(bottom-y);
     auto& slab=w.team->pages();
-    const auto tape=byte_offset(slab,words);
+    const auto tape=p.words;
     const U64 palette=colors.base?byte_offset(slab,colors.base):0;
     auto publish=[this,submit,lo,hi](Worker& q) {
         for(U32 j=start;j<stop;++j) {
@@ -394,7 +487,7 @@ template<class Submit> inline void Frame::expand_present(Worker& w,Submit submit
         }
         grammar.retire(q.output);
     };
-    if(!starts[ordinal]) {
+    if(!active) {
         if(dispose==2) for(U32 j=start;j<stop;++j)
             for(U32 i=lo;i<hi;++i) activate(w,i,j);
         publish(w);
@@ -402,8 +495,8 @@ template<class Submit> inline void Frame::expand_present(Worker& w,Submit submit
     }
     auto* hits=grammar.array<IndexedHit>(bound);
     auto* counts=grammar.array<U32>(squares);
-    auto* shape=grammar.make<IndexedShape>(tape,byte_offset(slab,hints),byte_offset(slab,starts),
-        byte_offset(slab,hits),byte_offset(slab,counts),width,height,x,y,right,bottom,columns,U32(interlaced));
+    auto* shape=grammar.make<IndexedShape>(tape,p.hints,p.starts,
+        byte_offset(slab,hits),byte_offset(slab,counts),p.groups,width,height,x,y,right,bottom,columns,U32(interlaced));
     auto plan=borrow(slab,shape,1,sizeof(*shape)/8,8,TILE_I64);
     plan.stride_r=0;plan.rows=Slot32(squares);
     RowPool::offer(w,Kernel::IndexShape,index_shape,plan,bound,36*bound+4*squares,44*bound,
