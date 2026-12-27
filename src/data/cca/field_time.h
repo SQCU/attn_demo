@@ -126,17 +126,30 @@ struct Timeline {
         return {prior,(mask&bit)?value[i]:prior};
     }
 };
+// A run is an assertion about identical operands, established by the
+// producer's start/end events. Membership never depends on equality of
+// projected coefficients. One timeline serves every column in the run.
 struct Plane {
-    U32 active[side];
+    U32 active[side],starts[side];
     Timeline* rows[side];
-    void reset() {std::fill_n(active,side,0);}
-    Timeline read(U32 x,U32 y,U32 seed) const {
-        return active[y]&(1u<<x)?rows[y][x]:Timeline{0,seed,nullptr};
+    void reset() {
+        std::fill_n(active,side,0);
+        std::fill_n(starts,side,0);
     }
-    void set(Arena& a,U32 x,U32 y,Timeline v) {
-        if(!active[y]) rows[y]=a.array<Timeline>(side);
-        active[y]|=1u<<x;
-        rows[y][x]=v;
+    U32 edges(U32 y) const {
+        return starts[y]|((active[y]<<1)&~active[y]);
+    }
+    Timeline read(U32 x,U32 y,U32 seed) const {
+        if(!(active[y]&(1u<<x))) return {0,seed,nullptr};
+        return rows[y][std::popcount(starts[y]&(UINT32_MAX>>(31-x)))-1];
+    }
+    void reserve(Arena& a,U32 y,U32 pieces) {
+        rows[y]=a.array<Timeline>(std::popcount(pieces));
+    }
+    void put(U32 y,U32 span,Timeline v) {
+        rows[y][std::popcount(starts[y])]=v;
+        starts[y]|=span&-span;
+        active[y]|=span;
     }
 };
 
@@ -150,11 +163,12 @@ struct Panel {
     using Pair=U64 __attribute__((vector_size(16)));
     struct Strip {
         Step* step;
-        U32 occupied;
+        U32 occupied,boundary;
         Pair edges[side];
         void span(U32 i,U32 n,Pair event) {
             const U32 end=(1u<<((i+n)&31))*U32(i+n!=side);
             occupied|=end-(1u<<i);
+            boundary|=end|(1u<<i);
             edges[i]^=event;
             if(end) edges[i+n]^=event;
         }
@@ -228,7 +242,7 @@ struct Panel {
             }
         }
     }
-    Interval summarize(Worker& w,Owner owner,U32 bg) {
+    Interval summarize(Worker& w,Owner owner,U32 bg,bool successor) {
         pages.enter(w.output);
         std::fill_n(row,side,nullptr);
         Size commands=0;
@@ -268,6 +282,10 @@ struct Panel {
                 w.arrived(s->readers,[s](Worker& r){s->pages.retire(r.output);});
             }
         }
+        for(auto* strip:row) if(strip) strip->accumulate();
+        // The last panel has no outgoing prefix. Its own incoming
+        // prefix and local display events still participate in the lift.
+        if(!successor) return {};
         auto* end=pages.make<Patch>();
         const auto final=U64(1)<<(events.size()-1);
         // Whether the two conclusions may share one row follows from
@@ -275,7 +293,6 @@ struct Panel {
         const bool keeps=(keep&final)!=0;
         auto* visible=keeps?end:pages.make<Patch>();
         for(U32 y=0;y<side;++y) if(row[y]) {
-            row[y]->accumulate();
             U32 shown[side],carried[side],s=0,c=0,sm=0,cm=0;
             for(auto m=row[y]->occupied;m;m&=m-1) {
                 auto p=site(std::countr_zero(m),y);
@@ -304,7 +321,13 @@ struct Panel {
             auto shown=prefix.shown?prefix.shown->row[y]:Patch::Row{};
             auto pass=prefix.carry?prefix.carry->row[y]:Patch::Row{};
             const U32 active=row[y]?row[y]->occupied:0;
-            for(U32 m=active|shown.mask|pass.mask;m;m&=m-1) {
+            const U32 inherited=shown.mask|pass.mask;
+            // The prefix may distinguish adjacent sites. Refine once at
+            // each inherited site and immediately after it.
+            const U32 cuts=(row[y]?row[y]->boundary:0)|inherited|(inherited<<1);
+            const U32 pieces=(active|inherited)&cuts;
+            plane.reserve(scratch,y,pieces);
+            for(U32 m=pieces;m;m&=m-1) {
                 U32 x=std::countr_zero(m),pos=1u<<x;
                 auto s=site(x,y);
                 const U32 initial=shown.read(pos,seed),carry=pass.read(pos,seed);
@@ -317,7 +340,10 @@ struct Panel {
                     const auto b=display(s,t,carry);
                     if(a!=b) {line.mask|=t;line.value[n++]=b;}
                 }
-                if(line.mask || initial!=seed) plane.set(scratch,x,y,line);
+                if(line.mask || initial!=seed) {
+                    const U32 next=cuts&-(pos<<1);
+                    plane.put(y,(next&-next)-pos,line);
+                }
             }
         }
     }

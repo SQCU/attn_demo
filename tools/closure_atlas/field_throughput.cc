@@ -53,7 +53,7 @@ struct Cost {
     U ids_read,bytes_read,scopes_read,scope_errors,pair_errors,mask_errors,coverage_errors;
     U expanded,expansion_errors,affected_roles,changed_roles;
     tiles::RunStats device;
-    U mapped=0,placed=0,match_ns=0,select_ns=0,bit_tiles=0;
+    U representatives=0,mapped=0,placed=0,match_ns=0,select_ns=0,bit_tiles=0;
     void print(std::ostream& out) const {
         for(auto v:{source,indices,displays,quads,changes,products,terms,wire,ids,reference,errors,
                     wire_errors,first,wire_first,working,packets}) out<<'\t'<<v;
@@ -62,7 +62,7 @@ struct Cost {
         const auto& d=device;
         for(U v:{d.cpu_color,d.ane_color,d.ane_calls,d.ane_lanes,d.ane_ns,d.cpu_products,
                  d.cpu_wide_lanes,d.gpu_products,d.gpu_lanes,d.gpu_calls,d.gpu_ns,retired,reused,
-                 ids_read,bytes_read,scopes_read,scope_errors,pair_errors,mask_errors,coverage_errors,expanded,expansion_errors,affected_roles,changed_roles,mapped,placed,match_ns,select_ns,bit_tiles,d.air_color,d.ane_submit_ns,d.q32_slots}) out<<'\t'<<v;
+                 ids_read,bytes_read,scopes_read,scope_errors,pair_errors,mask_errors,coverage_errors,expanded,expansion_errors,affected_roles,changed_roles,mapped,placed,match_ns,select_ns,bit_tiles,d.air_color,d.ane_submit_ns,d.q32_slots,representatives}) out<<'\t'<<v;
     }
     void compare(const pipe::Publication& pub,const Vocab& v,Output& out,const IDs& saved) {
         using S=pipe::Sink;
@@ -201,6 +201,7 @@ void observe(Cost& c,const Vocab& v,tiles::Team& workers,Active& active,bool ver
     auto metrics=graph.report();
     c.device=metrics.device;
     c.quads=metrics.lifted;
+    c.representatives=metrics.representatives;
     c.changes=metrics.changes;
     c.products=metrics.products;
     c.packets=metrics.packets;
@@ -267,9 +268,9 @@ struct Run {
         const auto stop=Stamp::now();
         const double wall=ms(start,stop)/1000,used=cpu()-before;
         auto traffic=bus.end();
-        U tokens=0,input=0,wire=0;
+        U tokens=0,input=0,wire=0,quads=0,classes=0;
         tiles::RunStats d;
-        for(auto& r:results) {d+=r.device;tokens+=r.ids;input+=r.source;wire+=r.wire;}
+        for(auto& r:results) {d+=r.device;tokens+=r.ids;input+=r.source;wire+=r.wire;quads+=r.quads;classes+=r.representatives;}
         std::cerr<<std::setprecision(12);
         auto field=[](std::string_view name,auto value){std::cerr<<name<<'\t'<<value<<'\n';};
         field("mode",tapes=="-"?"stream":"stream_with_reference_comparison");
@@ -290,6 +291,7 @@ struct Run {
         // 2 integer operations per Q32 multiply-add. 2 subtractions per
         // opponent product. Nominal ANE conv counts every 4x4 matrix entry,
         // including structural zeros. Neither is a hardware issue counter.
+        field("spatial_quads",quads);field("spatial_evaluations",classes);
         field("cpu_basis_sites",d.cpu_color);field("air_basis_sites",d.air_color);
         field("ane_basis_sites",d.ane_color);field("ane_plane_sites",d.ane_lanes);
         field("air_projection_requests",d.gpu_calls);

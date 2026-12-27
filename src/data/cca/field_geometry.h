@@ -18,11 +18,11 @@ template<class T> inline T* zeros(Arena& a,Size n) {
 }
 
 struct Metrics {
-    U64 painted,lifted,changes,products,packets,restored;
+    U64 painted,lifted,representatives,changes,products,packets,restored;
     tiles::RunStats device;
     Metrics& operator+=(const Metrics& m) {
         device+=m.device;
-        painted+=m.painted;lifted+=m.lifted;changes+=m.changes;
+        painted+=m.painted;lifted+=m.lifted;representatives+=m.representatives;changes+=m.changes;
         products+=m.products;packets+=m.packets;restored+=m.restored;
         return *this;
     }

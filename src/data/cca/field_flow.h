@@ -175,7 +175,7 @@ struct TimeGrid {
         auto* scan=ordered_scan(a,w,n,Interval{},compose_interval,use,release);
         map_tiles(w,{n,sizeof(Plane)*2,0,1,hardware().l1/2},
           [this,&square,scan,intervals](Worker& r,Size i) {
-            auto item=intervals[i].summarize(r,square.owner,source->background);
+            auto item=intervals[i].summarize(r,square.owner,source->background,i+1<intervals.size());
             scan->supply(r,i,item);
           },[](Worker&){});
     }
