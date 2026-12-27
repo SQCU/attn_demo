@@ -7,7 +7,11 @@ extern "C" {
     #[wasm_bindgen(js_namespace = window)]
     fn atlasPlan() -> JsValue;
     #[wasm_bindgen(js_namespace = window)]
-    fn atlasObserve(control: JsValue, events: &[u32]);
+    fn atlasObserve(control: JsValue, events: &[u32], children: JsValue);
+    #[wasm_bindgen(js_namespace = window)]
+    fn atlasPending(cycle: u32) -> u32;
+    #[wasm_bindgen(js_namespace = window)]
+    fn atlasNavigate(url: &str);
 }
 
 fn atlas_tick(core: &mut Player, mut dt: f64) {
@@ -18,8 +22,8 @@ fn atlas_tick(core: &mut Player, mut dt: f64) {
         return;
     }
     let plan = atlasPlan();
-    record::REPLAY.set(!plan.is_null());
     if plan.is_undefined() { return; } // Playback waiting for its next archived release.
+    record::REPLAY.set(!plan.is_null());
     record::QUOTA.set(None);
     if !plan.is_null() {
         let (elapsed, n, width, height, scale, events, hold):
@@ -44,5 +48,6 @@ fn atlas_tick(core: &mut Player, mut dt: f64) {
                    record::INPUT.take(), core.current_frame())
         .serialize(&serde_wasm_bindgen::Serializer::json_compatible())
         .expect("serializable player inputs");
-    atlasObserve(control, actions.as_flattened());
+    let children=serde_wasm_bindgen::to_value(&record::LINKS.take()).unwrap();
+    atlasObserve(control, actions.as_flattened(), children);
 }

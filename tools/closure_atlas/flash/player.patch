@@ -36,3 +36,37 @@
 +            atlas_tick(core, dt);
  
              // Render if the core signals a new frame, or if we resized.
+--- a/web/src/navigator.rs
++++ b/web/src/navigator.rs
+@@ -204,3 +204,4 @@
+         // If `allowNetworking` is set to `internal` or `none`, block all `navigate_to_url` calls.
+         if self.allow_networking != NetworkingAccessMode::All {
++            crate::atlasNavigate(url.as_str());
+             tracing::warn!("SWF tried to open a URL, but opening URLs is not allowed");
+@@ -444,3 +445,4 @@
+         let player = self.player.clone();
++        let cycle = crate::atlasPending(0);
+ 
+         spawn_local(async move {
+@@ -473,3 +475,4 @@
+                 tracing::error!("Asynchronous error occurred: {}", e);
+             }
++            crate::atlasPending(cycle);
+         })
+--- a/core/common/src/tag_utils.rs
++++ b/core/common/src/tag_utils.rs
+@@ -322,3 +322,7 @@
++    pub fn trace_buffer(&self) -> std::sync::Weak<(Vec<u8>, u8)> {
++        Arc::downgrade(&self.data)
++    }
++
+     pub fn data(&self) -> &[u8] {
+         &self.data.0
+     }
+--- a/core/src/loader.rs
++++ b/core/src/loader.rs
+@@ -1725,3 +1725,4 @@
++                crate::record::child(&movie);
+                 if matches!(vm_data, MovieLoaderVMData::Avm1 { .. }) {
+                     // If AVM1 loads a SWF, that SWF is always interpreted as
+                     // AVM1, regardless of what it declares in its header.

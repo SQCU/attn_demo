@@ -11,6 +11,9 @@ thread_local! {
 }
 pub fn start(data: &[u8]) {
     begin(data);
+    CHILDREN.with_borrow_mut(Movies::clear);
+    LINKS.with_borrow_mut(Vec::clear);
+    NEXT.set(0);
     QUOTA.set(None);
     INPUT.with_borrow_mut(Vec::clear);
     REPLAY.set(false);
@@ -22,4 +25,37 @@ pub fn accept(event: &PlayerEvent) -> bool {
     if REPLAY.get() { return false; }
     if loaded() { INPUT.with_borrow_mut(|v| v.push(event.clone())); }
     true
+}
+
+// A child is identified by its load ordinal, never a heap address. A weak
+// reference checks identity without retaining the movie after unload.
+type Movies = std::collections::HashMap<(*const u8, usize),(u32,std::sync::Weak<(Vec<u8>,u8)>)>;
+thread_local! {
+    static CHILDREN: RefCell<Movies> = RefCell::new(Movies::new());
+    static NEXT: Cell<u32> = const { Cell::new(0) };
+    pub static LINKS: RefCell<Vec<(u32,String)>> = const { RefCell::new(Vec::new()) };
+}
+pub fn child(movie: &crate::tag_utils::SwfMovieData) {
+    let id = NEXT.get()+1;
+    NEXT.set(id);
+    LINKS.with_borrow_mut(|urls| urls.push((id,movie.url().to_string())));
+    let data=movie.data();
+    CHILDREN.with_borrow_mut(|m| {
+        m.retain(|_,(_,w)| w.strong_count()>0);
+        m.insert((data.as_ptr(),data.len()),(id,movie.trace_buffer()));
+    });
+}
+pub fn asset(data: &[u8]) -> Option<u32> {
+    if is_source(data) { return Some(0); }
+    CHILDREN.with_borrow(|m| m.get(&(data.as_ptr(),data.len()))
+        .filter(|(_,w)| w.strong_count()>0).map(|(id,_)| *id))
+}
+pub fn unit(data: &[u8]) -> u32 {
+    if is_source(data) { return next_unit(data); }
+    if let Some(child)=asset(data) {
+        let n=UNIT.get()+1;
+        UNIT.set(n);
+        event(7,n,child,0,0);
+        n
+    } else { 0 }
 }
