@@ -16,6 +16,7 @@ pub fn start(data: &[u8]) {
     NEXT.set(0);
     QUOTA.set(None);
     INPUT.with_borrow_mut(Vec::clear);
+    POINTER.with_borrow_mut(Vec::clear);
     REPLAY.set(false);
 }
 pub fn loaded() -> bool {
@@ -58,4 +59,20 @@ pub fn unit(data: &[u8]) -> u32 {
         event(7,n,child,0,0);
         n
     } else { 0 }
+}
+
+// Ruffle accounts for pointer entrance separately from PlayerEvent. Preserve
+// its place among the other inputs, as well as the resolved multi-click count.
+thread_local! {
+    pub static POINTER: RefCell<Vec<(usize,bool)>> = const { RefCell::new(Vec::new()) };
+}
+pub fn pointer(inside:bool) -> bool {
+    if REPLAY.get() { return false; }
+    if loaded() { POINTER.with_borrow_mut(|p| p.push((INPUT.with_borrow(Vec::len), inside))); }
+    true
+}
+pub fn click_index(n:usize) {
+    INPUT.with_borrow_mut(|v| {
+        if let Some(PlayerEvent::MouseDown {index, ..})=v.last_mut() { *index=Some(n); }
+    });
 }

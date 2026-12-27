@@ -70,3 +70,16 @@
                  if matches!(vm_data, MovieLoaderVMData::Avm1 { .. }) {
                      // If AVM1 loads a SWF, that SWF is always interpreted as
                      // AVM1, regardless of what it declares in its header.
+--- a/core/src/input.rs
++++ b/core/src/input.rs
+@@ -296,2 +296,3 @@
++        crate::record::click_index(index);
+         self.last_click = Some(ClickEventData { x, y, time, index });
+         index
+--- a/core/src/player.rs
++++ b/core/src/player.rs
+@@ -675,3 +675,4 @@
+     pub fn set_mouse_in_stage(&mut self, is_in: bool) {
++        if !crate::record::pointer(is_in) { return; }
+         self.mouse_in_stage = is_in;
+     }

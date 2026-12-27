@@ -175,11 +175,11 @@ window.atlasPlan=()=>{
         const p=JSON.parse(s.plan);
         s.plan=null;
         if (s.exercise?.fork) p[5]=press(s,s.n+1);
-        return [...p,true];
+        return [...p.slice(0,6),p[6]||[],true];
     }
     if (s.exercise) {
         const rate=s.api.metadata?.frameRate || 24;
-        return [1000/rate,1,0,0,1,s.exercise.idle?[]:press(s,s.n+1),true];
+        return [1000/rate,1,0,0,1,s.exercise.idle?[]:press(s,s.n+1),[],true];
     }
     return null;
 };
@@ -189,6 +189,7 @@ window.atlasObserve=(control,events,children)=>{
     s.n++;
     s.children+=children.length;
     s.frame=control.pop() ?? 0;
+    if (!control[6].length) control.pop();
     s.steps+=control[1];
     s.w=control[2];s.h=control[3];
     s.inputs+=control[5].length;

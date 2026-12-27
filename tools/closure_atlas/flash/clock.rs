@@ -26,8 +26,8 @@ fn atlas_tick(core: &mut Player, mut dt: f64) {
     record::REPLAY.set(!plan.is_null());
     record::QUOTA.set(None);
     if !plan.is_null() {
-        let (elapsed, n, width, height, scale, events, hold):
-            (f64, Option<u32>, u32, u32, f64, Vec<PlayerEvent>, bool) =
+        let (elapsed, n, width, height, scale, events, pointers, hold):
+            (f64, Option<u32>, u32, u32, f64, Vec<PlayerEvent>, Vec<(usize,bool)>, bool) =
             serde_wasm_bindgen::from_value(plan).expect("clock supplied by the local port");
         dt = elapsed;
         record::QUOTA.set(n);
@@ -36,8 +36,14 @@ fn atlas_tick(core: &mut Player, mut dt: f64) {
             core.set_viewport_dimensions(ViewportDimensions {width, height, scale_factor: scale});
         }
         record::INPUT.with_borrow_mut(Vec::clear);
+        record::POINTER.with_borrow_mut(Vec::clear);
         record::REPLAY.set(false);
-        for e in events { core.handle_event(e); }
+        let mut p=pointers.into_iter().peekable();
+        for (i,e) in events.into_iter().enumerate() {
+            while let Some((_,inside))=p.next_if(|v|v.0==i) { core.set_mouse_in_stage(inside); }
+            core.handle_event(e);
+        }
+        for (_,inside) in p { core.set_mouse_in_stage(inside); }
         record::REPLAY.set(hold);
     }
     record::FRAMES.set(0);
@@ -45,7 +51,7 @@ fn atlas_tick(core: &mut Player, mut dt: f64) {
     core.tick(FloatDuration::from_millis(dt));
     let actions = record::take();
     let control = (dt, record::FRAMES.get(), vp.width, vp.height, vp.scale_factor,
-                   record::INPUT.take(), core.current_frame())
+                   record::INPUT.take(), record::POINTER.take(), core.current_frame())
         .serialize(&serde_wasm_bindgen::Serializer::json_compatible())
         .expect("serializable player inputs");
     let children=serde_wasm_bindgen::to_value(&record::LINKS.take()).unwrap();
