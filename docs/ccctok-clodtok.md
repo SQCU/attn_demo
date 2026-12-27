@@ -23,6 +23,44 @@ same_spelling = clodtok.encode_ids(replayed, book) == actions.ids_u16
 
 Here `document` and `replayed` are forests. For this byte enclosure `original == data`. For a supplied coefficient field, equality concerns the declared field. Any source transform, quantization or file reconstruction has its own inverse obligation. There is no vocabulary, model or optimizer argument to `ccctok.tokenize`.
 
+### Play a field through the same vocabulary
+
+[Measured GIF and mixed-archive run](../reports/2026-12-26-homestuck-media.md) · [Interactive report](../cmux-assets/main/closure-atlas/ccc/homestuck-media/index.html)
+
+The source parser can supply the literal file tree or the display clock and sparse coefficient changes. `tokenize_gif_field` takes the second route. It emits ordinary CCA3 bytes including all support decisions. `read_field` consumes those bytes or an already decoded forest. The display iterator renders BGRA8 one display at a time. The following uses the `book` loaded above and the installed local copy of the run.
+
+```python
+from src.data.header import LiveCorpusLoader
+
+root = Path("/Users/mdot/datasets/uhc-v2-works-ccctok-768-20261226")
+gif = (root / "pack/advimgs/ps/autoparry.gif").read_bytes()
+wire, cuts = ccctok.tokenize_gif_field(gif, cuts=True)
+end = dict(cuts)[8]
+prefix = clodtok.encode_to_ids_with_scopes(wire[:end], book)
+forest = clodtok.detokenize_ids(prefix.ids_u16, book)
+view = ccctok.read_field(forest)
+first_display = next(view.displays())
+held = ccctok.read_field(wire, through=8, key_only=True)
+keys = clodtok.engram_extract_keys(*prefix)
+```
+
+Here the 4,131-byte prefix takes 3,388 actions. `view` has 2,337 image terms, 144 motion terms and two displays on the same clock as `held`. The full wire contains 6,333 image terms and 399 motion terms. Timing is given by `durations` multiplied by `time_base`. For a trusted tape, `bind_and_audit=False` on `clodtok.detokenize_ids` or `clodtok.id_transducer` skips site arrays and dictionary spelling audits. The ordinary reader keeps both enabled.
+
+```python
+loader = LiveCorpusLoader.from_toml(root / "spectral.toml", vocab_dir=root)
+doc = loader.draw(0, modality="motion", split="train", is_chat=True)
+frame_source = ccctok.read_field(
+    clodtok.detokenize_ids(doc.ids_u16, loader.vocab, bind_and_audit=False)
+)
+batches = loader.iter_windows(0, 0, 1, 8, 2048, modality="motion", is_chat=True)
+batch = next(batches)
+batches.close()
+```
+
+`spectral.toml` draws only coefficient fields. `actions.toml` exposes the entire catalog, including original files, SWF tags, bytecode blocks, player traces, packet streams and markup. A matching action catalog lets `iter_windows` read just the requested positions. `draw` explicitly requests a whole document. To spell the same CCC bytes with the installed alternate book, pass `vocab_name="mingram"` when constructing the loader.
+
+For large byte trees, `ccctok.detokenize_into(wire, target)` and `clodtok.detokenize_ids_into(ids, book, target)` restore the exact file in a writable buffer of the declared source size. Discard the buffer on a false return. General detokenization remains available on partial or malformed inputs. A physical container, a parsed packet record and a displayed field each have their own inverse.
+
 ### The same book on standalone bytes
 
 ```python

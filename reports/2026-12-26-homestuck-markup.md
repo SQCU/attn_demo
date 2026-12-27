@@ -1,6 +1,6 @@
 # What a Homestuck tag tells the tokenizer
 
-26 December 2026 · [Interactive measurements](../cmux-assets/main/closure-atlas/ccc/homestuck/index.html) · [Tables](../cmux-assets/main/closure-atlas/ccc/homestuck/) · [ccctok and clodtok](../docs/ccctok-clodtok.md)
+26 December 2026 · [GIF motion, Flash, sound and the mixed loader](2026-12-26-homestuck-media.md) · [Interactive measurements](../cmux-assets/main/closure-atlas/ccc/homestuck/index.html) · [Tables](../cmux-assets/main/closure-atlas/ccc/homestuck/) · [ccctok and clodtok](../docs/ccctok-clodtok.md)
 
 **Keep the markup.** In this archive the opening span often tells us where to look for the next dialogue label. It also tells us something about the spelling inside that dialogue. A reversible rewrite can use the same fact to avoid repeating a long tag. These are separate claims with different evidence.
 
