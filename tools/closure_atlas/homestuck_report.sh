@@ -25,7 +25,7 @@ awk -F '\t' '
   function show(g, i) {
      if (!n[g]) return
      printf "%s\t%.0f\t%.0f",g,n[g],failed[g]
-     for(i=5;i<=41;i++) printf "\t%.0f",i==31?peak[g]:sum[g,i]
+     for(i=5;i<=41;i++) printf "\t%.0f",(i==31?peak[g]:sum[g,i])
      printf "\t%.12g\t%.0f\t%.0f\t%.0f\t%.0f\n",err[g],uneven[g],different[g],mismatches[g],two[g]
   }
   NR==1 {
