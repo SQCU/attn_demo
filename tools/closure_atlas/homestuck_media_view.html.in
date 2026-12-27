@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>Homestuck · Image and motion coefficients</title>
+<style>
+:root{color-scheme:light dark;--paper:light-dark(#f7f6f1,#181b1a);--ink:light-dark(#172923,#e9eee9);--note:light-dark(#4f5d58,#b1c0b9);--line:light-dark(#d3dcd5,#414c48);--teal:light-dark(#006a62,#76ded1);--gold:light-dark(#ac5717,#f7b973);--quiet:color-mix(in srgb,var(--ink) 6%,transparent);font:16px/1.5 system-ui,sans-serif;background:var(--paper);color:var(--ink)}
+*{box-sizing:border-box}body{margin:0 auto;max-width:1150px;padding:38px clamp(16px,4vw,56px) 50px;font-variant-numeric:tabular-nums}
+h1,h2,h3,p{margin:0}h1{font:500 clamp(2.1rem,5.2vw,3.65rem)/1.08 Georgia,serif;letter-spacing:-.033em;margin:12px 0}h2{font-size:1.3rem;letter-spacing:-.022em;margin-bottom:6px}
+p,label{color:var(--note);font-size:.93rem}p{max-width:78ch}b,strong{font-weight:640;color:var(--ink)}small,h3{font:600 .76rem/1.5 ui-monospace,monospace;letter-spacing:.075em;text-transform:uppercase;color:var(--teal)}a{color:var(--teal);text-underline-offset:3px}
+section,footer{padding:22px 0;border-top:1px solid var(--line);margin-top:24px}
+header p{font-size:1rem}label{display:grid;gap:5px}select,input{cursor:pointer;font:inherit;color:var(--ink);accent-color:var(--teal);max-width:100%;min-width:0;width:100%;height:42px;margin:0}select{background:var(--paper);border:1px solid var(--line);padding:6px 12px;border-radius:6px}input:focus-visible,select:focus-visible{outline:2px solid var(--teal);outline-offset:3px}
+.cols,.controls,.summary{display:grid;gap:18px 30px;grid-template-columns:minmax(0,1.65fr) minmax(0,1fr);align-items:start}
+.controls{margin:16px 0 5px;align-items:end;grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+.summary{grid-template-columns:repeat(4,1fr);gap:15px;margin:22px 0 12px}.summary span{color:var(--note);font-size:.84rem}.summary b{font-size:clamp(1.35rem,3vw,2.05rem);display:block;letter-spacing:-.036em}
+svg{display:block;width:100%;max-width:100%;margin:6px 0}.right{padding-top:8px}small#shape{display:block;margin:8px 0 12px;text-transform:none;letter-spacing:.02em}
+table{border-collapse:collapse;width:100%;font-size:.91rem;white-space:nowrap;margin:6px 0 18px}th,td{text-align:right;font-weight:450;border-bottom:1px solid var(--line);padding:8px 14px 8px 0}th:first-child,td:first-child{text-align:left}th:last-child,td:last-child{padding-right:0}thead th{color:var(--note);font-size:.84rem}tr.active{color:var(--teal);background:var(--quiet)}
+.legend{display:flex;gap:20px;flex-wrap:wrap;font-size:.85rem}.legend span:before{content:"";display:inline-block;width:10px;height:10px;border-radius:50%;background:currentColor;margin-right:7px}
+#price{margin:14px 0}#price div{display:grid;grid-template-columns:minmax(120px,1fr) 1.7fr 105px;align-items:center;font-size:.9rem;padding:5px 0}#price span,#price strong{text-align:right}#price em{height:11px;background:var(--teal);display:block;border-radius:1px}
+.wrap{overflow-x:auto}details summary{cursor:pointer;font-size:.95rem;color:var(--teal);padding:11px 0}footer{display:flex;gap:24px;flex-wrap:wrap;font-size:.9rem}
+@media(max-width:740px){body{padding-top:22px}.cols,.controls{grid-template-columns:minmax(0,1fr)}.summary{grid-template-columns:repeat(2,1fr)}.right{padding-top:0}th,td{padding-top:6px;padding-bottom:6px}}
+</style>
+</head>
+<body>
+<header>
+<small>Closure Atlas &nbsp; / &nbsp; Homestuck &nbsp; / &nbsp; ccctok + clodtok 768</small>
+<h1>Which details survive a cut?</h1>
+<p>The reader stops at a complete layer of image and motion coefficients. Every display stays on the original clock. The curves show the cost of each prefix and the remaining error across the entire animation.</p>
+</header>
+<section>
+<h2>Read a prefix</h2>
+<div class="controls">
+<label>Reference animation<select id="clip"></select></label>
+<label><span id="progress"></span><input type="range" id="cut" min="0" step="1" aria-label="Last admitted stage"></label>
+</div>
+<small id="shape"></small>
+<div class="cols">
+<div>
+<div class="legend"><span style="color:var(--teal)">Fraction of full token count</span><span style="color:var(--gold)">Fraction of channels differing</span></div>
+<svg id="chart" viewBox="0 0 540 251" aria-label="Cumulative token cost and channel errors by stage" role="img"></svg>
+<p>Each point is a literal prefix of the stored action stream. The last cut can recover all pixels before the final root close is read.</p>
+</div>
+<div class="right" aria-live="polite">
+<h3 id="admitted">Admitted evidence</h3>
+<table><tbody id="numbers"></tbody></table>
+<p id="error"></p>
+</div></div>
+<details><summary>Show every cut for this animation</summary><div class="wrap"><table><thead><tr><th>Stage</th><th>CCC bytes</th><th>IDs</th><th>Image terms</th><th>Motion terms</th><th>Wrong channels</th><th>RMSE</th></tr></thead><tbody id="stages"></tbody></table></div></details>
+</section>
+<section>
+<h2>Complete streams in bytes</h2>
+<div class="cols">
+<div><div id="price"></div><p id="priceNote"></p></div>
+<div class="right"><h3>Across the reference set</h3><table><tbody id="reference"></tbody></table><p>Each reference decoded to identical BGRA displays. The JPEG and H.264 streams share the original clock as side information. CCC includes the clock. All three differ from the GIF transport.</p></div>
+</div>
+</section>
+<section>
+<h2>The full archive</h2>
+<div class="summary" id="summary"></div>
+<div class="wrap"><table><thead><tr><th>Displays per file</th><th>Files</th><th>Image terms</th><th>Motion terms</th><th>CCC bytes</th><th>IDs</th><th>Verified cuts</th></tr></thead><tbody id="totals"></tbody></table></div>
+<p id="paired"></p>
+</section>
+<section>
+<h2>Exact byte recovery</h2>
+<p>The original files and the additional observations below have distinct source bytes. A GIF field recovers the display sequence. Its companion original tape recovers the GIF itself.</p>
+<div class="wrap"><table><thead><tr><th>Source</th><th>Files</th><th>Bytes</th><th>Direct inverse</th><th>CCC inverse</th><th>Direct re-encode</th><th>CCC re-encode</th></tr></thead><tbody id="replay"></tbody></table></div>
+<p id="branches"></p>
+</section>
+<footer><a href="fields.tsv">All fields</a><a href="cuts.tsv">Prefix errors</a><a href="reference.tsv">Reference streams</a><a href="assets.tsv">Source types</a><a href="swf.tsv">ActionScript blocks</a><a href="playback.tsv">Input branches</a><a href="roundtrip.tsv">Replays</a></footer>
+<script>
+"use strict"
+const $ = id=>document.getElementById(id)
+function records(id) {
+  const el=$("data-"+id)
+  if (!el) return []
+  const [head,...lines]=el.textContent.trim().split("\n")
+  const names=head.split("\t")
+  return lines.map(line=>Object.fromEntries(line.split("\t").map((s,i)=>[names[i],s!==""&&Number.isFinite(+s)?+s:s])))
+}
+const nf=new Intl.NumberFormat("en-US")
+const fmt=x=>typeof x==="number"?nf.format(x):x
+const pct=x=>(100*x).toFixed(2)+"%"
+const rmse=r=>Math.sqrt(r.bgra_sse/r.values).toFixed(2)
+function row(target,values,active) {
+  const r=$(target).insertRow()
+  if(active) r.className="active"
+  for(const v of values) r.insertCell().textContent=fmt(v)
+}
+const docs=records("reference"), cuts=records("cuts"), [refs]=records("codec-summary")
+const [pair]=records("paired"), fields=records("field-summary")
+const relations=Object.fromEntries(records("relations").map(r=>[r.measure,r.value]))
+for(const [i,d] of docs.entries()) $("clip").add(new Option(d.path.replace(/^pack\//,""),i))
+for(const [k,v] of [["Animations",refs.clips],["Displays",refs.frames],["GIF transport",refs.gif],["CCC field",refs.ccc],["Lossless JPEG",refs.ljpeg],["Lossless H.264",refs.x264rgb]]) row("reference",[k,v])
+function plot(data,total,index) {
+  const x=i=>51+474*i/Math.max(data.length-1,1),y=p=>211-190*p
+  const svg=$("chart")
+  svg.replaceChildren()
+  function add(type,attr,body) {
+    const p=document.createElementNS("http://www.w3.org/2000/svg",type)
+    for (const [key,val] of Object.entries(attr)) p.setAttribute(key,val)
+    if(body!=null) p.textContent=body
+    svg.append(p)
+    return p
+  }
+  function text(x,y,s,anchor="middle",active=false){
+    add("text",{x,y,fill:active?"var(--teal)":"var(--note)","font-weight":active?700:450,"font-size":13,"text-anchor":anchor},s)
+  }
+  for(const p of [0,.25,.5,.75,1]){
+    add("line",{x1:x(0),x2:525,y1:y(p),y2:y(p),stroke:"var(--line)"})
+    text(44,y(p)+5,(100*p)+"%","end")
+  }
+  add("line",{x1:x(index),x2:x(index),y1:12,y2:218,stroke:"var(--note)","stroke-dasharray":"3 3"})
+  for(const [color,fn] of [["var(--gold)",r=>r.wrong_channels/r.values],["var(--teal)",r=>r.ids/total]]){
+    const points=data.map((r,i)=>x(i)+","+y(fn(r))).join(" ")
+    add("polyline",{points,stroke:color,fill:"none","stroke-linejoin":"round","stroke-width":2.4})
+    data.forEach((r,i)=>add("circle",{cx:x(i),cy:y(fn(r)),r:i===index?6:3.5,fill:color,stroke:"var(--paper)","stroke-width":1.5}))
+  }
+  data.forEach((r,i)=>text(x(i),234,r.stage,"middle",i===index))
+}
+function draw(){
+  const d=docs[$("clip").selectedIndex]
+  const series=cuts.filter(r=>r.path===d.path)
+  const i=Number($("cut").value), r=series[i]
+  $("shape").textContent=d.width+" × "+d.height+" pixels   /   "+d.frames+" displays   /   "+fmt(d.ids)+" IDs in the closed document"
+  $("progress").textContent="Last admitted stage   "+r.stage+" of "+series.at(-1).stage
+  $("cut").setAttribute("aria-valuetext","Stage "+r.stage)
+  $("numbers").replaceChildren()
+  for(const [k,v] of [["Prefix IDs",r.ids],["CCC bytes",r.wire],["Image terms",r.image_terms],["Motion terms",r.motion_terms],["Wrong channels",r.wrong_channels],["BGRA RMSE",rmse(r)]]) row("numbers",[k,v])
+  $("error").textContent=pct(r.ids/d.ids)+" of IDs read. "+(r.wrong_channels?pct(r.wrong_channels/r.values)+" of channel values differ from the full decode.":"Every channel value agrees with the full decode.")
+  $("stages").replaceChildren()
+  series.forEach((s,j)=>row("stages",[s.stage,s.wire,s.ids,s.image_terms,s.motion_terms,s.wrong_channels,rmse(s)],i===j))
+  plot(series,d.ids,i)
+  const sizes=[["GIF transport",d.gif],["CCC field",d.ccc],["Lossless JPEG",d.ljpeg],["Lossless H.264",d.x264rgb+d.alpha]]
+  const max=Math.max(...sizes.map(r=>r[1]))
+  $("price").replaceChildren()
+  for(const [name,size] of sizes) {
+    const bar=document.createElement("div")
+    bar.append(name)
+    const fill=document.createElement("em")
+    fill.style.width=(100*size/max)+"%"
+    if(name!=="CCC field") fill.style.background="var(--note)"
+    const amount=document.createElement("span")
+    amount.textContent=fmt(size)
+    bar.append(fill,amount)
+    $("price").append(bar)
+  }
+  $("priceNote").textContent="The CCC field costs "+(d.ccc/d.ljpeg).toFixed(2)+"× the lossless JPEG sequence and "+(d.ccc/(d.x264rgb+d.alpha)).toFixed(2)+"× the lossless H.264 stream for this clip."
+}
+function select(){
+  const data=cuts.filter(r=>r.path===docs[$("clip").selectedIndex].path)
+  $("cut").max=data.length-1
+  $("cut").value=Math.max(0,data.length-3)
+  draw()
+}
+$("clip").addEventListener("change",select)
+$("cut").addEventListener("input",draw)
+select()
+const a=fields.find(r=>r.group==="all")
+for(const [val,key] of [[a.files,"GIF files"],[a.frames,"Displays"],[a.verified_cuts,"Replayed cuts"],[a.wrong,"Wrong channels at full detail"]]){
+  const box=document.createElement("div"),n=document.createElement("b"),t=document.createElement("span")
+  n.textContent=fmt(val);t.textContent=key;box.append(n,t);$("summary").append(box)
+}
+for(const name of ["still","2 displays","3 displays","4 displays","5 displays","long","all"]) {
+  const r=fields.find(t=>t.group===name)
+  if(r) row("totals",[{still:"1 display",long:"6 or more",all:"All files"}[name]||name,r.files,r.image_values,r.motion_values,r.wire_bytes,r.ids,r.verified_cuts],name==="all")
+}
+if(pair) $("paired").textContent="On the "+fmt(pair.files)+" animations measured by both field implementations, the earlier version used "+(pair.earlier_wire/pair.wire).toFixed(2)+"× as many CCC bytes and "+(pair.earlier_ids/pair.ids).toFixed(2)+"× as many IDs. The paired group excludes unfinished earlier observations."
+for(const r of records("roundtrip")) row("replay",[{all:"All documents",originals:"Original files",flash:"Tags and static graphs",live:"Player observations",packets:"Packet timelines",music:"Credit relations"}[r.source],r.rows,r.bytes,r.bare_exact,r.ccc_exact,r.bare_retile,r.ccc_retile],r.source==="all")
+$("branches").textContent=relations.distinct_for_input+" of "+relations.players+" Flash files gave distinct observations under the sampled inputs. "+relations.distinct_frame_sequences+" changed the recorded sequence of frame indices. The eight paths per file sample only part of the interaction space."
+</script>
+</body>
+</html>

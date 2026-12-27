@@ -89,3 +89,17 @@ if [ -f reference/reference.tsv ]; then
     {for (i=4;i<=9;i++)s[i]+=$i; s[9]+=$10;a+=$11;b+=$12; j+=($6<$8);x+=($6<$9+$10)}
     END{printf "%d",NR-1;for(i=4;i<=9;i++)printf "\t%.0f",s[i];printf "\t%d\t%d\t%d\t%d\n",a,b,j,x}' "$p/reference.tsv" >"$p/codec-summary.tsv"
 fi
+if [ -s "$p/cuts.tsv" ]; then
+    template=$tool/homestuck_media_view.html.in
+    {
+        sed '/^<script>$/,$d' "$template"
+        for table in field-summary paired roundtrip reference codec-summary cuts relations; do
+            if [ -f "$p/$table.tsv" ]; then
+                printf '<script id="data-%s" type="text/plain">\n' "$table"
+                sed 's/</\\u003c/g' "$p/$table.tsv"
+                printf '</script>\n'
+            fi
+        done
+        sed -n '/^<script>$/,$p' "$template"
+    } > "$p/index.html"
+fi
