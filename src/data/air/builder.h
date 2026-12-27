@@ -9,10 +9,7 @@
 #include <initializer_list>
 #include <utility>
 #include <vector>
-#include <../mesh_compiler/csrc/tile_word.h>
-// The Mesh C entry points accept the integer cell code of the wire.
-static inline int offer_cell_bits(int code) {return offer_cell_bits(static_cast<offer_cell>(code));}
-#include <air_emit_kernels.c>
+#include "mesh.h"
 
 namespace cca::air {
 struct V {
@@ -87,15 +84,19 @@ inline V shuffle(V v,V lane) {return intrinsic("air.simd_shuffle.u.i32",TY_I32,v
 inline V below(V i) {return (1<<i)-1;}
 
 struct Region {
-    air_fn_t f;
-    int block=0;
+    air_fn_t& f=*ccctok_air_open();
+    int block=0,arguments=0;
+    Region()=default;
+    Region(const Region&)=delete;
+    ~Region(){ccctok_air_close(&f);}
     V arg(unsigned i) {return {&f,fn_arg(&f,i)};}
     V u32(uint32_t x) {return {&f,fn_i32(&f,int32_t(x))};}
     V u64(uint64_t x) {return {&f,fn_const64(&f,TY_I64,x,0)};}
-    V gid(){return arg(f.n_buf_args);}
+    V gid(){return arg(arguments);}
     V lane(){return gid()&31;}
     void init(std::initializer_list<int> args,int reads) {
-        fn_init(&f,int(args.size()),reads,args.begin(),128,0);
+        arguments=int(args.size());
+        fn_init(&f,arguments,reads,args.begin(),128,0);
     }
     int next() {return fn_new_block(&f);}
     void enter(int b) {block=b;fn_enter_block(&f,b);}

@@ -13,7 +13,9 @@ fi
 # Resolve it in the build directory to Mesh's own companion header.
 ln -sfn "$mesh/rdma/mesh-ane-stream.hpp" st_ane_stream.hpp
 cc -std=c17 -O2 -c "$mesh/compiler/mesh_compiler/csrc/mesh_air_emitter.c" -o air_archive.o
-c++ -std=c++20 -O2 -I"$mesh/compiler/ocaml" -I"$mesh/rdma/.build" -I"$src" "$src/air/emit.cc" air_archive.o -o emit_air
+csrc="$mesh/compiler/mesh_compiler/csrc"
+cc -std=c17 -O2 -I"$mesh/compiler/ocaml" -I"$mesh/rdma/.build" -I"$csrc" -c "$src/air/mesh.c" -o air_instructions.o
+c++ -std=c++20 -O2 -I"$csrc" -I"$src" "$src/air/emit.cc" air_archive.o air_instructions.o -o emit_air
 ./emit_air > ccctok_air.inc
 c++ -std=c++20 -O3 -mcpu=native -fobjc-arc -fPIC -mmacosx-version-min=26.0 \
     -DCCCTOK_DEVICE -I"$PWD" -isystem "$mesh/rdma" -c "$src/tile_device.mm" -o tile_device.o
