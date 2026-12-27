@@ -87,11 +87,6 @@ struct Router {
         auto before=estimate.load(relaxed);
         estimate.compare_exchange_strong(before,(before*7+delta+4)/8,relaxed);
     }
-    Tick service(Engine e,Kernel k,Tick n) {
-        auto& p=state[unsigned(e)];
-        auto rate=p.service[unsigned(k)].estimate(n).load(relaxed);
-        return p.issue+((rate*n+255)/256);
-    }
     struct Route {
         Router* pool;
         Engine engine;

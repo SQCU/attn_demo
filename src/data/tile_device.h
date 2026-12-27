@@ -168,12 +168,13 @@ struct ReadyCommands {
         return first;
     }
 };
+struct Streams;
 struct alignas(128) Stream {
+    Streams* fleet=nullptr;
     ReadyCommands* ready=nullptr;
     ReadyCommands pinned;
     std::atomic<bool> busy{false};
     bool batch=false;
-    Launch* remainder=nullptr;
     void* state=nullptr;
     mesh_tile resident_input{};
     Size commands=0,operations=0,mixed=0;
@@ -183,22 +184,10 @@ struct alignas(128) Stream {
     // Completion and arrival are the only two wakeups. A release followed
     // by a probe pairs with put followed by acquisition. Either endpoint
     // may therefore finish the handoff, even across an empty transition.
-    void drain() {
-        for(;;) {
-            Launch* x=std::exchange(remainder,nullptr);
-            if(!x && pinned.head.load(std::memory_order_relaxed)) x=pinned.take();
-            if(!x && ready->head.load(std::memory_order_relaxed)) x=ready->take();
-            if(x) {
-                if(!batch) remainder=std::exchange(x->next,nullptr);
-                issue(*this,*x);
-                return;
-            }
-            busy.store(false,std::memory_order_seq_cst);
-            if((!ready->head.load() && !pinned.head.load()) || busy.exchange(true)) return;
-        }
-    }
+    void drain();
+    bool claim(){return !busy.load() && !busy.exchange(true);}
     bool offer() {
-        if(busy.load() || busy.exchange(true)) return false;
+        if(!claim()) return false;
         drain();
         return true;
     }
@@ -225,17 +214,63 @@ struct Streams {
     Stream* plane=nullptr;
     Size depth=0;
     mutable ReadyCommands ready;
+    mutable std::atomic<Size> rotation{0};
     void open(Stream* first,Size n,bool batch) {
         plane=first;depth=n;
-        for(Size i=0;i<n;++i) {plane[i].ready=&ready;plane[i].batch=batch;}
+        for(Size i=0;i<n;++i) {
+            plane[i].fleet=this;plane[i].ready=&ready;plane[i].batch=batch;
+        }
     }
-    void submit(Launch& launch) const {
-        const auto start=launch.receive.owner%depth;
-        ready.put(launch);
+    void wake() const {
+        const auto start=rotation.fetch_add(1,std::memory_order_relaxed)%depth;
         for(Size i=0;i<depth && ready.head.load();++i)
             if(plane[(start+i)%depth].offer()) return;
     }
+    void submit(Launch& launch) const {ready.put(launch);wake();}
+
+    // A surface consumes exactly one tensor. A detached list is never
+    // owned by that surface through its execution. Assign ready siblings
+    // to vacant surfaces and return every excess request to the pool.
+    void spread(Launch* list) const {
+        const auto start=rotation.fetch_add(1,std::memory_order_relaxed)%depth;
+        for(Size i=0;list && i<depth;++i) {
+            auto& s=plane[(start+i)%depth];
+            if(!s.claim()) continue;
+            auto* task=list;
+            list=std::exchange(task->next,nullptr);
+            s.issue(s,*task);
+        }
+        if(!list) return;
+        while(list) {
+            auto* x=list;
+            list=list->next;
+            ready.put(*x);
+        }
+        // A concurrent completion may have released its slot just
+        // before put. Recheck after the publication to cover that edge.
+        wake();
+    }
 };
+inline void Stream::drain() {
+    for(;;) {
+        auto* x=pinned.head.load()?pinned.take():nullptr;
+        if(x) {
+            // A resident calibration explicitly names its input surface.
+            auto* list=std::exchange(x->next,nullptr);
+            while(list) {
+                auto* p=list;list=list->next;
+                pinned.put(*p);
+            }
+        } else if(ready->head.load()) {
+            x=ready->take();
+            if(x && !batch && x->next) fleet->spread(std::exchange(x->next,nullptr));
+        }
+        if(x) {issue(*this,*x);return;}
+        busy.store(false,std::memory_order_seq_cst);
+        if((!ready->head.load() && !pinned.head.load()) || busy.exchange(true)) return;
+    }
+}
+
 struct Devices {
     mutable Router pool;
     Streams air,ane;
