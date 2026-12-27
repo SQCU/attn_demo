@@ -43,6 +43,7 @@ struct Router {
         Service service[kinds];
     } state[count];
     Size columns=0;
+    std::atomic<Tick> planes{},mixed_planes{},blocks{};
     // One 16x16 inclusive rank program. The unit of a column is derived
     // from the tile contract. Even the 64-bit ordinal path has exact
     // integral intermediates after the radix projection.
@@ -225,17 +226,25 @@ struct Router {
         if(r.engine==Engine::Vector) local(w,ready);
         else remote(w,r.engine,ready);
     }
+    void contracted(Size n,bool mixed) {
+        planes.fetch_add(1,relaxed);
+        if(mixed) mixed_planes.fetch_add(1,relaxed);
+        blocks.fetch_add(n,relaxed);
+    }
     struct Columns { Tick occupied=0,issued=0; };
     Columns contractions() const {
         Columns out;
         for(unsigned k=0;k<kinds;++k) if(triangular(signatures[k].contract)) {
             auto& s=state[unsigned(Engine::Ane)].service[k];
             out.occupied+=s.occupied.load(relaxed);
-            out.issued+=s.calls.load(relaxed)*columns;
         }
+        out.issued=planes.load(relaxed)*columns;
         return out;
     }
     template<class F> void report(F field) const {
+        field("ane_prefix_planes",planes.load(relaxed));
+        field("ane_prefix_mixed_planes",mixed_planes.load(relaxed));
+        field("ane_prefix_blocks",blocks.load(relaxed));
         for(unsigned k=0;k<kinds;++k) for(unsigned i=0;i<count;++i) {
             auto& s=state[i].service[k];
             const Tick calls=s.calls.load(relaxed);

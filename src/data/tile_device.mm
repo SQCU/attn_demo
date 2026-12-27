@@ -345,7 +345,7 @@ struct Endpoint {
         if(match && !gather) body=library->coverage_out;
         if(measure && plane) body=gather?library->width_in:library->width_out;
         cb.encode(body,{ref(batch.shapes),src,ref(batch.rows),ref(batch.groups),lut,lut+b.arcs,
-            lut+b.children,base,ranks,lut+b.off,lut+b.pool,dst,plane?plane->memory.gpuAddress:base},
+            lut+b.children,base,ranks,lut+b.off,lut+b.pool,dst,plane?plane->memory.gpuAddress+2*l.op.origin:base},
             gather?batch.threads:batch.blocks);
         if(gather && match) {
             cb.consume(library->cover,batch.threads);
@@ -415,7 +415,7 @@ struct Transform:Endpoint {
                 self->out.discharge();
                 NSLog(@"AIR acquisition %@",info.error);
                 self->request=nil;
-                self->pipe->complete(*self->current,false,st_tile::now_ns()-self->since);
+                self->pipe->complete(*self->current,*self->last,false,st_tile::now_ns()-self->since);
             } else self->program->post(self->slot);
         };
         consumed=message(ring.consumed_ev,"IOSurfaceSharedEvent");
@@ -453,8 +453,15 @@ struct Transform:Endpoint {
         const auto& op=current->op;
         const auto service=op.gather_ns+op.reply_ns+op.scatter_ns;
         pipe->pool->handoff(Engine::Ane,elapsed,service);
-        if(triangular(signature(op.kind).contract)) pipe->pool->observe(Engine::Ane,op.kind,op.lanes,service);
-        pipe->complete(*current,ok && !(prior&4u),elapsed);
+        if(triangular(signature(op.kind).contract)) {
+            // One feedback interval, hence one rate sample only when
+            // the launch contains a homogeneous set of contractions.
+            Size n=0,lanes=0;
+            for(auto* p=current;p;p=p->next) {++n;lanes+=p->op.lanes;}
+            pipe->pool->contracted(n,mixed);
+            if(!mixed) pipe->pool->observe(Engine::Ane,op.kind,lanes,service);
+        }
+        pipe->complete(*current,*last,ok && !(prior&4u),elapsed);
     }
     void landed(bool ok,uint64_t ns) {elapsed=ns;arrive(1,ok);}
     // A failed submission and its asynchronous answer can refer to
@@ -512,7 +519,7 @@ struct Transform:Endpoint {
                     (l.op.kind==Kernel::ChannelCount?library->count_out:library->place_out);
             cb.encode(body,
                       {base+l.x.byte_off,base+l.y.byte_off,base,slab.translate(l.shape),
-                       plane.memory.gpuAddress},l.op.rows*32);
+                       plane.memory.gpuAddress+2*l.op.origin},l.op.rows*32);
             return;
         }
         const auto& a=*l.op.arrays;
@@ -523,18 +530,29 @@ struct Transform:Endpoint {
         auto body=gather?library->tree_in:library->tree_out;
         cb.use(plane);
         cb.encode(body,{slab.translate(a.shape),port(0),port(1),port(2),port(3),
-                  plane.memory.gpuAddress},l.op.rows);
+                  plane.memory.gpuAddress+2*l.op.origin},l.op.rows);
     }
     void record(Allocation& slab) {
-        auto& l=*current;
+        // One gather, one contraction and one scatter for the complete
+        // ready union. The plane is strided by pitch, each view is bound
+        // at its own column origin. No intermediate repacking or copy.
+        mixed=false;
         in.begin(slab);
-        project(l,slab,in,x,true);
+        out.begin(slab);
+        for(;;) {
+            auto& here=last==current?slab:mapping(library->device,last->slab());
+            if(&here!=&slab) {in.use(here);out.use(here);}
+            project(*last,here,in,x,true);
+            project(*last,here,out,y,false);
+            auto* next=last->next;
+            if(!next) break;
+            mixed|=next->op.kind!=current->op.kind;
+            last=next;
+        }
         in.end();
         ++seq;
         pipe->resident_input=strided(surface_slab,0,16,pitch,2*pitch,2,TILE_F16,read_only);
         prepare_request();
-        out.begin(slab);
-        project(l,slab,out,y,false);
         out.end();
     }
 };
@@ -614,16 +632,16 @@ struct Machine {
             // A full tile has two 16-channel columns for each occupied site.
             const Size spatial=std::bit_floor(std::max<Size>(16,
                 option("CCCTOK_ANE_SITES",hardware().share/8)));
-            // Widths arrive as 1024-ID stripes, four columns per stripe.
-            // Use the same L2 working set as the dictionary map.
+            // Both 16-channel fp16 surfaces occupy 64 bytes per column.
+            // Reserve one dictionary strip's working set per pair.
             const Size columns=std::bit_ceil(std::max<Size>(32,option("CCCTOK_PREFIX_COLUMNS",
-                option("CCCTOK_AIR_STRIP_BYTES",hardware().share/4)/256)));
+                option("CCCTOK_AIR_STRIP_BYTES",hardware().share/4)/64)));
             const Size total=depth+Program::slots;
             engines.reset(new Stream[slots+total]);
             dispatch.reset(new Endpoint[slots]);
             product.air.open(engines.get(),slots,true);
             product.ane.open(engines.get()+slots,depth,false);
-            product.prefix.open(engines.get()+slots+depth,Program::slots,false);
+            product.prefix.open(engines.get()+slots+depth,Program::slots,false,columns);
             product.spatial=spatial;
             product.pool.configure(slots,depth,Program::slots,columns);
             for(Size i=0;i<slots+total;++i) engines[i].pool=&product.pool;

@@ -86,6 +86,9 @@ struct Operation {
     uint64_t gather_ns=0,ready_ns=0,queue_ns=0,reply_ns=0,scatter_ns=0;
     Engine engine=Engine::Air;
     Size vector_sites=0,rows=0;
+    // Tensor stride is a property of the runner. This is only the
+    // rectangle required by this contraction, including partial warps.
+    Size columns=0;
     const Arrays* arrays=nullptr;
     const Port* source=nullptr;
 };
@@ -223,11 +226,11 @@ struct alignas(128) Stream {
 };
 struct Streams {
     Stream* plane=nullptr;
-    Size depth=0;
+    Size depth=0,pitch=0;
     mutable ReadyCommands ready;
     mutable std::atomic<Size> rotation{0};
-    void open(Stream* first,Size n,bool batch) {
-        plane=first;depth=n;
+    void open(Stream* first,Size n,bool batch,Size columns=0) {
+        plane=first;depth=n;pitch=columns;
         for(Size i=0;i<n;++i) {
             plane[i].fleet=this;plane[i].ready=&ready;plane[i].batch=batch;
         }
@@ -239,16 +242,32 @@ struct Streams {
     }
     void submit(Launch& launch) const {ready.put(launch);wake();}
 
-    // A surface consumes exactly one tensor. A detached list is never
-    // owned by that surface through its execution. Assign ready siblings
-    // to vacant surfaces and return every excess request to the pool.
+    // A tensor's second dimension is an unordered disjoint union.
+    // Compute its exclusive origins on the detached list. Neighbours
+    // need only share the contraction. Slabs, weights in dictionaries,
+    // epilogues, document clocks and return tickets are independent.
+    // Round each half-pointer origin to one 16-byte vector.
+    Launch* partition(Launch* first) const {
+        auto* p=first;
+        if(pitch) {
+            Size end=0;
+            for(;;) {
+                p->op.origin=end;
+                end+=align(p->op.columns,8);
+                if(!p->next || end+p->next->op.columns>pitch) break;
+                p=p->next;
+            }
+        }
+        return std::exchange(p->next,nullptr);
+    }
+    // Return additional tensors to idle surfaces, then to the ready set.
     void spread(Launch* list) const {
         const auto start=rotation.fetch_add(1,std::memory_order_relaxed)%depth;
         for(Size i=0;list && i<depth;++i) {
             auto& s=plane[(start+i)%depth];
             if(!s.claim()) continue;
             auto* task=list;
-            list=std::exchange(task->next,nullptr);
+            list=partition(task);
             s.issue(s,*task);
         }
         if(!list) return;
@@ -274,7 +293,7 @@ inline void Stream::drain() {
             }
         } else if(ready->head.load()) {
             x=ready->take();
-            if(x && !batch && x->next) fleet->spread(std::exchange(x->next,nullptr));
+            if(x && !batch && x->next) fleet->spread(fleet->partition(x));
         }
         if(x) {issue(*this,*x);return;}
         busy.store(false,std::memory_order_seq_cst);

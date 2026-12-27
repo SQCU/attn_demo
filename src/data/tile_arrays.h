@@ -30,6 +30,7 @@ struct Vectors {
         if(!bound) for(auto& p:a->port) p=bind_port(w,p.view,p.pointer);
         Operation op{demand.kind,nullptr,0,demand.lanes};
         op.arrays=a;op.rows=threads;op.engine=e;
+        op.columns=ceil_div(threads,16);
         devices().apply(w,a->port[0].view,a->port[1].view,op,
             [publish](Worker& r,const Operation&){publish(r);});
     }

@@ -977,7 +977,7 @@ struct Sequence {
         primary.finish();secondary.finish();
         auto* strips=storage.make<Stripes>(&first,shapes,primary.data,secondary.data,base,steps,batch.resident);
         Operation task{op,strips,0,batch.size};
-        task.engine=e;
+        task.engine=e;task.columns=bias;
         auto x=borrow(slab,shapes,n,sizeof(Stripe)/8,8,TILE_I64);
         devices().apply(w,x,{},task,[signal,batch](Worker& lane,const Operation& o) {
             signal->route.complete();

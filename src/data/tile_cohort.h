@@ -136,6 +136,7 @@ struct RowPool {
             auto y=borrow(slab,shifts,b.parts,pitch,8,TILE_I64);
             Operation work{k,nullptr,0,b.size};
             work.engine=e;work.rows=b.rows;
+            work.columns=numbered?20*b.rows:b.columns;
             if(b.source)
                 work.source=tmp->make<Port>(bind_port(q,b.source->view,b.source->pointer));
             devices().apply(q,x,y,work,[publish,tmp](Worker& r,const Operation&) {
