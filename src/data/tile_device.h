@@ -91,6 +91,7 @@ struct Operation {
     Size columns=0;
     const Arrays* arrays=nullptr;
     const Port* source=nullptr;
+    mesh_tile segments{};
 };
 struct Launch {
     mesh_tile x,y;

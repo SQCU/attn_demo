@@ -677,16 +677,36 @@ inline void periodic(Region& r) {
     for(unsigned c=0;c<4;++c) out.store(i+((mask+1)*c),sum[c+1]);
 }
 
+// One projected column per distinct source, reused by all containing
+// temporal filters. At a present lane its exact prefix is the 1-based
+// rank of the run holding the packed quad. The input is the start mask,
+// including any runs that cover more than one spatial column.
+inline void point_supports(Region& r) {
+    r.init({TY_GI64,TY_GI64,TY_GI64,TY_GI32,TY_GF16},4);
+    V clocks=r.arg(0),points=r.arg(1),pitch=r.arg(3).load(0).u64(),plane=r.arg(4);
+    V i=(r.gid()>>4).u64()*(sizeof(tiles::ClockRow)/8),lane=r.gid()&15;
+    V first=clocks.load(i+5),n=clocks.load(i+6);
+    V column=clocks.load(i+17)+first+lane.u64()*pitch;
+    r.loop(std::array{r.u64(0)},[&](auto x){return x[0]<n;},[&](auto x) {
+        V bit=(points.load(2*(first+x[0]))>>(32+lane.u64()))&1;
+        plane.store(column+x[0],bit.u16().convert(TY_F16));
+        return std::array{x[0]+1};
+    });
+}
+
 // Contraction of a sparse incidence row with four signed channels.
 // Address rank, channel presence, digit and carry ranks remain in SSA.
 // No scratch output for absent lanes and no append counter.
-template<bool Wide> void project(Region& r) {
-    r.init({TY_GI64,TY_GI64,TY_GI8},2);
+template<bool Wide,bool Ranked=false> void project(Region& r) {
+    if constexpr(Ranked) r.init({TY_GI64,TY_GI64,TY_GI8,TY_GI32,TY_GF16},2);
+    else r.init({TY_GI64,TY_GI64,TY_GI8},2);
     V tasks=r.arg(0),points=r.arg(1),slab=r.arg(2);
     V row=r.gid()>>4,lane=r.gid()&15,bit=1<<lane;
     V span=tasks.load(row*4),weights=tasks.load(row*4+1),output=tasks.load(row*4+2);
     V start=span.u32(),stop=start+(span>>32).u32();
-    V initial=r.u64(1ULL<<31);
+    V initial=r.u64(1ULL<<31),origin;
+    if constexpr(Ranked)
+        origin=slab.as(TY_GI64).load((output>>19)+2)+lane.u64()*r.arg(3).load(0).u64();
     constexpr unsigned width=Wide?8:4;
     std::array<V,width+1> seed;
     seed[0]=start;
@@ -698,7 +718,9 @@ template<bool Wide> void project(Region& r) {
         V weight=slab.as(TY_GI64).load(weights+label.u32().u64());
         x[0]=x[0]+1;
         return r.where(((src.u32()&bit)!=0)&(weight!=0),x,[&]{
-            V rank=pop((label>>32).u32()&((bit<<1)-1))-1;
+            V rank;
+            if constexpr(Ranked) rank=r.arg(4).load(origin+(j>>1).u64()).convert(TY_I16).u32()-1;
+            else rank=pop((label>>32).u32()&((bit<<1)-1))-1;
             V quad=slab.as(TY_GI64).load((src>>19)+rank.u64());
             auto next=x;
             if constexpr(Wide) {

@@ -514,6 +514,17 @@ struct Transform:Endpoint {
         if(signature(l.op.kind).layout==GeometryABI::Dictionary) return dictionary(l,slab,cb,&plane,gather);
         if(contract==Contract::Haar) return planes(l,slab,cb,&plane,gather);
         const auto layout=signature(l.op.kind).layout;
+        if(layout==GeometryABI::Rows16) {
+            const auto k=unsigned(l.op.kind);
+            auto base=slab.memory.gpuAddress;
+            l.shape[0]=Slot32(pitch);
+            cb.use(plane);
+            auto a=gather?l.op.segments:l.x;
+            cb.encode(gather?library->before[k]:library->after[k],
+                      {base+a.byte_off,base+l.y.byte_off,base,slab.translate(l.shape),
+                       plane.memory.gpuAddress+2*l.op.origin},Size(a.rows)*16);
+            return;
+        }
         if(layout==GeometryABI::Ranks32 || layout==GeometryABI::Ranks16) {
             auto base=slab.memory.gpuAddress;
             l.shape[0]=Slot32(pitch);

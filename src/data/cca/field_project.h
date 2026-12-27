@@ -259,8 +259,11 @@ struct Projector {
         RowPool::offer(w,Kernel::Contrast,contrast,view,units,bytes,units*12,
             [this,done](Worker& q) {
                 const auto& slab=q.team->pages();
+                Size first=0;
                 for(Size i=0;i<nc;++i) {
                     auto& a=clocks[i];
+                    a.column=first-a.first;
+                    first+=a.sources;
                     if(!a.storage) continue;
                     auto& pages=part[i].owner->dest->pages;
                     pages.enter(q.output);

@@ -65,10 +65,14 @@ struct Machine {
         auto& p=b.projector;
         auto& g=*geometry;
         if(!p.nr) {publish(w,b);return;}
-        const Size input=24*p.nr+sizeof(Point)*p.np+sizeof(Quad)*p.packed;
+        const Size input=(sizeof(Measurement)+2*sizeof(U64))*p.nr+sizeof(Point)*p.np+sizeof(Quad)*p.packed;
         const auto product=g.wide?Kernel::Wide:Kernel::Project;
-        engines->rows(w,p.x,p.y,{product,p.work,input,(g.wide?8:2)*p.work},
-            {product,nullptr,0,p.work},Projector::contract,
+        Operation op{product,nullptr,0,p.work};
+        op.segments=borrow(w.team->pages(),p.clocks,p.nc,sizeof(ClockRow)/8,8,TILE_I64);
+        op.columns=p.np;
+        Demand demand{product,p.work,input,(g.wide?8:2)*p.work};
+        demand.columns=op.columns;
+        engines->rows(w,p.x,p.y,demand,op,Projector::contract,
             [&b,input](Worker& q,const Operation& result) {
                 const bool vector=result.engine==Engine::Vector;
                 auto& cost=b.cost();
