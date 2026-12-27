@@ -191,10 +191,10 @@ struct Part {
             for(int c=0;c<4;++c) if(p->mask[c]) {
                 supports[c].add(arena,base+c*width+p->base,p->mask[c]);
                 Size n=std::popcount(p->mask[c]);
-                std::memcpy(values[c],src,n);
+                tiles::copy_bytes(values[c],src,n);
                 values[c]+=n;src+=n;
                 if(auto m=p->more[c]) {
-                    std::memcpy(carry[c],src,m);
+                    tiles::copy_bytes(carry[c],src,m);
                     carry[c]+=m;src+=m;
                 }
             }

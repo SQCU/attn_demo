@@ -217,6 +217,43 @@ struct Digits {
         digit[c][size[c]++]=U8(std::min<U64>(z,255));
         if(z>=255) extra[c]=U8(number(carry[c]+extra[c],z-255)-carry[c]);
     }
+
+#if defined(__aarch64__)
+    // Four independent lanes per site. RSHRN implements floor((x +
+    // 2^31)/2^32) even for negative inputs. The bound on this tile
+    // makes the rounded values smaller than 2^22 including the pivot.
+    inline void rounded(double (&sum)[16][4],const Sample* own) {
+        alignas(64) U32 code[16*4];
+        const auto* q=own?own->values():nullptr;
+        U32 raw=own?own->mask:0;
+        for(U32 x=0;x<16;++x) {
+            auto lo=vcvtq_s64_f64(vld1q_f64(sum[x]));
+            auto hi=vcvtq_s64_f64(vld1q_f64(sum[x]+2));
+            auto v=vrshrn_high_n_s64(vrshrn_n_s64(lo,32),hi,32);
+            if(raw&(1u<<x)) v=vaddw_s16(v,vld1_s16((q++)->data()));
+            const auto zz=veorq_s32(vshlq_n_s32(v,1),vshrq_n_s32(v,31));
+            vst1q_u32(code+4*x,vreinterpretq_u32_s32(zz));
+        }
+        // Deinterleave in registers. The predicate for a present -1
+        // is taken before subtracting one from its unsigned code.
+        auto a=vld4q_u32(code),b=vld4q_u32(code+16);
+        auto d=vld4q_u32(code+32),e=vld4q_u32(code+48);
+        const auto zero=vdupq_n_u16(0),one=vdupq_n_u16(1);
+        for(U32 c=0;c<4;++c) {
+            auto lo=vqmovn_high_u32(vqmovn_u32(a.val[c]),b.val[c]);
+            auto hi=vqmovn_high_u32(vqmovn_u32(d.val[c]),e.val[c]);
+            auto active=vmovn_high_u16(vmovn_u16(vcgtq_u16(lo,zero)),vcgtq_u16(hi,zero));
+            auto octets=vqmovn_high_u16(vqmovn_u16(vqsubq_u16(lo,one)),vqsubq_u16(hi,one));
+            mask[c]=tiles::mask16(active);
+            size[c]=std::popcount(mask[c]);
+            tiles::compact16(digit[c],octets,mask[c]);
+            auto* end=carry[c];
+            auto high=tiles::mask16(vceqq_u8(octets,vdupq_n_u8(255)));
+            for(U32 m=high;m;m&=m-1) end=number(end,code[4*std::countr_zero(m)+c]-256u);
+            extra[c]=U8(end-carry[c]);
+        }
+    }
+#endif
     bool emit(Arena& a,PacketList& out,U64 base,U32 tick) const {
         Size bytes=0;
         for(U32 c=0;c<4;++c) bytes+=size[c]+extra[c];
@@ -226,8 +263,8 @@ struct Digits {
         auto* dst=reinterpret_cast<U8*>(p+1);
         for(U32 c=0;c<4;++c) {
             p->mask[c]=mask[c];p->more[c]=extra[c];
-            if(size[c]) {std::memcpy(dst,digit[c],size[c]);dst+=size[c];}
-            if(extra[c]) {std::memcpy(dst,carry[c],extra[c]);dst+=extra[c];}
+            if(size[c]) {tiles::copy_bytes(dst,digit[c],size[c]);dst+=size[c];}
+            if(extra[c]) {tiles::copy_bytes(dst,carry[c],extra[c]);dst+=extra[c];}
         }
         out.push(p);
         return true;
@@ -239,7 +276,7 @@ struct Projector {
     struct Bundle {
         Tap* first;
         Sample* own[4];
-        U16 changed;
+        U16 changed,live[4];
         U32 next;
     };
     const Geometry& geometry;
@@ -270,6 +307,7 @@ struct Projector {
             auto& edge=*tap->link;
             for(auto bits=edge.mask;bits;bits&=bits-1) {
                 const auto p=std::countr_zero(bits);
+                b.live[p]|=s.mask;
                 const Acc k=edge.weights[p];
                 const auto* src=s.values();
                 for(U32 live=s.mask;live;live&=live-1) {
@@ -281,11 +319,18 @@ struct Projector {
         }
         for(U32 p=0;p<geometry.visible(group);++p) {
             Digits digits;
-            digits.begin();
             const auto* own=b.own[p];
-            const auto* src=own?own->values():nullptr;
             const U32 here=own?own->mask:0;
-            for(U32 live=b.changed;live;live&=live-1) {
+            const U32 active=b.live[p]|here;
+            if(!active) continue;
+#if defined(__aarch64__)
+            if constexpr(std::is_same_v<Acc,double>) digits.rounded(sums[p],own);
+            else
+#endif
+            {
+              digits.begin();
+              const auto* src=own?own->values():nullptr;
+              for(U32 live=active;live;live&=live-1) {
                 const auto x=std::countr_zero(live);
                 const Quad v=here&(1u<<x)?*src++:Quad{};
                 for(U32 c=0;c<4;++c) {
@@ -293,6 +338,7 @@ struct Projector {
                     const auto nearest=(Wide(sums[p][x][c])+(Wide(1)<<31))>>32;
                     digits.add(x,c,I64(nearest)+v[c]);
                 }
+              }
             }
             const auto t=geometry.pivot[4*group+p].tick;
             metrics.packets+=digits.emit(worker.output,out,base,t);

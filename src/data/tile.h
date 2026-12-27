@@ -2,6 +2,7 @@
 // continuation as soon as its last input is published. No phase barrier.
 #pragma once
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <bit>
 #include <cstddef>
@@ -292,17 +293,54 @@ struct Grid {
         return std::min(size,l*group);
     }
 };
+// Exact short stores at independently owned boundaries. No speculative
+// vector load crosses a page or writes into the next producer's interval.
+[[gnu::always_inline]] inline void copy_bytes(Byte* out,const Byte* in,Size n) {
+    if(n>16) {std::memcpy(out,in,n);return;}
+    if(n>=8) {
+        std::memcpy(out,in,8);
+        std::memcpy(out+n-8,in+n-8,8);
+    } else if(n>=4) {
+        std::memcpy(out,in,4);
+        std::memcpy(out+n-4,in+n-4,4);
+    } else if(n>=2) {
+        std::memcpy(out,in,2);
+        std::memcpy(out+n-2,in+n-2,2);
+    } else if(n) *out=*in;
+}
+
+#if defined(__aarch64__)
+// The same 2 KiB selection table covers both halves of a NEON vector.
+inline constexpr auto select_eight=[] {
+    std::array<std::array<Byte,8>,256> table{};
+    for(unsigned m=0;m<256;++m) {
+        auto& v=table[m];
+        v.fill(255);
+        unsigned j=0;
+        for(unsigned i=0;i<8;++i) if(m&(1u<<i)) v[j++]=Byte(i);
+    }
+    return table;
+}();
+inline uint16_t mask16(uint8x16_t present) {
+    constexpr Byte weight[]={1,2,4,8,16,32,64,128,1,2,4,8,16,32,64,128};
+    const auto selected=vandq_u8(present,vld1q_u8(weight));
+    return vaddv_u8(vget_low_u8(selected))|(uint16_t(vaddv_u8(vget_high_u8(selected)))<<8);
+}
+inline void compact16(Byte* dst,uint8x16_t input,uint16_t m) {
+    auto lo=vld1_u8(select_eight[m&255].data());
+    auto hi=vld1_u8(select_eight[m>>8].data());
+    vst1_u8(dst,vtbl1_u8(vget_low_u8(input),lo));
+    vst1_u8(dst+std::popcount(m&255u),vtbl1_u8(vget_high_u8(input),hi));
+}
+#endif
+
 // Presence word for one register tile of up to 64 borrowed octets.
 inline uint64_t ballot(Bytes lanes) {
     uint64_t mask=0;
     Size i=0;
 #if defined(__aarch64__)
-    constexpr Byte pow2[]={1,2,4,8,16,32,64,128,1,2,4,8,16,32,64,128};
-    const auto weight=vld1q_u8(pow2);
     for(;i+16<=lanes.size();i+=16) {
-        const auto one=vbicq_u8(weight,vceqzq_u8(vld1q_u8(lanes.data()+i)));
-        mask|=uint64_t(vaddv_u8(vget_low_u8(one)))<<i;
-        mask|=uint64_t(vaddv_u8(vget_high_u8(one)))<<(8+i);
+        mask|=uint64_t(mask16(vcgtq_u8(vld1q_u8(lanes.data()+i),vdupq_n_u8(0))))<<i;
     }
 #endif
     for(;i<lanes.size();++i) mask|=uint64_t(lanes[i]!=0)<<i;
