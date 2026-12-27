@@ -595,17 +595,9 @@ struct EnclosureSpec {
 // Contiguous sink for the same ordered support product used by field
 // disclosures. Segments point into the worker table, including edges.
 struct Plain:MaskSink {
-  struct Link {Link* next;tiles::Bytes bytes;};
-  struct Part {Link *head,*tail;size_t size;};
-  void append(Part& a,Part b) const {
-    if(!b.size) return;
-    if(a.tail) a.tail->next=b.head;else a.head=b.head;
-    a.tail=b.tail;a.size+=b.size;
-  }
-  Part literal(tiles::Bytes b) const {
-    auto* p=storage.make<Link>(nullptr,b);
-    return {p,p,b.size()};
-  }
+  using Part=tiles::ByteRun;
+  void append(Part& a,Part b) const {a.join(b);}
+  Part literal(tiles::Bytes b) const {return Part::published(storage,b);}
   Part word(U64 bits,size_t width=8) const {return literal(little(bits,width));}
 };
 
@@ -680,21 +672,16 @@ struct SectionWriter {
       if(placed) for(size_t i=lo;i<hi;++i) mask.add(e.sparse_sites[i]);
       count=size;peak=1;
     } else if(octets) {
-      auto* out=scratch.array<U8>(size);
-      for(auto i=lo;i<hi;i+=64) {
-        const auto k=std::min<size_t>(64,hi-i);
-        U8 local[64];
-        const U8* bytes;
-        if(!difference && i+k<=e.raw_bytes.size()) bytes=e.raw_bytes.data()+i;
-        else {
-          for(size_t t=0;t<k;++t)
-            local[t]=(i+t<e.raw_bytes.size()?e.raw_bytes[i+t]:0)^(i+t<e.prior_bytes.size()?e.prior_bytes[i+t]:0);
-          bytes=local;
-        }
-        auto bits=tiles::ballot({bytes,k});
-        mask.word(i>>6,bits);
-        if(e.emit_values) count+=tiles::gather(out+count,{bytes,k},bits);
-      }
+      U8 residual[64];
+      auto read=[&](size_t j,size_t n)->tiles::Bytes {
+        const size_t i=lo+j;
+        if(!difference) return e.raw_bytes.subspan(i,n);
+        for(size_t k=0;k<n;++k)
+          residual[k]=(i+k<e.raw_bytes.size()?e.raw_bytes[i+k]:0)^(i+k<e.prior_bytes.size()?e.prior_bytes[i+k]:0);
+        return {residual,n};
+      };
+      auto* out=e.emit_values?scratch.array<U8>(size):nullptr;
+      count=tiles::select_octets(size,read,out,[&](size_t j,U64 bits){mask.word((lo>>6)+j,bits);});
       if(count==size && !difference) result.bytes=e.raw_bytes.data()+lo;
       else if(count) {
         auto* dst=w.output.array<U8>(count);
@@ -755,7 +742,7 @@ struct SectionWriter {
     const auto payload=wire.size();
     if(support) {
       auto masks=x.support.expose(Plain{w.output},extent,valued);
-      for(auto* p=masks.head;p;p=p->next) wire.insert(wire.end(),p->bytes.begin(),p->bytes.end());
+      masks.visit(0,[&](auto v){wire.insert(wire.end(),v.items.begin(),v.items.end());});
     }
     if(record) record->put(SPAN_SUPPORT,payload,wire.size(),key.before(FR_SUPPORT));
     if(!valued || !width) return;

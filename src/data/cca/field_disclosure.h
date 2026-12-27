@@ -42,12 +42,7 @@ struct Disclosure {
     void raw(Worker& w,std::span<U8> b,U64 parent,Bytes meta) {
         auto m=w.temporary.mark();
         Placement mask(w.temporary,b.size(),ceil_div(b.size(),64));
-        Size used=0;
-        for(Size i=0;i<b.size();i+=64) {
-            auto bits=tiles::ballot(b.subspan(i,std::min<Size>(64,b.size()-i)));
-            mask.word(i>>6,bits);
-            used+=tiles::gather(b.data()+used,b.subspan(i,std::min<Size>(64,b.size()-i)),bits);
-        }
+        const auto used=select_octets(b,b.data(),[&](Size i,U64 bits){mask.word(i,bits);});
         header(w,b.size(),parent,meta,parent!=0,used!=0);
         append(w,SPAN_SUPPORT,mask.release(Spelled(w,dictionary)).expose(Spelled(w,dictionary),b.size(),used!=0));
         put(w,SPAN_VALUES,b.first(used));
@@ -61,7 +56,7 @@ struct Disclosure {
             amount.bytes+=r.length;
             for(auto* p=r.source.first;p;p=p->next) r.count+=p->piece.count;
             amount.ids+=r.count;
-            if(consume) r.consumed(w);
+            if(consume) r.source.consumed(w);
         }
         counted(owner,w,index,amount);
     }
@@ -129,13 +124,9 @@ struct Layer {
                 const auto& p=*pages[i];
                 auto mark=q.temporary.mark();
                 Placement mask(q.temporary,run.size,ceil_div(p.length+(prefix&63),64));
-                for(auto r:p.words) {
-                    auto data=r.word->excess(p.channel);
-                    while(!data.empty()) {
-                        auto n=std::min<Size>(64,data.size());
-                        mask.add(prefix,ballot(data.first(n)));
-                        prefix+=n;data=data.subspan(n);
-                    }
+                for(auto bits:p.occupancy) {
+                    mask.add(prefix,bits);
+                    prefix+=64;
                 }
                 auto s=mask.release(Spelled(q,owner->out.dictionary));
                 q.temporary.restore(mark);
@@ -213,7 +204,7 @@ struct Publication {
             }
             start.bytes+=r.length;
             sink.send(w,r,index,n,d.dictionary);
-            if(sink.kind==Sink::ByteDestination) r.consumed(w);
+            if(sink.kind==Sink::ByteDestination) r.source.consumed(w);
         }
         if(index==n+1) {wire_bytes=start.bytes;id_count=start.ids;}
     }

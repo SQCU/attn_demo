@@ -4,75 +4,8 @@
 #include "field_project.h"
 
 namespace cca::field::program {
-struct Ranked {
-    U64 base;
-    const RankWord* word;
-};
-struct Block {
-    enum Kind:U8 {Literal,Digit,Carry};
-    Block* next;
-    Size length;
-    Bytes literal;
-    std::span<const Ranked> words;
-    U32 channel;
-    Kind kind;
-    Readers* users=nullptr;
-
-    template<class Sink> void visit(Sink send) const {
-        if(kind==Literal) {send(literal);return;}
-        for(auto item:words) {
-            const auto& p=*item.word;
-            if(kind==Digit) {
-                if(p.mask[channel]) send(p.digits(channel));
-            } else if(p.more[channel]) {
-                auto data=p.excess(channel);
-                Size from=0;
-                for(Size i=0;i<data.size();++i) if(!data[i]) {
-                    if(i!=from) send(data.subspan(from,i-from));
-                    from=i+1;
-                }
-                if(from!=data.size()) send(data.subspan(from));
-            }
-        }
-    }
-    void copy(U8* dst,Size skip,Size n) const {
-        if(kind==Literal) {copy_bytes(dst,literal.data()+skip,n);return;}
-        visit([&](Bytes b) {
-            if(!n) return;
-            if(skip>=b.size()) {skip-=b.size();return;}
-            Size k=std::min(b.size()-skip,n);
-            copy_bytes(dst,b.data()+skip,k);
-            n-=k;dst+=k;skip=0;
-        });
-    }
-};
-
-struct Cursor {
-    const Block* block;
-    Size offset;
-    void advance(Size n) {
-        while(n>block->length-offset) {
-            n-=block->length-offset;
-            block=block->next;offset=0;
-        }
-        offset+=n;
-    }
-    Bytes read(Arena& a,Size n) const {
-        auto* p=block;
-        Size from=offset;
-        if(p->kind==Block::Literal && n<=p->length-from) return p->literal.subspan(from,n);
-        auto* bytes=a.array<U8>(n);
-        for(Size i=0;i<n;) {
-            auto m=std::min(p->length-from,n-i);
-            if(m) p->copy(bytes+i,from,m);
-            i+=m;
-            if(i<n) {p=p->next;from=0;}
-        }
-        return {bytes,n};
-    }
-};
 struct Edge {
-    Cursor from;
+    ByteRun::Cursor from;
     Size length;
     void append(Edge e) {
         if(!length) from=e.from;
@@ -81,7 +14,7 @@ struct Edge {
 };
 struct IntervalInput:Vocab::Piece::Source {
     Size stride;
-    Cursor* origin;
+    ByteRun::Cursor* origin;
     static Bytes view(const Source* base,Arena& a,Size left,Size right) {
         const auto* self=static_cast<const IntervalInput*>(base);
         auto i=left/self->stride;
@@ -92,7 +25,7 @@ struct IntervalInput:Vocab::Piece::Source {
     void set(Arena& a,Edge raw,Size grain) {
         size=raw.length;window=view;stride=grain;
         const auto n=ceil_div(size,stride);
-        origin=a.array<Cursor>(n);
+        origin=a.array<ByteRun::Cursor>(n);
         auto p=raw.from;
         for(Size i=0;i<n;++i) {
             if(i) p.advance(stride);
@@ -140,10 +73,7 @@ struct Leg {
         w.temporary.restore(m);
     }
 };
-struct Strand {
-    Block* begin;
-    Block* end;
-    Size size;
+struct Strand:ByteRun {
     Leg *first,*last;
     Edge head,tail;
 
@@ -152,12 +82,6 @@ struct Strand {
         if(!first) first=a;else last->next=a;
         last=b;
     }
-    static Strand make(Block* b) {
-        Strand s{};
-        s.begin=s.end=b;s.size=b->length;
-        s.head={{b,0},s.size};
-        return s;
-    }
     void anchor(Worker& w,const Vocab* book) {
         if(!book || first || size>book->grain || size<2*book->max_len) return;
         const auto m=w.temporary.mark();
@@ -165,7 +89,7 @@ struct Strand {
         const auto core=book->interior(bytes,w.group);
         if(core.lo!=core.hi) {
             auto* leg=w.output.make<Leg>();
-            Cursor start=head.from;start.advance(core.lo);
+            ByteRun::Cursor start=head.from;start.advance(core.lo);
             leg->launch(w,*book,{start,core.hi-core.lo},bytes.subspan(core.lo,core.hi-core.lo));
             first=last=leg;
             tail={head.from,size-core.hi};tail.from.advance(core.hi);
@@ -176,7 +100,7 @@ struct Strand {
     void append(Worker& w,const Vocab* dict,Strand right) {
         if(!right.size) return;
         if(!size) {*this=right;return;}
-        end->next=right.begin;end=right.end;size+=right.size;
+        join(right);
         if(!dict) return;
         if(!first) {
             head.append(right.head);
@@ -211,11 +135,11 @@ struct Strand {
         }
         head={};tail={};
     }
-    static Strand literal(Worker& w,const Vocab* book,Bytes b) {
+    static Strand literal(Worker& w,const Vocab* book,Bytes b,Readers* owner=nullptr) {
         if(b.empty()) return {};
-        auto* p=w.output.make<Block>();
-        p->kind=Block::Literal;p->length=b.size();p->literal=b;
-        auto s=make(p);s.anchor(w,book);
+        Strand s{ByteRun::published(w.output,b,owner)};
+        s.head={{s.front,0},s.size};
+        s.anchor(w,book);
         return s;
     }
 };
@@ -226,16 +150,7 @@ struct Role {
     Size wire_offset,dst,count,length;
     U16 scope;
     const U16* header_scopes;
-    void consumed(Worker& w) {
-        for(auto* p=source.begin;p;p=p->next) if(p->users) p->users->drop(w);
-        source.begin=source.end=nullptr;
-    }
-    template<class Sink> void bytes(Sink sink) const {
-        Size i=wire_offset;
-        for(auto* p=source.begin;p;p=p->next) p->visit([&](Bytes b) {
-            tiles::emit(i,b,sink);i+=b.size();
-        });
-    }
+    template<class Sink> void bytes(Sink sink) const {source.visit(wire_offset,sink);}
     template<class Sink> void ids(Sink sink) const {
         for(auto* p=source.first;p;p=p->next) p->piece.emit(sink);
     }

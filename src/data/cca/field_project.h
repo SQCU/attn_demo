@@ -8,13 +8,16 @@ struct RankWord {
     U16 mask[4];
     U8 more[4];
     const U8* payload() const {return reinterpret_cast<const U8*>(this+1);}
-    Size start(U32 c) const {
-        Size n=0;
-        for(U32 j=0;j<c;++j) n+=std::popcount(mask[j])+more[j];
-        return n;
+    template<class F> inline void channels(F emit) const {
+        auto* p=payload();
+        for(U32 c=0;c<4;++c) {
+            auto m=mask[c];
+            if(!m) continue;
+            const auto n=Size(std::popcount(m));
+            emit(c,m,Bytes{p,n},Bytes{p+n,more[c]});
+            p+=n+more[c];
+        }
     }
-    Bytes digits(U32 c) const {return {payload()+start(c),Size(std::popcount(mask[c]))};}
-    Bytes excess(U32 c) const {return {payload()+start(c)+std::popcount(mask[c]),more[c]};}
 };
 struct Result {
     const Byte* bytes;

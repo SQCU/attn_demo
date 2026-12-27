@@ -447,6 +447,22 @@ inline Size gather(Byte* dst,Bytes x,uint64_t bits) {
     for(;bits;bits&=bits-1) dst[used++]=x[std::countr_zero(bits)];
     return used;
 }
+// The returned count concerns payload alone. The caller assigns each
+// support word its final rank, possibly after an ordered offset scan.
+template<class Read,class Record>
+inline Size select_octets(Size size,Read read,Byte* output,Record record) {
+    Size used=0;
+    for(Size i=0;i<size;i+=64) {
+        auto x=read(i,std::min<Size>(64,size-i));
+        auto mask=ballot(x);
+        record(i/64,mask);
+        if(output) used+=gather(output+used,x,mask);
+    }
+    return used;
+}
+template<class Record> inline Size select_octets(Bytes input,Byte* output,Record record) {
+    return select_octets(input.size(),[&](Size i,Size n){return input.subspan(i,n);},output,record);
+}
 inline void prefetch(const void* p) {
 #if defined(__aarch64__) && (defined(__clang__) || defined(__GNUC__))
     asm volatile("prfm pldl2keep, [%0]"::"r"(p));
@@ -517,6 +533,62 @@ struct Readers {
     void drop(Worker& w) {
         w.arrived(remaining,[this](Worker& lane){release(owner,lane);});
     }
+};
+
+// A run consists of already ordered byte views. Page and role boundaries
+// are independent. Only a read straddling a page needs scratch storage.
+struct ByteRun {
+    struct Node {Node* next; Bytes bytes; Readers* owner;};
+    Node *front,*back;
+    Size size;
+    static ByteRun published(Arena& storage,Bytes bytes,Readers* owner=nullptr) {
+        if(bytes.empty()) return {};
+        if(owner) owner->retain();
+        auto* p=storage.make<Node>(nullptr,bytes,owner);
+        return {p,p,bytes.size()};
+    }
+    void join(ByteRun other) {
+        if(!other.size) return;
+        if(back) back->next=other.front;else front=other.front;
+        back=other.back;size+=other.size;
+    }
+    void consumed(Worker& lane) {
+        for(auto* p=front;p;p=p->next) if(p->owner) p->owner->drop(lane);
+        front=back=nullptr;
+    }
+    template<class Send> void visit(Size rank,Send send) const {
+        for(auto* p=front;p;p=p->next) {
+            send(View<Byte>{rank,p->bytes});rank+=p->bytes.size();
+        }
+    }
+    struct Cursor {
+        const Node* node;
+        Size offset;
+        void advance(Size n) {
+            while(n>node->bytes.size()-offset) {
+                n-=node->bytes.size()-offset;
+                node=node->next;offset=0;
+            }
+            offset+=n;
+        }
+        Bytes read(Arena& a,Size n) const {
+            auto* p=node;
+            auto b=p->bytes.subspan(offset);
+            if(n<=b.size()) return b.first(n);
+            if(b.empty()) {
+                p=p->next;b=p->bytes;
+                if(n<=b.size()) return b.first(n);
+            }
+            auto* bytes=a.array<Byte>(n);
+            for(Size i=0;;) {
+                auto k=std::min(b.size(),n-i);
+                copy_bytes(bytes+i,b.data(),k);
+                i+=k;
+                if(i==n) return {bytes,n};
+                p=p->next;b=p->bytes;
+            }
+        }
+    };
 };
 
 // A task is pushed once and never re-used in its generation. Therefore

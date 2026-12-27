@@ -593,7 +593,8 @@ int main(int argc, char** argv) {
     }
   }
 
-  // Dictionary ID totality: out-of-range ID + compound-in-control ID
+  // ID validity and byte enclosure are independent. The little-endian
+  // spelling of an unknown ID can occupy two ordinary value positions.
   {
     std::vector<U8> ccv;
     Vocab v;
@@ -606,11 +607,19 @@ int main(int argc, char** argv) {
       auto bad_oor = ids;
       bad_oor[bad_oor.size() / 2] = 65000; // out of range!
       const Forest f1 = detokenize_ids(bad_oor, v);
-      const bool ok1 = !f1.is_strict_valid() && f1.lifted_count > 0;
+      Vocab::Scratch scratch;
+      std::vector<U8> expanded;
+      expand_content(bad_oor,false,v,scratch,expanded);
+      const bool replay=f1.replay_leaves()==expanded;
+      const auto literal=detokenize(expanded);
+      const bool ok1=!f1.is_strict_valid() && f1.invalid_ids==1 && replay &&
+                     f1.lifted_count==literal.lifted_count;
       if (ok1) ++passed_checks;
-      std::printf("    %-34s strict=%s lifted=%llu -> %s\n",
+      std::printf("    %-34s strict=%s invalid=%llu replay=%s lifted=%llu wire_lifted=%llu -> %s\n",
                   "vocab out-of-range ID (65000)", f1.is_strict_valid() ? "yes" : "no ",
-                  (unsigned long long)f1.lifted_count, ok1 ? "PASS" : "FAIL");
+                  (unsigned long long)f1.invalid_ids,replay?"OK":"NO",
+                  (unsigned long long)f1.lifted_count,(unsigned long long)literal.lifted_count,
+                  ok1 ? "PASS" : "FAIL");
 
       ++total_checks;
       // Change the stream magic to an unrelated expansion from this dictionary.

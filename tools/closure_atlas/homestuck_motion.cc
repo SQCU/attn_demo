@@ -204,15 +204,14 @@ Planes observations(const program::Graph& graph,const Shape& g,U& holds) {
     std::vector<U8> live(g.n);
     graph.observations(tiles::Team::local().resume(),[&](U d,U32 t,U base,const program::RankWord& word) {
         live[t]=1;
-        for(U32 c=0;c<4;++c) {
-            auto* body=word.digits(c).data();
-            auto carry=word.excess(c);
-            for(U bits=word.mask[c];bits;bits&=bits-1) {
+        word.channels([&](U32 c,U bits,Bytes digits,Bytes carry) {
+            auto* body=digits.data();
+            for(;bits;bits&=bits-1) {
                 U z=*body++;
                 if(z==255) z+=read_int(carry);
                 events.push(4*d+c,t,base+std::countr_zero(bits),int32_t(zigzag_nz_decode(z)));
             }
-        }
+        });
     });
     events.finish();
     holds=std::count(live.begin()+1,live.end(),0);

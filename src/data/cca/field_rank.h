@@ -4,10 +4,6 @@
 #include "field_disclosure.h"
 
 namespace cca::field::program {
-struct Track {
-    U32 key;
-    Fragment* channel[4];
-};
 struct Tracks {
     Arena pages;
     Track* first;
@@ -110,23 +106,20 @@ struct Scheme {
 };
 
 inline void Neighbourhood::summarize(Worker& w) {
-    // Stable grouping of the references in a single L2 tile. The
-    // coefficient, support and carry bytes stay in their original pages.
-    struct Ref {U32 tick;Ranked source;};
+    // Only rank references participate in this tile's stable permutation.
     auto mark=w.temporary.mark();
     const auto& g=*owner->geometry;
     Size n=0;
     for(auto* row:rows) n+=row->results.size();
-    auto* items=w.temporary.array<Ref>(n);
+    auto* items=w.temporary.array<Ranked>(n);
     Size live=0;
     for(auto* row:rows) for(const auto& v:row->results) if(v.bytes) {
         const auto key=v.tick?g.position[v.tick]+1:0;
-        items[live++]={key,{row->interval.base,&v.word()}};
+        items[live++]={key,row->interval.base,&v.word()};
     }
     readers={1,this,[](void* ctx,Worker& lane) {
         auto* n=static_cast<Neighbourhood*>(ctx);
         n->ranks.retire(lane.output);
-        for(auto* row:n->rows) row->owner->users.drop(lane);
     }};
     for(auto* row:rows) {
         auto* p=row->owner;
@@ -137,12 +130,8 @@ inline void Neighbourhood::summarize(Worker& w) {
         std::atomic_ref<U64>(owner->occupied).fetch_add(live,std::memory_order_relaxed);
         Claims::order(w.temporary,items,live);
         ranks.enter(w.output);
-        auto* resident=ranks.array<Ranked>(live);
         Size entries=0;
-        for(Size j=0;j<live;++j) {
-            resident[j]=items[j].source;
-            entries+=(!j || items[j].tick!=items[j-1].tick);
-        }
+        for(Size j=0;j<live;++j) entries+=(!j || items[j].tick!=items[j-1].tick);
         result.pages.enter(w.output);
         result.first=result.pages.array<Track>(entries);
         const auto d=owner->depth;
@@ -155,13 +144,11 @@ inline void Neighbourhood::summarize(Worker& w) {
             const auto extent=g.domain[g.layer(d,t)].extent;
             auto& entry=result.first[result.size++];
             entry={key,{}};
-            for(U32 c=0;c<4;++c) {
-                auto segment=Fragment::write(w,owner->book(),extent,base+c*width,c,{resident+start,i-start},readers);
-                if(segment.digits.size) entry.channel[c]=w.output.make<Fragment>(segment);
-            }
+            entry.write(w,owner->book(),extent,base,width,{items+start,i-start},ranks,readers);
         }
     }
     w.temporary.restore(mark);
+    for(auto* row:rows) row->owner->users.drop(w);
     readers.drop(w);
     owner->neighbours.offer(w,number,result);
 }
