@@ -261,7 +261,6 @@ std::string encode(const Source& s,const Vocab& book,const fs::path& folder,bool
     auto coded=layout.transform<false>(a.events,&r.rows);
     if (direct) audit.measure(layout,a.events,coded);
     auto wire=serialize(a.clock,layout,std::move(coded),count);
-    coded.retire();
     r.changed=a.events.count-count.image;
     auto path=folder/(s.path+".u16.zst");
     r.storage=persist(path,spell(wire,count,book,r));

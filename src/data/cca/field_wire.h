@@ -27,6 +27,88 @@ struct Count {
     std::vector<StageCut> cuts;
 };
 
+// A scan of immutable track extents assigns disjoint mask, digit and
+// excess slices before workers start. A track occupies at most two
+// physical words per logical mask, also bounded by its address range.
+class LayerMap {
+    using Support=SupportRun<WordSlice>;
+    struct Position {U track=0,value=0,carry=0,bound=0;};
+    struct Item {Position pos;U base;const Track* row;};
+    tile::Buffer<Position> offsets;
+    tile::Buffer<Item> items;
+    tile::Buffer<Support> masks;
+    tile::Buffer<U> scratch;
+    tile::Buffer<U8> digits,excess;
+    static U blocks(U lo,U hi,U n,U i) {
+        const auto shift=6*(i+1);
+        return std::min(2*n,1+(hi>>shift)-(lo>>shift));
+    }
+    static U first(const Item& p) {return p.base+p.row->head->base;}
+    static U last(const Item& p) {
+        const auto* w=p.row->tail;
+        return p.base+w->base+63-std::countl_zero(w->mask);
+    }
+public:
+    LayerMap(const Layout& layout,Planes& src):offsets(*src.table),items(*src.table),
+        masks(*src.table),scratch(*src.table),digits(*src.table),excess(*src.table) {
+        Position end;
+        const U n=src.tracks().first;
+        items.reserve(n);masks.reserve(n);
+        for (U id=0;id<layout.layers.size();++id) {
+            offsets.push_back(end);
+            layout.ordered(src,id,[&](U base,const Track& row) {
+                Item item{end,base,&row};
+                items.push_back(item);
+                masks.push_back(Support(layout.layers[id].size));
+                ++end.track;end.value+=row.digits;end.carry+=row.extra;
+                for(U i=0;i<masks.back().height;++i)
+                    end.bound+=blocks(first(item),last(item),row.words,i);
+            });
+        }
+        offsets.push_back(end);
+        scratch.resize(end.bound);
+        digits.resize(end.value);
+        excess.resize(end.carry);
+        tile::map(n,std::min<U>(tile::concurrency(),1+(end.value>>15)),[&](U,U j) {
+            const auto& p=items[j];
+            auto& support=masks[j];
+            auto* buf=scratch.data()+p.pos.bound;
+            for(U i=0;i<support.height;++i) {
+                support.level[i].begin=buf;
+                buf+=blocks(first(p),last(p),p.row->words,i);
+            }
+            auto* values=digits.data()+p.pos.value;
+            U extra=p.pos.carry;
+            for (auto* w=p.row->head;w;w=w->next) {
+                support.bits_at(p.base+w->base,w->mask);
+                const U n=w->size();
+                std::memcpy(values,w->digits(),n);
+                values+=n;
+                if (w->extra) {
+                    std::memcpy(excess.data()+extra,w->digits()+n,w->extra);
+                    extra+=w->extra;
+                }
+            }
+        });
+        src.retire();
+        items.reset();
+    }
+    U reserve() const {
+        U n=digits.size()+excess.size()*2;
+        for(auto& run:masks) for(U i=0;i<run.height;++i) n+=8*run.level[i].size();
+        return n;
+    }
+    SparseOctets body(U id) const {
+        const auto a=offsets[id],b=offsets[id+1];
+        return {std::span(masks).subspan(a.track,b.track-a.track),
+                std::span(digits).subspan(a.value,b.value-a.value)};
+    }
+    Bytes carry(U id) const {
+        const auto a=offsets[id],b=offsets[id+1];
+        return std::span(excess).subspan(a.carry,b.carry-a.carry);
+    }
+};
+
 // A zero byte at a declared site spells -1. Positions with coefficient
 // zero have no site. A marked final digit (255) asks for an unsigned
 // excess in that layer's child. The current magnitude never changes
@@ -35,25 +117,19 @@ inline Buffer serialize(const Clock& clock,const Layout& layout,Planes&& layers,
     count.tracks=layers.tracks();
     Buffer wire(kMagic,kMagic+4);
     const auto timing=clock.bytes();
-    wire.reserve(layers.count+wire.size()+timing.size());
+    LayerMap map(layout,layers);
+    wire.reserve(map.reserve()+wire.size()+timing.size());
     constexpr std::array<U8,4> tag{'H','C','0','1'};
     EnclosureSpec root;
     root.has_extent=true;root.extent=timing.size();root.bit_width=8;
     root.meta=tag;root.raw_bytes=timing;
     const auto env=append_enclosure(root,{},wire,true);
-    Buffer role,extra;
+    Buffer role;
     for (U id=0;id<layout.layers.size();++id) {
         role.clear();
         append_varint(id,role);
-        extra.clear();
-        SparseOctets body(layout.layers[id].size);
-        layout.ordered(layers,id,[&](U site,const Word& w) {
-            body.support.bits_at(site,w.mask);
-            const auto* digit=w.digits();
-            const auto* end=digit+w.size();
-            body.values.insert(body.values.end(),digit,end);
-            if (w.extra) extra.insert(extra.end(),end,end+w.extra);
-        });
+        const auto body=map.body(id);
+        const auto extra=map.carry(id);
         if (body.values.empty()) continue;
         (id&1?count.motion:count.image)+=body.values.size();
         ++count.layers;

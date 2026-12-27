@@ -263,7 +263,9 @@ struct Pack {
 };
 struct Track {
     Word *head=nullptr,*tail=nullptr;
+    U words=0,digits=0,extra=0;
     void append(Word* w) {
+        ++words;digits+=w->size();extra+=w->extra;
         if (tail) tail->next=w; else head=w;
         tail=w;
         w->next=nullptr;
@@ -459,6 +461,9 @@ public:
                 else {
                     row.back().tail->next=h;
                     row.back().tail=r.lanes[c].tail;
+                    row.back().digits+=r.lanes[c].digits;
+                    row.back().extra+=r.lanes[c].extra;
+                    row.back().words+=r.lanes[c].words;
                 }
             }
             r.first=nullptr;
@@ -967,7 +972,7 @@ struct Layout {
                     auto& lane=lanes[c];
                     if (lane.empty() || p.tick(lane.front())!=first) continue;
                     const U base=part.start+(4*U(k)+c)*space[part.sd].size;
-                    for(auto w=lane.front().head;w;w=w->next) emit(base+w->base,*w);
+                    emit(base,lane.front());
                     lane=lane.subspan(1);
                 }
                 if (!(id&1)) break;

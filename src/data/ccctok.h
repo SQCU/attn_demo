@@ -351,24 +351,26 @@ struct ScopeBindings {
   bool has_ext = false;
 };
 
-// Sorted positive support is sufficient. One new nonempty word requires
-// at most one parent bit. Keep only the words that actually go on wire.
-struct SparsePyramid {
-  std::array<std::vector<U64>, kMaxLevels> level;
-  std::array<U64,kMaxLevels> back;
+// Concatenation of ordered sparse subtrees is associative. Only the
+// coincident boundary word at each height can need a bitwise union.
+template<class Column>
+struct SupportRun {
+  std::array<Column,kMaxLevels> level;
+  std::array<U64,kMaxLevels> first{},back;
   U32 height;
-  explicit SparsePyramid(U64 extent):height(pyramid_height(extent)) {back.fill(UINT64_MAX);}
-
-  void add_word(U64 word,U64 bit) {
-    if (!bit) return;
+  explicit SupportRun(U64 extent):height(pyramid_height(extent)) {back.fill(UINT64_MAX);}
+  void add_word(U64 word,U64 bits) {
+    if (!bits) return;
     for (U32 i=0;i<height;++i) {
+      auto& col=level[i];
       if (back[i]==word) {
-        level[i].back()|=bit;
+        col.back()|=bits;
         break;
       }
-      level[i].push_back(bit);
+      if (!col.size()) first[i]=word;
+      col.push_back(bits);
       back[i]=word;
-      bit=U64(1)<<(word&63);
+      bits=U64(1)<<(word&63);
       word>>=6;
     }
   }
@@ -378,28 +380,45 @@ struct SparsePyramid {
     add_word(site>>6,bits<<shift);
     if (shift) add_word((site>>6)+1,bits>>(64-shift));
   }
-  void write(std::vector<U8>& out,U32 root_bytes) const {
-    if (height==1 || level[height-1].empty()) {
-      const U64 mask=level[0].empty()?0:level[0][0];
+  static void write_runs(std::span<const SupportRun> runs,std::vector<U8>& out,U32 root_bytes) {
+    const U32 height=runs.empty()?1:runs[0].height;
+    if (height==1 || (runs.size()==1 && !runs[0].level[height-1].size())) {
+      U64 mask=0;
+      for (auto& r:runs) if(r.level[0].size()) mask|=r.level[0].data()[0];
       for (U32 b=0;b<root_bytes;++b) out.push_back(U8(mask>>(b*8)));
       return;
     }
     for (U32 i=height;i-->0;) {
-      const auto& src=level[i];
-      const size_t base=out.size();
-      out.resize(base+src.size()*8);
-      for (size_t j=0;j<src.size();++j) store_le64(out.data()+base+8*j,src[j]);
+      U64 prev=UINT64_MAX;
+      for (auto& r:runs) {
+        const auto& src=r.level[i];
+        if (!src.size()) continue;
+        const auto n=src.size();
+        const bool join=prev==r.first[i];
+        if(join) {
+          U8* p=out.data()+out.size()-8;
+          store_le64(p,load_le64(p)|src.data()[0]);
+        }
+        prev=r.back[i];
+        const auto* bytes=reinterpret_cast<const U8*>(src.data());
+        out.insert(out.end(),bytes+8*join,bytes+8*n);
+      }
     }
   }
+  void write(std::vector<U8>& out,U32 root_bytes) const {write_runs({this,1},out,root_bytes);}
+};
+using SparsePyramid=SupportRun<std::vector<U64>>;
+struct WordSlice {
+  U64* begin=nullptr;
+  size_t used=0;
+  void push_back(U64 v) {begin[used++]=v;}
+  U64& back() {return begin[used-1];}
+  size_t size() const {return used;}
+  const U64* data() const {return begin;}
 };
 struct SparseOctets {
-  SparsePyramid support;
-  std::vector<U8> values;
-  explicit SparseOctets(U64 extent):support(extent) {}
-  void add(U64 site,U8 byte) {
-    support.add(site);
-    values.push_back(byte);
-  }
+  std::span<const SupportRun<WordSlice>> support;
+  std::span<const U8> values;
 };
 
 struct EnclosureSpec {
@@ -637,7 +656,7 @@ static inline ScopeBindings append_enclosure(
   if (mark & BIT_SUPPORT) {
     if (enc.sparse_octets) {
       const auto& support = enc.sparse_octets->support;
-      support.write(wire,support.height==1 ? root_support_bytes(eff_ext,mark) : 8);
+      SupportRun<WordSlice>::write_runs(support,wire,pyramid_height(eff_ext)==1 ? root_support_bytes(eff_ext,mark) : 8);
     } else wire.insert(wire.end(), sup_body.begin(), sup_body.end());
   }
   if (mark & BIT_VALUES) {
