@@ -331,7 +331,7 @@ template<int Phase> void support(Region& r) {
     else {
         V i=r.gid()>>4,p=span_rank(r,i)*2;
         row=r.arg(1).load(p)+i.u64()*words;
-        column=r.arg(1).load(p+1)+slab.load(row+15);
+        column=2*i.u64();
         pitch=r.arg(3).load(0).u64();plane=r.arg(4);
     }
     auto at=[&](unsigned j){return slab.load(row+j);};

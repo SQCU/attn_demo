@@ -107,7 +107,8 @@ struct RowPool {
                 auto x=p->x;
                 shifts[at++]=(x.byte_off>>3)-base*(x.stride_r>>3);
                 if(pitch==2) shifts[at++]=numbered?base:columns;
-                columns+=p->columns;
+                const auto fixed=columns_per_row(k);
+                columns+=fixed?fixed*x.rows:p->columns;
                 base+=x.rows;
                 index[(base-1)>>6].ends|=Slot64(1)<<((base-1)&63);
             }

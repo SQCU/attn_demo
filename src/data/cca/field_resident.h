@@ -207,7 +207,7 @@ template<class Done> struct Spatial {
                 a.active?byte_offset(slab,src.rows[j]):0,b.active?byte_offset(slab,src.rows[below]):0,
                 pieces,cuts,width,sizeof(Claim),byte_offset(slab,&seed),instants,
                 byte_offset(slab,interval.events.data()),runs,values,byte_offset(slab,dst.rows[y]),
-                byte_offset(slab,low),byte_offset(slab,&dst.band[y]),interval.independent,2*ng};
+                byte_offset(slab,low),byte_offset(slab,&dst.band[y]),interval.independent};
             groups[ng++]={y,input};
             slots+=n;work+=p+capacity;
         }

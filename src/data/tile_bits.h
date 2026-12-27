@@ -318,7 +318,7 @@ struct Support {
     Slot64 line0,line1;
     Slot32 pieces,cuts,width,stride;
     Slot64 empty,instants,ticks,runs,sites,heads,values,receipt;
-    Slot64 independent,column;
+    Slot64 independent;
 };
 // The receipt precedes the compact runs. Direct is indexed in those
 // retained runs. It is independent of the width of the time panel.
