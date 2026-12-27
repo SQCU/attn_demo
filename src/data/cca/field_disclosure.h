@@ -103,6 +103,11 @@ struct Support {
     }
 };
 
+inline U8* number(U8* out,U64 x) {
+    do {*out++=U8(x&127)|U8((x>=128)<<7);x>>=7;}while(x);
+    return out;
+}
+
 // A physical split can affect a dictionary word. The only cuts that
 // create independent legs are certified by Vocab::interior. Unresolved
 // tails and heads form one ordinary dictionary input, across any number
@@ -155,12 +160,8 @@ struct Writer {
     Size count=0,total=0;
     void append(Bytes b) {
         if(b.empty()) return;
-        if(last && last->view.items.data()+last->view.items.size()==b.data()) {
-            last->view.items={last->view.items.data(),last->view.items.size()+b.size()};
-        } else {
-            last=w.temporary.make<Raw>(last,View<U8>{total,b});
-            ++count;
-        }
+        last=w.temporary.make<Raw>(last,View<U8>{total,b});
+        ++count;
         total+=b.size();
     }
     void flush() {
