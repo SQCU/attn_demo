@@ -117,13 +117,28 @@ inline Interval compose_interval(Worker&,Arena& a,Interval left,Interval right) 
 
 struct Timeline {
     U64 mask;
-    U32 initial;
-    U32* value;
-    // This is a rank query, independent of the order of evaluation.
+    U32 initial,first;
+    U32* tail;
+    // The first change fits beside the seed. Only subsequent changes
+    // need a slice of a page. The rank is always local to this mask.
+    void prepare(Arena& scratch,U32 seed,U64 candidates) {
+        mask=0;
+        initial=first=seed;
+        const auto more=candidates&(candidates-1);
+        tail=more?scratch.array<U32>(std::popcount(more)):nullptr;
+    }
+    void put(U64 bit,U32 value,U32& used) {
+        mask|=bit;
+        (used?tail[used-1]:first)=value;
+        ++used;
+    }
+    U32 read(U32 i) const {return i?tail[i-1]:first;}
     std::pair<U32,U32> pair(U64 bit) const {
-        const auto i=std::popcount(mask&(bit-1));
-        U32 prior=i?value[i-1]:initial;
-        return {prior,(mask&bit)?value[i]:prior};
+        const auto before=mask&(bit-1);
+        if(!before) return {initial,(mask&bit)?first:initial};
+        const auto i=std::popcount(before);
+        const U32 prior=read(i-1);
+        return {prior,(mask&bit)?tail[i-1]:prior};
     }
 };
 // A run is an assertion about identical operands, established by the
@@ -140,7 +155,7 @@ struct Plane {
         return starts[y]|((active[y]<<1)&~active[y]);
     }
     Timeline read(U32 x,U32 y,U32 seed) const {
-        if(!(active[y]&(1u<<x))) return {0,seed,nullptr};
+        if(!(active[y]&(1u<<x))) return {0,seed,seed,nullptr};
         return rows[y][std::popcount(starts[y]&(UINT32_MAX>>(31-x)))-1];
     }
     void reserve(Arena& a,U32 y,U32 pieces) {
@@ -335,13 +350,14 @@ struct Panel {
                 auto s=site(x,y);
                 const U32 initial=shown.read(pos,seed),carry=pass.read(pos,seed);
                 U64 candidates=(s.draw|((s.clear|(s.draw&restore))<<1)|U64(initial!=carry))&valid;
-                Timeline line{0,initial,scratch.array<U32>(std::popcount(candidates))};
+                Timeline line;
+                line.prepare(scratch,initial,candidates);
                 U32 n=0;
                 for(U64 live=candidates;live;live&=live-1) {
                     const auto t=live&-live;
                     const auto a=t==1?initial:display(s,t>>1,carry);
                     const auto b=display(s,t,carry);
-                    if(a!=b) {line.mask|=t;line.value[n++]=b;}
+                    if(a!=b) line.put(t,b,n);
                 }
                 if(line.mask || initial!=seed) {
                     const U32 next=cuts&-(pos<<1);

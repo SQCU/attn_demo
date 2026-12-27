@@ -42,8 +42,7 @@ struct Cell {
     U32 used,span;
     U64 active() const {return a.mask|b.mask|c.mask|d.mask;}
     void start(Arena& a) {
-        next={0,mean4(mean4(this->a.initial,c.initial),mean4(b.initial,d.initial)),
-                a.array<U32>(std::popcount(active()))};
+        next.prepare(a,mean4(mean4(this->a.initial,c.initial),mean4(b.initial,d.initial)),active());
         used=0;
     }
     void stage(U64 t,LiftSite& site) {
@@ -52,10 +51,7 @@ struct Cell {
         // The low band is consumed immediately by the enclosing square.
         // It has no data dependency on the spatial detail commands.
         auto low=mean8(mean8(tl,bl),mean8(tr,br));
-        if(U32(low)!=U32(low>>32)) {
-            next.mask|=t;
-            next.value[used++]=U32(low>>32);
-        }
+        if(U32(low)!=U32(low>>32)) next.put(t,U32(low>>32),used);
     }
 };
 
@@ -151,7 +147,7 @@ inline void lift_changed_sites(Worker& w,Signal& output,const Geometry& g,Owner 
         const U32 pos=(owner.y%side)*side+owner.x%side;
         U32 n=0;
         for(auto m=low.mask;m;m&=m-1) {
-            out[n]={interval.events[std::countr_zero(m)].tick,pos,low.value[n]};
+            out[n]={interval.events[std::countr_zero(m)].tick,pos,low.read(n)};
             ++n;
         }
         output.lows={out,n};
@@ -170,7 +166,7 @@ inline void lift_changed_sites(Worker& w,Signal& output,const Geometry& g,Owner 
         };
         if(initial) {
             U32 first=low.initial;
-            if(!interval.events.front().tick && (low.mask&1)) first=low.value[0];
+            if(!interval.events.front().tick && (low.mask&1)) first=low.first;
             terminal(0,opponent(delta(unpack(first),unpack(0xff808080u))));
         }
         for(auto m=low.mask;m;m&=m-1) {
