@@ -934,7 +934,7 @@ template<int Phase> void recover(Region& r) {
 // Only rows surviving cancellation have an output. The spill count
 // is bounded by ten per lane even for int32_min, exact in fp16.
 template<int Phase> void redigit(Region& r) {
-    Rank32<Phase> a(r,sizeof(tiles::DigitRow)/8,true);
+    Rank32<Phase> a(r,sizeof(tiles::UndoRow)/8,true);
     V s=a.slab,k=a.row,live=s.load(k+1),support=s.load(k);
     std::array<V,2> zz,length,bit;
     for(unsigned j=0;j<2;++j) {

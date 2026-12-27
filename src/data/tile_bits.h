@@ -349,13 +349,13 @@ struct ClockRow {
 struct ResultCell {Slot64 address;Slot32 tick,air_bytes;};
 // A source holds the byte address in the high bits and occupied columns
 // in the low 16. Each set start stores one quad, including for long runs.
-// The word field changes role only at release. It names a packed input
-// while solving and holds the measured spill length after cancellation.
+// At release the packed input becomes its measured spill length. Once
+// the entire panel is solved, the head of its incidence list becomes
+// the target offset. Nothing can read that list after the last level.
 struct UndoRow {
-    Slot64 support,occupied,values,first,word;
-};
-struct DigitRow {
-    Slot64 support,occupied,values,target;
+    Slot64 support,occupied,values;
+    union {Slot64 first=0;Slot64 target;};
+    Slot64 word;
 };
 struct UndoTerm {
     Slot64 support,values;

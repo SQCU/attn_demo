@@ -431,7 +431,7 @@ struct Recovery {
         r.occupied=live;r.word=carries;
     }
     static void digits(const tiles::Pages& p,tiles::mesh_tile x,tiles::mesh_tile y) {
-        const auto& d=*tiles::row<tiles::DigitRow>(p,x,0);
+        const auto& d=*tiles::row<Row>(p,x,0);
         auto* data=const_cast<tiles::Byte*>(tiles::RowPool::source(p,y))+d.target;
         auto* carry=data+std::popcount(d.occupied);
         const auto* v=values(p,d.values);
@@ -445,30 +445,36 @@ struct Recovery {
             *carry++=U8(z);
         }
     }
+    U remaining=0;
     template<class Done> void commit(W& w,Done done) {
-        using D=tiles::DigitRow;
-        tiles::List<D> packets{&arena,nullptr,0,0};
-        U sites=0,bytes=0;
+        // A dependent task may run on a different worker. All of the
+        // descriptors are already here. Compact a level in its own
+        // released row storage and publish its exact occupied prefix.
+        remaining=geometry->height+1;
+        auto release=[this,done](W& lane){
+            lane.arrived(remaining,[this,done](W& q){arena.retire(q.output);done(q);});
+        };
         for(U32 d=geometry->height+1;d-->0;) {
             auto& L=level[d];
+            U n=0,sites=0,bytes=0;
             for(U i=0;i<L.row.size();++i) {
                 const auto& b=L.target[i];
-                const auto& r=L.row[i];
+                auto r=L.row[i];
                 if(!r.occupied) continue;
                 if(r.word>UINT32_MAX) throw invalid_argument("temporal range");
-                const U n=std::popcount(r.occupied);
-                auto* word=::new(w.destination.get(sizeof(Word)+n+r.word,alignof(Word)))
+                const U count=std::popcount(r.occupied);
+                auto* word=::new(w.destination.get(sizeof(Word)+count+r.word,alignof(Word)))
                     Word{b.job->result,b.base,r.occupied,b.tick,U32(r.word)};
                 b.job->result=word;
-                packets.push_back({r.support,r.occupied,r.values,tiles::byte_offset(*w.destination.backing(),word+1)});
-                sites+=n;bytes+=n+r.word;
+                r.target=tiles::byte_offset(*w.destination.backing(),word+1);
+                L.row[n++]=r;
+                sites+=count;bytes+=count+r.word;
             }
+            if(!n) {release(w);continue;}
+            auto view=tiles::borrow(w.team->pages(),L.row.data,n,sizeof(Row)/8,8,tiles::TILE_I64);
+            tiles::RowPool::offer(w,tiles::Kernel::Redigit,digits,view,sites,
+                      sizeof(Row)*n+8*sites+bytes,6*sites+3*bytes,release,target);
         }
-        auto release=[this,done](W& lane){arena.retire(lane.output);done(lane);};
-        if(!sites) return release(w);
-        auto view=tiles::borrow(w.team->pages(),packets.data,packets.size(),sizeof(D)/8,8,tiles::TILE_I64);
-        tiles::RowPool::offer(w,tiles::Kernel::Redigit,digits,view,sites,
-                  sizeof(D)*packets.size()+8*sites+bytes,6*sites+3*bytes,release,target);
     }
     template<class Done> void advance(W& w,Done done) {
         while(depth && !level[depth-1].sites) --depth;
