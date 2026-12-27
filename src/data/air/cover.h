@@ -1,0 +1,168 @@
+#pragma once
+#include "product.h"
+#include "dictionary.h"
+
+namespace cca::air {
+// Each lane owns one vertex of a byte-boundary DAG. Frontier k contains
+// precisely those vertices whose shortest suffix has k entries. All
+// vertices in the frontier read the previous frontier simultaneously.
+// No edge crosses a cut. Incomplete components keep their full relation
+// for the same overhang contraction that handles inter-strip products.
+struct Cover {
+    Dictionary& d;
+    Region& r;
+    V table,correction,stride,rows,zero,none;
+    Cover(Dictionary& book):d(book),r(d.r),table(d.dst.as(TY_GI32)),
+        correction(d.dst.as(TY_GI64)),stride(d.shape.as(TY_GI32).load(10)),
+        rows(((d.count.u32()+63)>>6)*2),zero(r.u32(0)),none(r.u32(UINT32_MAX)) {
+        correction=correction.addr((rows>>1)*stride);
+    }
+    V field(V j,unsigned kind) {
+        return r.where(j<rows,zero,[&]{return table.load(j*stride+kind);});
+    }
+    V incoming(V j) {
+        // Propagate the greatest endpoint from the immutable left halo.
+        // A noninitial strip has no proof about the preceding strip.
+        V bound=d.shape.as(TY_GI32).load(12)-1;
+        V initial=choose(d.shape.load(4)!=0,bound,0);
+        V past=choose(j<4,max(initial,j*32)-j*32,zero);
+        V first=field(j-1,tiles::Overhang)&tiles::reach_mask;
+        return r.loop(std::array{r.u32(32),max(first,past)},
+            [&](auto x){return x[0]<bound;},[&](auto x){
+                V n=field(j-1-(x[0]>>5),tiles::Overhang)&tiles::reach_mask;
+                return std::array{x[0]+32,max(x[1]+x[0],n)-x[0]};
+            })[1];
+    }
+    V crossed(V j) {
+        V cap=incoming(j);
+        return field(j,tiles::Crossed)|choose(cap>=32,none,below(cap&31));
+    }
+    V tz(V v) {return pop((v&(0-v))-1);}
+    static V join(V a,V b) {return a.u64()|(b.u64()<<32);}
+
+    // A transfer record is (selected starts, low limb, signed high
+    // limb). An empty bitmap denotes a vertex outside this frontier.
+    using Record=std::array<V,3>;
+    Record follow(const Record& old,V endpoint,V stop) {
+        V j=endpoint&31,end=endpoint==stop;
+        return {choose(end,zero,shuffle(old[0],j)),
+                choose(end,r.u64(0),Paths::move(old[1],j)),
+                choose(end,r.u64(0),Paths::move(old[2],j))};
+    }
+    V settle(V base,V stop,V active,V heads) {
+        const V bit=1<<r.lane(),i=r.lane();
+        const V a=d.byte(min(base+i.u64(),d.size-1)),b=shuffle(a,(i+1)&31);
+        const V first=choose(((heads&bit)!=0)&active,d.root(a,b),0);
+        // The score of spelling the interval literally is common to
+        // every cover. The immutable book stores exact differences.
+        V score=d.off.as(TY_GI64).addr((d.entries+2)&~1u);
+        V sign=r.u64(1)<<63;
+        auto result=r.loop(std::array{zero,r.u64(0),r.u64(0)},
+            [&](auto x){return unite(choose(active&(x[0]==0),bit,0))!=0;},
+            [&](auto x) {
+                V pending=active&(x[0]==0);
+                auto [suffix,lo,hi]=follow(x,i+1,stop);
+                V literal=choose((i+1==stop)|(suffix!=0),bit|suffix,0);
+                auto y=r.loop(std::array{r.u32(2),choose(pending,first,0),literal,lo,hi},
+                    [&](auto y){return unite(y[1])!=0;},[&](auto y){
+                        auto [k,node,best,bl,bh]=y;
+                        V id=d.terminal(node),end=i+k;
+                        auto [mask,l,h]=follow(x,end,stop);
+                        V valid=(id!=0)&((end==stop)|(mask!=0));
+                        V gain=choose(d.reverse,r.u64(0),score.load(id*2));
+                        V carry=choose(d.reverse,r.u64(0),score.load(id*2+1));
+                        V low=gain+l,high=carry+h+(low<l).u64();
+                        V more=(high^sign)>(bh^sign),equal=high==bh;
+                        V preferred=(d.off.load(d.entries+1+id)&1)!=0;
+                        // Lengths are visited in increasing order. On
+                        // a credit tie a longer numeric piece loses.
+                        V replace=valid&((best==0)|more|(equal&((low>bl)|((low==bl)&preferred))));
+                        V c=shuffle(a,end&31);
+                        V next=r.where((end<stop)&(node!=0),zero,[&]{return d.child(node,c);});
+                        return std::array{k+1,next,choose(replace,mask|bit,best),
+                                           choose(replace,low,bl),choose(replace,high,bh)};
+                    });
+                return Record{choose(pending,y[2],x[0]),choose(pending,y[3],x[1]),
+                              choose(pending,y[4],x[2])};
+            });
+        return result[0];
+    }
+    // Each contest has one owner, the row containing its first byte.
+    // Shift the window to the first true cut. A component may finish in
+    // the next physical row without an inter-workgroup write or atomic.
+    void contracts() {
+        V j=r.gid()>>5,lane=r.lane(),bit=1<<lane;
+        V c=crossed(j),n=crossed(j+1),shift=tz(c^none);
+        V blocked=(join(c,n)>>shift.u64()).u32();
+        V starts=(join(field(j,tiles::Candidates),field(j+1,tiles::Candidates))>>shift.u64()).u32();
+        V overlap=blocked&starts;
+        auto answer=r.where((overlap!=0)&(shift<32),std::array{zero,zero},[&]{
+            V cuts=blocked^none;
+            V before=cuts&(bit|(bit-1));
+            for(unsigned d=1;d<32;d*=2) before=before|(before>>d);
+            V l=pop(before)-1;
+            V tail=cuts&(0-(bit<<1)),h=tz(tail);
+            V contiguous=(tail&(0-tail))-1;
+            V valid=(tail!=0)|(((n>>(shift&31))&1)==0);
+            V contest=(overlap&contiguous&(0-(1<<l)))!=0;
+            V live=valid&(l+shift<32)&contest;
+            V path=settle(d.shape.load(4)+(j*32+shift).u64(),h,live,starts);
+            V extra=unite(choose(live&(lane==l),path&blocked,0));
+            V consumed=unite(choose(live,bit,0))&overlap;
+            return std::array{extra,consumed};
+        });
+        r.when(lane==0,[&]{
+            correction.store(j*2,answer[0].u64()<<shift.u64());
+            correction.store(j*2+1,answer[1].u64()<<shift.u64());
+        });
+    }
+    V correction_at(V j,unsigned i) {
+        V low=r.where(j<rows,zero,[&]{return correction.load(j*2+i).u32();});
+        V prev=r.where((j-1)<rows,zero,[&]{return (correction.load((j-1)*2+i)>>32).u32();});
+        return low|prev;
+    }
+    // A warp contracts an entire physical leaf. It can publish ranks
+    // immediately iff all incident seams have a single state. Otherwise
+    // retain the boundary relation for composition with the neighbour.
+    void ranks() {
+        V lane=r.lane(),leaf=r.gid()>>5;
+        V bytes=1<<d.leaf_shift;
+        V first=leaf*bytes,count=min(bytes,d.count.u32()-first);
+        V words=(count+63)>>6;
+        V index=(d.shape.load(4)+first.u64())>>6;
+        auto summary=r.loop(std::array{zero,zero,zero},[&](auto x){return x[0]<words;},
+            [&](auto x) {
+                V i=x[0]+lane,j=(first>>5)+i*2;
+                V live=i<words;
+                V c=crossed(j),n=crossed(j+1);
+                V a=(c^none)|correction_at(j,0),b=(n^none)|correction_at(j+1,0);
+                V left=c&field(j,tiles::Candidates)&(correction_at(j,1)^none);
+                V right=n&field(j+1,tiles::Candidates)&(correction_at(j+1,1)^none);
+                V ends=choose(i+1==words,zero,tz((crossed(j+2)^none)|correction_at(j+2,0)));
+                V extent=min(r.u32(64),count-i*64);
+                V mask=choose(extent==64,r.u64(UINT64_MAX),(r.u64(1)<<(extent&63).u64())-1);
+                V start=join(a,b)&mask;
+                V total=choose(live,pop(start).u32(),0);
+                V offset=exclusive(total)+x[1];
+                V fresh=((i!=0)|((c&1)==0))&((i+1!=words)|(incoming(j+2)==0));
+                V fail=unite(choose(live&((left!=0)|(right!=0)|(ends==32)|(fresh==0)),1<<lane,0));
+                V sum=intrinsic("air.simd_sum.u.i32",TY_I32,total);
+                r.when(live,[&]{
+                    V at=(index+i.u64())*2;
+                    d.selection.store(at,start);
+                    d.selection.store(at+1,join(offset,ends));
+                });
+                return std::array{x[0]+32,x[1]+sum,x[2]|fail};
+            });
+        r.when(lane==0,[&]{
+            d.offsets.store((d.shape.load(4)>>d.leaf_shift.u64())+leaf.u64(),
+                            choose(summary[2]==0,summary[1],0).u64());
+        });
+    }
+};
+template<auto F> void cover(Region& r) {
+    Dictionary::init(r);
+    Dictionary d{r};
+    (Cover{d}.*F)();
+}
+} // namespace cca::air

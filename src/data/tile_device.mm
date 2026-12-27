@@ -133,15 +133,15 @@ struct Command {
         for(auto address:bindings) [args setAddress:address atIndex:i++];
         [enc setComputePipelineState:p];
         [enc dispatchThreads:MTLSizeMake(n,1,1) threadsPerThreadgroup:MTLSizeMake(128,1,1)];
-        if(rank) {
-            // The next dispatch only consumes the row widths of this
-            // command. Other strips continue independently on the queue.
-            [enc barrierAfterEncoderStages:MTLStageDispatch beforeEncoderStages:MTLStageDispatch
-                          visibilityOptions:MTL4VisibilityOptionDevice];
-            [enc setComputePipelineState:rank];
-            [enc dispatchThreads:MTLSizeMake(rank_lanes?rank_lanes:ceil_div(n,1024)*32,1,1)
-                threadsPerThreadgroup:MTLSizeMake(128,1,1)];
-        }
+        if(rank) consume(rank,rank_lanes?rank_lanes:ceil_div(n,1024)*32);
+    }
+    void consume(Pipeline next,Size n) {
+        // The edges here connect only the current command's contraction
+        // and its consumer. No thread or unrelated queue synchronizes.
+        [enc barrierAfterEncoderStages:MTLStageDispatch beforeEncoderStages:MTLStageDispatch
+                      visibilityOptions:MTL4VisibilityOptionDevice];
+        [enc setComputePipelineState:next];
+        [enc dispatchThreads:MTLSizeMake(n,1,1) threadsPerThreadgroup:MTLSizeMake(128,1,1)];
     }
     void end() {
         [enc endEncoding];
@@ -321,6 +321,7 @@ struct Endpoint {
         out.use(b);
         l.stripe={g.size,g.words,Slot32(std::countr_zero(g.grain)),Slot32(g.reverse),Slot32(b.entries),
                 Slot32(g.index!=nullptr),l.op.origin,g.planes,Slot32(b.extended),Slot32(b.longest)};
+        if(l.op.kind==Kernel::Match) l.stripe.words=l.op.lanes;
         auto lut=b.memory.gpuAddress;
         auto ref=[&](const void* p){return p?slab.translate(p):lut;};
         auto in=g.index?base:address(slab,l.x,g.source,g.views->source);
@@ -331,6 +332,10 @@ struct Endpoint {
             lut+b.children,ref(g.selection),offsets,lut+b.off,lut+b.pool,dst,ref(g.counts)
         },align(l.op.lanes,l.op.kind==Kernel::Measure||l.op.kind==Kernel::Expand?32:64),
             l.op.kind==Kernel::Measure?library->rank:nil);
+        if(l.op.kind==Kernel::Match) {
+            out.consume(library->cover,align(l.op.lanes,64));
+            out.consume(library->coverage,ceil_div(l.op.lanes,g.grain)*32);
+        }
     }
 };
 
@@ -636,7 +641,7 @@ std::shared_ptr<void> compile_table(std::span<const Slot16> pairs,std::span<cons
                                     std::span<const Arc> arcs,
                                     std::span<const Successors> children,
                                     std::span<const Slot32> off,std::span<const Slot32> priority,
-                                    Bytes pool,Size max_len) {
+                                    std::span<const __int128> credit,Bytes pool,Size max_len) {
     @autoreleasepool {
         auto d=machine().archive.device;
         auto b=std::make_shared<Book>();
@@ -644,7 +649,8 @@ std::shared_ptr<void> compile_table(std::span<const Slot16> pairs,std::span<cons
         b->arcs=pairs.size_bytes()+thirds.size_bytes();
         b->children=align(b->arcs+arcs.size_bytes(),16);
         b->off=align(b->children+children.size_bytes(),16);
-        b->pool=align(b->off+off.size_bytes()+priority.size_bytes(),16);
+        const auto scores=align(b->off+off.size_bytes()+priority.size_bytes(),16);
+        b->pool=scores+credit.size_bytes();
         b->entries=off.size()-1;
         b->attach([d newBufferWithLength:b->pool+pool.size_bytes() options:MTLResourceStorageModeShared]);
         b->retain_pages();
@@ -655,6 +661,7 @@ std::shared_ptr<void> compile_table(std::span<const Slot16> pairs,std::span<cons
         std::memcpy(p+b->children,children.data(),children.size_bytes());
         std::memcpy(p+b->off,off.data(),off.size_bytes());
         std::memcpy(p+b->off+off.size_bytes(),priority.data(),priority.size_bytes());
+        std::memcpy(p+scores,credit.data(),credit.size_bytes());
         std::memcpy(p+b->pool,pool.data(),pool.size_bytes());
         return b;
     }

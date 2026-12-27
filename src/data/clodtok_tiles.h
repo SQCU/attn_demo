@@ -16,7 +16,7 @@ struct alignas(128) Traffic {
     U64 tiles=0,blocks=0,starts=0,lookbehind=0,joins=0,triples=0;
     U64 tree_nodes=0,tree_cells=0,output=0,local_cells=0,max_cells=0;
     U64 unresolved=0,crossings=0,resolved=0;
-    U64 components=0,paired=0,reused=0,pruned=0;
+    U64 components=0,paired=0,reused=0,pruned=0,contracted=0,air_leaves=0;
 };
 
 // One rank query identifies a byte even if every position within a
@@ -1032,6 +1032,19 @@ template<bool R> struct Partition {
         auto* t=x.meter(w);
         if(t) t->local_cells=0;
         auto& grid=*interval.grid;
+        // The rank projection uses the same scalar as the one-cell
+        // tropical product. Every nonempty closed leaf has positive
+        // count. Only a genuine boundary relation needs a local tree.
+        if(packed) {
+            if(t) ++t->air_leaves;
+            if(auto count=grid.offsets[ordinal]) {
+                if(t) {
+                    ++t->tiles;++t->contracted;++t->tree_nodes;
+                    t->starts+=end-start;t->blocks+=tiles::ceil_div(end-start,64);
+                }
+                return w.output.make<Node>(Product::forced(count),nullptr,nullptr,start,end,nullptr);
+            }
+        }
         Block<R> local(book,x,w,start,end,packed?packed+((start-origin)>>5)*grid.planes:nullptr,packed && start>origin);
         auto p=local.fold(0,local.n);
         auto* trace=local.retain(grid.selection+(start>>6),0,local.n);
@@ -1121,8 +1134,8 @@ template<bool R> struct Partition {
                     auto& arena=*lane.output.make<Arena>();
                     arena.enter(lane.output);
                     auto rows=2*tiles::ceil_div(bytes.hi-bytes.lo,64);
-                    auto* packed=arena.array<U32>(rows*g.planes);
-                    auto y=tiles::borrow(lane.team->pages(),packed,rows,g.planes,4,tiles::TILE_I32);
+                    auto* packed=arena.array<U32>(rows*(g.planes+4));
+                    auto y=tiles::borrow(lane.team->pages(),packed,rows,g.planes+4,4,tiles::TILE_I32);
                     auto release=To<Node*>::bind(lane,[&arena,publish](Worker& worker,Node* root) {
                         arena.retire(worker.output);
                         publish(worker,root);

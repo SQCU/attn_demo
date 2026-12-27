@@ -55,7 +55,7 @@ struct Dictionary {
 
     static void init(Region& r) {
         r.init({TY_GI64,TY_GI8,TY_GI64,TY_GI64,TY_GI16,TY_GI32,
-                TY_GI32,TY_GI64,TY_GI64,TY_GI32,TY_GI8,TY_GI8,TY_GI64},8);
+                TY_GI32,TY_GI64,TY_GI64,TY_GI32,TY_GI8,TY_GI8,TY_GI64},7);
     }
     V byte(V logical) {
         const V i=choose(reverse,size-1-logical,logical);

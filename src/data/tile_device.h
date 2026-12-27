@@ -432,10 +432,10 @@ Devices& devices();
 void resident(Pages&);
 const void* bind(Worker&,mesh_tile,const void*);
 std::shared_ptr<void> compile_table(std::span<const Slot16>,std::span<const Thirds>,std::span<const Arc>,
-                    std::span<const Successors>,std::span<const Slot32>,std::span<const Slot32>,Bytes,Size);
+                    std::span<const Successors>,std::span<const Slot32>,std::span<const Slot32>,std::span<const __int128>,Bytes,Size);
 #else
 inline std::shared_ptr<void> compile_table(std::span<const Slot16>,std::span<const Thirds>,std::span<const Arc>,
-                    std::span<const Successors>,std::span<const Slot32>,std::span<const Slot32>,Bytes,Size){return {};}
+                    std::span<const Successors>,std::span<const Slot32>,std::span<const Slot32>,std::span<const __int128>,Bytes,Size){return {};}
 inline void resident(Pages&){}
 inline const void* bind(Worker&,mesh_tile,const void*) {return nullptr;}
 inline Devices& devices() {static Devices d;return d;}

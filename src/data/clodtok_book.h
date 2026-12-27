@@ -219,7 +219,7 @@ struct Vocab {
       if(i && method!=1 && credit[ids[i-1]]<credit[ids[i]]) rank+=2;
       priority[ids[i]]=rank+U32(method<3 || !numeric[ids[i]]);
     }
-    device=tiles::compile_table(pairs,thirds,arcs,children,off,priority,pool,max_len);
+    device=tiles::compile_table(pairs,thirds,arcs,children,off,priority,credit,pool,max_len);
     return true;
   }
 
