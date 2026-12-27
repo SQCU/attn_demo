@@ -16,7 +16,7 @@ struct Machine {
     const Geometry* geometry;
     struct Member {Square* square;Member* next;};
     struct Ready {Size size,count;Member *first,*last;};
-    Pack<Ready> pack;
+    tiles::Pack<Ready> pack;
     bool observe;
 
     void open(Worker&,TimeGrid& grid,Devices& devices,bool audit) {

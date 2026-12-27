@@ -151,7 +151,7 @@ struct Launch {
 // Producers add independent, ready commands. Only a consumer which has
 // detached a whole list reads its links. The exchange grants ownership
 // without a shared consumer cursor or any producer-side wait for a link.
-struct Ready {
+struct ReadyCommands {
     std::atomic<Launch*> head{nullptr};
     void put(Launch& x) {
         x.next=head.load(std::memory_order_relaxed);
@@ -169,8 +169,8 @@ struct Ready {
     }
 };
 struct alignas(128) Stream {
-    Ready* ready=nullptr;
-    Ready pinned;
+    ReadyCommands* ready=nullptr;
+    ReadyCommands pinned;
     std::atomic<bool> busy{false};
     bool batch=false;
     Launch* remainder=nullptr;
@@ -224,7 +224,7 @@ struct alignas(128) Stream {
 struct Streams {
     Stream* plane=nullptr;
     Size depth=0;
-    mutable Ready ready;
+    mutable ReadyCommands ready;
     void open(Stream* first,Size n,bool batch) {
         plane=first;depth=n;
         for(Size i=0;i<n;++i) {plane[i].ready=&ready;plane[i].batch=batch;}
