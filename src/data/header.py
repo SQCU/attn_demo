@@ -42,7 +42,7 @@ _BYTE_EXPORTS = (
     "close_ancestors", "transducer", "stream_writer",
 )
 _ID_EXPORTS = (
-    "IdsWithScopes", "EngramKeys", "id_transducer", "engram_cursor", "vocab",
+    "IdsWithScopes", "EngramKeys", "field_tapes", "id_transducer", "engram_cursor", "vocab",
     "encode_ids", "encode_to_ids_with_scopes", "detokenize_ids", "engram_extract_keys",
     "land_mark", "land_unmark",
 )

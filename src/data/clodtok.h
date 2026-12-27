@@ -810,8 +810,18 @@ static inline Forest detokenize_ids(std::span<const U16> ids, const Vocab& vocab
   return std::move(tx).finish();
 }
 
-// Encode CCA3 wire into (ids_u16, scopes_u16) where scopes_u16[i] is the
-// strictly pre-action enclosing closure scope hash for token i.
+// Stored actions use exactly the same pre-action scopes as fresh input.
+// The destination may alias the actions (the command-line scope export).
+static inline void replay_scopes(std::span<const U16> ids, std::span<U16> scopes, const Vocab& vocab) {
+  IDTransducer tx(&vocab,false);
+  for (size_t i=0;i<ids.size();++i) {
+    const auto id=ids[i];
+    scopes[i]=tx.current_scope_u16();
+    tx.push_id(id);
+  }
+}
+
+// Encode CCA3 wire into IDs and the pre-action enclosing closure scope of each ID.
 static inline std::pair<std::vector<U16>, std::vector<U16>> encode_to_ids_with_scopes(
     std::span<const U8> wire,
     const Vocab& vocab) {
@@ -819,13 +829,7 @@ static inline std::pair<std::vector<U16>, std::vector<U16>> encode_to_ids_with_s
   intervals.feed(wire);
   std::vector<U16> ids = encode_ids(std::move(intervals).finish(), vocab);
   std::vector<U16> scopes(ids.size(), 0);
-  // These IDs have just been emitted by append_spelling. Scope replay
-  // advances the same reader without asking it to optimize a second time.
-  IDTransducer tx(&vocab, false);
-  for (size_t i = 0; i < ids.size(); ++i) {
-    scopes[i] = tx.current_scope_u16();
-    tx.push_id(ids[i]);
-  }
+  replay_scopes(ids,scopes,vocab);
   return {std::move(ids), std::move(scopes)};
 }
 

@@ -27,6 +27,15 @@ elif command -v pkg-config >/dev/null 2>&1 && pkg-config --exists libgif; then
 elif [ -f /opt/homebrew/opt/giflib/include/gif_lib.h ]; then
     set -- -DCCCTOK_GIFLIB -I/opt/homebrew/opt/giflib/include -L/opt/homebrew/opt/giflib/lib -lgif
 fi
+# Optional source of saved field actions. The dictionary and the CCC
+# decoder themselves need neither the archive nor the storage library.
+if [ -n "${ZSTD_ROOT:-}" ]; then
+    set -- "$@" -DCCCTOK_ZSTD -I"$ZSTD_ROOT/include" "$ZSTD_ROOT/lib/libzstd.a"
+elif command -v pkg-config >/dev/null 2>&1 && pkg-config --exists libzstd; then
+    set -- "$@" -DCCCTOK_ZSTD $(pkg-config --cflags --libs libzstd)
+elif [ -f /opt/homebrew/opt/zstd/include/zstd.h ]; then
+    set -- "$@" -DCCCTOK_ZSTD -I/opt/homebrew/opt/zstd/include -L/opt/homebrew/opt/zstd/lib -lzstd
+fi
 build=$(mktemp -d)
 trap 'rm -rf -- "$build"' EXIT
 ${CXX:-c++} -std=c++20 -O3 ${CCC_CPU_FLAGS:-} -fPIC -fvisibility=hidden $link \

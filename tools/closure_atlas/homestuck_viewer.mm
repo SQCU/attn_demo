@@ -2,57 +2,22 @@
 // and the prefix offsets are needed. No original picture or GIF library.
 #import <AppKit/AppKit.h>
 #import <QuartzCore/QuartzCore.h>
-#include "homestuck_tape.h"
+#include "cca/field_tape.h"
 #include "cca/field_wire.h"
-#include <sstream>
+#include <iostream>
 
 namespace {
-using namespace hs;
+using namespace cca;
+using namespace cca::tape;
 using namespace cca::field;
 
-struct Cut {U stage,wire,ids;};
-struct Entry {
-    std::string path;
-    U frames;
-    std::vector<Cut> cuts;
-};
-static std::vector<Entry> catalog(const fs::path& root) {
-    std::ifstream index(root/"fields/motion.tsv");
-    std::string line;
-    std::getline(index,line);
-    std::vector<Entry> rows;
-    while (std::getline(index,line)) {
-        std::istringstream in(line);
-        Entry e{};
-        std::string status;
-        std::getline(in,e.path,'\t');
-        std::getline(in,status,'\t');
-        U w,h;
-        if (status!="ok" || !(in>>w>>h>>e.frames)) continue;
-        std::istringstream tail(line.substr(line.rfind('\t')+1));
-        Cut c;
-        char sep;
-        while (tail>>c.stage>>sep>>c.wire>>sep>>c.ids>>sep) e.cuts.push_back(c);
-        rows.push_back(std::move(e));
-    }
-    std::sort(rows.begin(),rows.end(),[](const Entry& a,const Entry& b){return a.path<b.path;});
-    if (rows.empty()) throw std::runtime_error("No field records in fields/motion.tsv");
-    return rows;
-}
-
-struct Session {
-    fs::path root;
-    Vocab book;
-    std::vector<Entry> rows;
+struct Session:Library {
     std::unique_ptr<Field> field;
     std::unique_ptr<Displays> player;
     U next=0,used=0,wire=0;
-    explicit Session(fs::path dir):root(std::move(dir)),rows(catalog(root)) {
-        if (!book.load_ccv1(read(root/"clodtok-768.ccv"))) throw std::runtime_error("Missing vocabulary");
-    }
+    using Library::Library;
     void open(const Entry& entry,U cut,bool key) {
-        auto ids=recover(root/"fields"/(entry.path+".u16.zst"),
-            cut<entry.cuts.size()?entry.cuts[cut].ids:UINT64_MAX);
+        auto ids=actions(entry,cut<entry.cuts.size()?entry.cuts[cut].ids:UINT64_MAX);
         used=ids.size();
         const auto forest=detokenize_ids(ids,book,false);
         wire=forest.wire.size();

@@ -162,9 +162,8 @@ struct GifReader {
         return a;
     }
 };
-inline Buffer tokenize_gif(Bytes input) {
+inline Buffer tokenize_gif(Bytes input,Count& count) {
     auto a=GifReader(input).analyze();
-    Count count;
     return tokenize(a.clock,Layout(a.clock.shape()),a.events,count);
 }
 } // namespace cca::field

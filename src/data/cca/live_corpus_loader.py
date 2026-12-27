@@ -100,23 +100,27 @@ class LiveCorpusLoader:
                                          aud_frames=aud_frames, aud_samples=aud_samples, seek_s=seek_s, video_index=video_index)
 
     @cached_property
-    def vocab(self):
+    def _book_bytes(self):
         if self.book is None:
             raise ValueError("ID encoding requires a vocabulary directory")
-        book = clodtok.vocab(self.book.read_bytes())
+        return self.book.read_bytes()
+
+    @cached_property
+    def vocab(self):
+        book = clodtok.vocab(self._book_bytes)
         if book.method != clodtok.VOCAB_METHODS[self.vocab_name] or book.size != self.cfg.vocab_raw["vocab_size"]:
             raise ValueError(f"Incorrect dictionary method or size in {self.book}")
         return book
 
     def provenance(self) -> dict:
         return {"vocab_name": self.vocab_name, "seed": self.seed, "curriculum_sha256": self.cfg.input_sha256,
-                "vocab_sha256": hashlib.sha256(self.book.read_bytes()).hexdigest() if self.book else None}
+                "vocab_sha256": hashlib.sha256(self._book_bytes).hexdigest() if self.book else None}
 
     def input_digest(self) -> bytes:
         return hashlib.sha256(json.dumps(self.provenance(), sort_keys=True).encode()).digest()
 
-    def sample(self, ordinal: int, *, split: str = "train", is_chat: bool = False,
-               source: str | None = None, modality: str | None = None) -> SampledDocument:
+    def _selection(self, ordinal: int, *, split: str = "train", is_chat: bool = False,
+                   source: str | None = None, modality: str | None = None):
         if split not in ("train", "holdout") or ordinal < 0:
             raise ValueError((split, ordinal))
         is_chat = is_chat or modality == "chat"
@@ -130,10 +134,13 @@ class LiveCorpusLoader:
             src = self.sources[names[bisect_right(ends, choose(counter, ends[-1]))]]
             if codecs.has_split(self.cfg, src, split, self._state, modality):
                 draw = splitmix64(counter + 1 + src.src_id)
-                return codecs.sample_source_document(self.cfg, src, split, draw, is_chat, modality, self._state)
+                return self.cfg, src, split, draw, is_chat, modality, self._state
             names.remove(src.name)
             counter = splitmix64(counter)
         raise ValueError(f"No {split} source for {source=}, {modality=}")
+
+    def sample(self, ordinal: int, **selection) -> SampledDocument:
+        return codecs.sample_source_document(*self._selection(ordinal, **selection))
 
     def encode(self, ordinal: int, sample: SampledDocument) -> LiveDocument:
         ids, scopes = clodtok.encode_to_ids_with_scopes(sample.wire, self.vocab)
@@ -144,14 +151,25 @@ class LiveCorpusLoader:
             if not (0 < len(prefix.ids_u16) < len(ids) and ids.startswith(prefix.ids_u16)
                     and scopes.startswith(prefix.scopes_u16)):
                 raise ValueError(f"Unstable prompt release at ordinal {ordinal}")
+        return self._live(ordinal, sample.source, sample.modality, sample.parent_id, ids, scopes,
+                          sample.src_id, sample.raw_bytes, prompt, sample.is_chat)
+
+    @staticmethod
+    def _live(ordinal, source, modality, parent, ids, scopes, src_id, size, prompt, is_chat):
         mask = np.ones(len(ids) // 2, dtype=np.uint8)
         mask[:prompt] = 0
-        return LiveDocument(ordinal, sample.source, sample.modality, sample.parent_id,
-                            np.frombuffer(ids, np.uint16), np.frombuffer(scopes, np.uint16),
-                            mask, sample.src_id, sample.raw_bytes, prompt, sample.is_chat)
+        return LiveDocument(ordinal, source, modality, parent, np.frombuffer(ids, np.uint16),
+                            np.frombuffer(scopes, np.uint16), mask, src_id, size, prompt, is_chat)
 
     def draw(self, ordinal: int, **selection) -> LiveDocument:
-        return self.encode(ordinal, self.sample(ordinal, **selection))
+        request = self._selection(ordinal, **selection)
+        src = request[1]
+        if src.kind == "field_tapes" and codecs.field_source(self.cfg, src, self._state).dictionary == self._book_bytes:
+            # A matching book consumes the existing actions directly. Any
+            # other vocabulary receives the exact original CCA3 document.
+            path, field, size, prompt, ids, scopes = codecs.field_draw(*request, actions=True)
+            return self._live(ordinal, src.name, field, path, ids, scopes, src.src_id, size, prompt, request[4])
+        return self.encode(ordinal, codecs.sample_source_document(*request))
 
     def iter_documents(self, start_ordinal=0, rank=0, world_size=1, *, stop=None, raw=False, **selection):
         if not 0 <= rank < world_size or self.prefetch < 1:

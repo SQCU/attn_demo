@@ -329,7 +329,8 @@ int main(int argc,char** argv) {
     if (std::string_view(argv[1])=="replay") return replay(v,argv[3],argv[4]);
     if (std::string_view(argv[1])=="cuts" && argc==6) return cuts(v,argv[3],argv[4],argv[5]);
     if (std::string_view(argv[1])=="tokenize") {
-        auto wire=tokenize_gif(read(argv[3]));
+        Count count;
+        auto wire=tokenize_gif(read(argv[3]),count);
         Transducer p(false);
         p.feed(wire);
         auto ids=encode_ids(std::move(p).finish(),v);

@@ -11,6 +11,9 @@
 #include <vector>
 #include "clodtok_fit.h"
 #include "cca/field_wire.h"
+#ifdef CCCTOK_ZSTD
+#include "cca/field_tape.h"
+#endif
 #ifdef CCCTOK_GIFLIB
 #include "cca/gif_field.h"
 #endif
@@ -423,13 +426,50 @@ PYBIND11_MODULE(_enclosure, m) {
   // Source adapters stop at the same CCA3 byte boundary as every other
   // producer. Nothing in the dictionary or ID reader depends on giflib.
 #ifdef CCCTOK_GIFLIB
-  m.def("cca_tokenize_gif_field", [](py::buffer data) {
+  m.def("cca_tokenize_gif_field", [](py::buffer data,bool cuts) -> py::object {
     auto b=data.request();
     auto bytes=view<uint8_t>(b);
     std::vector<uint8_t> wire;
-    { Unlock unlock; wire=cca::field::tokenize_gif(bytes); }
-    return to_bytes(wire);
-  });
+    cca::field::Count report;
+    { Unlock unlock; wire=cca::field::tokenize_gif(bytes,report); }
+    if (!cuts) return to_bytes(wire);
+    py::list ends;
+    for(const auto& c:report.cuts) ends.append(py::make_tuple(c.stage,c.bytes));
+    return py::make_tuple(to_bytes(wire),ends);
+  },py::arg("data"),py::arg("cuts")=false);
+#endif
+#ifdef CCCTOK_ZSTD
+  using Tapes=cca::tape::Source;
+  py::class_<Tapes>(m,"CCAFieldTapes")
+      .def(py::init<const std::string&,const std::string&,uint64_t>(),py::call_guard<Unlock>())
+      .def_property_readonly("dictionary",[](const Tapes& t){return to_bytes(t.book_bytes);})
+      .def("count",[](const Tapes& t,bool holdout,const std::string& modality){
+        return t.domain(holdout,modality).size();
+      })
+      .def("read",[](const Tapes& t,bool holdout,const std::string& modality,size_t ordinal,
+                     double fraction,bool actions) {
+        const auto& row=t.rows.at(t.domain(holdout,modality).at(ordinal));
+        auto cut=fraction<0?cca::tape::Cut{}:row.prompt(fraction);
+        cca::tape::IDs ids,scopes;
+        std::vector<uint8_t> wire;
+        {
+          Unlock unlock;
+          ids=t.actions(row);
+          if (actions) {
+            scopes.resize(ids.size());
+            cca::replay_scopes(ids,scopes,t.book);
+          } else {
+            wire=cca::detokenize_ids(ids,t.book,false).wire;
+          }
+        }
+        if (fraction>=0 && row.cuts.empty()) {
+          if (actions) cut.ids=ids.size()-1;
+          else cut.wire=wire.size()-1;
+        }
+        return py::make_tuple(row.path,row.frames==1?"image":"motion",row.source_bytes,
+                              actions?cut.ids:cut.wire,actions?to_u16_bytes(ids):to_bytes(wire),
+                              to_u16_bytes(scopes));
+      });
 #endif
   using Field=cca::field::Field;
   using Displays=cca::field::Displays;
