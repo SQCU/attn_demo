@@ -102,6 +102,7 @@ struct Archive {
         maps[unsigned(Kernel::Scatter)]=pipeline(@"plane_scatter");
         product=pipeline(@"sparse_q32");
         wide=pipeline(@"wide_q32");
+        maps[unsigned(Kernel::IndexRuns)]=pipeline(@"indexed_runs");
         maps[unsigned(Kernel::Incidence)]=pipeline(@"transpose_incidence");
         maps[unsigned(Kernel::Timeline)]=pipeline(@"display_intervals");
         maps[unsigned(Kernel::Support)]=pipeline(@"square_support");
@@ -301,7 +302,7 @@ struct Endpoint {
             out.encode(library->maps[unsigned(l.op.kind)],{base+l.x.byte_off,base},Size(l.x.rows)*64);
             return;
         }
-        if(l.op.kind==Kernel::Incidence || l.op.kind==Kernel::Timeline || l.op.kind==Kernel::Support) {
+        if(l.op.kind==Kernel::IndexRuns || l.op.kind==Kernel::Incidence || l.op.kind==Kernel::Timeline || l.op.kind==Kernel::Support) {
             const Size lanes=l.op.kind==Kernel::Support?16:32;
             out.encode(library->maps[unsigned(l.op.kind)],{base+l.x.byte_off,base+l.y.byte_off,base},l.op.rows*lanes);
             return;

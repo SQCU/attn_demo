@@ -3,6 +3,51 @@
 #include "tile_bits.h"
 
 namespace cca::air {
+// One warp consumes a horizontal interval of at most 32 indexed
+// positions. The ballot of phrase ends identifies the owner of every
+// position. Prefix links and dyadic jumps never require an index plane.
+inline void indexed_runs(Region& r) {
+    r.init({TY_GI64,TY_GI64,TY_GI64},2);
+    V slab=r.arg(2),p=slab.as(TY_GI32),lane=r.lane(),bit=1<<lane;
+    V row=packed_row(r,r.gid()>>5,sizeof(tiles::IndexedRow)/8);
+    V words=slab.load(row)>>3,table=slab.load(row+1)>>2,out=slab.load(row+2)>>2;
+    V bounds=slab.load(row+3),first=bounds.u32(),count=(bounds>>32).u32();
+    V span=slab.load(row+4),begin=span.u32(),shape=(span>>32).u32();
+    V x=shape&31,n=(shape>>5)&63,alpha=(shape>>11)&511,colours=(shape>>20)&511;
+    V before=r.where(lane<count,r.u32(0),[&]{
+        V end=slab.load(words+2*(first+lane).u64()).u32()-begin;
+        return choose(end<n,1<<((end-1)&31),0);
+    });
+    V ends=unite(before),live=lane<n;
+    V offset=choose(live,lane,0);
+    V ordinal=first+pop(ends&((1<<offset)-1));
+    auto link=[&](V index){return words+2*index.u64();};
+    V a=link(ordinal),end=slab.load(a).u32(),term=slab.load(a+1).u32();
+    auto left=[](V t){return ((t>>12)&4095)-(t&4095);};
+    V at=begin+offset+((term>>12)&4095)-end;
+    auto hit=r.loop(std::array{a,term},[&](auto b){return at<left(b[1]);},[&](auto b){
+        V j=link((slab.load(b[0]+1)>>32).u32()),prefix=slab.load(j+1).u32();
+        V size=(prefix>>12)&4095;
+        V parent=link((slab.load(b[0])>>32).u32());
+        V next=choose((at<size)&(size<left(b[1])),j,parent);
+        return std::array{next,slab.load(next+1).u32()};
+    });
+    V index=hit[1]>>24,opaque=live&(index!=alpha);
+    V prior=shuffle(index,(lane-1)&31);
+    V start=opaque&((lane==0)|(index!=prior));
+    V boundary=(at==left(hit[1]))|((lane==0)&((shape>>29)!=0));
+    V starts=unite(choose(start,bit,0));
+    V draw=unite(choose(opaque,bit,0));
+    V runs=pop(unite(choose(opaque&boundary,bit,0)));
+    V bad=unite(choose(opaque&(index>=colours),r.u32(1u<<31),0));
+    r.when(lane==0,[&]{
+        p.store(out,p.load(out)|(runs<<8)|bad);
+        p.store(out+1,draw<<x);
+        p.store(out+2,starts<<x);
+    });
+    r.when(start&(bad==0),[&]{p.store(out+3+pop(starts&(bit-1)).u64(),p.load(table+index.u64()));});
+}
+
 // A warp transposes two bit matrices of at most 64 rows. The two
 // 32-bit halves of each ballot are already in temporal order. No lane
 // reads a clock outside its interval. Emit complete columns by rank.

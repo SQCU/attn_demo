@@ -8,7 +8,7 @@
 namespace cca { namespace tiles {
 // The first four ordinals are also the dictionary entries in the AIR archive.
 enum class Kernel : unsigned { Match, Select, Measure, Expand, Project, Lift,
-                               Incidence, Timeline, Support, Wide, Transfer, Targets, Inventory, Scatter, Compose, Recover, Presence, Pack, Unpack, Periodic, Basis, Count };
+                               IndexRuns, Incidence, Timeline, Support, Wide, Transfer, Targets, Inventory, Scatter, Compose, Recover, Presence, Pack, Unpack, Periodic, Basis, Count };
 using Slot16=uint16_t;
 using Slot32=uint32_t;
 using Slot64=uint64_t;
@@ -100,6 +100,23 @@ struct mesh_tile {
 // Transpose of a live pair of bit matrices. Rows are changes of two
 // masks, columns are the beginnings of maximal common supports. There
 // are popcount(starts) output pairs for this invocation, no empty tiles.
+// Compressed phrase index. The last run length and phrase length occupy
+// 12 bits each, followed by an eight-bit palette index. Both references
+// name shorter prefixes in the same immutable index.
+struct IndexedWord {
+    Slot32 end,parent,term,jump;
+    Slot32 size() const {return (term>>12)&4095;}
+    Slot32 tail() const {return term&4095;}
+    Slot32 index() const {return term>>24;}
+};
+struct IndexedRow {
+    Slot64 words,palette,output;
+    Slot32 first,count,begin,range;
+    Slot32 left() const {return range&31;}
+    Slot32 length() const {return (range>>5)&63;}
+    Slot32 alpha() const {return (range>>11)&511;}
+    Slot32 colours() const {return (range>>20)&511;}
+};
 struct StepBits {Slot32 draw,clear;};
 struct TimeBits {Slot64 draw,clear;};
 struct Incidence {Slot64 step,output;Slot32 starts,count;};

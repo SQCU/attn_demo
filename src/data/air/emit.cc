@@ -18,6 +18,7 @@ int main() {
         {"window_targets",targets},
         {"plane_inventory",planes<false>},
         {"plane_scatter",planes<true>},
+        {"indexed_runs",indexed_runs},
         {"transpose_incidence",incidence},
         {"display_intervals",display},
         {"square_support",support},

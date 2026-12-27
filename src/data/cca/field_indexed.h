@@ -3,6 +3,7 @@
 // advances only the source ordinal. No index plane is allocated.
 #pragma once
 #include "field_geometry.h"
+#include "../tile_cohort.h"
 
 namespace cca::field::program {
 constexpr U32 transparent_white=0x00ffffffu;
@@ -10,10 +11,6 @@ inline U32 le(const U8* p) {return U32(p[0])+(U32(p[1])<<8);}
 struct Palette {
     const U32* base;
     U32 count;
-    U32 operator[](U32 i) const {
-        if(i>=count) throw std::invalid_argument("absent indexed colour");
-        return base[i];
-    }
 };
 struct Reader {
     Bytes bytes;
@@ -54,35 +51,28 @@ struct Paint {
     };
     Row* first;
 
-    struct Builder {
-        U32 column=~U32(0),line=~U32(0),width=0,count=0,last=256;
-        U32 words[1+side];
-        void add(U32 x,U32 n,U32 index,Palette palette) {
-            U32 end=(1u<<((x+n)&31))*U32(x+n!=side);
-            const auto bit=U32(1)<<x;
-            const auto before=width;
-            width|=end-bit;
-            // Adjacent equal indices are a single run, including across
-            // dictionary phrases. A transparent gap opens a new run.
-            if(index==last && ((before<<1)&bit)) return;
-            words[0]=(count?words[0]:0)|bit;
-            words[++count]=palette[index];
-            last=index;
+    Row* reserve(Arena& a,U32 line,U32 capacity) {
+        auto* mem=a.get(sizeof(Row)+sizeof(U32)*(capacity+1),alignof(Row));
+        first=::new(mem) Row{first,line%side,0};
+        ::new(first+1) U32[capacity+1];
+        return first;
+    }
+    void summarize(U64& runs) {
+        for(auto** link=&first;*link;) {
+            auto* p=*link;
+            if(p->y>>31) throw std::invalid_argument("absent indexed colour");
+            runs+=p->y>>8;
+            p->y&=31;
+            if(!p->draw) {*link=p->next;continue;}
+            occupied|=U32(1)<<p->y;
+            octets+=std::popcount(p->draw);
+            link=&p->next;
         }
-        void publish(Paint& p,Arena& a) const {
-            auto* mem=a.get(sizeof(Row)+sizeof(U32)*(count+1),alignof(Row));
-            p.first=::new(mem) Row{p.first,line%side,width};
-            auto* out=::new(p.first+1) U32[count+1];
-            std::copy_n(words,count+1,out);
-            p.occupied|=U32(1)<<(line%side);
-            p.octets+=std::popcount(width);
-        }
-    };
+    }
 };
 
 struct Slice {
     Size readers;
-    U32 remaining;
     Arena pages;
     // Lookup is private to a single descriptor and expires with its
     // expansion. Only the linked occupied claims cross that boundary.
@@ -92,6 +82,8 @@ struct Frame {
     Frame* next;
     Palette colors;
     const U8* data;
+    Size encoded;
+    Arena grammar;
     Slice* slices;
     U32 tick,x,y,width,height,right,bottom,start,stop;
     U32 code_bits,dispose,delay,transparent;
@@ -100,7 +92,7 @@ struct Frame {
 
     Paint* activate(Worker& w,U32 col,U32 row) {
         auto& s=slices[row-start];
-        if(!s.lookup) s.lookup=zeros<Paint*>(w.temporary,ceil_div(right,side)-x/side);
+        if(!s.lookup) s.lookup=zeros<Paint*>(grammar,ceil_div(right,side)-x/side);
         auto*& cell=s.lookup[col-x/side];
         if(!cell) {
             s.pages.enter(w.output);
@@ -160,9 +152,6 @@ struct Source {
             if(f->x<f->right && f->y<f->bottom) {
                 f->start=f->y/side;f->stop=U32(ceil_div(f->bottom,side));
                 f->slices=zeros<Slice>(a,f->stop-f->start);
-                for(U32 j=f->start;j<f->stop;++j)
-                    f->slices[j-f->start].remaining=
-                        std::min(f->bottom,(j+1)*side)-std::max(f->y,j*side);
             }
             f->colors=d[8]&128?r.table(a,d[8]):global;
             f->interlaced=(d[8]&64)!=0;
@@ -170,7 +159,7 @@ struct Source {
             transparent=256;dispose=delay=0;
             f->code_bits=r.byte();
             if(!f->code_bits || f->code_bits>8) throw std::invalid_argument("indexed code width");
-            f->data=r.bytes.data();r.skip();
+            f->data=r.bytes.data();r.skip();f->encoded=r.bytes.data()-f->data;
             indices+=U64(f->width)*f->height;
         }
         if(!size) throw std::invalid_argument("missing graphic");
@@ -206,101 +195,165 @@ struct Codes {
     }
 };
 struct Run {
-    U16 parent,count;
+    U32 parent,jump;
+    U16 size,tail,holds,starts;
     U8 first,last;
 };
+
+// The two references are a shorter phrase and a dyadic prefix. Jumps
+// can truncate a run on its right but never change its left endpoint.
+inline IndexedWord select_run(const IndexedWord* words,IndexedWord word,U32 pos) {
+    while(pos<word.size()-word.tail()) {
+        const auto& skip=words[word.jump];
+        word=pos<skip.size() && skip.size()<word.size()-word.tail()?skip:words[word.parent];
+    }
+    return word;
+}
+inline void index_row(const Pages& slab,mesh_tile view,mesh_tile) {
+    const auto& a=*tiles::row<IndexedRow>(slab,view,0);
+    auto* out=reinterpret_cast<U32*>(slab.data()+a.output);
+    auto* words=reinterpret_cast<const IndexedWord*>(slab.data()+a.words);
+    auto* palette=reinterpret_cast<const U32*>(slab.data()+a.palette);
+    U32 draw=0,heads=0,count=0,last=256,status=out[0];
+    U8 index[side];
+    // Visit the homogeneous runs right to left. Merge equal neighbours
+    // even when the phrase and the output cut cross in opposite orders.
+    for(U32 j=a.count;j;--j) {
+        auto word=words[a.first+j-1];
+        const U32 origin=word.end-word.size();
+        U32 hi=std::min(word.end,a.begin+a.length());
+        const U32 lo=std::max(origin,a.begin);
+        while(hi>lo) {
+            word=select_run(words,word,hi-1-origin);
+            const U32 start=origin+word.size()-word.tail(),bottom=std::max(start,lo);
+            const U32 colour=word.index(),width=hi-bottom;
+            const U32 x=a.left()+bottom-a.begin;
+            const U32 bit=1u<<x,end=U32(U64(1)<<(x+width));
+            if(colour!=a.alpha()) {
+                count+=bottom==start || ((a.range>>29) && bottom==a.begin);
+                if(colour>=a.colours()) status|=1u<<31;
+                draw|=end-bit;
+                if(colour==last) heads&=~end;
+                heads|=bit;
+                index[x]=U8(colour);
+            }
+            last=colour;
+            hi=bottom;
+        }
+    }
+    out[0]=status|(count<<8);out[1]=draw;out[2]=heads;
+    if(status>>31) return;
+    out+=3;
+    for(auto m=heads;m;m&=m-1) *out++=palette[index[std::countr_zero(m)]];
+}
+
 template<class Submit> inline void Frame::expand_present(Worker& w,Submit submit) {
     auto scratch=w.temporary.mark();
+    grammar.enter(w.output);
     auto* dict=w.temporary.array<Run>(4096);
-    auto* stack=w.temporary.array<U32>(4096);
-    constexpr U16 no_phrase=4096;
+    constexpr U32 no_phrase=4096;
     const U32 clear=1u<<code_bits,finish=clear+1;
-    for(U32 i=0;i<clear;++i) dict[i]={no_phrase,1,U8(i),U8(i)};
+    for(U32 i=0;i<clear;++i)
+        dict[i]={0,0,1,1,U16(i==transparent),U16(i!=transparent),U8(i),U8(i)};
+    const Size extent=Size(width)*height;
+    // Even an all-literal stream cannot have more codes than the packed
+    // extent divided by its minimum code width. This is a reservation.
+    auto* words=grammar.array<IndexedWord>(std::min(extent,8*encoded/(code_bits+1)));
     Codes codes{data,0,0,0};
     U32 bits=code_bits+1,used=finish+1,prev=no_phrase;
     U32 row=0,col=0,pass=0,remaining=height;
     constexpr U32 first_row[]={0,4,2,1},stride[]={8,8,4,2};
     if(dispose==2) for(U32 j=start;j<stop;++j)
         for(U32 i=x/side;i<ceil_div(right,side);++i) activate(w,i,j);
-    Paint::Builder builder;
-    auto flush=[&] {
-        if(!builder.count) return;
-        auto j=builder.line/side;
-        auto* p=activate(w,builder.column,j);
-        builder.publish(*p,slices[j-start].pages);
-        builder.width=builder.count=0;
-    };
-    // The slice's last intersecting scanline closes its only producer.
-    // Interlace changes the visit order but every row occurs once.
-    auto close_row=[&](U32 line) {
-        const auto j=line/side;
-        if(j<start || j>=stop || line>=bottom) return;
-        auto& band=slices[j-start];
-        if(--band.remaining) return;
-        if(builder.count && builder.line/side==j) flush();
-        const auto first=x/side;
-        const auto end=ceil_div(right,side);
-        for(U32 i=first;i<end;++i)
-            submit(w,i,j,band.lookup?band.lookup[i-first]:nullptr);
-    };
+    auto& slab=w.team->pages();
+    const auto tape=byte_offset(slab,words);
+    const U64 palette=colors.base?byte_offset(slab,colors.base):0;
+    struct Block {Block* next;IndexedRow* items;Size n,work;};
+    Block* list=nullptr;
+    const Size limit=std::max<Size>(1,hardware().share/(side*sizeof(U32)+sizeof(IndexedRow)));
+    Size pending=0;
+    const Size bound=Size(height)*ceil_div(width+x%side,side);
+    U32 ordinal=0,first=0,starts=0,begin=0,next=std::min(width,side-x%side);
     while(remaining) {
-        auto symbol=codes.next(bits);
-        if(symbol==clear) {
-            bits=code_bits+1;used=finish+1;prev=no_phrase;
-            continue;
-        }
+        const auto symbol=codes.next(bits);
+        if(symbol==clear) {bits=code_bits+1;used=finish+1;prev=no_phrase;continue;}
         if(symbol==finish || symbol>used || (symbol==used && prev==no_phrase))
             throw std::invalid_argument("incomplete indexed phrase");
         if(prev!=no_phrase && used<4096) {
-            const Run a=dict[prev];
-            U8 end=symbol==used?a.first:dict[symbol].first;
-            dict[used++]=a.last==end ? Run{a.parent,U16(a.count+1),a.first,end}
-                                     : Run{U16(prev),1,a.first,end};
+            auto v=dict[prev];
+            const U8 end=symbol==used?v.first:dict[symbol].first;
+            if(v.last==end) ++v.tail;
+            else {v.parent=ordinal-1;v.tail=1;v.starts+=end!=transparent;}
+            v.last=end;++v.size;v.holds+=end==transparent;
+            v.jump=ordinal-1;
+            if(v.size>side && !(v.size&1)) {
+                const auto goal=std::has_single_bit(v.size)?U32(v.size/2):U32(v.size&(v.size-1));
+                while(words[v.jump].size()>goal) v.jump=words[v.jump].jump;
+            }
+            dict[used++]=v;
             if(used>=(1u<<bits) && bits<12) ++bits;
         }
         prev=symbol;
-        U32 n=0,q;
-        for(auto j=symbol;;) {
-            auto edge=dict[j];
-            q=U32(edge.count)|(U32(edge.last)<<16);
-            if(edge.parent==no_phrase) break;
-            stack[n++]=q;
-            j=edge.parent;
+        const auto& v=dict[prev];
+        const U32 end=(ordinal?words[ordinal-1].end:0)+v.size;
+        words[ordinal]={end,v.parent,U32(v.tail)|(U32(v.size)<<12)|(U32(v.last)<<24),v.jump};
+        starts+=v.starts;skipped+=v.holds;
+        if(end>extent) {
+            for(auto j=end;j>extent;--j)
+                skipped-=select_run(words,words[ordinal],j-1-end+v.size).index()==transparent;
         }
-        for(;;) {
-            const U32 colour=q>>16;
-            U32 left=U16(q);
-            while(left && remaining) {
-                const U32 span=std::min(width-col,left);
-                if(colour==transparent) skipped+=span;
-                else if(y+row<bottom && x+col<right) {
-                    ++runs;
-                    U32 a=x+col,j=y+row,end=std::min(a+span,right);
-                    while(a<end) {
-                        auto count=std::min(end-a,side-a%side);
-                        if(builder.line!=j || builder.column!=a/side) {
-                            flush();
-                            builder.line=j;builder.column=a/side;
-                        }
-                        builder.add(a%side,count,colour,colors);
-                        a+=count;
-                    }
+        while(remaining && end>=next) {
+            const U32 left=x+col,line=y+row,step=next-begin;
+            if(starts && line<bottom && left<right) {
+                const U32 n=std::min(step,right-left);
+                auto* p=activate(w,left/side,line/side);
+                auto* out=p->reserve(p->owner->pages,line,std::min(n,starts));
+                if(!list || list->n==limit) {
+                    list=grammar.make<Block>(list,grammar.array<IndexedRow>(std::min(bound,limit)),Size(0),Size(0));
+                    ++pending;
                 }
-                left-=span;col+=span;
-                if(col==width) {
-                    close_row(y+row);
-                    col=0;--remaining;
-                    if(!interlaced) ++row;
-                    else {
-                        row+=stride[pass];
-                        while(remaining && row>=height && pass<3) row=first_row[++pass];
-                    }
+                const U32 range=(left%side)|(n<<5)|(transparent<<11)|(colors.count<<20)|(U32(col==0)<<29);
+                list->items[list->n++]={tape,palette,byte_offset(slab,&out->y),first,ordinal+1-first,begin,range};
+                list->work+=n;
+            }
+            first=ordinal+(end==next);starts=end>next?v.starts:0;
+            begin=next;col+=step;
+            if(col==width) {
+                col=0;--remaining;
+                if(!interlaced) ++row;
+                else {
+                    row+=stride[pass];
+                    while(remaining && row>=height && pass<3) row=first_row[++pass];
                 }
             }
-            if(!n || !remaining) break;
-            q=stack[--n];
+            next+=std::min(width-col,side-(x+col)%side);
         }
+        ++ordinal;
     }
     w.temporary.restore(scratch);
+    auto publish=[this,submit](Worker& q) {
+        const U32 lo=x/side,hi=U32(ceil_div(right,side));
+        for(U32 j=start;j<stop;++j) {
+            auto& s=slices[j-start];
+            if(s.lookup) {
+                for(U32 i=0;i<hi-lo;++i) if(auto* p=s.lookup[i]) {
+                    p->summarize(runs);
+                    if(!p->occupied && dispose!=2) {s.lookup[i]=nullptr;--s.readers;}
+                }
+                if(!s.readers) s.pages.retire(q.output);
+            }
+            for(U32 i=lo;i<hi;++i) submit(q,i,j,s.lookup?s.lookup[i-lo]:nullptr);
+        }
+        grammar.retire(q.output);
+    };
+    if(!pending) {publish(w);return;}
+    auto* open=w.output.make<Size>(pending);
+    for(auto* b=list;b;) {
+        auto* p=b;b=p->next;
+        auto x=borrow(slab,p->items,p->n,sizeof(IndexedRow)/8,8,TILE_I64);
+        RowPool::offer(w,Kernel::IndexRuns,index_row,x,p->work,
+                       p->n*sizeof(IndexedRow)+p->work*sizeof(U32),p->work*12,
+                       [open,publish](Worker& q){q.arrived(*open,publish);});
+    }
 }
 } // namespace cca::field::program
