@@ -2,6 +2,7 @@
 // temporal product applies to descriptors and promoted low assignments.
 #pragma once
 #include "field_indexed.h"
+#include "../tile_cohort.h"
 
 namespace cca::field::program {
 struct Low {U32 tick,site,colour;};
@@ -319,7 +320,7 @@ struct Panel {
             w.arrived(s->readers,[s](Worker& r){s->pages.retire(r.output);});
         }
     }
-    template<class Send> void summarize(Worker& w,Owner owner,U32 bg,bool successor,Send send) {
+    template<class Send> void summarize(Worker& w,RowPool& pool,Owner owner,U32 bg,bool successor,Send send) {
         pages.enter(w.output);
         bind(owner);
         for(Size t=0;t<events.size();++t) {
@@ -339,7 +340,7 @@ struct Panel {
             else keep|=bit;
             attach(t,e);
         }
-        auto ready=[this,successor,send](Worker& r,const Operation&) {
+        auto ready=[this,successor,send](Worker& r) {
             pages.enter(r.output);
             send(r,conclude(successor));
         };
@@ -347,7 +348,7 @@ struct Panel {
         if(events.size()>1) for(auto* p:row) n+=p && p->occupied;
         // One time step already *is* the temporal address bit. It has no
         // inner dimension to contract or additional incidence data to own.
-        if(!n) {ready(w,{});return;}
+        if(!n) {pool.submit(w,pages,{},0,0,0,ready);return;}
         auto& slab=w.team->pages();
         auto* tasks=pages.array<Incidence>(n);
         Size work=0,i=0;
@@ -361,8 +362,7 @@ struct Panel {
         const auto x=borrow(slab,tasks,n,3,8,TILE_I64);
         const Size bytes=n*(sizeof(Incidence)+events.size()*sizeof(Step))+work*sizeof(TimeBits);
         work*=events.size();
-        devices().rows(w,x,{},{Kernel::Incidence,work,bytes,4*work},
-                       {Kernel::Incidence,nullptr,0,work},transpose,ready);
+        pool.submit(w,pages,x,work,bytes,4*work,ready);
     }
     Interval conclude(bool successor) {
         // The last panel has no outgoing prefix. Its own incoming

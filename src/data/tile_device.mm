@@ -257,11 +257,11 @@ struct Endpoint {
         if(l.op.kind==Kernel::Lift) {planes(l,slab,out,nullptr,false);return;}
         auto base=slab.memory.gpuAddress;
         if(l.op.kind==Kernel::Support) {
-            out.encode(library->support,{base+l.x.byte_off,base},Size(l.x.rows)*16);
+            out.encode(library->support,{base+l.x.byte_off,base+l.y.byte_off,base},l.op.rows*16);
             return;
         }
         if(l.op.kind==Kernel::Incidence) {
-            out.encode(library->incidence,{base+l.x.byte_off,base},Size(l.x.rows)*32);
+            out.encode(library->incidence,{base+l.x.byte_off,base+l.y.byte_off,base},l.op.rows*32);
             return;
         }
         if(l.op.kind==Kernel::Project) {

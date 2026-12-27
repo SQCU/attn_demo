@@ -46,7 +46,7 @@ struct Signal {
 // mask reads the pair of display values. Rank on the detail ballot
 // stores one pair of endpoints for each nonconstant square.
 inline void support_row(const Pages& slab,mesh_tile view,mesh_tile) {
-    auto a=*row<Support>(slab,view,0);
+    auto a=*row<tiles::Support>(slab,view,0);
     auto* cell=reinterpret_cast<const Corners*>(slab.data()+a.cells);
     auto& desc=*reinterpret_cast<SiteRun*>(slab.data()+a.output);
     auto* out=reinterpret_cast<LiftSite*>(slab.data()+desc.offset);
@@ -86,6 +86,7 @@ template<class Done> struct Spatial {
     U32 seed;
     bool initial;
     Done done;
+    RowPool* pool;
     Plane plane[2];
     Arena pages[2],table;
     struct Group {
@@ -169,8 +170,9 @@ template<class Done> struct Spatial {
             slots+=std::popcount(mask);
             work+=reps;
         }
-        if(!slots) {consume(w);return;}
-        auto* rows=table.array<Support>(slots);
+        auto publish=[this](Worker& r){consume(r);};
+        if(!slots) {pool[k].submit(w,table,{},0,0,0,publish);return;}
+        auto* rows=table.array<tiles::Support>(slots);
         Size index=0;
         for(auto& group:std::span(groups,ng)) {
             if(!group.instants) continue;
@@ -197,10 +199,8 @@ template<class Done> struct Spatial {
             }
         }
         auto x=borrow(slab,rows,slots,4,8,TILE_I64);
-        auto bytes=slots*(sizeof(Support)+sizeof(SiteRun))+work*(sizeof(LiftSite)+4);
-        devices().rows(w,x,{},{Kernel::Support,work,bytes,64*work},
-              {Kernel::Support,nullptr,0,work},support_row,
-              [this](Worker& r,const Operation&){consume(r);});
+        auto bytes=slots*(sizeof(tiles::Support)+sizeof(SiteRun))+work*(sizeof(LiftSite)+4);
+        pool[k].submit(w,table,x,work,bytes,64*work,publish);
     }
 
     void consume(Worker& w) {
@@ -290,9 +290,9 @@ template<class Done> struct Spatial {
 
 template<class Done>
 inline void lift_changed_sites(Worker& w,Signal& output,const Geometry& g,Owner owner,
-                               Panel& interval,Interval prefix,U32 seed,bool initial,Done done) {
+                               Panel& interval,Interval prefix,U32 seed,bool initial,RowPool* pool,Done done) {
     interval.pages.enter(w.output);
-    auto* input=interval.pages.make<Spatial<Done>>(output,g,owner,interval,seed,initial,done);
+    auto* input=interval.pages.make<Spatial<Done>>(output,g,owner,interval,seed,initial,done,pool);
     input->start(w,prefix);
 }
 } // namespace cca::field::program

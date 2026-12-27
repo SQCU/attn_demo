@@ -3,12 +3,19 @@
 #include "tile_bits.h"
 
 namespace cca::air {
+inline V packed_row(Region& r,V row,unsigned words) {
+    V index=r.arg(0),shifts=r.arg(1);
+    V i=(row>>6)*2,ends=index.load(i+1);
+    V j=index.load(i)+pop(ends&((r.u64(1)<<(row&63).u64())-1));
+    return shifts.load(j)+row.u64()*words;
+}
+
 // A warp transposes two bit matrices of at most 64 rows. The two
 // 32-bit halves of each ballot are already in temporal order. No lane
 // reads a clock outside its interval. Emit complete columns by rank.
 inline void incidence(Region& r) {
-    r.init({TY_GI64,TY_GI64},1);
-    V tasks=r.arg(0),slab=r.arg(1),k=(r.gid()>>5)*3;
+    r.init({TY_GI64,TY_GI64,TY_GI64},2);
+    V tasks=r.arg(2),slab=r.arg(2),k=packed_row(r,r.gid()>>5,3);
     V first=tasks.load(k)>>3,out=tasks.load(k+1)>>3,shape=tasks.load(k+2);
     V n=(shape>>32).u32(),starts=shape.u32(),lane=r.lane(),bit=1<<lane;
     V a=r.where(lane<n,r.u64(0),[&]{return slab.load(first+lane.u64());});
@@ -36,9 +43,9 @@ inline void incidence(Region& r) {
 // endpoint ranks and the low rank use bit predecessors at that instant.
 // No thread chooses an address by appending to another thread's output.
 inline void support(Region& r) {
-    r.init({TY_GI64,TY_GI64},1);
-    V tasks=r.arg(0),slab=r.arg(1),pixels=slab.as(TY_GI32);
-    V row=(r.gid()>>4)*4,lane=r.lane()&15,bit=1<<lane,half=r.lane()&16;
+    r.init({TY_GI64,TY_GI64,TY_GI64},2);
+    V tasks=r.arg(2),slab=r.arg(2),pixels=slab.as(TY_GI32);
+    V row=packed_row(r,r.gid()>>4,4),lane=r.lane()&15,bit=1<<lane,half=r.lane()&16;
     V cells=tasks.load(row)>>3,t=tasks.load(row+1),output=tasks.load(row+2)>>3;
     V mapping=tasks.load(row+3),active=mapping.u32(),starts=(mapping>>32).u32();
     V site=slab.load(output)>>3;

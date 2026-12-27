@@ -5,9 +5,25 @@
 
 namespace cca::field::program {
 struct Space;
+// Each scale is an antichain. A panel can join any already ready
+// panel at the same cut. No child can be held behind its parent.
+struct ScaleMaps {
+    RowPool time,spatial[steps];
+    void open(Size squares,U32 levels) {
+        time.open(Kernel::Incidence,squares,sizeof(TimeBits),Panel::transpose);
+        for(U32 k=0;k<levels;++k)
+            spatial[k].open(Kernel::Support,squares,sizeof(LiftSite)+sizeof(U32),support_row);
+    }
+    void refine(Size n,U32 levels) {
+        if(n<=1) return;
+        time.refine(n);
+        for(U32 k=0;k<levels;++k) spatial[k].refine(n);
+    }
+};
 struct Projected;
 struct Square {
     Owner owner;
+    ScaleMaps* maps;
     Size pending;
     Paint* claims;
     Square *parent,*child,*sibling;
@@ -69,6 +85,7 @@ struct Space {
     Line* lines;
     Space* parent;
     Size squares;
+    ScaleMaps maps;
 };
 
 struct TimeGrid {
@@ -118,6 +135,7 @@ struct TimeGrid {
                 line.inputs=nullptr;
                 if(d<=steps && !degree[0]) {++degree[0];--degree[1];}
                 line.build(a,d,y,s->columns,degree,s->squares);
+                for(U32 i=0;i<line.n;++i) line.slots[i].maps=&s->maps;
                 if(below) children([&](Square& child) {
                     auto& parent=line.at(child.owner.x/side);
                     child.parent=&parent;child.sibling=parent.child;
@@ -125,6 +143,7 @@ struct TimeGrid {
                     parent.child=&child;
                 });
             }
+            s->maps.open(s->squares,std::min(d,steps));
             if(d<=steps) break;
             below=s;
         }
@@ -160,9 +179,10 @@ struct TimeGrid {
         if(!in.size) in={a.make<Claim>(),1};
         auto intervals=partition_by_live_bytes(a,in);
         auto n=intervals.size();
+        square.maps->refine(n,square.owner.levels());
         square.signals={zeros<Signal>(square.history,n),n};
         auto use=[this,&square,intervals](Worker& r,Size i,Interval prefix,auto done) {
-            lift_changed_sites(r,square.signals[i],*geometry,square.owner,intervals[i],prefix,seed,i==0,done);
+            lift_changed_sites(r,square.signals[i],*geometry,square.owner,intervals[i],prefix,seed,i==0,square.maps->spatial,done);
         };
         auto release=[this,&square,intervals](Worker& r) {
             for(auto& p:intervals) p.pages.retire(r.output);
@@ -175,7 +195,7 @@ struct TimeGrid {
         auto* scan=ordered_scan(a,w,n,Interval{},compose_interval,use,release);
         map_tiles(w,{n,sizeof(Plane)*2,0,1,hardware().l1/2},
           [this,&square,scan,intervals](Worker& r,Size i) {
-            intervals[i].summarize(r,square.owner,source->background,i+1<intervals.size(),
+            intervals[i].summarize(r,square.maps->time,square.owner,source->background,i+1<intervals.size(),
                 [scan,i](Worker& q,Interval item){scan->supply(q,i,item);});
           },[](Worker&){});
     }
