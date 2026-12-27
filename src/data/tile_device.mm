@@ -171,7 +171,7 @@ struct Endpoint {
         // rates from homogeneous commands only, charging each one once.
         if(ok && !mixed) {
             Size n=0;
-            for(auto* p=current;;p=p->next.load(std::memory_order_relaxed)) {
+            for(auto* p=current;;p=p->next) {
                 n+=p->cost();
                 if(p==last) break;
             }
@@ -217,11 +217,9 @@ struct Endpoint {
     }
     void submit() {encode(*this);}
     void record(Allocation& first) {
-        // Snapshot only the work already offered. An unlinked producer
-        // belongs to the next submission. Independent kernel kinds
+        // A submission owns a detached list. Independent kernel kinds
         // can share the encoder since each owns disjoint output views.
         mixed=false;
-        auto* stop=pipe->tail.load(std::memory_order_acquire);
         out.begin(first);
         ++pipe->commands;
         for(;;) {
@@ -229,8 +227,7 @@ struct Endpoint {
             if(&slab!=&first) [out.command useResidencySet:slab.resident];
             lower(*last,slab);
             ++pipe->operations;
-            if(last==stop) break;
-            auto* next=last->next.load(std::memory_order_acquire);
+            auto* next=last->next;
             if(!next) break;
             mixed|=next->op.kind!=current->op.kind;
             last=next;
@@ -546,8 +543,8 @@ struct Machine {
                 option("CCCTOK_ANE_SITES",hardware().share/8)));
             engines.reset(new Stream[slots+depth]);
             dispatch.reset(new Endpoint[slots]);
-            product.air={engines.get(),slots};
-            product.ane={engines.get()+slots,depth};
+            product.air.open(engines.get(),slots,true);
+            product.ane.open(engines.get()+slots,depth,false);
             product.spatial=spatial;
             product.pool.configure(slots,depth);
             for(Size i=0;i<slots+depth;++i) engines[i].pool=&product.pool;

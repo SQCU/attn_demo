@@ -82,7 +82,7 @@ struct Launch {
     mesh_tile x,y;
     Operation op;
     Ticket receive;
-    std::atomic<Launch*> next{nullptr};
+    Launch* next=nullptr;
     // These links join disjoint applications of a pointwise map. They
     // never enter the stream's own predecessor/successor relation.
     Launch *peer=nullptr,*last=nullptr;
@@ -90,7 +90,7 @@ struct Launch {
     // slice returns the original ticket to the dependent contraction.
     Launch *root=nullptr,*suffix=nullptr;
     std::atomic<Size> parts{1};
-    Size count=0,service_ns=0;
+    Size count=0;
     Router::Route route{};
     using RowFn=void(*)(const Pages&,mesh_tile,mesh_tile);
     RowFn lower=nullptr;
@@ -148,39 +148,68 @@ struct Launch {
     }
 };
 
-// One physical submission stream. A predecessor and successor exchange
-// ownership directly. The predecessor's own address marks completion
-// between the tail exchange and the link. Neither side spins or waits.
-struct Stream {
-    alignas(128) std::atomic<Launch*> tail{nullptr};
-    std::atomic<Size> pending{0};
+// Producers add independent, ready commands. Only a consumer which has
+// detached a whole list reads its links. The exchange grants ownership
+// without a shared consumer cursor or any producer-side wait for a link.
+struct Ready {
+    std::atomic<Launch*> head{nullptr};
+    void put(Launch& x) {
+        x.next=head.load(std::memory_order_relaxed);
+        while(!head.compare_exchange_weak(x.next,&x,std::memory_order_seq_cst)) {}
+    }
+    Launch* take() {
+        auto* list=head.exchange(nullptr,std::memory_order_seq_cst);
+        Launch* first=nullptr;
+        while(list) {
+            auto* next=list->next;
+            list->next=first;first=list;
+            list=next;
+        }
+        return first;
+    }
+};
+struct alignas(128) Stream {
+    Ready* ready=nullptr;
+    Ready pinned;
+    std::atomic<bool> busy{false};
+    bool batch=false;
+    Launch* remainder=nullptr;
     void* state=nullptr;
     mesh_tile resident_input{};
-    // Written only by the current stream owner. A mixed command has
-    // one hardware time, never one charge per participating operation.
     Size commands=0,operations=0,mixed=0;
     uint64_t active_ns=0,gpu_ns=0,mixed_ns=0;
     Router* pool=nullptr;
     void (*issue)(Stream&,Launch&);
-    void submit(Launch& item) {
-        item.service_ns=pool->service(item.op.engine,item.op.kind,item.cost());
-        pending.fetch_add(item.service_ns,std::memory_order_relaxed);
-        auto* prev=tail.exchange(&item,std::memory_order_acq_rel);
-        if(!prev) {issue(*this,item);return;}
-        if(prev->next.exchange(&item,std::memory_order_acq_rel)==prev) {
-            prev->publish();
-            issue(*this,item);
+    // Completion and arrival are the only two wakeups. A release followed
+    // by a probe pairs with put followed by acquisition. Either endpoint
+    // may therefore finish the handoff, even across an empty transition.
+    void drain() {
+        for(;;) {
+            Launch* x=std::exchange(remainder,nullptr);
+            if(!x && pinned.head.load(std::memory_order_relaxed)) x=pinned.take();
+            if(!x && ready->head.load(std::memory_order_relaxed)) x=ready->take();
+            if(x) {
+                if(!batch) remainder=std::exchange(x->next,nullptr);
+                issue(*this,*x);
+                return;
+            }
+            busy.store(false,std::memory_order_seq_cst);
+            if((!ready->head.load() && !pinned.head.load()) || busy.exchange(true)) return;
         }
     }
-    // A batch owns a prefix through last. Only that last link can
-    // race the next producer. Publish the interior directly, reading
-    // the successor before releasing the page containing each link.
+    bool offer() {
+        if(busy.load() || busy.exchange(true)) return false;
+        drain();
+        return true;
+    }
+    // A calibration referencing an already resident surface has a
+    // physical address. Only this surface can consume such a request.
+    void resident(Launch& item) {pinned.put(item);offer();}
     void complete(Launch& first,Launch& last,bool ok,uint64_t ns) {
-        auto* p=&first;
-        for(;p!=&last;) {
-            auto* next=p->next.load(std::memory_order_relaxed);
+        Launch* p=&first;
+        while(p!=&last) {
+            auto* next=p->next;
             p->op.complete=ok;
-            pending.fetch_sub(p->service_ns,std::memory_order_relaxed);
             p->publish();
             p=next;
         }
@@ -188,31 +217,23 @@ struct Stream {
     }
     void complete(Launch& item,bool ok,uint64_t time) {
         item.op.ns=time;item.op.complete=ok;
-        pending.fetch_sub(item.service_ns,std::memory_order_relaxed);
-        Launch* expected=&item;
-        if(tail.compare_exchange_strong(expected,nullptr,std::memory_order_acq_rel)) {
-            item.publish();
-        } else if(auto* next=item.next.exchange(&item,std::memory_order_acq_rel)) {
-            item.publish();
-            issue(*this,*next);
-        }
+        item.publish();
+        drain();
     }
 };
 struct Streams {
     Stream* plane=nullptr;
     Size depth=0;
-    // Pending work is measured in service nanoseconds across operations.
-    // Saturation adds a successor to the earliest available stream.
+    mutable Ready ready;
+    void open(Stream* first,Size n,bool batch) {
+        plane=first;depth=n;
+        for(Size i=0;i<n;++i) {plane[i].ready=&ready;plane[i].batch=batch;}
+    }
     void submit(Launch& launch) const {
-        auto start=launch.receive.owner%depth;
-        auto* to=&plane[start];
-        auto pending=to->pending.load(std::memory_order_relaxed);
-        for(Size i=1;i<depth && pending;++i) {
-            auto& p=plane[(start+i)%depth];
-            auto n=p.pending.load(std::memory_order_relaxed);
-            if(n<pending){pending=n;to=&p;}
-        }
-        to->submit(launch);
+        const auto start=launch.receive.owner%depth;
+        ready.put(launch);
+        for(Size i=0;i<depth && ready.head.load();++i)
+            if(plane[(start+i)%depth].offer()) return;
     }
 };
 struct Devices {
@@ -232,7 +253,7 @@ struct Devices {
         for(auto* p=&a;p;p=p->peer) {++slices;n+=p->x.rows;}
         const Size sites=a.count;
         a.route=pool.route({Kernel::Lift,sites,n*sizeof(LiftRun)+sites*sizeof(LiftSite),
-                            4*lift_nonzeros()*sites,true,w.team->size(),spatial});
+                            4*lift_nonzeros()*sites,true,w.team->size(),spatial,16});
         const auto engine=a.route.engine;
         Size prefix=0;
         for(auto* p=&a;p;p=p->peer) {
@@ -337,7 +358,7 @@ struct Devices {
     template<class F>
     void apply(Worker& w,mesh_tile x,mesh_tile y,Operation op,F done) const {
         auto* item=packet(w,x,y,op,done);
-        if(op.kind==Kernel::Basis) {item->op.engine=Engine::Ane;ane.plane[op.origin].submit(*item);}
+        if(op.kind==Kernel::Basis) {item->op.engine=Engine::Ane;ane.plane[op.origin].resident(*item);}
         else air.submit(*item);
     }
     // A contraction has one signature over views. Only its lowerings see

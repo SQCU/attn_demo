@@ -16,7 +16,7 @@ struct Demand {
     // Memory visibility, accumulator range and shape are facts about the
     // operands. They are independent of engine load or the source format.
     bool shared=true;
-    Size parallelism=1,plane=0;
+    Size parallelism=1,plane=0,alignment=1;
 };
 
 struct Router {
@@ -35,7 +35,7 @@ struct Router {
         auto& estimate(Tick n) {return rate[(std::bit_width(n|1)-1)/4];}
     };
     struct alignas(128) EngineState {
-        std::atomic<Tick> queued{},delivery{};
+        std::atomic<Tick> queued{},delivery{},active{},high{};
         Size slots=0;
         // Startup estimates in ns, B/ns and scalar operations/ns. The first
         // completion at a given operation replaces the throughput estimate.
@@ -102,6 +102,7 @@ struct Router {
             auto& s=p.service[unsigned(kind)];
             const Tick ns=now()-issued;
             p.queued.fetch_sub(charge,relaxed);
+            p.active.fetch_sub(1,relaxed);
             s.calls.fetch_add(1,relaxed);
             s.lanes.fetch_add(lanes,relaxed);
             s.elapsed.fetch_add(ns,relaxed);
@@ -110,31 +111,39 @@ struct Router {
             else if(engine==Engine::Ane) pool->observe(engine,kind,lanes,service);
         }
     };
+    // A queue grants an independent submission, never another copy of
+    // the physical machine. A packed contract can reserve an idle surface
+    // if the remaining space is smaller than one indivisible row.
     Route route(Demand op) {
         Route best{};
         Tick finish=~Tick(0);
+        bool reserved=false;
         for(unsigned i=0;i<count;++i) {
             auto& p=state[i];
             const auto e=Engine(i);
             if(!p.slots || !implements(e,op)) continue;
-            const Tick parallel=e==Engine::Vector?std::min(op.parallelism,p.slots):1;
-            auto& s=p.service[unsigned(op.kind)];
-            const Tick rate=s.estimate(op.lanes).load(relaxed);
-            const Tick bytes=e==Engine::Ane?128*op.plane:op.bytes;
-            const Tick ops=e==Engine::Ane?1024*op.plane:op.ops;
+            const Tick parallel=e==Engine::Vector?std::clamp<Tick>(op.parallelism,1,p.slots):1;
+            const bool plane=e==Engine::Ane && op.plane;
+            const bool whole=plane && op.lanes+op.alignment>op.plane;
+            const Tick rate=p.service[unsigned(op.kind)].estimate(op.lanes).load(relaxed);
+            const Tick bytes=plane?128*op.plane:op.bytes;
+            const Tick ops=plane?1024*op.plane:op.ops;
             const Tick roof=std::max(ceil_div(bytes,p.bandwidth),ceil_div(ops,p.compute));
             const Tick cost=std::max<Tick>(roof,(rate*op.lanes+255)/256);
             const Tick debt=e==Engine::Vector && parallel==1?0:p.queued.load(relaxed)/p.slots;
-            const auto concurrency=e==Engine::Vector?parallel:p.slots;
-            // The handoff is shared by in-flight commands and accounted
-            // for once per issue, independent of the number of lanes.
             const Tick overhead=std::max(p.issue,p.delivery.load(relaxed)/p.slots);
-            const Tick ns=debt+overhead+ceil_div(cost,concurrency);
-            if(ns>=finish) continue;
+            const Tick ns=debt+overhead+ceil_div(cost,parallel);
+            const bool free=whole && p.active.load(relaxed)<p.slots;
+            if(free==reserved?ns>=finish:!free) continue;
+            reserved=free;
             finish=ns;
             best={this,e,op.kind,op.lanes,cost+overhead,0,debt,parallel};
         }
-        state[unsigned(best.engine)].queued.fetch_add(best.charge,relaxed);
+        auto& p=state[unsigned(best.engine)];
+        p.queued.fetch_add(best.charge,relaxed);
+        auto live=p.active.fetch_add(1,relaxed)+1;
+        auto peak=p.high.load(relaxed);
+        while(peak<live && !p.high.compare_exchange_weak(peak,live,relaxed)) {}
         best.issued=now();
         return best;
     }
@@ -169,6 +178,8 @@ struct Router {
             char key[80];
             std::snprintf(key,sizeof(key),"route_%s_outstanding_ns",runner[i]);
             field(key,state[i].queued.load(relaxed));
+            std::snprintf(key,sizeof(key),"route_%s_peak_requests",runner[i]);
+            field(key,state[i].high.load(relaxed));
         }
     }
 };
