@@ -287,7 +287,6 @@ template<bool Reverse> struct Match {
 
 struct Word {
     U64 starts,crossed,changes;
-    U64* choices;
     U64 extents[std::bit_width(kMaxPieceLen-2)];
     U16 reach;
     U8 begin,end,overhang;
@@ -556,57 +555,29 @@ struct Word {
     }
 };
 
-// The only non-forced cells retained after a local reduction are
-// split ordinals, left counts, and the possible masks of a cut word.
-// Child scores and trie results die with the register tile.
-struct Trace {
-    Trace *left,*right;
-    U16 cols,overhang;
-    U8* split;
-    U32* skip;
-    U64* masks;
-    void choose(tiles::Selection* y,Size i,Size j,U32 a,U32 b,U32 rank) const {
-        const auto at=a*cols+b;
-        if(j-i==1) {y[i]={masks[at],rank,b+overhang};return;}
-        const auto mid=i+(j-i)/2;
-        const U32 k=split[at];
-        auto down=[y](const Trace* p,Size l,Size h,U32 u,U32 v,U32 base) {
-            if(p) p->choose(y,l,h,u,v,base);
-            else if(base) for(Size s=l;s<h;++s) y[s].rank+=base;
-        };
-        down(left,i,mid,a,k,rank);
-        down(right,mid,j,k,b,rank+skip[at]);
-    }
-};
-
 struct Node {
     Product summary;
     Node* left;
     Node* right;
     Size start,stop;
-    Trace* trace=nullptr;
     Node* interior=nullptr;
     tiles::WordChoice* choices=nullptr;
 };
 
-// Only the top product and the split at each physical tile survive the
-// first traversal. The 64-site products below it are worker-local.
-template<bool R> struct Block {
+// The vector lowering of Match ends at the same 64-start relation
+// as the direct AIR and tensor lowerings. All remaining products,
+// split states and physical ranks use the common routed operations.
+template<bool R> struct Ballots {
     const Vocab& book;
-    const Input& input;
-    Worker& worker;
-    Size lo,hi,n;
+    Size n;
     Word* words;
-    Product* tree;
-    Traffic* meter;
     U32 first,last;
-
-    Block(const Vocab& b,const Input& in,Worker& w,Size start,Size limit):
-        book(b),input(in),worker(w),lo(start),hi(limit),
-        n(tiles::ceil_div(hi-lo,64)),words(w.temporary.array<Word>(n)),
-        tree(w.temporary.array<Product>(2*n)),meter(in.meter(w)) {
+    Ballots(const Vocab& b,Worker& w,Size size):
+        book(b),n(tiles::ceil_div(size,64)),words(w.temporary.array<Word>(n)) {}
+    Size project(const Input& in,Worker& w,Size lo,Size hi,tiles::Selection* y) {
+        auto* meter=in.meter(w);
         auto halo=Size(book.max_len-1);
-        Match<R> x(book,input,w,lo-std::min(lo,halo),std::min(hi+halo,in.size));
+        Match<R> x(book,in,w,lo-std::min(lo,halo),std::min(hi+halo,in.size));
         if(n>1) {
             x.products=w.temporary.array<Overlaps>(1);
             std::fill_n(x.products->occupied,4,0);
@@ -618,7 +589,7 @@ template<bool R> struct Block {
             const Size s=lo+64*i;
             if(x.ptr) words[i].map(x,s,U32(std::min<Size>(64,hi-s)));
             else {
-                const Match<R> view(book,input,w,s,std::min<Size>(s+64,in.size));
+                const Match<R> view(book,in,w,s,std::min<Size>(s+64,in.size));
                 words[i].map(view,s,U32(std::min<Size>(64,hi-s)));
             }
             auto& word=words[i];
@@ -654,31 +625,27 @@ template<bool R> struct Block {
             a.overhang=U8(std::countr_zero((starts>>shift)|(U64(1)<<r)));
             if(meter) ++meter->resolved;
         }
+        U32 running=0;
+        bool complete=true;
         for(Size i=0;i<n;++i) {
-            const auto& word=words[i];
-            const U32 rows=word.begin?1:ports(i),cols=word.end<64 && i+1<n?1:ports(i+1);
-            auto& p=tree[2*i];
-            const auto interior=bits(word.begin,word.end);
-            if(rows==1 && cols==1 && !(word.starts&word.crossed&interior)) {
-                p=Product::forced(word.fixed|(interior&~word.crossed));
-            } else {
-                if(meter) ++meter->unresolved;
-                auto entries=rows*cols;
-                auto* keep=entries>1?w.temporary.array<Path>(entries):nullptr;
-                auto saved=w.temporary.mark();
-                p=word.reduce(w.temporary,x,lo+64*i,word.begin,word.end,rows,cols);
-                if(keep) std::copy_n(p.entries,entries,keep);
-                w.temporary.restore(saved);
-                p.entries=keep;
-                if(keep) {
-                    auto* choices=words[i].choices=w.temporary.array<U64>(entries);
-                    for(U32 j=0;j<entries;++j) {
-                        choices[j]=keep[j].value|word.fixed;
-                        keep[j].value=std::popcount(choices[j]);
-                    }
-                } else p.only|=word.fixed;
+            auto& word=words[i];
+            const U32 entry=ports(i)-1,exit=ports(i+1)-1;
+            const bool pending=(entry && !word.begin) || (exit && (word.end==64 || i+1==n));
+            U64 mask=word.fixed;
+            if(pending) complete=false;
+            else {
+                const auto interior=bits(word.begin,word.end);
+                if(!(word.starts&word.crossed&interior)) mask|=interior&~word.crossed;
+                else {
+                    auto mark=w.temporary.mark();
+                    mask|=word.closed(w.temporary,x,lo+64*i,word.begin,word.end);
+                    w.temporary.restore(mark);
+                }
             }
+            y[i]={mask,running,U32(word.overhang)|(entry<<8)|(exit<<16)|(U32(pending)<<31)};
+            running+=std::popcount(mask);
         }
+        return complete?running:0;
     }
     U32 ports(Size i) const {
         if(!i) return 1+first;
@@ -691,59 +658,6 @@ template<bool R> struct Block {
             if(prev>128) far=std::max(far,U32(prev-64));
         }
         return 1+far-64;
-    }
-    Product fold(Size i,Size j) {
-        if(i+1==j) {
-            auto p=tree[2*i];
-            if(!p.entries) p.only=std::popcount(p.only);
-            return p;
-        }
-        auto m=i+(j-i)/2;
-        return tree[2*m-1]=join<false>(worker.temporary,fold(i,m),fold(m,j),meter);
-    }
-    Product at(Size i,Size j) const {
-        if(i+1==j) {
-            auto p=tree[2*i];
-            if(!p.entries) p.only=std::popcount(p.only);
-            return p;
-        }
-        return tree[2*(i+(j-i)/2)-1];
-    }
-    void select(tiles::Selection* y,Size i,Size j,U32 a,U32 b,U32 rank) const {
-        if(i+1==j) {
-            auto p=tree[2*i];
-            y[i]={p.entries?words[i].choices[a*p.cols+b]:p.only,rank,b+words[i].overhang};
-            return;
-        }
-        auto m=i+(j-i)/2;
-        auto k=at(i,j).at(a,b).middle;
-        select(y,i,m,a,k,rank);
-        select(y,m,j,k,b,rank+U32(at(i,m).at(a,k).value));
-    }
-    Trace* retain(tiles::Selection* y,Size i,Size j) const {
-        const auto p=at(i,j);
-        if(!p.entries) {select(y,i,j,0,0,0);return nullptr;}
-        Arena& mem=worker.output;
-        auto* t=mem.make<Trace>();
-        const auto size=Size(p.rows)*p.cols;
-        t->cols=p.cols;
-        if(i+1==j) {
-            t->overhang=words[i].overhang;
-            t->masks=mem.array<U64>(size);
-            std::copy_n(words[i].choices,size,t->masks);
-            return t;
-        }
-        auto mid=i+(j-i)/2;
-        auto l=at(i,mid);
-        t->split=mem.array<U8>(size);
-        t->skip=mem.array<U32>(size);
-        for(Size s=0;s<size;++s) {
-            auto k=p.entries[s].middle;
-            t->split[s]=U8(k);
-            t->skip[s]=U32(l.at(U32(s/p.cols),k).value);
-        }
-        t->left=retain(y,i,mid);t->right=retain(y,mid,j);
-        return t;
     }
 };
 
@@ -1227,8 +1141,10 @@ template<bool R> struct Partition {
             port.view=borrow(slab,x.linear.data(),x.size,1,1,TILE_U8);
             port.pointer=x.linear.data();
             if(port.view.slab_idx!=local_slab) {
-                port.allocation=g.views->source;
-                port.view=g.views->x;
+                if(g.views) {
+                    port.allocation=g.views->source;
+                    port.view=g.views->x;
+                } else if(g.table) port=bind_port(w,port.view,port.pointer);
             }
         }
         if(port.view.slab_idx==local_slab) {
@@ -1263,7 +1179,7 @@ template<bool R> struct Partition {
                 }
             }
         }
-        if(t) {++t->tiles;++t->tree_nodes;t->starts+=end-start;t->blocks+=n;}
+        if(t) ++t->tree_nodes;
         auto finish=To<Node*>::bind(w,[done,start,end](Worker& q,Node* root) {
             auto* parent=q.output.make<Node>(root->summary,nullptr,nullptr,start,end);
             parent->interior=root;
@@ -1308,53 +1224,36 @@ template<bool R> struct Partition {
         auto* t=x.meter(w);
         if(t) t->local_cells=0;
         auto& grid=*interval.grid;
-        // The rank projection uses the same scalar as the one-cell
-        // tropical product. Every nonempty closed leaf has positive
-        // count. Only a genuine boundary relation needs a local tree.
+        Size view;
         if(mapped) {
-            if(t) ++t->air_leaves;
-            if(auto view=grid.offsets[ordinal]) {
-                const Size count=U32(view);
-                // Within a submitted strip neighbours have already
-                // selected the identical boundary. At a remaining open
-                // product expose the one reachable state at that port.
-                U32 a=U16(view>>32),b=U16(view>>48);
-                if(a && start>origin && grid.offsets[ordinal-1]) a=0;
-                if(b && ordinal+1<limit && grid.offsets[ordinal+1]) b=0;
-                Product p=Product::forced(count);
-                if(a || b) {
-                    p=Product::table(w.output,(a&255)+1,(b&255)+1);
-                    const auto cells=Size(p.rows)*p.cols;
-                    if(t) t->tree_cells+=cells;
-                    std::fill_n(p.entries,cells,Path{0,0,absent,0});
-                    p.entries[(a>>8)*p.cols+(b>>8)]={0,count,0,0};
-                }
-                if(t) {
-                    ++t->tiles;++t->contracted;++t->tree_nodes;
-                    t->starts+=end-start;t->blocks+=tiles::ceil_div(end-start,64);
-                }
-                done(w,w.output.make<Node>(p,nullptr,nullptr,start,end,nullptr));
-                return;
+            if(t) {
+                ++t->air_leaves;++t->tiles;
+                t->starts+=end-start;t->blocks+=tiles::ceil_div(end-start,64);
             }
-            resolve(w,start,end,done);
-            return;
+            view=grid.offsets[ordinal];
+        } else {
+            Ballots<R> rows(book,w,end-start);
+            view=rows.project(x,w,start,end,grid.selection+(start>>6));
+            if(t) t->max_cells=std::max(t->max_cells,t->local_cells);
+            w.temporary.restore(mark);
         }
-        Block<R> local(book,x,w,start,end);
-        auto p=local.fold(0,local.n);
-        auto* trace=local.retain(grid.selection+(start>>6),0,local.n);
-        if(p.entries) {
-            auto k=Size(p.rows)*p.cols;
-            auto* table=w.output.array<Path>(k);
-            std::copy_n(p.entries,k,table);
-            p.entries=table;
+        if(!view) {resolve(w,start,end,done);return;}
+        const Size count=U32(view);
+        // Only neighbours published in the same strip may drop a
+        // mutually fixed boundary. No other strip's metadata is read.
+        U32 a=U16(view>>32),b=U16(view>>48);
+        if(a && start>origin && grid.offsets[ordinal-1]) a=0;
+        if(b && ordinal+1<limit && grid.offsets[ordinal+1]) b=0;
+        Product p=Product::forced(count);
+        if(a || b) {
+            p=Product::table(w.output,(a&255)+1,(b&255)+1);
+            const auto cells=Size(p.rows)*p.cols;
+            if(t) t->tree_cells+=cells;
+            std::fill_n(p.entries,cells,Path{0,0,absent,0});
+            p.entries[(a>>8)*p.cols+(b>>8)]={0,count,0,0};
         }
-        if(t) {
-            t->max_cells=std::max(t->max_cells,t->local_cells);
-            t->tree_cells+=p.entries?Size(p.rows)*p.cols:0;
-            ++t->tree_nodes;
-        }
-        w.temporary.restore(mark);
-        done(w,w.output.make<Node>(p,nullptr,nullptr,start,end,trace));
+        if(t) {t->contracted+=mapped;++t->tree_nodes;}
+        done(w,w.output.make<Node>(p,nullptr,nullptr,start,end));
     }
     // A nontrivial seam is a tropical matrix product. Outputs and
     // operands outlive submission. The parent fires when the selected
@@ -1460,8 +1359,6 @@ template<bool R> struct Partition {
         auto select=[op=*this,&grid](Worker& q,const Node* p,Position pos,To<Size> end){
             auto [a,b,base]=pos;
             grid.offsets[p->start/grid.grain]=base;
-            if(p->trace) p->trace->choose(grid.selection+(p->start>>6),0,
-                                         tiles::ceil_div(p->stop-p->start,64),a,b,0);
             const auto count=p->summary.at(a,b).value;
             if(auto t=op.source().meter(q)) t->output+=count;
             if(!p->interior) {end(q,count);return;}
