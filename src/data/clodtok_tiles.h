@@ -840,15 +840,41 @@ struct Sequence {
     struct Delivery {
         Completion* batch;
         U32* relation;
+        Range span;
         bool mapped() const {return batch->route.engine!=tiles::Engine::Vector;}
     };
     struct Piece {
         tiles::BitGrid* grid;
         Range span;
         To<Delivery> fire;
+        void (*cut)(Worker&,Piece&,Piece&);
         Piece* next=nullptr;
         U32* relation=nullptr;
         Size length() const {return span.hi-span.lo;}
+    };
+    // A physical cut splits the original continuation by its existing
+    // adjacent product. Match keeps the ordered relation. Placement and
+    // the inverse add disjoint extents. The logical interval never moves.
+    struct Sum {
+        Size operator()(Worker&,Size a,Size b) const {return a+b;}
+    };
+    template<class Run,class T,class Join>
+    struct Listener {
+        Run run;
+        To<T> out;
+        Join join;
+        void operator()(Worker& q,Delivery d) const {
+            run(q,d,To<T>::bind(q,[a=d.batch,send=out](Worker& u,T value) {
+                a->release(u);
+                send(u,value);
+            }));
+        }
+        static void cut(Worker& q,Piece& left,Piece& right) {
+            auto& p=*static_cast<Listener*>(left.fire.context);
+            auto halves=p.out.fork(q,p.join);
+            p.out=halves.first;
+            right.fire=To<Delivery>::bind(q,Listener{p.run,halves.second,p.join});
+        }
     };
     // The batch is a disjoint union of coordinate intervals. Work,
     // output and contraction have separate row counts. No sentinel
@@ -857,10 +883,13 @@ struct Sequence {
         Size size,count,steps,threads,blocks,columns,filled;
         bool resident;
         Piece *first,*last;
+        void add(const Batch& b) {
+            size+=b.size;count+=b.count;steps+=b.steps;
+            threads+=b.threads;blocks+=b.blocks;
+            columns+=b.columns;filled+=b.filled;
+        }
         static void merge(Batch& a,const Batch& b) {
-            a.size+=b.size;a.count+=b.count;a.steps+=b.steps;
-            a.threads+=b.threads;a.blocks+=b.blocks;
-            a.columns+=b.columns;a.filled+=b.filled;
+            a.add(b);
             a.last->next=b.first;a.last=b.last;
         }
         bool compatible(const Batch& b) const {
@@ -880,7 +909,7 @@ struct Sequence {
                     auto& time=kind==Kind::Match || kind==Kind::Measure?g.map_ns:g.store_ns;
                     std::atomic_ref<uint64_t>(time).fetch_add(ns*p->length()/size,std::memory_order_relaxed);
                 }
-                p->fire(w,{done,p->relation});
+                p->fire(w,{done,p->relation,p->span});
                 p=next;
             }
         }
@@ -896,12 +925,52 @@ struct Sequence {
         return {n,1,steps,align(n,rows),32*block,columns,live,
                 internal,p,p};
     }
-    static void submit(Worker& w,Batch batch,Kind op) {
+    static Size units(Kind op,const Piece& p) {
+        return tiles::ceil_div(p.length(),op==Kind::Match?p.grid->grain:op==Kind::Select?64:1024);
+    }
+    static Batch face(Kind op,const Batch& input,Size pitch,Size& split) {
+        using namespace tiles;
+        Batch part{};
+        part.first=input.first;part.resident=input.resident;
+        for(auto* p=input.first;p;p=p->next) {
+            Size room=pitch-part.columns;
+            auto full=extent(op,p,units(op,*p),input.resident);
+            if(full.columns>room) {
+                Size quantum=op==Kind::Match?p->grid->grain:op==Kind::Select?64:1024;
+                Size per=op==Kind::Match?ceil_div(quantum,1024):op==Kind::Measure?4:quantum/16;
+                Size n=room/per;
+                if(!n) break;
+                split=n*quantum;
+                auto head=*p;
+                head.span.hi=head.span.lo+split;
+                full=extent(op,&head,n,input.resident);
+            }
+            part.add(full);part.last=p;
+            if(split || part.columns==pitch) break;
+        }
+        return part;
+    }
+    static void detach(Worker& w,Batch& rest,Batch prefix,Size split) {
+        auto* p=prefix.last;
+        if(split) {
+            auto* tail=w.output.make<Piece>(*p);
+            tail->span.lo+=split;
+            p->span.hi=tail->span.lo;
+            p->cut(w,*p,*tail);
+            p->next=tail;
+            if(p==rest.last) rest.last=tail;
+            ++rest.count;
+        }
+        rest.first=std::exchange(p->next,nullptr);
+        rest.size-=prefix.size;rest.count-=prefix.count;rest.steps-=prefix.steps;
+        rest.threads-=prefix.threads;rest.blocks-=prefix.blocks;
+        rest.columns-=prefix.columns;rest.filled-=prefix.filled;
+    }
+    static void dispatch(Worker& w,Batch batch,tiles::Router::Route choice) {
         using namespace tiles;
         auto& first=*batch.first->grid;
-        auto d=demand(w,first,op,batch.steps,batch.size);
-        d.columns=batch.columns;d.filled=batch.filled;
-        auto* signal=w.output.make<Completion>(devices().pool.route(d),Arena{},batch.count);
+        const auto op=choice.kind;
+        auto* signal=w.output.make<Completion>(choice,Arena{},batch.count);
         const auto e=signal->route.engine;
         if(e==Engine::Vector) {batch.fire(w,signal);return;}
         const bool projected=e==Engine::Ane;
@@ -940,19 +1009,41 @@ struct Sequence {
             batch.fire(lane,signal,o.ns);
         });
     }
-    template<class T,class Run>
-    static void route(Worker& w,tiles::BitGrid& g,Kind op,Range r,Size steps,Run run,To<T> out) {
+    static void submit(Worker& w,Batch batch,Kind op) {
+        auto& pool=tiles::devices().pool;
+        auto price=[&](const Batch& b){
+            auto d=demand(w,*b.first->grid,op,b.steps,b.size);
+            d.columns=b.columns;d.filled=b.filled;
+            return d;
+        };
+        for(;;) {
+            Size split=0;
+            Batch small{};
+            tiles::Demand bid{};
+            if(pool.columns && batch.columns>pool.columns) {
+                small=face(op,batch,pool.columns,split);
+                if(small.size) bid=price(small);
+            }
+            auto r=pool.route(price(batch),small.size?&bid:nullptr);
+            if(!small.size || r.engine!=tiles::Engine::Ane) {
+                dispatch(w,batch,r);
+                return;
+            }
+            auto& first=*batch.first->grid;
+            if(!batch.resident && batch.size==first.size) bind(w,first,op);
+            detach(w,batch,small,split);
+            dispatch(w,small,r);
+        }
+    }
+    template<class T,class Run,class Join=Sum>
+    static void route(Worker& w,tiles::BitGrid& g,Kind op,Range r,Run run,To<T> out,Join join={}) {
         const auto& pages=w.team->pages();
         auto on_page=[&](const void* p){return !p || tiles::byte_offset(pages,p)<pages.reserved();};
         const bool internal=(g.index || on_page(g.source)) && on_page(g.dst) && on_page(g.offsets);
-        auto fire=To<Delivery>::bind(w,[run,out](Worker& q,Delivery d) {
-            run(q,d,To<T>::bind(q,[a=d.batch,out](Worker& u,T value){
-                a->release(u);
-                out(u,value);
-            }));
-        });
-        auto* p=w.output.make<Piece>(&g,r,fire);
-        tiles::coalesce(w,op,extent(op,p,steps,internal),
+        using Receiver=Listener<Run,T,Join>;
+        auto fire=To<Delivery>::bind(w,Receiver{run,out,join});
+        auto* p=w.output.make<Piece>(&g,r,fire,&Receiver::cut);
+        tiles::coalesce(w,op,extent(op,p,units(op,*p),internal),
             [op](Worker& q,Batch b){submit(q,b,op);});
     }
     template<class Local,class Done>
@@ -963,8 +1054,9 @@ struct Sequence {
         tiles::adjacent(w,{0,blocks},width,
             [&g,op,local](Worker& q,Range r,To<Size> send) {
                 Range ids{block*r.lo,std::min(g.size,block*r.hi)};
-                route(q,g,op,ids,r.hi-r.lo,
-                    [r,local](Worker& lane,Delivery d,To<Size> done){
+                route(q,g,op,ids,
+                    [local](Worker& lane,Delivery d,To<Size> done){
+                        const Range r{d.span.lo/block,tiles::ceil_div(d.span.hi,block)};
                         auto finish=[r,done](Worker& q){done(q,r.hi-r.lo);};
                         if(d.mapped()) finish(lane);
                         else local(lane,r,finish);
@@ -1222,12 +1314,13 @@ template<bool R> struct Partition {
         constexpr auto kind=tiles::Kernel::Match;
         const Size width=Sequence::band(g.grain);
         if(n>width && g.table) Sequence::bind(w,g,kind);
-        tiles::adjacent(w,{0,n},width,[&g,reduce](Worker& q,Range r,To<Node*> out) {
+        tiles::adjacent(w,{0,n},width,[&g,reduce,middle](Worker& q,Range r,To<Node*> out) {
             Range bytes{r.lo*g.grain,std::min(g.size,r.hi*g.grain)};
-            Sequence::route(q,g,kind,bytes,r.hi-r.lo,
-                [r,reduce](Worker& lane,Sequence::Delivery d,To<Node*> done) {
-                    reduce(lane,r,done,d.relation);
-                },out);
+            Sequence::route(q,g,kind,bytes,
+                [&g,reduce](Worker& lane,Sequence::Delivery d,To<Node*> done) {
+                    Range jobs{d.span.lo/g.grain,tiles::ceil_div(d.span.hi,g.grain)};
+                    reduce(lane,jobs,done,d.relation);
+                },out,middle);
         },middle,To<Node*>::bind(w,finish));
     }
     void emit(Worker& w,Range r,U16* dst) const {
@@ -1274,21 +1367,22 @@ template<bool R> struct Partition {
         tiles::descend(w,interval.plan,Position{},divide,
             [op=*this,select,dst,&grid](Worker& q,const Node* p,Position pos,To<Size> end) {
                 const Range span{p->start,p->stop};
-                const auto groups=tiles::ceil_div(p->stop-p->start,grid.grain);
                 tiles::descend(q,p,pos,divide,
                     [select](Worker& r,const Node* x,Position a,To<Size> emit) {
                         emit(r,select(r,x,a));
                     },To<Size>::bind(q,[=,&grid](Worker& r,Size n) {
-                        Sequence::route(r,grid,kind,span,groups,
-                            [op,span,dst,n](Worker& lane,Sequence::Delivery d,To<Size> emit) {
-                                if(d.mapped()) {emit(lane,n);return;}
+                        Sequence::route(r,grid,kind,span,
+                            [op,dst,n,origin=span.lo](Worker& lane,Sequence::Delivery d,To<Size> emit) {
+                                auto span=d.span;
+                                const Size total=span.lo==origin?n:0;
+                                if(d.mapped()) {emit(lane,total);return;}
                                 const auto grain=op.book.grain;
                                 const auto leaves=tiles::ceil_div(span.hi-span.lo,grain);
                                 tiles::map_tiles(lane,{leaves,0,0,1,grain*4},
                                     [=](Worker& r,Size j) {
                                         const auto lo=span.lo+j*grain;
                                         op.emit(r,{lo,std::min(span.hi,lo+grain)},dst);
-                                    },[=](Worker& r){emit(r,n);});
+                                    },[=](Worker& r){emit(r,total);});
                             },end);
                     }));
             },done,[strip](const Node& p){return p.stop-p.start<=strip;});
