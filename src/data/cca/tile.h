@@ -214,9 +214,13 @@ public:
     }
     ~Arena(){reset();}
     template<class T> T* emit(Size tail=0) {
-        static_assert(alignof(T)<=alignof(Link) && std::is_trivially_destructible_v<T>);
+        static_assert(alignof(T)<=alignof(std::max_align_t) && std::is_trivially_destructible_v<T>);
         const Size bytes=(sizeof(T)+tail+alignof(Link)-1)&~Size(alignof(Link)-1);
-        if (bytes>left) extend(bytes);
+        if constexpr (alignof(T)>alignof(Link)) {
+            const Size pad=(-reinterpret_cast<uintptr_t>(next))&(alignof(T)-1);
+            if (bytes+pad>left) extend(bytes);
+            else if(pad) {next+=pad;left-=pad;}
+        } else if (bytes>left) extend(bytes);
         auto p=next;
         next+=bytes;left-=bytes;
         return ::new(p) T;
