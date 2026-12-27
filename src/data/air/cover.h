@@ -34,10 +34,10 @@ struct Cover {
                 return std::array{x[0]+32,max(x[1]+x[0],n)-x[0]};
             })[1];
     }
-    V crossed(V j) {
-        V cap=incoming(j);
+    V crossed(V j,V cap) {
         return field(j,tiles::Crossed)|choose(cap>=32,none,below(cap&31));
     }
+    V crossed(V j) {return crossed(j,incoming(j));}
     V tz(V v) {return pop((v&(0-v))-1);}
     static V join(V a,V b) {return a.u64()|(b.u64()<<32);}
 
@@ -208,11 +208,12 @@ struct Cover {
             [&](auto x) {
                 V i=x[0]+lane,j=before+(first>>5)+i*2;
                 V live=i<words;
-                V c=crossed(j),n=crossed(j+1);
+                V entry=incoming(j),exit=incoming(j+2);
+                V c=crossed(j,entry),n=crossed(j+1);
                 V a=(c^none)|correction_at(j,0),b=(n^none)|correction_at(j+1,0);
                 V left=c&field(j,tiles::Candidates)&(correction_at(j,1)^none);
                 V right=n&field(j+1,tiles::Candidates)&(correction_at(j+1,1)^none);
-                V ends=tz((crossed(j+2)^none)|correction_at(j+2,0));
+                V ends=tz((crossed(j+2,exit)^none)|correction_at(j+2,0));
                 V extent=min(r.u32(64),count-i*64);
                 V mask=choose(extent==64,r.u64(UINT64_MAX),(r.u64(1)<<(extent&63).u64())-1);
                 V start=join(a,b)&mask;
@@ -226,7 +227,8 @@ struct Cover {
                     if constexpr(Project)
                         d.blocks.as(TY_GF16).store(column(leaf,i),total.u16().convert(TY_F16));
                     d.selection.store(at,start);
-                    d.selection.store(at+1,join(offset,ends|(contested.u32()<<31)));
+                    V reach=ends|(entry<<8)|(exit<<16)|(contested.u32()<<31);
+                    d.selection.store(at+1,join(offset,reach));
                 });
                 return std::array{x[0]+32,x[1]+sum,x[2]|fail};
             });

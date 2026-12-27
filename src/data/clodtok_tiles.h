@@ -292,20 +292,6 @@ struct Word {
     U16 reach;
     U8 begin,end,overhang;
     U64 fixed;
-    template<bool R> void load(const Match<R>& x,Size s,const U32* words,U32 stride) {
-        using namespace tiles;
-        auto a=words,b=words+stride;
-        auto stack=[&](unsigned p){return U64(a[p])|(U64(b[p])<<32);};
-        starts=stack(Candidates);
-        const auto left=a[Overhang]&reach_mask,right=b[Overhang]&reach_mask;
-        if(x.meter) x.meter->pruned+=(a[Overhang]>>8)+(b[Overhang]>>8);
-        crossed=stack(Crossed)|(below(left)<<32);
-        changes=stack(Changes);
-        reach=U16(std::max(32+left,64+right));
-        if(x.meter) {++x.meter->blocks;x.meter->starts+=std::min<Size>(64,x.x.size-s);}
-        for(unsigned k=0;k<std::size(extents);++k)
-            extents[k]=Extent+k<stride?stack(Extent+k):0;
-    }
     U32 length(U32 i) const {
         U32 n=0;
         for(unsigned k=0;k<std::size(extents);++k) n|=U32((extents[k]>>i)&1)<<k;
@@ -615,34 +601,22 @@ template<bool R> struct Block {
     Traffic* meter;
     U32 first,last;
 
-    Block(const Vocab& b,const Input& in,Worker& w,Size start,Size limit,
-          const U32* packed,bool preceding):
+    Block(const Vocab& b,const Input& in,Worker& w,Size start,Size limit):
         book(b),input(in),worker(w),lo(start),hi(limit),
         n(tiles::ceil_div(hi-lo,64)),words(w.temporary.array<Word>(n)),
         tree(w.temporary.array<Product>(2*n)),meter(in.meter(w)) {
-        const auto stride=tiles::relation_width(book.max_len);
         auto halo=Size(book.max_len-1);
         Match<R> x(book,input,w,lo-std::min(lo,halo),std::min(hi+halo,in.size));
         if(n>1) {
             x.products=w.temporary.array<Overlaps>(1);
             std::fill_n(x.products->occupied,4,0);
         }
-        // A crossing at the left edge is the maximum overhang of
-        // the preceding ballot rows minus their distance to this edge.
-        // Only the first row of a strip needs to read the source halo.
-        if(preceding) {
-            first=0;
-            for(U32 j=0;32*j<halo;++j) {
-                auto reach=packed[-int((1+j)*stride)+int(tiles::Overhang)]&tiles::reach_mask;
-                first=std::max(first,std::max(reach,32*j)-32*j);
-            }
-        } else first=x.reach(lo);
+        first=x.reach(lo);
         last=hi==in.size?0:(hi-lo)%64?x.reach(hi):UINT32_MAX;
         if(meter) ++meter->tiles;
         for(Size i=0;i<n;++i) {
             const Size s=lo+64*i;
-            if(packed) words[i].load(x,s,packed+2*i*stride,stride);
-            else if(x.ptr) words[i].map(x,s,U32(std::min<Size>(64,hi-s)));
+            if(x.ptr) words[i].map(x,s,U32(std::min<Size>(64,hi-s)));
             else {
                 const Match<R> view(book,input,w,s,std::min<Size>(s+64,in.size));
                 words[i].map(view,s,U32(std::min<Size>(64,hi-s)));
@@ -833,15 +807,11 @@ struct Sequence {
         Arena scratch{};
         Size remaining;
         void release(Worker& w) {
-            w.arrived(remaining,[this](Worker& q) {
-                if(route.engine==tiles::Engine::Vector) route.complete();
-                else scratch.retire(q.output);
-            });
+            w.arrived(remaining,[this](Worker&){route.complete();});
         }
     };
     struct Delivery {
         Completion* batch;
-        U32* relation;
         Range span;
         bool mapped() const {return batch->route.engine!=tiles::Engine::Vector;}
     };
@@ -851,7 +821,6 @@ struct Sequence {
         To<Delivery> fire;
         void (*cut)(Worker&,Piece&,Piece&);
         Piece* next=nullptr;
-        U32* relation=nullptr;
         Size length() const {return span.hi-span.lo;}
     };
     // A physical cut splits the original continuation by its existing
@@ -866,6 +835,7 @@ struct Sequence {
         To<T> out;
         Join join;
         void operator()(Worker& q,Delivery d) const {
+            if(d.mapped()) {run(q,d,out);return;}
             run(q,d,To<T>::bind(q,[a=d.batch,send=out](Worker& u,T value) {
                 a->release(u);
                 send(u,value);
@@ -911,7 +881,7 @@ struct Sequence {
                     auto& time=kind==Kind::Match || kind==Kind::Measure?g.map_ns:g.store_ns;
                     std::atomic_ref<uint64_t>(time).fetch_add(ns*p->length()/size,std::memory_order_relaxed);
                 }
-                p->fire(w,{done,p->relation,p->span});
+                p->fire(w,{done,p->span});
                 p=next;
             }
         }
@@ -998,7 +968,6 @@ struct Sequence {
                 const Size right=2*Size(p->span.hi<g.size);
                 row.threads+=32*(left+right);
                 table=storage.array<U32>((row.threads/32)*(g.planes+4));
-                p->relation=table+left*g.planes;
             }
             auto input=g.index?0:local(g.source);
             if(!batch.resident && !g.index) input=g.views->x.byte_off;
@@ -1016,6 +985,7 @@ struct Sequence {
         auto x=borrow(slab,shapes,n,sizeof(Stripe)/8,8,TILE_I64);
         devices().apply(w,x,{},task,[signal,batch](Worker& lane,const Operation& o) {
             signal->route.complete();
+            signal->scratch.retire(lane.output);
             batch.fire(lane,signal,o.ns);
         });
     }
@@ -1240,8 +1210,7 @@ template<bool R> struct Partition {
     // Consume the immutable incidence result, independently of the
     // runner which found it. Only ambiguous words need port products.
     // Closed runs contribute their population and share a rank row.
-    void resolve(Worker& w,Size start,Size end,const U32* packed,Size origin,
-                 To<Node*> done) const {
+    void resolve(Worker& w,Size start,Size end,To<Node*> done) const {
         using namespace tiles;
         const auto x=source();
         auto& g=*interval.grid;
@@ -1262,31 +1231,37 @@ template<bool R> struct Partition {
                 port.view=g.views->x;
             }
         }
+        if(port.view.slab_idx==local_slab) {
+            input->view.source=port.view.byte_off;
+            port.view.byte_off=0;port.pointer=nullptr;
+        }
         port.dictionary=g.table;
-        const U32 stride=g.planes;
-        auto ports=[&](Size s) {
-            U32 far=0;
-            const auto* at=packed+((s-origin)>>5)*stride;
-            const U32 width=g.longest-1;
-            for(U32 k=0;32*k<width && 32*k<s;++k) {
-                const auto reach=at[-int((1+k)*stride)+int(Overhang)]&reach_mask;
-                far=std::max(far,std::max(reach,32*k)-32*k);
-            }
-            return U16(1+far);
-        };
         struct Run {U32 lo;U16 count,rows,cols;bool contested;};
         auto* groups=w.output.array<Run>(n);
         Size runs=0;
         const auto* masks=g.selection+(start>>6);
-        auto rows=ports(start);
-        for(Size j=0;j<n;++j) {
-            auto stop=start+64*(j+1);
-            const U16 cols=stop>=x.size?1:ports(stop);
-            bool pending=rows>1 || cols>1 || (masks[j].overhang>>31);
-            if(!pending && runs && !groups[runs-1].contested && groups[runs-1].count<32)
-                ++groups[runs-1].count;
-            else groups[runs++]={U32(j),1,rows,cols,pending};
-            rows=cols;
+        // An uncrossed port separates independent factors. A single
+        // ambiguous component cannot reopen an already certified run.
+        // Read one receipt per 64 starts. All trie planes have expired.
+        for(Size lo=0;lo<n;) {
+            auto hi=lo;
+            U32 any=0;
+            do any|=masks[hi++].overhang;
+            while(hi<n && (masks[hi-1].overhang&0xff0000));
+            bool open=(any>>31) || (masks[lo].overhang&0xff00) || (masks[hi-1].overhang&0xff0000);
+            while(lo<hi) {
+                if(open) {
+                    auto m=masks[lo].overhang;
+                    groups[runs++]={U32(lo),1,U16(1+((m>>8)&255)),U16(1+((m>>16)&255)),true};
+                    ++lo;
+                } else {
+                    if(!runs || groups[runs-1].contested || groups[runs-1].count==32)
+                        groups[runs++]={U32(lo),0,1,1,false};
+                    auto& run=groups[runs-1];
+                    auto count=std::min<Size>(32-run.count,hi-lo);
+                    run.count+=count;lo+=count;
+                }
+            }
         }
         if(t) {++t->tiles;++t->tree_nodes;t->starts+=end-start;t->blocks+=n;}
         auto finish=To<Node*>::bind(w,[done,start,end](Worker& q,Node* root) {
@@ -1325,7 +1300,7 @@ template<bool R> struct Partition {
                 op.product(q,l,r,parent);
             },finish);
     }
-    void leaf(Worker& w,To<Node*> done,Size ordinal,const U32* packed,Size origin,Size limit) const {
+    void leaf(Worker& w,To<Node*> done,Size ordinal,bool mapped,Size origin,Size limit) const {
         const auto x=source();
         const auto start=ordinal*book.grain;
         const auto end=std::min(x.size,start+book.grain);
@@ -1336,7 +1311,7 @@ template<bool R> struct Partition {
         // The rank projection uses the same scalar as the one-cell
         // tropical product. Every nonempty closed leaf has positive
         // count. Only a genuine boundary relation needs a local tree.
-        if(packed) {
+        if(mapped) {
             if(t) ++t->air_leaves;
             if(auto view=grid.offsets[ordinal]) {
                 const Size count=U32(view);
@@ -1361,10 +1336,10 @@ template<bool R> struct Partition {
                 done(w,w.output.make<Node>(p,nullptr,nullptr,start,end,nullptr));
                 return;
             }
-            resolve(w,start,end,packed,origin,done);
+            resolve(w,start,end,done);
             return;
         }
-        Block<R> local(book,x,w,start,end,nullptr,false);
+        Block<R> local(book,x,w,start,end);
         auto p=local.fold(0,local.n);
         auto* trace=local.retain(grid.selection+(start>>6),0,local.n);
         if(p.entries) {
@@ -1435,10 +1410,10 @@ template<bool R> struct Partition {
         };
         auto middle=[op=*this](Worker& q,Node* l,Node* r,To<Node*> p){op.product(q,l,r,p);};
         auto reduce=[op=*this,middle](Worker& q,Range band,To<Node*> out,
-                                      const U32* packed=nullptr) {
+                                      bool mapped) {
             tiles::adjacent(q,band,1,
-                [op,packed,origin=band.lo*op.book.grain,limit=band.hi](Worker& lane,Range r,To<Node*> emit) {
-                    op.leaf(lane,emit,r.lo,packed,origin,limit);
+                [op,mapped,origin=band.lo*op.book.grain,limit=band.hi](Worker& lane,Range r,To<Node*> emit) {
+                    op.leaf(lane,emit,r.lo,mapped,origin,limit);
                 },middle,out);
         };
         constexpr auto kind=tiles::Kernel::Match;
@@ -1449,7 +1424,7 @@ template<bool R> struct Partition {
             Sequence::route(q,g,kind,bytes,
                 [&g,reduce](Worker& lane,Sequence::Delivery d,To<Node*> done) {
                     Range jobs{d.span.lo/g.grain,tiles::ceil_div(d.span.hi,g.grain)};
-                    reduce(lane,jobs,done,d.relation);
+                    reduce(lane,jobs,done,d.mapped());
                 },out,middle);
         },middle,To<Node*>::bind(w,finish));
     }
@@ -1458,7 +1433,8 @@ template<bool R> struct Partition {
         const auto& grid=*interval.grid;
         for(auto s=r.lo;s<r.hi;s+=64) {
             const auto stop=std::min(r.hi,s+64);
-            const auto [mask,relative,b]=grid.selection[s>>6];
+            const auto [mask,relative,receipt]=grid.selection[s>>6];
+            const auto b=receipt&tiles::reach_mask;
             if(!mask) continue;
             const Match<R> x(book,in,w,s,stop);
             const auto base=grid.offsets[s/book.grain]+relative;

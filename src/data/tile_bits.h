@@ -173,6 +173,9 @@ inline unsigned relation_width(unsigned longest) {
 // minus one. The unused high bits count locally eliminated alternatives.
 constexpr unsigned reach_mask=255u;
 template<class T> inline auto prefer_first(T a,T b) {return a>(b&~1u);}
+// The low octet is the selected overhang. Two adjacent octets describe
+// the input and output port ranges. Bit 31 marks unresolved overlap.
+// The latter three fields expire as soon as an open leaf is scheduled.
 struct Selection {
     Slot64 starts;
     Slot32 rank;

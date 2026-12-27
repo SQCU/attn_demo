@@ -216,7 +216,7 @@ struct Dictionary : Spelling {
         r.when((starts&bit)!=0,[&]{
             V tail=starts&((0-bit)<<1);
             V info=selection.load(j*2+1);
-            V last=min(r.u64(64),size-(j<<6))+(info>>32);
+            V last=min(r.u64(64),size-(j<<6))+((info>>32)&tiles::reach_mask);
             V next=intrinsic("air.ctz.i64",TY_I64,tail,V{&r.f,fn_i1(&r.f,0)});
             V width=(choose(tail==0,last,next)-k).u32();
             V rank;

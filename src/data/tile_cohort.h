@@ -49,7 +49,14 @@ struct RowPool {
         const Port* source=nullptr;
         bool full() const {return bytes>=hardware().share;}
         bool compatible(const Bundle& b) const {
-            return source==b.source;
+            if(source==b.source) return true;
+            if(!source || !b.source || !source->dictionary) return false;
+            // The source displacement lives in the word view. Distinct
+            // intervals borrowing the same slab and lookup table share
+            // one physical address, irrespective of interval identity.
+            return source->dictionary==b.source->dictionary &&
+                   source->allocation==b.source->allocation &&
+                   source->pointer==b.source->pointer;
         }
         static void merge(Bundle& a,Bundle& b) {
             a.size+=b.size;a.rows+=b.rows;a.parts+=b.parts;
