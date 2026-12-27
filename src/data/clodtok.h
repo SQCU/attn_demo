@@ -718,7 +718,8 @@ struct Vocab {
           f(nodes[i],nodes[2*i],nodes[2*i+1]);
         });
     };
-    if(cross.load(std::memory_order_relaxed)) {
+    const bool coupled=cross.load(std::memory_order_relaxed);
+    if(coupled) {
     ascend([](Node& p,Node& a,Node& b,tile::Arena& t){p.combine(a,b,t);});
     descend([](Node& p,Node& a,Node& b){p.distribute(a,b);});
     tile::map(n,lanes,[&](size_t lane,size_t i) {
@@ -729,7 +730,10 @@ struct Vocab {
       fold<Last>(p,cut,dst,w.lanes[lane].ring.data(),path+p.offset);
     });
     }
-    ascend([](Node& p,Node& a,Node& b,tile::Arena&){p.join(a,b);});
+    ascend([&](Node& p,Node& a,Node& b,tile::Arena& t){
+      if(!coupled) p.init(1,1,t);
+      p.join(a,b);
+    });
     nodes[1].entry={0,0};
     descend([](Node& p,Node& a,Node& b){p.enter(a,b);});
     const size_t base=ids.size(),total=nodes[1].jump[0].count;
