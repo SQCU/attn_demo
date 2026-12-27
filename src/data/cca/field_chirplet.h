@@ -801,37 +801,83 @@ struct Blocks {
     std::span<const Word* const> view(const Job& j) const {return {input.data()+j.begin,j.end-j.begin};}
 };
 
-// One pivot owns all 64 accumulators of one spatial block. Only the
-// closure of the occupied pivots is visited. A tick feeds its strict
-// ancestors once. The inverse feeds recovered changes in the same DAG.
+// Reduce into register groups instead of updating an array of sums on
+// every incidence. The dependency graph is the same in both directions.
+// A row stores its pivot and the list of arriving changes until consumed.
 struct Projection {
     using Wide=ClockPlan::Wide;
     struct Node {
-        U marks,own_mask;
+        U marks,own_mask,peak;
         U32 link;
+        U taps;
         int32_t own[64];
-        Wide sum[64];
     };
+    struct Tap {U previous;U32 t;I64 weight;};
     U products=0;
     tile::Buffer<Node> nodes;
     tile::Buffer<U32> head;
-    explicit Projection(tile::Table& table,const ClockPlan& p):nodes(table),head(table) {
-        nodes.resize(p.n);
-        for(auto& node:nodes) node.marks=0;
-        head.resize(p.rows.size());
-        std::fill(head.begin(),head.end(),0);
+    tile::Buffer<Tap> taps;
+    explicit Projection(tile::Table& table,const ClockPlan& p):nodes(table),head(table),taps(table) {
+        for(auto& node:nodes.resize(p.n)) node.marks=0;
+        auto h=head.resize(p.rows.size());
+        std::fill(h.begin(),h.end(),0);
+    }
+    // Binary64 exactly represents integers up through 2^53. Bound every
+    // product and every partial sum by the absolute row sum. The exact
+    // integer law includes decoding prefixes and wide arbitrary clocks.
+    bool fits(const Node& a) const {
+        Wide norm=0;
+        for(U j=a.taps;j;j=taps[j-1].previous) {
+            auto& tap=taps[j-1];
+            norm+=Wide(std::abs(tap.weight))*nodes[tap.t].peak;
+        }
+        return norm<=(Wide(1)<<53);
+    }
+    template<bool Inverse,class Acc>
+    void reduce(Node& a,Pack& pack) const {
+        constexpr U width=std::is_same_v<Acc,double>?16:2;
+        if constexpr(Inverse) a.peak=0;
+        for(U lo=0;lo<64;lo+=width) {
+            const U valid=(a.marks>>lo)&((U(1)<<width)-1);
+            if (!valid) continue;
+            Acc sum[width]{};
+            for(U j=a.taps;j;) {
+                const auto tap=taps[j-1];
+                j=tap.previous;
+                const auto& input=nodes[tap.t];
+                if (!((input.own_mask>>lo)&valid)) continue;
+                const auto w=Acc(tap.weight);
+                // Integer address generation and mask evaluation for
+                // the next row are independent of these accumulators.
+                for(U i=0;i<width;++i) sum[i]+=w*Acc(input.own[lo+i]);
+            }
+            for (U bits=valid;bits;bits&=bits-1) {
+                const auto i=std::countr_zero(bits);
+                I64 rounded;
+                if constexpr(std::is_same_v<Acc,double>)
+                    rounded=(I64(sum[i])+ClockPlan::scale/2)>>32;
+                else rounded=ClockPlan::nearest(sum[i]);
+                const I64 v=a.own[lo+i]+(Inverse?-rounded:rounded);
+                if (v<INT32_MIN || v>INT32_MAX) throw invalid_argument("temporal range");
+                if constexpr(Inverse) {
+                    a.own[lo+i]=int32_t(v);
+                    a.peak=std::max(a.peak,U(std::abs(v)));
+                }
+                if(v) pack.add(lo+i,int32_t(v));
+            }
+        }
     }
     template<bool Inverse>
     void apply(const ClockPlan& p,std::span<const Word* const> x,Blocks::Job& job,tile::Arena& dst) {
         const auto base=x.front()->base;
+        taps.clear();
         auto touch=[&](U32 t,U lanes)->Node& {
             auto& a=nodes[t];
             if (!a.marks) {
                 auto& top=head[p.addresses[t].depth];
                 a.link=top;top=t;
-                a.own_mask=0;
+                a.own_mask=a.taps=a.peak=0;
                 std::fill_n(a.own,64,0);
-                std::fill_n(a.sum,64,Wide(0));
             }
             a.marks|=lanes;
             return a;
@@ -847,33 +893,29 @@ struct Projection {
             job.moving|=w->mask;
             auto& a=touch(w->tick,w->mask);
             a.own_mask=w->mask;
-            w->each([&](U i,int32_t v){a.own[i]=v;});
+            w->each([&](U i,int32_t v){
+                a.own[i]=v;
+                if constexpr(!Inverse) a.peak=std::max(a.peak,U(std::abs(I64(v))));
+            });
         }
         Pack pack;
         for(U level=head.size();level-->0;) {
             for(U32 t=std::exchange(head[level],0);t;t=nodes[t].link) {
                 auto& a=nodes[t];
-                for(U bits=a.marks;bits;bits&=bits-1) {
-                    const auto i=std::countr_zero(bits);
-                    const I64 v=I64(a.own[i])+(Inverse?-1:1)*ClockPlan::nearest(a.sum[i]);
-                    if (v<INT32_MIN || v>INT32_MAX) throw invalid_argument("temporal range");
-                    if constexpr(Inverse) a.own[i]=int32_t(v);
-                    if (v) pack.add(i,int32_t(v));
-                }
-                const U lanes=Inverse ? pack.mask : a.own_mask;
+                if(fits(a)) reduce<Inverse,double>(a,pack);
+                else reduce<Inverse,Wide>(a,pack);
+                if constexpr(Inverse) a.own_mask=pack.mask;
                 if(pack.mask) output(pack.write(dst,base,t));
                 a.marks=0;
-                if (!lanes) continue;
-                for(U32 ancestor=p.addresses[t].parent;ancestor;ancestor=p.addresses[ancestor].parent) {
-                    const auto& addr=p.addresses[ancestor];
-                    const auto weight=p.filters[addr.filter][t-addr.start-1-(addr.depth && t>ancestor)];
-                    if (!weight) continue;
-                    products+=std::popcount(lanes);
-                    auto& r=touch(ancestor,lanes);
-                    for(U bits=lanes;bits;bits&=bits-1) {
-                        auto i=std::countr_zero(bits);
-                        r.sum[i]+=Wide(weight)*a.own[i];
-                    }
+                if(!a.own_mask) continue;
+                for(U32 parent=p.addresses[t].parent;parent;parent=p.addresses[parent].parent) {
+                    const auto& addr=p.addresses[parent];
+                    const auto w=p.filters[addr.filter][t-addr.start-1-(addr.depth && t>parent)];
+                    if(!w) continue;
+                    products+=std::popcount(a.own_mask);
+                    auto& r=touch(parent,a.own_mask);
+                    taps.push_back({r.taps,t,w});
+                    r.taps=taps.size();
                 }
             }
         }
