@@ -246,7 +246,7 @@ void sequence(const Vocab& v,const char* path,const char* reference,U32 rounds,
         "\tpermanent_cells\tpermanent_bytes\tmax_local_cells_computed\tpage_bytes"
         "\tdecoded_bytes\tbyte_differences\treference_ids\tid_differences\tair_match_ns\tair_select_ns\texpand_ns\tair_expand_ns\texpand_differences"
         "\tencode_controller_GBs_low\tencode_controller_GBs_high\texpand_controller_GBs_low\texpand_controller_GBs_high"
-        "\tencode_gpu_active\texpand_gpu_active\tencode_tokens_s\texpand_tokens_s\texpand_endpoint_GBs\tcrossings\tresolved_crossings\n";
+        "\tencode_gpu_active\texpand_gpu_active\tencode_tokens_s\texpand_tokens_s\texpand_endpoint_GBs\tcrossings\tresolved_crossings\tcomponents\tpair_products\treused_products\n";
     for(Size workers:{Size(1),Size(2),Size(4),Size(6),hw.workers}) {
         if(workers>hw.workers || (requested && requested!=workers)) continue;
         tiles::Team team(workers);
@@ -325,6 +325,7 @@ void sequence(const Vocab& v,const char* path,const char* reference,U32 rounds,
             field(forward.gpu_active);field(inverse.gpu_active);
             field(count*1e9/ns);field(count*1e9/expand);field((width+2*count)/expand);
             field(sum(&T::crossings));field(sum(&T::resolved));
+            field(sum(&T::components));field(sum(&T::paired));field(sum(&T::reused));
             std::cout<<std::endl;
             if(width==n) break;
         }

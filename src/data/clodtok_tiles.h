@@ -15,6 +15,7 @@ struct alignas(128) Traffic {
     U64 tiles=0,blocks=0,starts=0,lookbehind=0,joins=0,triples=0;
     U64 tree_nodes=0,tree_cells=0,output=0,local_cells=0,max_cells=0;
     U64 unresolved=0,crossings=0,resolved=0;
+    U64 components=0,paired=0,reused=0;
 };
 
 // A directory slot covers 64 logical input bytes. It points at the
@@ -199,6 +200,42 @@ inline void cca::Vocab::compile_powers() {
 }
 namespace cca::clodtok {
 
+// A closed component has one entry and one exit. Its product only
+// depends on the enclosed bytes and the immutable book for this tile.
+// Reuse the result on byte equality, including length. No source span
+// or cached result survives the tile. Only the occupied bitmap resets.
+struct Overlaps {
+    struct Key {U64 a,b;};
+    struct Entry {Key key;U32 span;U32 mask;};
+    U64 occupied[4];
+    Entry row[256];
+    static Key key(const U8* p,U32 n) {
+        Key k;
+        if(n<8) {
+            U32 a,b;
+            std::memcpy(&a,p,4);std::memcpy(&b,p+n-4,4);
+            k={a,b};
+        } else {
+            std::memcpy(&k.a,p,8);std::memcpy(&k.b,p+n-8,8);
+        }
+        return k;
+    }
+    template<class F> U64 lookup(const U8* p,U32 n,Traffic* t,F compute) {
+        auto k=key(p,n);
+        U32 i=U32(((k.a^std::rotl(k.b,17)^n)*0x9e3779b97f4a7c15ULL)>>56);
+        U64 bit=U64(1)<<(i&63);
+        auto& slot=row[i];
+        if((occupied[i>>6]&bit) && slot.span==n && slot.key.a==k.a && slot.key.b==k.b) {
+            if(t) ++t->reused;
+            return slot.mask;
+        }
+        auto mask=compute();
+        slot={k,n,U32(mask)};
+        occupied[i>>6]|=bit;
+        return mask;
+    }
+};
+
 // A direction belongs to the vocabulary. Reverse views implement
 // longest-last precedence without reversing the data or allocating IDs.
 template<bool Reverse> struct Match {
@@ -208,6 +245,7 @@ template<bool Reverse> struct Match {
     const U8* ptr;
     Size begin,end;
     Traffic* meter;
+    Overlaps* products=nullptr;
     Match(const Vocab& book,const Input& input,Worker& w,Size lo,Size hi):
         v(book),x(input),roots(v.table(w.group)),begin(lo),end(hi),meter(input.meter(w)) {
         ptr=Reverse?x.contiguous(x.size-hi,x.size-lo):x.contiguous(lo,hi);
@@ -387,6 +425,30 @@ struct Word {
         return p;
     }
 
+    // Two tokens are a lower bound when the entire component is
+    // absent from the book. Each internal cut fixes both of them.
+    // Evaluate just the legal cuts. All candidates have distinct
+    // first lengths, so a single order comparison breaks any tie.
+    template<bool R> U64 pair_cover(const Match<R>& x,Size base,U32 l,U32 r) const {
+        if(r-l>2*x.v.max_len) return 0;
+        U32 best=0;
+        U16 order=absent;
+        __int128 score=0;
+        auto trial=[&](U16 id,U32 n) {
+            const U32 p=l+n,m=r-p;
+            if(p>=r) return;
+            if(m!=1 && (!(starts&(U64(1)<<p)) || length(p)!=m)) return;
+            const auto candidate=R?0:x.v.credit[id]+x.v.credit[x.exact(base+p,m)];
+            const U16 rank=n==1?U16(kMaxPieceLen-1):x.order(id,n);
+            if(!best || candidate>score || (candidate==score && rank<order)) {
+                best=p;score=candidate;order=rank;
+            }
+        };
+        trial(0,1);
+        x.edges(base+l,x.root(base+l),trial);
+        return best?((U64(1)<<l)|(U64(1)<<best)):0;
+    }
+
     // The independent product over connected overlap components
     // is bitwise union. Only components with competing starts can
     // contribute anything besides their first bit.
@@ -422,7 +484,20 @@ struct Word {
                 }
                 selected|=longer?bits(l+n,r):right;
             } else {
-                selected|=split(a,x,base,l,r,1,1).only;
+                if(x.meter) ++x.meter->components;
+                auto compute=[&] {
+                    if(auto pair=pair_cover(x,base,l,r)) {
+                        if(x.meter) ++x.meter->paired;
+                        return pair>>l;
+                    }
+                    return split(a,x,base,l,r,1,1).only>>l;
+                };
+                const auto width=r-l;
+                const auto* p=width<=16 && x.products?
+                    (x.ptr?x.ptr+(R?x.end-base-r:base+l-x.begin):
+                     R?x.x.contiguous(x.x.size-base-r,x.x.size-base-l):
+                       x.x.contiguous(base+l,base+r)):nullptr;
+                selected|=(p?x.products->lookup(p,width,x.meter,compute):compute())<<l;
             }
         }
         return selected;
@@ -513,7 +588,11 @@ template<bool R> struct Block {
         tree(w.temporary.array<Product>(2*n)),meter(in.meter(w)) {
         const auto stride=tiles::relation_width(book.max_len);
         auto halo=Size(book.max_len-1);
-        const Match<R> x(book,input,w,lo-std::min(lo,halo),std::min(hi+halo,in.size));
+        Match<R> x(book,input,w,lo-std::min(lo,halo),std::min(hi+halo,in.size));
+        if(n>1) {
+            x.products=w.temporary.array<Overlaps>(1);
+            std::fill_n(x.products->occupied,4,0);
+        }
         // A crossing at the left edge is the maximum overhang of
         // the preceding ballot rows minus their distance to this edge.
         // Only the first row of a strip needs to read the source halo.
