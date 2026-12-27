@@ -4,34 +4,6 @@
 #include "field_spelling.h"
 
 namespace cca::field::program {
-struct Spelled:MaskSink {
-    using Part=Strand;
-    Worker& worker;
-    const Vocab* book;
-    Spelled(Worker& w,const Vocab* dict):MaskSink{w.output},worker(w),book(dict) {}
-    void append(Part& l,Part r) const {l.append(worker,book,r);}
-    Part literal(Bytes bytes) const {return Strand::literal(worker,book,bytes);}
-    Part word(U64 bits,Size width=8) const {return literal(little(bits,width));}
-};
-using Support=RankedMasks<Strand>;
-
-struct CarryPage {
-    CarryPage* next;
-    std::span<const U64> occupancy;
-    Size length;
-    Readers* users;
-};
-struct Carry {
-    CarryPage *first,*last;
-    Size size,pages;
-    Strand data;
-    void merge(Worker& w,const Vocab* book,Carry b) {
-        if(!b.first) return;
-        if(!first) first=b.first;else last->next=b.first;
-        last=b.last;size+=b.size;pages+=b.pages;
-        data.append(w,book,b.data);
-    }
-};
 struct Fragment {
     Support support;
     Strand digits;
