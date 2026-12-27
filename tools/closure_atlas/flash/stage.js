@@ -152,19 +152,45 @@ window.atlasNavigate=url=>{
     button.hidden=false;
     button.textContent=p?"Page "+p:"Link";
     button.title=url;
-    button.onclick=async()=>{
-        const page=p?await tapes("page",p):null;
-        if (!page) return message("Offline link · "+url);
-        const path=page[1].map(x=>"pack/"+x.replace(/^(assets:\/\/|\/)/,""))
-            .find(x=>library.movies.some(row=>row[0]===x));
-        if (!path) return message("Page "+p+" · "+page[0]+" · No local Flash movie");
-        ui("search").value="";
-        refresh();
-        ui("movies").value=path;
-        saves();
-        launch(false,false);
-    };
+    button.onclick=()=>destination(url,p);
 };
+// A link is data until the reader chooses it. Use inert text and local assets
+// only. Loading the page panel is separate from an ActionScript loader event.
+async function destination(url,p) {
+    const page=p?await tapes("page",p):null;
+    const panel=ui("destination");
+    panel.textContent=page?"Page "+p+" · "+page[0]:"Offline link · "+url;
+    function add(tag,title="") {
+        const el=document.createElement(tag);
+        el.textContent=title;
+        panel.append(el);
+        return el;
+    }
+    for (const name of page?page[1]:[url]) {
+        const local=name.replace(/^assets:\/\//,archive).replace(/^\/(?!\/)/,archive);
+        if (!local.startsWith(archive)) continue;
+        const path=decodeURIComponent(new URL(local).pathname.slice(1));
+        if (library.movies.some(row=>row[0]===path)) {
+            add("button","Play "+path.split("/").pop()).onclick=()=>{
+                ui("links").close();
+                ui("search").value="";
+                refresh();
+                ui("movies").value=path;
+                saves();
+                launch(false,false);
+            };
+        } else if (/\.(gif|png|jpe?g|mp4|mp3|wav)$/i.test(path)) {
+            const el=add(/\.mp4$/i.test(path)?"video":/\.(mp3|wav)$/i.test(path)?"audio":"img");
+            el.controls=true;
+            el.alt=path;
+            el.src="atlas://library/reader/"+path;
+        } else add("div",path);
+    }
+    if (page) for (const next of page[2])
+        add("button","Page "+next).onclick=()=>destination(url,next);
+    if (!ui("links").open) ui("links").showModal();
+}
+ui("links").onclose=()=>ui("destination").replaceChildren();
 // null selects live event delivery. undefined leaves a replay clock parked until
 // its next control arrives. Neither value represents an end-of-movie condition.
 window.atlasPlan=()=>{

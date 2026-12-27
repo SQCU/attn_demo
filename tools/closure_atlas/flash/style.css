@@ -6,14 +6,15 @@ aside{background:#0c1319;border-right:1px solid #29343d}
 header,.buttons{display:flex;align-items:center;gap:8px}
 header{justify-content:space-between;letter-spacing:.04em}
 header span{color:#82e0bf;font-size:12px;font-weight:600}
-h1{font-size:19px;letter-spacing:0;margin:0}
+main header{flex:0 0 34px}
+h1{font-size:19px;letter-spacing:0;margin:0;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
 p{margin:-9px 0 0;color:#afbfcd;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font:12px ui-monospace}
 select,input,button{font:inherit;color:inherit;border:1px solid #35434f;background:#1b2830;border-radius:6px;padding:8px 10px}
 input{padding:7px 9px}
 select{background:#0c1319;font:12px ui-monospace;padding:3px}
 option{padding:5px 6px}
 #movies{flex:1;min-height:60px}
-button{cursor:pointer;font-weight:500}
+button{cursor:pointer;font-size:13px;white-space:nowrap;font-weight:500}
 button:hover:enabled{border-color:#79e4c1}
 button:disabled{opacity:.42;cursor:default}
 button.primary{background:#90edc8;color:#06271b;border-color:transparent;font-weight:bold;padding-inline:20px}
@@ -25,5 +26,10 @@ button.primary{background:#90edc8;color:#06271b;border-color:transparent;font-we
 #stats{display:grid;grid-template-columns:repeat(5,1fr);padding:12px 0 0;border-top:1px solid #35434f}
 small{font-size:10px;font-weight:600;letter-spacing:.09em;color:#93a9b7}
 strong{display:block;font:19px ui-monospace;color:#dcfcef}
-output{color:#a2bfce;font-size:13px;min-height:2.2em}
+output{color:#a2bfce;font-size:13px;flex:0 0 2.5em;overflow:auto}
 output.error{color:#ff968c}
+dialog{width:min(790px,90vw);color:inherit;background:#141c22;border:1px solid #506775;border-radius:10px;padding:20px}
+dialog::backdrop{background:#0009}
+#destination{display:grid;gap:12px;margin-top:12px;overflow-wrap:anywhere}
+#destination>*{max-width:100%}
+#destination img,#destination video{justify-self:center;max-height:65vh}

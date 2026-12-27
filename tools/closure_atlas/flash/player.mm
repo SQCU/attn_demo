@@ -70,7 +70,7 @@ struct Controller {
             NSData *data=[NSData dataWithBytesNoCopy:bytes.data() length:bytes.size() freeWhenDone:NO];
             NSDictionary *pages=[NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
             NSDictionary *page=pages[@"story"][a[1]];
-            return page?@[page[@"title"]?:@"",page[@"media"]?:@[]]:NSNull.null;
+            return page?@[page[@"title"]?:@"",page[@"media"]?:@[],page[@"next"]?:@[]]:NSNull.null;
         }
         if ([op isEqual:@"open"]) {
             close();
@@ -135,13 +135,14 @@ struct Controller {
 
     NSData *asset(NSString *name,NSURL *url) {
         const auto path=bytes(name);
+        bool log=(writer || replay) && [url.path hasPrefix:@"/pack/"];
         if (!source.files.contains(path)) {
-            if (writer || replay) [access addObject:@[name,@0,@0,url.query?:@""]];
+            if (log) [access addObject:@[name,@0,@0,url.query?:@""]];
             throw std::runtime_error("Unavailable local asset "+path);
         }
         const auto& e=source.entry(path);
         auto data=hs::flash::recover(source,e);
-        if (writer || replay) [access addObject:@[name,@(e.source_bytes),@(e.total),url.query?:@""]];
+        if (log) [access addObject:@[name,@(e.source_bytes),@(e.total),url.query?:@""]];
         return [NSData dataWithBytes:data.data() length:data.size()];
     }
 };
@@ -227,11 +228,13 @@ struct Controller {
         } else if ([path isEqual:name] && [name hasPrefix:@"ruffle_web_bg."] && [name hasSuffix:@".wasm"]) {
             mime=@"application/wasm";
             data=[NSData dataWithContentsOfFile:[NSBundle.mainBundle.resourcePath stringByAppendingPathComponent:name]];
-        } else if ([path hasPrefix:@"pack/"]) {
-            try { data=self->_state->asset(path,url); }
+        } else if ([path hasPrefix:@"pack/"] || [path hasPrefix:@"reader/pack/"]) {
+            auto asset=[path hasPrefix:@"reader/"]?[path substringFromIndex:7]:path;
+            try { data=self->_state->asset(asset,url); }
             catch (std::exception& ex) {fprintf(stderr,"%s\n",ex.what());}
             mime=@{@"swf":@"application/x-shockwave-flash",@"mp3":@"audio/mpeg",@"xml":@"text/xml",
-                   @"png":@"image/png",@"jpg":@"image/jpeg",@"gif":@"image/gif"}[name.pathExtension.lowercaseString] ?: mime;
+                   @"png":@"image/png",@"jpg":@"image/jpeg",@"jpeg":@"image/jpeg",@"gif":@"image/gif",
+                   @"mp4":@"video/mp4",@"wav":@"audio/wav"}[name.pathExtension.lowercaseString] ?: mime;
         }
         NSInteger status=data?200:404;
         NSHTTPURLResponse *response=[[NSHTTPURLResponse alloc] initWithURL:url statusCode:status HTTPVersion:@"HTTP/1.1"
