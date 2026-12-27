@@ -85,6 +85,10 @@ struct Product {
     }
     void ordinal(U32 i) const {
         auto* row=entries+i*cols;
+        if(cols==1) {
+            if(row->order!=absent) row->order=0;
+            return;
+        }
         U16 rank[kMaxPieceLen];
         for(U32 b=0;b<cols;++b) {
             if(row[b].order==absent) {rank[b]=absent;continue;}
@@ -119,6 +123,17 @@ inline Product join(Arena& a,Product left,Product right,Traffic* t,Path* result=
     Product z=result?Product{result,0,left.rows,right.cols,0}:
               fixed?Product::forced(0):Product::table(a,left.rows,right.cols);
     if(t && !fixed) t->local_cells+=z.rows*z.cols;
+    if(left.cols==1) {
+        for(U32 i=0;i<left.rows;++i) {
+            auto l=left.at(i,0);
+            for(U32 k=0;k<right.cols;++k) {
+                auto r=right.at(0,k);
+                z.entries[i*right.cols+k]={l.score+r.score,combine(l.value,r.value),
+                    l.order==absent?absent:r.order,0};
+            }
+        }
+        return z;
+    }
     for(U32 i=0;i<left.rows;++i) {
         for(U32 k=0;k<right.cols;++k) {
             Path best{0,0,absent,0};
@@ -233,6 +248,8 @@ struct Word {
         if(x.meter) {++x.meter->blocks;x.meter->starts+=width;}
         if(!x.v.method || x.v.max_len==1) return;
         const U32 n=width-(base+width==x.x.size);
+        std::memset(length,2,sizeof(length));
+        U64 direct=0;
         auto hit=[&](U32 i,U16 root) {
             U32 longest=0;
             x.edges(base+i,root,[&](U16,U32 m){longest=m;});
@@ -256,10 +273,13 @@ struct Word {
                 auto keys=vorrq_u16(vshll_n_u8(first,8),vmovl_u8(second));
                 vst1q_u16(index,keys);
                 for(U32 j=0;j<8;++j) index[j]=x.roots[index[j]];
-                auto flags=vcgtq_u16(vld1q_u16(index),vdupq_n_u16(0));
+                auto root=vld1q_u16(index);
                 constexpr U8 bit[]={1,2,4,8,16,32,64,128};
-                any=vaddv_u8(vand_u8(vmovn_u16(flags),vld1_u8(bit)));
-                changes|=U64(vaddv_u8(vbic_u8(vld1_u8(bit),vceq_u8(first,second))))<<i;
+                auto prefix=vmovn_u16(vcgtq_u16(root,vdupq_n_u16(x.v.extended)));
+                auto mask=vld1_u8(bit);
+                direct|=U64(vaddv_u8(vand_u8(mask,prefix)))<<i;
+                any=vaddv_u8(vand_u8(mask,vbic_u8(vmovn_u16(vcgtq_u16(root,vdupq_n_u16(0))),prefix)));
+                changes|=U64(vaddv_u8(vbic_u8(mask,vceq_u8(first,second))))<<i;
             } else
 #endif
             for(U32 j=0;j<8;++j) {
@@ -272,6 +292,8 @@ struct Word {
             changes|=U64(x.read(base+i)!=x.read(base+i+1))<<i;
             if(auto j=x.root(base+i)) hit(i,j);
         }
+        starts|=direct;crossed|=direct<<1;
+        if(direct>>63) reach=std::max<U16>(reach,65);
     }
 
     template<bool R> Product power(Arena& a,const Match<R>& x,Size base,U32 lo,U32 hi,
@@ -382,11 +404,7 @@ struct Word {
         U32 mid=(lo+hi)/2;
         {
             const U64 cuts=bits(lo+std::max(1u,rows-1),hi)&~crossed;
-            if(cuts) {
-                const U64 l=cuts&below(mid+1),r=cuts&~below(mid);
-                U32 u=l?std::bit_width(l)-1:lo,v=r?std::countr_zero(r):hi;
-                mid=u==lo?v:v==hi?u:(mid-u<=v-mid?u:v);
-            }
+            if(cuts) mid=rows>1?std::countr_zero(cuts):std::bit_width(cuts)-1;
         }
         U32 far=std::max(mid,lo+rows-1);
         if(crossed&(U64(1)<<mid)) {

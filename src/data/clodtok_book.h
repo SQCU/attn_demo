@@ -32,6 +32,7 @@ struct Vocab {
   // The first two symbols index a dense LUT. Descendants exist only
   // for observed extensions. Zero is never a compound dictionary ID.
   struct Edge {U32 child=0, sibling=0; U16 id=0; U8 label=0;};
+  U16 extended=0;
   std::vector<U16> pairs;
   std::vector<Edge> arcs;
   // The immutable pair dispatch is installed at dictionary load. Each
@@ -106,10 +107,13 @@ struct Vocab {
     // roots exist, even in a book with 65,536 entries.
     std::vector<U16> starts(65536);
     U32 roots=0;
-    for(U32 id=256;id<n;++id) {
-      auto* p=new_pool.data()+(m==1?new_off[id+1]-2:new_off[id]);
-      auto& root=starts[m==1?pair_key(p[1],p[0]):pair_key(p[0],p[1])];
-      if(!root) root=U16(++roots);
+    for(bool deep:{true,false}) {
+      for(U32 id=256;id<n;++id) if((new_off[id+1]-new_off[id]>2)==deep) {
+        auto* p=new_pool.data()+(m==1?new_off[id+1]-2:new_off[id]);
+        auto& root=starts[m==1?pair_key(p[1],p[0]):pair_key(p[0],p[1])];
+        if(!root) root=U16(++roots);
+      }
+      if(deep) extended=U16(roots);
     }
     std::vector<Edge> nodes(roots+1);
     for (U32 id=256;id<n;++id) {

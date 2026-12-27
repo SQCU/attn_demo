@@ -870,21 +870,6 @@ void map_tiles(Worker& w,Grid g,F fn,Done done,Prefix prefix={}) {
     }
 }
 
-// Bounded ordered fold on an already restricted domain. A caller can
-// fuse projection with combination, leaving no mapped temporary.
-template<class A,class X,class F>
-inline A fold(X items,A value,F combine) {
-    for(auto&& item:items) value=combine(value,item);
-    return value;
-}
-template<class A,class X,class F,class G>
-inline A scan(X items,A value,F combine,G visit) {
-    for(auto&& item:items) {
-        visit(item,value);
-        value=combine(value,item);
-    }
-    return value;
-}
 template<class T,class Sink>
 inline void emit(Size rank,std::span<const T> x,Sink&& sink) {
     if(!x.empty()) sink(View<T>{rank,x});
@@ -927,7 +912,7 @@ template<class T> struct Neighbours {
 // to start the right child. A leaf never waits for a later interval.
 // Each cell owns two different page cursors, since the sums and prefixes
 // may be produced concurrently by different workers.
-template<bool Right,class T,class Product,class Visit,class Done>
+template<class T,class Product,class Visit,class Done>
 struct Scan {
     struct Cell {
         T total,prefix;
@@ -988,7 +973,7 @@ struct Scan {
     void leaf(Worker& w,Size i) {
         w.arrived(nodes[i].ready,[this,i](Worker& q) {
             const auto k=i-width;
-            visit(q,Right?n-1-k:k,nodes[i].prefix);
+            visit(q,k,nodes[i].prefix);
             retire(q);
         });
     }
@@ -1002,7 +987,7 @@ struct Scan {
         leaf(w,i);
     }
     void supply(Worker& w,Size ordinal,T value) {
-        Size i=width+(Right?n-1-ordinal:ordinal);
+        Size i=width+ordinal;
         nodes[i].total=value;
         const auto terminal=i;
         while(i>1) {
@@ -1020,10 +1005,10 @@ struct Scan {
         retire(w);
     }
 };
-template<bool Right=false,class T,class Product,class Visit,class Done>
+template<class T,class Product,class Visit,class Done>
 auto ordered_scan(Arena& table,Worker& w,Size n,T identity,
                   Product product,Visit visit,Done done) {
-    return Scan<Right,T,Product,Visit,Done>::start(table,w,n,identity,product,visit,done);
+    return Scan<T,Product,Visit,Done>::start(table,w,n,identity,product,visit,done);
 }
 
 } // namespace cca::tiles
