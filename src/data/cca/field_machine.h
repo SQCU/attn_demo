@@ -56,7 +56,7 @@ struct Machine {
         p.begin(w,g,b.members,b.table);
         for(auto* s:b.members) p.collect(w,g,*s,observe);
         if(!p.nr) {publish(w,b);return;}
-        if(g.wide || !engines->projection.depth) {
+        if(g.wide || !engines->air.depth) {
             for(auto* s:b.members) s->tally.device.cpu_products+=s->tally.products;
             b.cost().cpu_wide_lanes+=p.work;
             map_rows(w,p.x,p.y,Projector::contract,[&b](Worker& q){publish(q,b);});
@@ -64,7 +64,7 @@ struct Machine {
         }
         for(auto* s:b.members) s->tally.device.gpu_products+=s->tally.products;
         b.cost().gpu_lanes+=p.work;
-        Devices::apply(w,engines->projection,p.x,p.y,{Kernel::Project,nullptr,0,p.work},
+        engines->apply(w,p.x,p.y,{Kernel::Project,nullptr,0,p.work},
             [&b](Worker& q,const Operation& op) {
                 ++b.cost().gpu_calls;b.cost().gpu_ns+=op.ns;
                 publish(q,b);
@@ -86,7 +86,7 @@ struct Machine {
                 for(auto v:signal.rows) spans+=!v.empty();
         }
         if(!lanes) {project(w,b);return;}
-        const auto spatial=engines->colour.depth?engines->spatial:lanes;
+        const auto spatial=engines->ane.depth?engines->spatial:lanes;
         auto& pages=w.team->pages();
         auto* run=b.table.array<SurfaceRun>(spans+ceil_div(lanes,spatial)-1);
         auto surface=strided(surface_slab,0,4,spatial,spatial*2,2,TILE_I16);
@@ -97,19 +97,23 @@ struct Machine {
         };
         auto issue=[&]{
             auto x=borrow(pages,run,n,2,8,TILE_I64);
-            if(engines->colour.depth) {
-                auto& cost=b.cost();
-                cost.ane_color+=used;
-                cost.ane_lanes+=spatial;
-                ++cost.ane_calls;
-                Devices::apply(w,engines->colour,x,surface,{Kernel::Basis,nullptr,0,used},
-                    [completed,&cost](Worker& q,const Operation& op) {
-                        std::atomic_ref<uint64_t>(cost.ane_ns).fetch_add(op.ns,std::memory_order_relaxed);
-                        completed(q);
-                    });
-            } else {
-                b.cost().cpu_color+=used;
-                map_rows(w,x,surface,host_basis,completed);
+            auto& cost=b.cost();
+            auto target=engines->contract(w,x,surface,used,host_basis,
+                [completed,&cost](Worker& q,const Operation& op) {
+                    auto add=[](uint64_t& sum,uint64_t value) {
+                        std::atomic_ref<uint64_t>(sum).fetch_add(value,std::memory_order_relaxed);
+                    };
+                    if(op.engine==Engine::Ane) {
+                        add(cost.ane_ns,op.ns);
+                        add(cost.ane_submit_ns,op.submit_ns);
+                    }
+                    if(op.engine==Engine::Air) add(cost.air_color_ns,op.ns);
+                    completed(q);
+                });
+            switch(target) {
+                case Engine::Ane: cost.ane_color+=used;cost.ane_lanes+=spatial;++cost.ane_calls;break;
+                case Engine::Air: cost.air_color+=used;++cost.air_color_calls;break;
+                case Engine::Cpu: cost.cpu_color+=used;break;
             }
             run+=n;n=used=0;
         };

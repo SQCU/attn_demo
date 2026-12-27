@@ -77,13 +77,17 @@ struct Graph {
     }
 };
 
-inline const Graph& encode(Release input,Sink sink,Team& team=Team::local()) {
+inline const Graph& issue(Release input,Sink sink,Team& team) {
     if(sink.spelling() && !input.dictionary) throw std::invalid_argument("dictionary required for ID sink");
     auto& engine=tiles::devices();
     auto& w=team.begin(sink.kind==Sink::TrainingWindow?&sink.window->retained.pages():nullptr);
     auto* graph=w.output.make<Graph>();
-    graph->start(w,input,sink,engine);
-    team.finish();
+    w.submit(w.id,[graph,input,sink,&engine](Worker& lane){graph->start(lane,input,sink,engine);});
     return *graph;
+}
+inline const Graph& encode(Release input,Sink sink,Team& team=Team::local()) {
+    auto& graph=issue(input,sink,team);
+    team.finish();
+    return graph;
 }
 } // namespace cca::field::program

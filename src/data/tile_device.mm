@@ -60,7 +60,7 @@ using Pipeline=id<MTLComputePipelineState>;
 using Queue=id<MTL4CommandQueue>;
 struct Archive {
     id<MTLDevice> device;
-    Pipeline dict[4],rank,product,gather,scatter;
+    Pipeline dict[4],rank,product,gather,scatter,basis;
     void open() {
         device=MTLCreateSystemDefaultDevice();
         require(device!=nil,@"AIR device");
@@ -81,6 +81,7 @@ struct Archive {
         dict[3]=pipeline(@"dictionary_expand");
         rank=pipeline(@"dictionary_rank");
         product=pipeline(@"sparse_q32");
+        basis=pipeline(@"plane_product");
         gather=pipeline(@"plane_gather");scatter=pipeline(@"plane_scatter");
     }
 };
@@ -183,6 +184,12 @@ struct Endpoint {
     void lower(Launch& l,Allocation& slab) {
         auto base=slab.memory.gpuAddress;
         out.begin(slab);
+        if(l.op.kind==Kernel::Basis) {
+            *static_cast<mesh_tile*>(out.parameters.memory.contents)=l.y;
+            out.encode(library->basis,{base+l.x.byte_off,out.parameters.memory.gpuAddress,
+                       base,base},Size(l.x.rows)*32);
+            return;
+        }
         if(l.op.kind==Kernel::Project) {
             out.encode(library->product,{base+l.x.byte_off,base+l.y.byte_off,base},Size(l.x.rows)*16);
             return;
@@ -251,7 +258,9 @@ struct Transform:Endpoint {
         in.commit();
         ++seq;
         [in.queue signalEvent:ring.produced_ev value:seq];
+        const auto issue=st_tile::now_ns();
         accepted=ring.enqueue_ane_consumer(*ane,seq,result.slots[0].ane_obj);
+        l.op.submit_ns=st_tile::now_ns()-issue;
         if(accepted) {
             [out.queue waitForEvent:ring.consumed_ev value:seq];
             fill(out,y,library->scatter);
@@ -313,19 +322,20 @@ struct Machine {
             const Size spatial=std::bit_floor(std::max<Size>(32,hardware().share/(2*sizeof(I16x4))));
             engines.reset(new Stream[2*slots+depth]);
             dispatch.reset(new Endpoint[2*slots]);
-            product.sequence={engines.get(),slots};
-            product.projection={engines.get()+slots,slots};
-            product.colour={engines.get()+slots*2,depth};
+            product.air={engines.get(),2*slots};
+            product.ane={engines.get()+2*slots,depth};
             product.spatial=spatial;
             auto d=archive.device;
-            auto dict=[d newMTL4CommandQueue],fields=[d newMTL4CommandQueue];
             for(Size i=0;i<2*slots;++i)
-                dispatch[i].open(archive,i<slots?dict:fields,engines[i],dispatch.get()+i);
-            models.reset(new st_ane::StAneStreamLane[lanes]);
+                dispatch[i].open(archive,[d newMTL4CommandQueue],engines[i],dispatch.get()+i);
+            models.reset(new st_ane::StAneStreamLane[depth]);
             surfaces.reset(new Transform[depth]);
-            for(Size i=0;i<lanes;++i) load_basis(models[i],spatial,i);
-            for(Size i=0;i<depth;++i)
-                surfaces[i].bind(archive,product.colour.plane[i],models[i%lanes],spatial);
+            // A distinct MIL identity per port gives each outstanding
+            // submission its own program receiver and mapped surfaces.
+            for(Size i=0;i<depth;++i) {
+                load_basis(models[i],spatial,i);
+                surfaces[i].bind(archive,product.ane.plane[i],models[i],spatial);
+            }
         }
     }
 };

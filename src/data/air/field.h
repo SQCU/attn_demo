@@ -1,10 +1,12 @@
 #pragma once
 #include "builder.h"
+#include "tile_bits.h"
 
 namespace cca::air {
 // Map each occupied run between its strided four-channel view and the
 // exact planar spatial axis of the ANE. Both producers own disjoint sites.
-template<bool Gather> void planar(Region& r) {
+enum class Form { Gather, Scatter, Product };
+template<Form mode> void planar(Region& r) {
     r.init({TY_GI64,TY_GI32,TY_GI16,TY_GF16},2);
     V run=r.gid()>>5;
     V directory=r.arg(0),view=r.arg(1),field=r.arg(2),plane=r.arg(3);
@@ -15,9 +17,13 @@ template<bool Gather> void planar(Region& r) {
     r.loop(std::array{r.lane()},[&](auto x){return x[0]<n;},[&](auto x){
         auto sample=offset+x[0].u64()*4;
         auto pos=first+x[0];
-        for(unsigned c=0;c<4;++c) {
+        if constexpr(mode==Form::Product) {
+            V v[4];
+            for(unsigned c=0;c<4;++c) v[c]=field.load(sample+c);
+            for(unsigned c=0;c<4;++c) field.store(sample+c,tiles::opponent_product(v,c));
+        } else for(unsigned c=0;c<4;++c) {
             auto at=pos+stride*c;
-            if constexpr(Gather) plane.store(at,field.load(sample+c).convert(TY_F16));
+            if constexpr(mode==Form::Gather) plane.store(at,field.load(sample+c).convert(TY_F16));
             else field.store(sample+c,plane.load(at).convert(TY_I16));
         }
         return std::array{x[0]+32};

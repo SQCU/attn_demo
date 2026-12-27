@@ -62,6 +62,19 @@ struct mesh_tile {
 struct Measurement {Slot32 start,count; Slot64 weights,output,result;};
 struct Point {Slot64 tick,source;};
 constexpr int8_t opponent_matrix[16]={0,1,0,0, 1,-1,0,0, 0,-1,1,0, 0,0,0,1};
+// The same sparse 4x4 product is evaluated over scalar, SIMD and AIR
+// values. Only actual matrix entries introduce arithmetic instructions.
+template<class T> inline auto opponent_product(const T (&input)[4],unsigned i) {
+    auto value=input[0];
+    bool empty=true;
+    for(unsigned j=0;j<4;++j) {
+        auto k=opponent_matrix[4*i+j];
+        if(!k) continue;
+        if(empty) {value=k>0?input[j]:0-input[j];empty=false;}
+        else value=k>0?value+input[j]:value-input[j];
+    }
+    return value;
+}
 struct SurfaceRun {Slot64 byte_off; Slot32 first,count;};
 struct Stripe {
     Slot64 length,words;

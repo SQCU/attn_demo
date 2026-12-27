@@ -8,8 +8,8 @@ inline Quad unpack(U32 p) {
 }
 inline Quad opponent(Quad q) {
     Quad out{};
-    for(unsigned i=0;i<4;++i) for(unsigned j=0;j<4;++j)
-        out[i]+=opponent_matrix[4*i+j]*q[j];
+    int v[]={q[0],q[1],q[2],q[3]};
+    for(unsigned i=0;i<4;++i) out[i]=int16_t(opponent_product(v,i));
     return out;
 }
 inline Quad delta(Quad now,const Quad& prior) {

@@ -250,11 +250,8 @@ void check_replay(const Source& s,Bytes raw,const Vocab& v,const Forest& f,const
     });
 }
 
-std::string encode(const Source& s,const Vocab& book,const fs::path& folder,bool direct) {
-    tape::Mapping input(s.path);
-    input.prefetch();
-    auto raw=input.bytes();
-    const auto& graph=program::encode({raw,&book,true},{program::Sink::Paired});
+std::string describe(const Source& s,const Vocab& book,const fs::path& folder,bool direct,
+                     Bytes raw,const program::Graph& graph) {
     const auto rows=graph.source.height,cols=graph.source.width,n=graph.source.size;
     const Shape g(rows,cols,n);
     U holds=0,runs=0,skipped=0;
@@ -416,8 +413,24 @@ int main(int argc,char** argv) {
            "\tevent_tracks\tthrough_last_event\tcoefficient_tracks\tthrough_last_coefficient"
            "\tfilter_weights\tancestor_pairs\tstage_wire_id_prefixes\n";
     std::vector<std::string> rows(docs.size());
-    tiles::Requests(std::stoul(argv[6])).map(docs.size(),[&](size_t j) {
-        try {rows[j]=encode(docs[j],v,root,argc>7 && std::string_view(argv[7])=="direct");}
+    tiles::Requests requests(std::stoul(argv[6]));
+    struct Active {
+        tape::Mapping input;
+        const program::Graph* graph;
+    };
+    auto active=std::make_unique<Active[]>(requests.capacity());
+    requests.stream(docs.size(),[&](tiles::Team& team,size_t slot,size_t j){
+        auto& a=active[slot];
+        a.input.open(docs[j].path);
+        a.input.prefetch();
+        a.graph=&program::issue({a.input.bytes(),&v,true},{program::Sink::Paired},team);
+    },[&](tiles::Team&,size_t slot,size_t j,std::exception_ptr failure) {
+        try {
+            if(failure) std::rethrow_exception(failure);
+            auto& a=active[slot];
+            rows[j]=describe(docs[j],v,root,argc>7 && std::string_view(argv[7])=="direct",
+                             a.input.bytes(),*a.graph);
+        }
         catch (const std::exception& e) {rows[j]=docs[j].path+"\t"+e.what()+"\n";}
     });
     for(const auto& row:rows) stats<<row;

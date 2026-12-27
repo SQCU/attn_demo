@@ -61,7 +61,7 @@ struct Cost {
         const auto& d=device;
         for(U v:{d.cpu_color,d.ane_color,d.ane_calls,d.ane_lanes,d.ane_ns,d.cpu_products,
                  d.cpu_wide_lanes,d.gpu_products,d.gpu_lanes,d.gpu_calls,d.gpu_ns,retired,reused,
-                 ids_read,bytes_read,scopes_read,scope_errors,pair_errors,mask_errors,coverage_errors,expanded,expansion_errors,affected_roles,changed_roles,mapped,placed,match_ns,select_ns,bit_tiles}) out<<'\t'<<v;
+                 ids_read,bytes_read,scopes_read,scope_errors,pair_errors,mask_errors,coverage_errors,expanded,expansion_errors,affected_roles,changed_roles,mapped,placed,match_ns,select_ns,bit_tiles,d.air_color,d.air_color_calls,d.air_color_ns,d.ane_submit_ns}) out<<'\t'<<v;
     }
     void compare(const pipe::Publication& pub,const Vocab& v,Output& out,const IDs& saved) {
         using S=pipe::Sink;
@@ -175,20 +175,27 @@ struct Cost {
         while(k<reference) wire_errors+=v.word(saved[k++]).size();
     }
 };
-Cost observe(const Vocab& v,const std::string& path,const fs::path& tapes,std::string_view mode) {
-    Cost c{};
-    auto& workers=tiles::Team::local();
+struct Active {
     IDs saved;
-    if(tapes!="-") saved=recover(tapes/(path+".u16.zst"));
-    Output output(mode,v,saved);
-    c.start=Stamp::now();
-    tape::Mapping input(path);
-    input.prefetch();
-    auto raw=input.bytes();
-    c.read=Stamp::now();
-    const auto& graph=pipe::encode({raw,&v},output.sink,workers);
+    tape::Mapping input;
+    std::optional<Output> output;
+    const pipe::Graph* graph;
+    void issue(tiles::Team& team,Cost& c,const Vocab& v,const std::string& path,
+               const fs::path& tapes,std::string_view mode) {
+        if(tapes!="-") saved=recover(tapes/(path+".u16.zst"));
+        output.emplace(mode,v,saved);
+        c={};
+        c.start=Stamp::now();
+        input.open(path);
+        input.prefetch();
+        c.read=Stamp::now();
+        graph=&pipe::issue({input.bytes(),&v},output->sink,team);
+    }
+};
+void observe(Cost& c,const Vocab& v,tiles::Team& workers,Active& active,bool verify) {
+    const auto& graph=*active.graph;
     c.done=Stamp::now();
-    c.source=raw.size();
+    c.source=active.input.bytes().size();
     c.indices=graph.source.indices;
     c.displays=4*U(graph.source.width)*graph.source.height*graph.source.size;
     auto metrics=graph.report();
@@ -211,8 +218,7 @@ Cost observe(const Vocab& v,const std::string& path,const fs::path& tapes,std::s
     });
     c.working=workers.used();
     c.retired=workers.retired();c.reused=workers.reused();
-    if(tapes!="-") c.compare(p,v,output,saved);
-    return c;
+    if(verify) c.compare(p,v,*active.output,active.saved);
 }
 double cpu() {
     rusage u{}; getrusage(RUSAGE_SELF,&u);
@@ -226,7 +232,7 @@ int main(int argc,char** argv) {
     }
     auto setup=Timer::now();
     auto& engines=tiles::devices();
-    std::cerr<<"gpu_slots\t"<<engines.projection.depth<<"\tane_slots\t"<<engines.colour.depth
+    std::cerr<<"gpu_slots\t"<<engines.air.depth<<"\tane_slots\t"<<engines.ane.depth
              <<"\tstartup_ms\t"<<ms(setup,Timer::now())<<'\n';
     Vocab v;
     if(!v.load_ccv1(read(argv[1]))) throw invalid_argument("dictionary");
@@ -244,15 +250,19 @@ int main(int argc,char** argv) {
       "\tworkspace\tpackets\tread_ms\tencode_ms\tcycles\tinstructions"
       "\tcpu_colour\tane_colour\tane_calls\tane_capacity\tane_ns\tcpu_terms\tcpu_i128_lanes"
       "\tgpu_terms\tgpu_i64_lanes\tgpu_calls\tgpu_ns\tretired_bytes\treused_bytes"
-      "\tids_read\tbytes_read\tscopes_read\tunequal_scopes\tunequal_targets\tunequal_masks\trank_errors\texpanded_bytes\texpansion_errors\troles_with_changed_bytes\troles_with_changed_ids\tair_map_bytes\tair_selected_ids\tmap_ns\tselect_ns\tpacked_words\n"
+      "\tids_read\tbytes_read\tscopes_read\tunequal_scopes\tunequal_targets\tunequal_masks\trank_errors\texpanded_bytes\texpansion_errors\troles_with_changed_bytes\troles_with_changed_ids\tair_map_bytes\tair_selected_ids\tmap_ns\tselect_ns\tpacked_words\tair_colour\tair_colour_calls\tair_colour_ns\tane_submit_ns\n"
       <<std::fixed<<std::setprecision(6);
     std::vector<Cost> results(names.size());
     tiles::Requests requests(workers);
+    auto active=std::make_unique<Active[]>(requests.capacity());
     for(U round=0;round<rounds;++round) {
         const double before=cpu();
         const auto start=Timer::now();
-        requests.map(names.size(),[&](size_t j) {
-            results[j]=observe(v,names[j],tapes,mode);
+        requests.stream(names.size(),[&](tiles::Team& team,size_t slot,size_t j) {
+            active[slot].issue(team,results[j],v,names[j],tapes,mode);
+        },[&](tiles::Team& team,size_t slot,size_t j,std::exception_ptr failure) {
+            if(failure) std::rethrow_exception(failure);
+            observe(results[j],v,team,active[slot],tapes!="-");
         });
         const double wall=ms(start,Timer::now())/1000,used=cpu()-before;
         std::cerr<<round<<'\t'<<names.size()<<'\t'<<wall<<'\t'<<used<<'\t'<<used/wall<<'\n';

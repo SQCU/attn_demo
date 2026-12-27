@@ -641,7 +641,7 @@ struct Sequence {
     template<class Done>
     static void apply(Worker& w,tiles::BitGrid& g,Kind op,Range r,Done done,tiles::mesh_tile result={}) {
         using namespace tiles;
-        Devices::apply(w,devices().sequence,g.views->x,op==Kind::Match?result:g.views->y,
+        devices().apply(w,g.views->x,op==Kind::Match?result:g.views->y,
             {op,&g,r.lo,r.hi-r.lo},
             [&g,done](Worker& q,const Operation& o) {
                 auto& time=o.kind==Kind::Match || o.kind==Kind::Measure?g.map_ns:g.store_ns;

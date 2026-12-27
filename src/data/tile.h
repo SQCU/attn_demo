@@ -766,9 +766,15 @@ class Team {
     void release() {dispatch_group_leave(events);}
 #else
     std::atomic<Size> events{0};
+    Ticket successor{};
     void retain() {events.fetch_add(1,std::memory_order_relaxed);}
     void release() {
-        if(events.fetch_sub(1,std::memory_order_acq_rel)==1) events.notify_one();
+        if(events.fetch_sub(1,std::memory_order_acq_rel)==1) {
+            if(successor.task) {
+                auto ticket=std::exchange(successor,Ticket{});
+                ticket.post();
+            } else events.notify_one();
+        }
     }
 #endif
     // One callback owns a page cursor. A completion can post to the
@@ -894,23 +900,45 @@ public:
     };
     // Continue from published pages without opening a new document.
     Worker& resume() {return pool[0];}
-    // The synchronous public boundary owns the sole wait. New event
-    // continuations enter the group before submitting an external command.
-    // Each command leaves it only after posting its continuation.
-    void finish() {
+    // Start every independent root. New producers transfer their live
+    // reference to their successor before leaving the active set.
+    void start() {
         open.store(true,std::memory_order_seq_cst);
         for(Size i=0;i<n;++i)
             if(pool[i].ready.load(std::memory_order_seq_cst)) activate(pool[i]);
+    }
+    std::exception_ptr collect() {
+        open.store(false,std::memory_order_release);
+        for(Size i=0;i<n;++i) pool[i].release();
+        ++generation;
+        return error;
+    }
+    // A stream has no per-document join. Its last publication makes
+    // the consuming operation ready on the enclosing page set.
+    void then(Ticket result) {
+#ifdef __APPLE__
+        auto* p=pool[0].output.make<Ticket>(result);
+        start();
+        dispatch_group_notify_f(events,queue,p,[](void* ctx) {
+            const Ticket next=*static_cast<Ticket*>(ctx);
+            next.post();
+        });
+#else
+        successor=result;
+        retain();start();release();
+#endif
+    }
+    // Only the caller asking for a synchronous result joins the stream.
+    void finish() {
+        start();
 #ifdef __APPLE__
         dispatch_group_wait(events,DISPATCH_TIME_FOREVER);
 #else
         for(Size k;(k=events.load(std::memory_order_acquire));) events.wait(k);
 #endif
-        open.store(false,std::memory_order_release);
-        for(Size i=0;i<n;++i) pool[i].release();
-        ++generation;
+        auto failure=collect();
 #if defined(__cpp_exceptions)
-        if(error) std::rethrow_exception(error);
+        if(failure) std::rethrow_exception(failure);
 #endif
     }
     // A caller that admits several documents owns one inner team per
@@ -969,6 +997,39 @@ public:
         const Size width=std::max<Size>(1,hardware().workers/queue.size());
 #endif
         for(Size i=0;i<queue.size();++i) teams[i]=std::make_unique<Team>(width);
+    }
+    Size capacity() const {return queue.size();}
+    // Each physical page set has one outstanding admission. No cursor
+    // and no host thread is held by a document between publications.
+    template<class Launch,class Consume>
+    void stream(Size n,Launch launch,Consume consume) {
+        struct Feeder {
+            Requests& owner;
+            Size limit;
+            Launch& launch;
+            Consume& consume;
+            std::atomic<Size> cursor{0};
+            void admit(Worker& w,Size slot) {
+                const Size j=cursor.fetch_add(1,std::memory_order_relaxed);
+                if(j>=limit) return;
+                auto& team=*owner.teams[slot];
+                Team::Binding active(team);
+                launch(team,slot,j);
+                team.then(w.defer(slot,[this,slot,j](Worker& q) {
+                    auto& ready=*owner.teams[slot];
+                    auto error=ready.collect();
+                    {
+                        Team::Binding active(ready);
+                        consume(ready,slot,j,error);
+                    }
+                    admit(q,slot);
+                }));
+            }
+        } feeder{*this,n,launch,consume};
+        auto& w=queue.begin();
+        for(Size i=0;i<std::min(capacity(),n);++i)
+            w.submit(i,[&feeder,i](Worker& r){feeder.admit(r,i);});
+        queue.finish();
     }
     template<class F> void map(Size n,F fn) {
         auto& w=queue.begin();
