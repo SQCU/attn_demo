@@ -97,73 +97,159 @@ struct RowPool {
             });
         }
     };
+    // A view can start at any row of any contributor. In a fixed-width
+    // shape the contracted column starts at row*width. A ragged shape
+    // already carries the exclusive column index as its final field.
+    // A shared projection and an ordered product are indivisible.
+    static Size origin(const Pages& s,Kernel k,const Part& p,Size i) {
+        if(!i) return 0;
+        if(auto w=columns_per_row(k)) return w*i;
+        if(i==p.x.rows) return p.columns;
+        auto* q=tiles::row<Slot64>(s,p.x,i);
+        auto x=q[p.x.cols-1];
+        return k==Kernel::Incidence?x>>48:k==Kernel::Layout?x>>32:x;
+    }
+    struct Window {
+        Cursor begin;
+        Size rows,parts,columns,used;
+        // The cut is a bid. If another runner wins it never splits the
+        // original views and never builds a second span directory.
+        Window fit(const Pages& s,Kernel k,Size pitch) const {
+            const Size width=columns_per_row(k);
+            Window face{begin,0,0,0,0};
+            for(auto x=begin;x.part;x={x.part->next}) {
+                auto& p=*x.part;
+                Size i=x.lo,end=p.x.rows,base=origin(s,k,p,i);
+                Size stop=base+pitch-face.columns;
+                auto total=origin(s,k,p,end);
+                if(total>stop) {
+                    if(k==Kernel::Bind || k==Kernel::Compose) break;
+                    if(width) end=stop/width;
+                    else {
+                        Size l=i,h=end;
+                        while(h-l>1) {
+                            Size m=l+(h-l)/2;
+                            if(origin(s,k,p,m)<=stop) l=m;else h=m;
+                        }
+                        end=l;
+                    }
+                    if(end==i) break;
+                    total=origin(s,k,p,end);
+                }
+                face.rows+=end-i;++face.parts;
+                face.columns+=total-base;
+                face.used+=width && p.columns?std::min(total,p.columns)-std::min(base,p.columns):total-base;
+                if(end<p.x.rows || face.columns==pitch) break;
+            }
+            return face;
+        }
+        void consume(Window prefix) {
+            rows-=prefix.rows;columns-=prefix.columns;used-=prefix.used;
+            parts-=prefix.parts;
+            begin.take(prefix.rows,false,[](mesh_tile,Range){});
+            parts+=begin.lo!=0;
+        }
+    };
+    template<class Done>
+    static void submit(Worker& w,Window v,const Port* source,Router::Route choice,Done publish) {
+        auto& slab=w.team->pages();
+        auto* tmp=w.output.make<Arena>();
+        tmp->enter(w.output);
+        SpanDirectory index(*tmp,v.rows);
+        const bool projected=choice.engine==Engine::Ane;
+        const bool numbered=v.begin.part->x.stride_r==0;
+        const auto k=choice.kind;
+        const Size fixed=columns_per_row(k),pitch=(numbered || projected)?2:1;
+        auto* shifts=tmp->array<Slot64>(pitch*v.parts);
+        Size base=0,at=0,columns=0;
+        auto p=v.begin;
+        p.take(v.rows,false,[&](mesh_tile x,Range rows) {
+            shifts[at++]=(x.byte_off>>3)+(rows.lo-base)*(x.stride_r>>3);
+            if(pitch==2) {
+                // A numbered descriptor subtracts the first row ordinal.
+                // A ragged projection adds its own column ordinal. Both
+                // unsigned translations can be negative at a physical cut.
+                auto first=origin(slab,k,*p.part,rows.lo);
+                shifts[at++]=!numbered?columns-first:
+                    projected && !fixed?Slot32(base-rows.lo)|(columns<<32):base-rows.lo;
+                columns+=origin(slab,k,*p.part,rows.hi)-first;
+            }
+            base+=rows.hi-rows.lo;
+            index.end(base);
+        });
+        auto x=borrow(slab,index.data,index.words,2,8,TILE_I64);
+        auto y=borrow(slab,shifts,v.parts,pitch,8,TILE_I64);
+        Operation work{k,nullptr,0,choice.lanes};
+        work.engine=choice.engine;work.rows=v.rows;
+        work.columns=v.columns;
+        if(source) work.source=tmp->make<Port>(bind_port(w,source->view,source->pointer));
+        devices().apply(w,x,y,work,[publish,tmp](Worker& r,const Operation&) {
+            tmp->retire(r.output);
+            publish(r);
+        });
+    }
     template<class F> static void issue(Worker& w,Bundle b,Kernel kind,F lower) {
         auto& pool=devices().pool;
-        Demand op{kind,b.size,b.bytes,b.ops};
         const Size width=columns_per_row(kind);
-        op.columns=width?width*b.rows:b.columns;
-        op.filled=b.columns;
         const bool product=signature(kind).layout==GeometryABI::Paths;
-        const Size items=product?b.parts:b.rows;
-        const Size groups=std::min({items,w.team->size(),ceil_div(b.bytes,hardware().l1)});
-        op.parallelism=std::max<Size>(1,groups);
-        pool.map(w,op,[b,f=lower,product,items,groups](Worker& q,auto publish) {
-            auto& slab=q.team->pages();
-            const auto y=b.source?borrow(slab,b.source,1,1,sizeof(Port),TILE_U8):mesh_tile{};
-            Cursor begin{b.first};
-            if(groups<=1) {
-                begin.evaluate(slab,y,f,items,product);
-                publish(q);
-                return;
+        const Size columns=width?width*b.rows:b.columns;
+        Window rest{{b.first},b.rows,b.parts,columns,b.columns?b.columns:columns};
+        Size* pending=nullptr;
+        Demand total{kind,b.size,b.bytes,b.ops};
+        auto price=[&](Window v) {
+            const Size offset=b.rows-rest.rows;
+            auto op=total.section(offset,offset+v.rows,b.rows);
+            op.parallelism=std::max<Size>(1,std::min({product?v.parts:v.rows,w.team->size(),
+                                                     ceil_div(op.bytes,hardware().l1)}));
+            op.columns=v.columns;op.filled=v.used;
+            return op;
+        };
+        for(;;) {
+            Window prefix{};
+            Demand offer{};
+            if(rest.columns>pool.columns && pool.columns) {
+                prefix=rest.fit(w.team->pages(),kind,pool.columns);
+                if(prefix.columns) offer=price(prefix);
             }
-            auto* pending=q.output.make<Size>(groups);
-            auto* completed=q.output.make<decltype(publish)>(publish);
-            // Only boundaries cross the ready queue. The last slice can
-            // start directly, and other workers can take every prior slice.
-            for(Size i=0;i<groups;++i) {
-                const Size n=items/groups+(i<items%groups);
-                auto run=[=](Worker& r) {
-                    begin.evaluate(r.team->pages(),y,f,n,product);
-                    r.arrived(*pending,*completed);
-                };
-                if(i+1==groups) {run(q);return;}
-                begin.take(n,product,[](mesh_tile,Range){});
-                q.submit(q.near(i+1),run);
+            const auto all=price(rest);
+            auto r=pool.route(all,offer.lanes?&offer:nullptr);
+            const bool cut=offer.lanes && r.engine==Engine::Ane;
+            auto v=cut?prefix:rest;
+            if(cut) {
+                if(!pending) pending=w.output.make<Size>(1);
+                std::atomic_ref<Size>(*pending).fetch_add(1,std::memory_order_relaxed);
+                rest.consume(v);
             }
-        },[b,k=kind,columns_used=op.columns](Worker& q,Engine e,auto publish) {
-            auto& slab=q.team->pages();
-            auto* tmp=q.output.make<Arena>();
-            tmp->enter(q.output);
-            SpanDirectory index(*tmp,b.rows);
-            const bool projected=e==Engine::Ane;
-            const bool numbered=b.first->x.stride_r==0;
-            const Size pitch=(numbered || projected)?2:1;
-            auto* shifts=tmp->array<Slot64>(pitch*b.parts);
-            Size base=0,at=0,columns=0;
-            for(auto* p=b.first;p;p=p->next) {
-                auto x=p->x;
-                shifts[at++]=(x.byte_off>>3)-base*(x.stride_r>>3);
-                const auto fixed=columns_per_row(k);
-                // A broadcast row has a logical row base. For a variable
-                // contraction it also has an independent column base.
-                if(pitch==2) shifts[at++]=!numbered?columns:
-                    projected && !fixed?Slot32(base)|(columns<<32):base;
-                columns+=fixed?fixed*x.rows:p->columns;
-                base+=x.rows;
-                index.end(base);
-            }
-            auto x=borrow(slab,index.data,index.words,2,8,TILE_I64);
-            auto y=borrow(slab,shifts,b.parts,pitch,8,TILE_I64);
-            Operation work{k,nullptr,0,b.size};
-            work.engine=e;work.rows=b.rows;
-            work.columns=columns_used;
-            if(b.source)
-                work.source=tmp->make<Port>(bind_port(q,b.source->view,b.source->pointer));
-            devices().apply(q,x,y,work,[publish,tmp](Worker& r,const Operation&) {
-                tmp->retire(r.output);
-                publish(r);
-            });
-        },[first=b.first](Worker& q){release(q,first);});
+            auto send=[pending,first=b.first](Worker& q) {
+                if(!pending || std::atomic_ref<Size>(*pending).fetch_sub(1,std::memory_order_acq_rel)==1)
+                    release(q,first);
+            };
+            auto* input=b.source;
+            pool.launch(w,r,[v,input,f=lower,product,groups=r.parallel](Worker& q,auto publish) {
+                auto& slab=q.team->pages();
+                const auto y=input?borrow(slab,input,1,1,sizeof(Port),TILE_U8):mesh_tile{};
+                auto begin=v.begin;
+                const Size items=product?v.parts:v.rows;
+                if(groups<=1) {
+                    begin.evaluate(slab,y,f,items,product);
+                    publish(q);
+                    return;
+                }
+                auto* open=q.output.make<Size>(groups);
+                auto* completed=q.output.make<decltype(publish)>(publish);
+                for(Size i=0;i<groups;++i) {
+                    const Size n=items/groups+(i<items%groups);
+                    auto run=[=](Worker& t) {
+                        begin.evaluate(t.team->pages(),y,f,n,product);
+                        t.arrived(*open,*completed);
+                    };
+                    if(i+1==groups) {run(q);return;}
+                    begin.take(n,product,[](mesh_tile,Range){});
+                    q.submit(q.near(i+1),run);
+                }
+            },[v,input,r](Worker& q,Engine,auto publish){submit(q,v,input,r,publish);},send);
+            if(!cut) return;
+        }
     }
     // An irregular dependency graph need not know a future count of
     // operands. Combine just the currently ready descriptors. A flush

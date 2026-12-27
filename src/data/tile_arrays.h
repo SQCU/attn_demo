@@ -75,11 +75,7 @@ struct Vectors {
                 auto sub=grid;
                 sub.size=stop-lo;
                 sub.group=std::min(sub.size,sub.group);
-                auto share=[&](Size total) {
-                    return Size((__uint128_t(total)*stop)/grid.size-(__uint128_t(total)*lo)/grid.size);
-                };
-                Demand d=op;
-                d.lanes=share(op.lanes);d.bytes=share(op.bytes);d.ops=share(op.ops);
+                auto d=op.section(lo,stop,grid.size);
                 d.parallelism=std::min(sub.groups(),q.team->size());
                 d.columns=ceil_div(stripe.threads,32)*width;
                 return std::tuple{stripe,d,sub};

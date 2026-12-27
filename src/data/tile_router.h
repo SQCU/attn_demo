@@ -14,6 +14,17 @@ struct Demand {
     // operands. They are independent of engine load or the source format.
     bool shared=true;
     Size parallelism=1,plane=0,alignment=1,columns=0,filled=0;
+    // Attribute a contiguous share of a ragged aggregate. The work
+    // estimates telescope exactly, even after successive physical cuts.
+    Demand section(Size start,Size end,Size length) const {
+        if(!start && end==length) return *this;
+        auto share=[&](Size n) {
+            return Size((__uint128_t(n)*end)/length-(__uint128_t(n)*start)/length);
+        };
+        auto d=*this;
+        d.lanes=share(lanes);d.bytes=share(bytes);d.ops=share(ops);
+        return d;
+    }
 };
 
 struct Router {
