@@ -117,28 +117,17 @@ inline Interval compose_interval(Worker&,Arena& a,Interval left,Interval right) 
 
 struct Timeline {
     U64 mask;
-    U32 initial,first;
-    U32* tail;
-    // The first change fits beside the seed. Only subsequent changes
-    // need a slice of a page. The rank is always local to this mask.
-    void prepare(Arena& scratch,U32 seed,U64 candidates) {
-        mask=0;
-        initial=first=seed;
-        const auto more=candidates&(candidates-1);
-        tail=more?scratch.array<U32>(std::popcount(more)):nullptr;
-    }
+    // The inherited value is rank zero. Later entries exist only at
+    // active ranks. The two endpoints differ by a single membership bit.
+    U32* data;
     void put(U64 bit,U32 value,U32& used) {
         mask|=bit;
-        (used?tail[used-1]:first)=value;
-        ++used;
+        data[++used]=value;
     }
-    U32 read(U32 i) const {return i?tail[i-1]:first;}
+    U32 initial() const {return data[0];}
     std::pair<U32,U32> pair(U64 bit) const {
-        const auto before=mask&(bit-1);
-        if(!before) return {initial,(mask&bit)?first:initial};
-        const auto i=std::popcount(before);
-        const U32 prior=read(i-1);
-        return {prior,(mask&bit)?tail[i-1]:prior};
+        const auto i=std::popcount(mask&(bit-1));
+        return {data[i],data[i+bool(mask&bit)]};
     }
 };
 // A run is an assertion about identical operands, established by the
@@ -164,8 +153,12 @@ struct Plane {
         return {active[y]&a?rows[y]+(j-1):empty,
                 active[y]&b?rows[y]+(k-1):empty};
     }
-    void reserve(Arena& a,U32 y,U32 pieces) {
-        rows[y]=a.array<Timeline>(std::popcount(pieces));
+    U32* reserve(Arena& a,U32 y,U32 pieces,U32 changes) {
+        const U32 n=std::popcount(pieces);
+        auto* mem=a.get(n*sizeof(Timeline)+(n+changes)*sizeof(U32),alignof(Timeline));
+        auto* line=::new(mem) Timeline[n];
+        rows[y]=line;
+        return ::new(line+n) U32[n+changes];
     }
     void put(U32 y,U32 span,Timeline v) {
         rows[y][std::popcount(starts[y])]=v;
@@ -366,14 +359,25 @@ struct Panel {
             // each inherited site and immediately after it.
             const U32 cuts=(row[y]?row[y]->boundary:0)|inherited|(inherited<<1);
             const U32 pieces=(active|inherited)&cuts;
-            plane.reserve(scratch,y,pieces);
+            if(!pieces) continue;
+            // Count in the input orientation before transposing. One
+            // first assignment per inherited position, one event per
+            // draw and at most one successor to each temporary display.
+            U32 changes=std::popcount(inherited);
+            if(auto* strip=row[y]) for(Size t=0;t<events.size();++t) {
+                const auto step=strip->step[t];
+                changes+=std::popcount(pieces&step.draw);
+                if(t+1<events.size())
+                    changes+=std::popcount(pieces&(step.clear|(restore&(U64(1)<<t)?step.draw:0)));
+            }
+            auto* values=plane.reserve(scratch,y,pieces,changes);
             for(U32 m=pieces;m;m&=m-1) {
                 U32 x=std::countr_zero(m),pos=1u<<x;
                 auto s=site(x,y);
                 const U32 initial=shown.read(pos,seed),carry=pass.read(pos,seed);
                 U64 candidates=(s.draw|((s.clear|(s.draw&restore))<<1)|U64(initial!=carry))&valid;
-                Timeline line;
-                line.prepare(scratch,initial,candidates);
+                Timeline line{0,values};
+                values[0]=initial;
                 // Candidate t includes every draw, restoration, clear
                 // successor and change of incoming carry. Between two
                 // candidates display is constant. Neighbour differencing
@@ -388,6 +392,7 @@ struct Panel {
                 if(line.mask || initial!=seed) {
                     const U32 next=cuts&-(pos<<1);
                     plane.put(y,(next&-next)-pos,line);
+                    values+=n+1;
                 }
             }
         }

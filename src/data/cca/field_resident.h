@@ -41,32 +41,28 @@ struct Signal {
     Metrics tally;
 };
 
-// A cell is four borrowed timelines. When they share one occupied
-// instant their endpoint pairs are already adjacent in the timeline.
+// The four endpoint queries share the same instant. The destination
+// slice of each cell follows from the rank of its occupied ticks.
 struct Cell {
     Plane::Pair top,bottom;
     Timeline next;
     U64 mask;
     U32 used,span;
-    void start(Arena& a,Plane::Pair u,Plane::Pair v) {
+    void start(Plane::Pair u,Plane::Pair v) {
         top=u;bottom=v;
         mask=u.l->mask|u.r->mask|v.l->mask|v.r->mask;
-        U32 inherited=0;
-        if(!mask) inherited=U32(mean8(mean8(u.l->initial,v.l->initial),
-                                       mean8(u.r->initial,v.r->initial)));
-        next.prepare(a,inherited,mask);
-        used=0;
+    }
+    void bind(U32* storage) {
+        next={0,storage};used=0;
+        if(!mask) storage[0]=U32(mean8(mean8(top.l->initial(),bottom.l->initial()),
+                                       mean8(top.r->initial(),bottom.r->initial())));
     }
     void stage(U64 t,LiftSite& site) {
-        const bool one=!(mask&(mask-1));
-        auto get=[&](const Timeline* r){
-            return one?(U64(r->initial)|(U64(r->first)<<32)):endpoint(*r,t);
-        };
-        auto tl=get(top.l),tr=get(top.r),bl=get(bottom.l),br=get(bottom.r);
+        auto tl=endpoint(*top.l,t),tr=endpoint(*top.r,t);
+        auto bl=endpoint(*bottom.l,t),br=endpoint(*bottom.r,t);
         site={{tl,tr,bl,br}};
-        // The enclosing square consumes the low band immediately.
         auto low=mean8(mean8(tl,bl),mean8(tr,br));
-        if(!(mask&(t-1))) next.initial=next.first=U32(low);
+        if(!(mask&(t-1))) next.data[0]=U32(low);
         if(U32(low)!=U32(low>>32)) next.put(t,U32(low>>32),used);
     }
 };
@@ -80,7 +76,7 @@ inline void lift_changed_sites(Worker& w,Signal& output,const Geometry& g,Owner 
     output.tally.restored=interval.restored;
     auto& slab=w.team->pages();
     auto& tmp=w.temporary;
-    const Timeline empty{0,seed,seed,nullptr};
+    const Timeline empty{0,&seed};
     Plane field,next;
     interval.expand(tmp,field,prefix,seed);
     interval.release_inputs(w);
@@ -100,7 +96,7 @@ inline void lift_changed_sites(Worker& w,Signal& output,const Geometry& g,Owner 
             const U32 edges=src->edges(j)|src->edges(below);
             const U32 cuts=(edges|(edges<<1)|(edges>>1))&0x55555555u;
             const U32 pairs=(sites|(sites>>1))&cuts;
-            dst->reserve(tmp,y,pairs);
+            if(!pairs) continue;
             Cell cell[16];
             U16 lanes[64]{};
             U64 mask=0;
@@ -111,12 +107,17 @@ inline void lift_changed_sites(Worker& w,Signal& output,const Geometry& g,Owner 
                 const U32 next=cuts&-((m&-m)<<1);
                 const auto end=std::countr_zero(next)/2;
                 q.span=(1u<<end)-(1u<<x);
-                q.start(tmp,src->pair(i,j,width,&empty),src->pair(i,below,width,&empty));
+                q.start(src->pair(i,j,width,&empty),src->pair(i,below,width,&empty));
                 for(U64 p=q.mask;p;p&=p-1) lanes[std::countr_zero(p)]|=U16(1u<<x);
                 mask|=q.mask;
                 const auto ticks=std::popcount(q.mask);
                 candidates+=ticks*std::popcount(q.span);
                 representatives+=ticks;
+            }
+            auto* low=dst->reserve(tmp,y,pairs,representatives);
+            for(auto m=pairs;m;m&=m-1) {
+                auto& q=cell[std::countr_zero(m)/2];
+                q.bind(low);low+=1+std::popcount(q.mask);
             }
             output.tally.lifted+=candidates;
             output.tally.representatives+=representatives;
@@ -155,7 +156,7 @@ inline void lift_changed_sites(Worker& w,Signal& output,const Geometry& g,Owner 
             for(auto m=pairs;m;m&=m-1) {
                 auto x=std::countr_zero(m)/2;
                 auto& q=cell[x].next;
-                if(q.mask || q.initial!=seed) dst->put(y,cell[x].span,q);
+                if(q.mask || q.initial()!=seed) dst->put(y,cell[x].span,q);
             }
         }
         std::swap(src,dst);
@@ -166,7 +167,7 @@ inline void lift_changed_sites(Worker& w,Signal& output,const Geometry& g,Owner 
         const U32 pos=(owner.y%side)*side+owner.x%side;
         U32 n=0;
         for(auto m=low.mask;m;m&=m-1) {
-            out[n]={interval.events[std::countr_zero(m)].tick,pos,low.read(n)};
+            out[n]={interval.events[std::countr_zero(m)].tick,pos,low.data[n+1]};
             ++n;
         }
         output.lows={out,n};
@@ -184,8 +185,8 @@ inline void lift_changed_sites(Worker& w,Signal& output,const Geometry& g,Owner 
             ++size;
         };
         if(initial) {
-            U32 first=low.initial;
-            if(!interval.events.front().tick && (low.mask&1)) first=low.first;
+            U32 first=low.initial();
+            if(!interval.events.front().tick && (low.mask&1)) first=low.data[1];
             terminal(0,opponent(delta(unpack(first),unpack(0xff808080u))));
         }
         for(auto m=low.mask;m;m&=m-1) {
