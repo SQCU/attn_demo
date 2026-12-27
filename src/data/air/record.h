@@ -74,6 +74,32 @@ template<bool Place,int Phase> void records(Region& r) {
     });
 }
 
+// An assignment at t consumes its own rank, plus one further rank
+// precisely when its disposal is observable between t and the next draw.
+template<int Phase> void carries(Region& r) {
+    Rank32<Phase> a(r,0);
+    V s=a.slab,m=s.addr(a.row),group=(r.gid()>>5).u64()-a.origin;
+    V j=32*group+a.lane.u64(),key=m.load(3),count=key.u32().u64();
+    V src=(m.load(0)>>3)+4*j,valid=j<count;
+    V gap=r.where(valid,r.u32(0),[&]{
+        V next=r.where(j+1<count,(key>>32).u32(),[&]{return s.load(src+4).u32();});
+        return tiles::insert_carry((s.load(src+3)>>32).u32(),s.load(src).u32(),next).u32();
+    });
+    V prefix=a.sum(gap);
+    if constexpr(Phase==1) return;
+    V at=(m.load(2)>>3)+group,dst=m.load(1),only=count<=32;
+    r.when((a.lane==31)&((dst==0)|only),[&]{s.store(at,prefix.u64());});
+    r.when(valid&(dst!=0),[&]{
+        V base=r.where(only==0,r.u64(0),[&]{return s.load(at);});
+        V out=(dst>>3)+4*(base+j+(prefix-gap).u64());
+        for(unsigned k=0;k<4;++k) s.store(out+k,s.load(src+k));
+        r.when(gap!=0,[&]{
+            s.store(out+4,s.load(src).u32().u64()+1);
+            for(unsigned k=5;k<8;++k) s.store(out+k,r.u64(0));
+        });
+    });
+}
+
 // One warp per promoted clock. The row keys are a set, so the order
 // used to obtain the low coefficients cannot affect the index.
 template<int Phase> void claim_rows(Region& r) {

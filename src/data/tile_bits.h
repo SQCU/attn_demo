@@ -115,6 +115,13 @@ struct LowBand {
     Slot32 site,stride,initial,root;
 };
 constexpr Slot32 neutral_bgra=0xff808080u;
+struct CarryMap {
+    Slot64 input,output,offsets;
+    Slot32 count,clocks;
+};
+template<class T> inline T insert_carry(T mode,T tick,T next) {
+    return ((mode==2)|(mode==3))&(tick+1<next);
+}
 struct ClaimRows {Slot64 points,lines,time,claims,index,words,maps;};
 struct RankItem {Slot32 tick,reserved;Slot64 base,word;};
 struct RankSegment {Slot64 offset,base;};

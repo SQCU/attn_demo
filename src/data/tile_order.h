@@ -70,13 +70,13 @@ struct Order {
             [this,cells,place](Worker& q){ranks(q,cells,bases,place);},nullptr,columns);
     }
     template<class T,class Done>
-    static void by_key(Worker& w,Arena& home,T* input,Size count,Slot32 bits,Done done) {
+    static void by_key(Worker& w,Arena& home,T* input,Size count,Slot32 bits,Done done,Arena* alternate=nullptr) {
         if(count<2 || !bits) {done(w,input);return;}
         const auto width=std::max<Size>(32,std::bit_floor(hardware().l1/4/sizeof(T)));
         const auto groups=ceil_div(count,width);
         auto end=To<Byte*>::bind(w,[done](Worker& q,Byte* x){done(q,reinterpret_cast<T*>(x));});
         auto* a=home.make<Order>(reinterpret_cast<Byte*>(input),
-            reinterpret_cast<Byte*>(home.array<T>(count)),home.array<DigitRun>(groups),
+            reinterpret_cast<Byte*>((alternate?*alternate:home).array<T>(count)),home.array<DigitRun>(groups),
             groups==1?nullptr:home.array<Size>(groups*DigitRun::radix+1),
             count,groups,width,Slot32(sizeof(T)/4),bits,end);
         a->pass(w,0);

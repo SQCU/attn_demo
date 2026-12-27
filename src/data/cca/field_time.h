@@ -11,10 +11,10 @@ struct Claim {
     U32 tick,rows;
     Paint* paint;
     U64 index;
-    Size low_bytes;
+    U32 low_bytes,dispose;
     Size live_bytes() const {
         if(!paint) return sizeof(Claim)+low_bytes;
-        auto clear=paint->source->dispose==2;
+        auto clear=dispose==2;
         auto cells=clear?side*side:paint->counts.sites;
         return sizeof(Claim)+sizeof(U32)*cells;
     }
@@ -22,28 +22,66 @@ struct Claim {
 struct Claims {
     Claim* data;
     Size size;
-    // Only ranks of present facts participate. An index is never
-    // allocated for every owner-clock pair.
-    static void indexed(Worker& w,Arena& a,Arena& retained,Paint* list,U32 clocks,To<Claims> out) {
-        Size n=0;
-        for(auto* p=list;p;p=p->neighbour) ++n;
-        auto* x=retained.array<Claim>(std::max(Size(1),2*n));
-        Size j=0;
-        for(auto* p=list;p;p=p->neighbour) x[j++]={p->source->tick,p->counts.rows,p,byte_offset(*a.backing(),p->offsets),0};
-        Order::by_key(w,a,x,n,std::bit_width(clocks-1),[=](Worker& q,Claim* ordered) {
-            // A temporary display followed by a gap needs one carry.
-            Size end=2*n;
-            U32 next=clocks;
-            for(Size i=n;i;) {
-                const auto claim=ordered[--i];
-                auto mode=claim.paint->source->dispose;
-                if((mode==2 || mode==3) && claim.tick+1<next)
-                    x[--end]={claim.tick+1,0,nullptr,0,0};
-                x[--end]=claim;
-                next=claim.tick;
+    static void project_carries(const Pages& s,mesh_tile x,mesh_tile,Range rows) {
+        const auto& a=*tiles::row<CarryMap>(s,x,0);
+        auto* source=reinterpret_cast<Claim*>(s.data()+a.input);
+        auto* target=reinterpret_cast<Claim*>(s.data()+(a.output&~U64(1)));
+        auto* offsets=reinterpret_cast<Size*>(s.data()+a.offsets);
+        for(Size j=rows.lo;j<rows.hi;++j) {
+            Size lo=j*32,hi=std::min<Size>(a.count,lo+32);
+            Size rank=a.output && a.count>32?offsets[j]:0;
+            for(Size i=lo;i<hi;++i) {
+                const auto& claim=source[i];
+                auto next=i+1<a.count?source[i+1].tick:a.clocks;
+                auto inserted=insert_carry(claim.dispose,claim.tick,next);
+                if(a.output) {
+                    target[i+rank]=claim;
+                    if(inserted) target[i+rank+1]={claim.tick+1,0,nullptr,0,0,0};
+                }
+                rank+=inserted;
             }
-            out(q,{x+end,2*n-end});
-        });
+            if(!a.output || a.count<=32) offsets[j]=rank;
+        }
+    }
+    // Only ranks of present facts participate. Temporary assignments
+    // create one carry in a genuine gap, regardless of the gap's length.
+    static void indexed(Worker& w,Arena& a,Arena& retained,Paint* list,U32 clocks,To<Claims> out) {
+        Size n=0,possible=0;
+        for(auto* p=list;p;p=p->neighbour) {
+            ++n;
+            possible+=insert_carry(p->source->dispose,p->source->tick,clocks);
+        }
+        possible=std::min(possible,clocks-n);
+        const U32 bits=std::bit_width(clocks-1);
+        // A radix pass exchanges two views. Retain exactly the final
+        // one when disposal leaves the stream unchanged.
+        const bool odd=n>1 && (ceil_div(bits,DigitRun::depth)&1);
+        auto* x=(possible || odd?a:retained).array<Claim>(n);
+        Size j=0;
+        for(auto* p=list;p;p=p->neighbour)
+            x[j++]={p->source->tick,p->counts.rows,p,byte_offset(*a.backing(),p->offsets),0,p->source->dispose};
+        Order::by_key(w,a,x,n,bits,[=,&a,&retained](Worker& q,Claim* ordered) {
+            if(!possible) {out(q,{ordered,n});return;}
+            a.enter(q.output);
+            const auto& s=q.team->pages();
+            const Size groups=ceil_div(n,32);
+            auto* offsets=a.array<Size>(groups+1);
+            auto* m=a.make<CarryMap>(byte_offset(s,ordered),0,byte_offset(s,offsets),U32(n),clocks);
+            auto view=borrow(s,m,1,sizeof(*m)/8,8,TILE_I64);
+            view.stride_r=0;view.rows=Slot32(groups);
+            auto place=[=,&retained](Worker& u,Size gaps) {
+                retained.enter(u.output);
+                auto* claims=retained.array<Claim>(n+gaps);
+                m->output=byte_offset(u.team->pages(),claims)|1;
+                RowPool::offer(u,Kernel::Carry,project_carries,view,n,
+                    (2*n+gaps)*sizeof(Claim)+8*groups,8*n,[=](Worker& t){
+                        out(t,{claims,n+(groups==1?offsets[0]:gaps)});
+                    });
+            };
+            if(groups==1) {place(q,possible);return;}
+            RowPool::offer(q,Kernel::Carry,project_carries,view,n,8*n+8*groups,6*n,
+                [=](Worker& t){tiles::ranks(t,groups,offsets,place);});
+        },odd && !possible?&retained:nullptr);
     }
     // Row and clock starts come from the same stable rank query used
     // for coefficient records. Each clock owns at most 32 spatial rows.
@@ -68,7 +106,7 @@ struct Claims {
                 U32 y=lows[first[k]].site>>5;
                 index[lo+std::popcount(mask&((1u<<y)-1))]=targets[k].destination;
             }
-            claims[i]={lows[first[lo]].tick,mask,nullptr,m.index+8*lo,sizeof(Low)*(first[hi]-first[lo])};
+            claims[i]={lows[first[lo]].tick,mask,nullptr,m.index+8*lo,U32(sizeof(Low)*(first[hi]-first[lo])),0};
         }
     }
     static void inherited(Worker& w,Arena& a,Arena& retained,Low* lows,Size n,To<Claims> ready) {
