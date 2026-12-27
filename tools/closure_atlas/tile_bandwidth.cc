@@ -53,11 +53,11 @@ __attribute__((noinline)) void stream(Byte* begin,Size bytes,Size passes) {
 struct alignas(128) Volume {Size bytes=0;};
 void run(Byte* pool,Size n,Size bytes,Op op,bool background,int samples) {
     std::vector<Volume> lanes(n);
-    std::vector<std::jthread> team;
     Sample start,end;
     std::barrier begin(n,[&]() noexcept {start=Sample::now();});
     std::barrier complete(n,[&]() noexcept {end=Sample::now();});
     std::barrier resume(n);
+    std::vector<std::jthread> team;
     for (Size lane=0;lane<n;++lane) team.emplace_back([&,lane] {
         pthread_set_qos_class_self_np(background?QOS_CLASS_BACKGROUND:QOS_CLASS_USER_INITIATED,0);
         auto* base=pool+lane*bytes;
