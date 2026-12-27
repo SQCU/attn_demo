@@ -23,7 +23,7 @@ using Slot64=uint64_t;
 
 template<class T, unsigned N> struct Planes {
     T mask[N];
-    static constexpr unsigned width=8*sizeof(T);
+    enum : unsigned { width=8*sizeof(T) };
     static inline T below(unsigned n) {return n>=width ? T(~T(0)) : T((T(1)<<n)-1);}
     static inline unsigned rank(T occupied,unsigned i) {
         return CCC_BITS(T(occupied&below(i)));
