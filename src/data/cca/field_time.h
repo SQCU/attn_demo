@@ -124,15 +124,13 @@ struct Timeline {
     U64 mask;
     // The inherited value is rank zero. Later entries exist only at
     // active ranks. The two endpoints differ by a single membership bit.
-    U32* data;
-    void put(U64 bit,U32 value,U32& used) {
-        mask|=bit;
-        data[++used]=value;
-    }
-    U32 initial() const {return data[0];}
-    std::pair<U32,U32> pair(U64 bit) const {
+    U64 offset;
+    U32* data(const Pages& slab) const {return reinterpret_cast<U32*>(slab.data()+offset);}
+    U32 initial(const Pages& slab) const {return *data(slab);}
+    std::pair<U32,U32> pair(const Pages& slab,U64 bit) const {
         const auto i=std::popcount(mask&(bit-1));
-        return {data[i],data[i+bool(mask&bit)]};
+        const auto* p=data(slab);
+        return {p[i],p[i+bool(mask&bit)]};
     }
 };
 // A run is an assertion about identical operands, established by the
@@ -181,14 +179,14 @@ struct Panel {
     using Step=StepBits;
     struct Strip {
         Step* step;
-        const U32** runs;
+        U64* runs;
         U32 occupied,boundary;
         TimeBits* temporal=nullptr;
-        void attach(Size t,U32 mask,const U32* words) {
+        void attach(const Pages& slab,Size t,U32 mask,const U32* words) {
             occupied|=mask;
             boundary|=words[0]|((mask<<1)&~mask);
             step[t].draw=mask;
-            runs[t]=words;
+            runs[t]=byte_offset(slab,words);
         }
         U32 span(U32 i,U32 n) {
             const U32 end=(1u<<((i+n)&31))*U32(i+n!=side);
@@ -200,10 +198,11 @@ struct Panel {
     };
     struct Site {
         U64 draw,clear;
-        const U32* const* runs;
+        const U64* runs;
+        const Byte* base;
         U32 through;
         U32 literal(U64 bit) const {
-            const auto* p=runs[std::countr_zero(bit)];
+            const auto* p=reinterpret_cast<const U32*>(base+runs[std::countr_zero(bit)]);
             return p[std::popcount(p[0]&through)];
         }
     };
@@ -230,10 +229,10 @@ struct Panel {
         if(!occupied) return;
         const auto n=std::popcount(occupied);
         const auto lanes=n*events.size();
-        auto* mem=pages.get(n*sizeof(Strip)+lanes*(sizeof(Step)+sizeof(const U32*)),alignof(Strip));
+        auto* mem=pages.get(n*sizeof(Strip)+lanes*(sizeof(Step)+sizeof(U64)),alignof(Strip));
         auto* stripe=::new(mem) Strip[n];
         auto* steps=::new(stripe+n) Step[lanes]{};
-        auto* runs=::new(steps+lanes) const U32*[lanes];
+        auto* runs=::new(steps+lanes) U64[lanes];
         for(auto m=occupied;m;m&=m-1) {
             auto y=std::countr_zero(m);
             row[y]=stripe;
@@ -263,8 +262,9 @@ struct Panel {
     }
     struct Columns {
         const Strip* strip;
+        const Byte* base;
         U32 changes=0;
-        Columns(const Panel& panel,U32 y,U32 pieces):strip(panel.row[y]) {
+        Columns(const Panel& panel,U32 y,U32 pieces):strip(panel.row[y]),base(panel.pages.backing()->data()) {
             if(!strip) return;
             const auto n=panel.events.size();
             for(Size j=0;j<n;++j) {
@@ -275,12 +275,12 @@ struct Panel {
         }
         Site site(U32 x) const {
             const U32 through=UINT32_MAX>>(31-x);
-            if(!strip || !((strip->occupied>>x)&1)) return {0,0,nullptr,through};
+            if(!strip || !((strip->occupied>>x)&1)) return {0,0,nullptr,base,through};
             const auto a=strip->step[0];
             auto m=strip->temporal?
                 strip->temporal[std::popcount(strip->boundary&strip->occupied&through)-1]:
                 TimeBits{(a.draw>>x)&1u,(a.clear>>x)&1u};
-            return {m.draw,m.clear,strip->runs,through};
+            return {m.draw,m.clear,strip->runs,base,through};
         }
     };
     static U64 top(U64 m) {return std::bit_floor(m);}
@@ -288,16 +288,11 @@ struct Panel {
         return p.clear&bit?background[std::countr_zero(bit)]:p.literal(bit);
     }
     U64 assignments(const Site& p) const {return (p.draw&keep)|p.clear;}
-    U32 display(const Site& p,U64 bit,U32 carry) const {
-        if(p.draw&bit) return p.literal(bit);
-        const U64 prev=top(assignments(p)&(bit-1));
-        return prev?assignment(p,prev):carry;
-    }
     void attach(Size t,const Claim& e) {
         if(auto* p=e.paint) {
             painted+=p->octets;
             if(restore&(U64(1)<<t)) restored+=p->octets;
-            for(auto* b=p->first;b;b=b->next) row[b->y]->attach(t,b->draw,b->words());
+            for(auto* b=p->first;b;b=b->next) row[b->y]->attach(*pages.backing(),t,b->draw,b->words());
             return;
         }
         // Promotions arrive in reverse spatial rank. A promoted cell
@@ -311,7 +306,7 @@ struct Panel {
             auto* words=pages.array<U32>(end-i+1);
             words[0]=mask;
             for(auto j=end;j>i;--j) words[1+end-j]=a[j-1].colour;
-            row[y]->attach(t,mask,words);
+            row[y]->attach(*pages.backing(),t,mask,words);
         }
     }
     void release_inputs(Worker& w) const {
@@ -400,47 +395,87 @@ struct Panel {
         }
         return {visible,end,true};
     }
-    void expand(Arena& scratch,Plane& plane,Interval prefix,U32 seed) const {
+    static void emit_row(const Pages& slab,mesh_tile view,mesh_tile) {
+        const auto& a=*tiles::row<TimelineMap>(slab,view,0);
+        auto* base=slab.data();
+        auto u32=[&](U64 off){return reinterpret_cast<U32*>(base+off);};
+        auto* lines=reinterpret_cast<Timeline*>(base+a.heads);
+        const Patch::Row shown{a.shown,a.visible,u32(a.initial)},pass{a.pass,a.carried,u32(a.carry)};
+        const auto valid=UINT64_MAX>>(64-a.count);
+        const auto* bg=u32(a.background);
+        U64 offset=a.values;
+        U32 active=0,starts=0;
+        for(U32 m=a.pieces;m;m&=m-1) {
+            const U32 pos=m&-m,through=pos|(pos-1);
+            TimeBits bits{};
+            if(pos&a.occupied) {
+                if(a.count>1) {
+                    const auto* times=reinterpret_cast<const TimeBits*>(base+a.times);
+                    bits=times[std::popcount(a.boundary&through)-1];
+                } else {
+                    const auto x=std::countr_zero(pos);
+                    bits={(u32(a.times)[0]>>x)&1u,(u32(a.times)[1]>>x)&1u};
+                }
+            }
+            const Site s{bits.draw,bits.clear,reinterpret_cast<const U64*>(base+a.runs),base,through};
+            const U32 initial=shown.read(pos,a.seed),carry=pass.read(pos,a.seed);
+            const U64 candidates=change_times(s.draw,s.clear,a.restore,U64(initial!=carry),U64(valid));
+            auto* values=u32(offset);
+            values[0]=initial;
+            U64 mask=0;
+            U32 adjacent=initial;
+            for(U64 live=candidates;live;live&=live-1) {
+                const auto t=live&-live;
+                const auto prev=top(((s.draw&a.keep)|s.clear)&(t-1));
+                const U32 b=(s.draw&t)?s.literal(t):!prev?carry:
+                      (s.clear&prev)?bg[std::countr_zero(prev)]:s.literal(prev);
+                if(adjacent!=b) {mask|=t;values[std::popcount(mask)]=b;}
+                adjacent=b;
+            }
+            if(mask || initial!=a.seed) {
+                const U32 next=a.cuts&-(pos<<1);
+                lines[std::popcount(starts)]={mask,offset};
+                active|=(next&-next)-pos;starts|=pos;
+            }
+            offset+=(1+std::popcount(candidates))*sizeof(U32);
+        }
+        *u32(a.active)=active;
+        *u32(a.starts)=starts;
+    }
+    template<class Done>
+    void expand(Worker& w,RowPool& pool,Arena& scratch,Plane& plane,Interval prefix,U32 seed,Done done) const {
+        auto& slab=w.team->pages();
+        auto offset=[&](const void* p){return p?byte_offset(slab,p):U64(0);};
         plane.reset();
-        const auto valid=UINT64_MAX>>(64-events.size());
+        U32 rows=0;
+        for(U32 y=0;y<side;++y)
+            rows+=bool((row[y] && row[y]->occupied) || (prefix.shown && prefix.shown->row[y].mask)
+                     || (prefix.carry && prefix.carry->row[y].mask));
+        if(!rows) {pool.submit(w,scratch,{},0,0,0,done);return;}
+        auto* maps=scratch.array<TimelineMap>(rows);
+        Size work=0,n=0;
         for(U32 y=0;y<side;++y) {
             auto shown=prefix.shown?prefix.shown->row[y]:Patch::Row{};
             auto pass=prefix.carry?prefix.carry->row[y]:Patch::Row{};
-            const U32 active=row[y]?row[y]->occupied:0;
+            const auto* strip=row[y];
+            const U32 active=strip?strip->occupied:0;
             const U32 inherited=shown.mask|pass.mask;
-            // Each incoming run shares its one rank until either an
-            // earlier boundary or a new local distinction is crossed.
-            const U32 cuts=(row[y]?row[y]->boundary:0)|shown.edges()|pass.edges();
+            const U32 edges=strip?strip->boundary:0;
+            const U32 cuts=edges|shown.edges()|pass.edges();
             const U32 pieces=(active|inherited)&cuts;
             if(!pieces) continue;
             const Columns columns(*this,y,pieces);
             const U32 changes=std::popcount(inherited&pieces)+columns.changes;
             auto* values=plane.reserve(scratch,y,pieces,changes);
-            for(U32 m=pieces;m;m&=m-1) {
-                U32 x=std::countr_zero(m),pos=1u<<x;
-                auto s=columns.site(x);
-                const U32 initial=shown.read(pos,seed),carry=pass.read(pos,seed);
-                U64 candidates=(s.draw|((s.clear|(s.draw&restore))<<1)|U64(initial!=carry))&valid;
-                Timeline line{0,values};
-                values[0]=initial;
-                // Candidate t includes every draw, restoration, clear
-                // successor and change of incoming carry. Between two
-                // candidates display is constant. Neighbour differencing
-                // uses one independent predecessor query per candidate.
-                U32 n=0,adjacent=initial;
-                for(U64 live=candidates;live;live&=live-1) {
-                    const auto t=live&-live;
-                    const auto b=display(s,t,carry);
-                    if(adjacent!=b) line.put(t,b,n);
-                    adjacent=b;
-                }
-                if(line.mask || initial!=seed) {
-                    const U32 next=cuts&-(pos<<1);
-                    plane.put(y,(next&-next)-pos,line);
-                    values+=n+1;
-                }
-            }
+            work+=std::popcount(pieces)+changes;
+            maps[n++]={active,edges&active,pieces,cuts,
+                strip?(strip->temporal?offset(strip->temporal):offset(strip->step)):0,
+                strip?offset(strip->runs):0,offset(background),keep,restore,seed,U32(events.size()),
+                shown.mask,shown.starts,offset(shown.colour),pass.mask,pass.starts,offset(pass.colour),
+                offset(plane.rows[y]),offset(values),offset(&plane.active[y]),offset(&plane.starts[y])};
         }
+        auto x=borrow(slab,maps,n,sizeof(TimelineMap)/8,8,TILE_I64);
+        pool.submit(w,scratch,x,work,n*sizeof(TimelineMap)+work*20,work*24,done);
     }
 };
 

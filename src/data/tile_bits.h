@@ -94,6 +94,22 @@ struct mesh_tile {
 struct StepBits {Slot32 draw,clear;};
 struct TimeBits {Slot64 draw,clear;};
 struct Incidence {Slot64 step,output;Slot32 starts,count;};
+// One cut through a 32-column display row. The map carries only view
+// offsets and register masks. The result is a ballot and one (mask,
+// offset) pair per retained run. Rank zero is the incoming display.
+struct TimelineMap {
+    Slot32 occupied,boundary,pieces,cuts;
+    Slot64 times,runs,background,keep,restore;
+    Slot32 seed,count;
+    Slot32 shown,visible;
+    Slot64 initial;
+    Slot32 pass,carried;
+    Slot64 carry;
+    Slot64 heads,values,active,starts;
+};
+template<class T> inline T change_times(T draw,T clear,T restore,T incoming,T valid) {
+    return (draw|((clear|(draw&restore))<<1)|incoming)&valid;
+}
 // Each row selects one sorted subspan and one shared filter. The lower
 // 16 bits describe occupied columns. Result is the cell of the reader.
 struct Measurement {Slot32 start,count; Slot64 weights,output,result;};

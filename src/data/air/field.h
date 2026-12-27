@@ -39,6 +39,74 @@ inline void incidence(Region& r) {
     });
 }
 
+// One warp owns one interval map. Each lane addresses its own predecessor
+// set. Allocate the value slice by exclusive rank, then compact only the
+// run heads selected by the output ballot.
+inline void display(Region& r) {
+    r.init({TY_GI64,TY_GI64,TY_GI64},2);
+    V slab=r.arg(2),pixels=slab.as(TY_GI32);
+    V row=packed_row(r,r.gid()>>5,sizeof(tiles::TimelineMap)/8);
+    auto at=[&](unsigned j){return slab.load(row+j);};
+    V lane=r.lane(),bit=1<<lane,through=(bit<<1)-1;
+    V columns=at(0),split=at(1),shape=at(7);
+    V start=columns.u32(),boundary=(columns>>32).u32();
+    V present=(split.u32()&bit)!=0,cuts=(split>>32).u32();
+    V seed=shape.u32(),n=shape>>32,valid=r.u64(UINT64_MAX)>>(64-n);
+    V keep=at(5),restore=at(6),runs=at(3)>>3,bg=at(4)>>2;
+    auto read=[&](unsigned j){
+        V map=at(j);
+        return r.where(present&((map.u32()&bit)!=0),seed,[&]{
+            return pixels.load((at(j+1)>>2)+(pop((map>>32).u32()&through)-1).u64());
+        });
+    };
+    V initial=read(8),carry=read(10);
+    auto masks=r.where(present&((bit&start)!=0),std::array{r.u64(0),r.u64(0)},[&]{
+        V col=at(2)>>3;
+        return r.either(n>1,[&]{
+            V i=col+2*(pop(boundary&through)-1).u64();
+            return std::array{slab.load(i),slab.load(i+1)};
+        },[&]{
+            V step=slab.load(col)>>lane.u64();
+            return std::array{step&1,(step>>32)&1};
+        });
+    });
+    V draw=masks[0],clear=masks[1];
+    V live=tiles::change_times(draw,clear,restore,(initial!=carry).u64(),valid);
+    V offset=(at(13)>>2)+exclusive(choose(present,pop(live).u32()+1,0)).u64();
+    r.when(present,[&]{pixels.store(offset,initial);});
+    V assigned=(draw&keep)|clear;
+    auto x=r.loop(std::array{live,r.u64(0),initial},[&](auto x){return x[0]!=0;},[&](auto x){
+        V rem=x[0],t=rem&(0-rem),prior=assigned&(t-1);
+        for(unsigned d=1;d<64;d*=2) prior=prior|(prior>>d);
+        V prev=prior^(prior>>1);
+        V shown=(draw&t)!=0,source=choose(shown,t,prev);
+        V value=r.where(source!=0,carry,[&]{
+            V tick=pop(source-1);
+            return r.either((shown==0)&((clear&source)!=0),[&]{
+                return std::array{pixels.load(bg+tick)};
+            },[&]{
+                V p=slab.load(runs+tick)>>2;
+                return std::array{pixels.load(p+pop(pixels.load(p)&through).u64())};
+            })[0];
+        });
+        V changed=value!=x[2],mask=choose(changed,x[1]|t,x[1]);
+        r.when(changed,[&]{pixels.store(offset+pop(mask),value);});
+        return std::array{rem&(rem-1),mask,value};
+    });
+    V retain=present&((x[1]!=0)|(initial!=seed));
+    V next=cuts&(0-(bit<<1)),span=(next&(0-next))-bit;
+    V active=unite(choose(retain,span,0)),starts=unite(choose(retain,bit,0));
+    r.when(retain,[&]{
+        V j=(at(12)>>3)+2*pop(starts&(bit-1)).u64();
+        slab.store(j,x[1]);
+        slab.store(j+1,offset<<2);
+    });
+    r.when(lane==0,[&]{
+        pixels.store(at(14)>>2,active);
+        pixels.store(at(15)>>2,starts);
+    });
+}
+
 // A 16-lane row owns one occupied instant at one spatial cut. The four
 // endpoint ranks and the low rank use bit predecessors at that instant.
 // No thread chooses an address by appending to another thread's output.

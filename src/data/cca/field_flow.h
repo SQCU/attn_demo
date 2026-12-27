@@ -8,15 +8,16 @@ struct Space;
 // Each scale is an antichain. A panel can join any already ready
 // panel at the same cut. No child can be held behind its parent.
 struct ScaleMaps {
-    RowPool time,spatial[steps];
+    RowPool time,display,spatial[steps];
     void open(Size squares,U32 levels) {
         time.open(Kernel::Incidence,squares,sizeof(TimeBits),Panel::transpose);
+        display.open(Kernel::Timeline,squares,20,Panel::emit_row);
         for(U32 k=0;k<levels;++k)
             spatial[k].open(Kernel::Support,squares,sizeof(LiftSite)+sizeof(U32),support_row);
     }
     void refine(Size n,U32 levels) {
         if(n<=1) return;
-        time.refine(n);
+        time.refine(n);display.refine(n);
         for(U32 k=0;k<levels;++k) spatial[k].refine(n);
     }
 };
@@ -182,7 +183,7 @@ struct TimeGrid {
         square.maps->refine(n,square.owner.levels());
         square.signals={zeros<Signal>(square.history,n),n};
         auto use=[this,&square,intervals](Worker& r,Size i,Interval prefix,auto done) {
-            lift_changed_sites(r,square.signals[i],*geometry,square.owner,intervals[i],prefix,seed,i==0,square.maps->spatial,done);
+            lift_changed_sites(r,square.signals[i],*geometry,square.owner,intervals[i],prefix,seed,i==0,square.maps->display,square.maps->spatial,done);
         };
         auto release=[this,&square,intervals](Worker& r) {
             for(auto& p:intervals) p.pages.retire(r.output);

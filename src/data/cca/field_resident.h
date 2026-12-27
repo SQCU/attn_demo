@@ -98,15 +98,16 @@ template<class Done> struct Spatial {
     Group* groups;
     U32 k=0,ng=0;
 
-    void start(Worker& w,Interval prefix) {
+    void start(Worker& w,RowPool& display,Interval prefix) {
         output.pages.enter(w.output);
         output.inputs.enter(w.output);
         output.tally.painted=interval.painted;
         output.tally.restored=interval.restored;
         pages[0].enter(w.output);
-        interval.expand(pages[0],plane[0],prefix,seed);
-        interval.release_inputs(w);
-        scale(w);
+        interval.expand(w,display,pages[0],plane[0],prefix,seed,[this](Worker& q) {
+            interval.release_inputs(q);
+            scale(q);
+        });
     }
     void scale(Worker& w) {
         if(k==owner.levels()) {finish(w);return;}
@@ -118,7 +119,7 @@ template<class Done> struct Spatial {
         store.enter(w.output);store.rewind();
         table.enter(w.output);table.rewind();
         dst.reset();
-        const Timeline empty{0,&seed};
+        const Timeline empty{0,byte_offset(slab,&seed)};
         const auto extent=g.axis[owner.depth-k];
         const auto width=std::min(side>>k,extent.x-(owner.left()>>k));
         const auto height=std::min(side>>k,extent.y-(owner.top()>>k));
@@ -149,11 +150,11 @@ template<class Done> struct Spatial {
                 c.columns=(1u<<end)-(1u<<x);
                 for(unsigned z=0;z<4;++z) {
                     c.mask[z]=lines[z]->mask;
-                    c.values[z]=byte_offset(slab,lines[z]->data);
+                    c.values[z]=lines[z]->offset;
                 }
                 auto active=c.active();
-                if(!active) c.low=mean8(mean8(a.l->initial(),b.l->initial()),
-                                        mean8(a.r->initial(),b.r->initial()));
+                if(!active) c.low=mean8(mean8(a.l->initial(slab),b.l->initial(slab)),
+                                        mean8(a.r->initial(slab),b.r->initial(slab)));
                 auto ticks=std::popcount(active);
                 output.tally.lifted+=ticks*std::popcount(c.columns);
                 reps+=ticks;
@@ -210,13 +211,13 @@ template<class Done> struct Spatial {
         for(auto& group:std::span(groups,ng)) {
             for(auto& cell:std::span(group.cells,group.count)) {
                 auto* p=reinterpret_cast<U32*>(slab.data()+cell.low);
-                Timeline next{0,p};
+                Timeline next{0,cell.low};
                 U32 i=0,n=0;
                 for(auto bits=cell.active();bits;bits&=bits-1) {
                     auto v=p[++i];
-                    if(v!=p[n]) next.put(bits&-bits,v,n);
+                    if(v!=p[n]) {next.mask|=bits&-bits;p[++n]=v;}
                 }
-                if(next.mask || next.initial()!=seed) dst.put(group.y,U32(cell.columns),next);
+                if(next.mask || next.initial(slab)!=seed) dst.put(group.y,U32(cell.columns),next);
             }
             auto* input=group.inputs;
             if(!input) continue;
@@ -243,15 +244,15 @@ template<class Done> struct Spatial {
     }
     void finish(Worker& w) {
         output.pages.enter(w.output);
-        const Timeline empty{0,&seed};
-        const auto& low=*plane[k&1].pair(0,0,1,&empty).l;
         auto& slab=w.team->pages();
+        const Timeline empty{0,byte_offset(slab,&seed)};
+        const auto& low=*plane[k&1].pair(0,0,1,&empty).l;
         if(owner.depth>steps) {
             auto* out=output.pages.array<Low>(std::popcount(low.mask));
             const U32 pos=(owner.y%side)*side+owner.x%side;
             U32 n=0;
             for(auto m=low.mask;m;m&=m-1) {
-                out[n]={interval.events[std::countr_zero(m)].tick,pos,low.data[n+1]};
+                out[n]={interval.events[std::countr_zero(m)].tick,pos,low.data(slab)[n+1]};
                 ++n;
             }
             output.lows={out,n};
@@ -269,14 +270,14 @@ template<class Done> struct Spatial {
                 ++size;
             };
             if(initial) {
-                U32 first=low.initial();
-                if(!interval.events.front().tick && (low.mask&1)) first=low.data[1];
+                U32 first=low.initial(slab);
+                if(!interval.events.front().tick && (low.mask&1)) first=low.data(slab)[1];
                 terminal(0,opponent(delta(unpack(first),unpack(0xff808080u))));
             }
             for(auto m=low.mask;m;m&=m-1) {
                 const auto tick=interval.events[std::countr_zero(m)].tick;
                 if(!tick) continue;
-                const auto [before,after]=low.pair(m&-m);
+                const auto [before,after]=low.pair(slab,m&-m);
                 terminal(tick,opponent(delta(unpack(after),unpack(before))));
             }
             output.rows[root_slot]={tail,size};
@@ -290,9 +291,9 @@ template<class Done> struct Spatial {
 
 template<class Done>
 inline void lift_changed_sites(Worker& w,Signal& output,const Geometry& g,Owner owner,
-                               Panel& interval,Interval prefix,U32 seed,bool initial,RowPool* pool,Done done) {
+                               Panel& interval,Interval prefix,U32 seed,bool initial,RowPool& display,RowPool* pool,Done done) {
     interval.pages.enter(w.output);
     auto* input=interval.pages.make<Spatial<Done>>(output,g,owner,interval,seed,initial,done,pool);
-    input->start(w,prefix);
+    input->start(w,display,prefix);
 }
 } // namespace cca::field::program
