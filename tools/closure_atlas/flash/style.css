@@ -1,0 +1,29 @@
+:root{color-scheme:dark;font:14px -apple-system,BlinkMacSystemFont,sans-serif;color:#e7eef1;background:#141c22}
+*{box-sizing:border-box}
+body{display:grid;grid-template-columns:252px 1fr;height:100vh;margin:0}
+aside,main{min-width:0;min-height:0;display:flex;flex-direction:column;gap:14px;padding:22px 18px}
+aside{background:#0c1319;border-right:1px solid #29343d}
+header,.buttons{display:flex;align-items:center;gap:8px}
+header{justify-content:space-between;letter-spacing:.04em}
+header span{color:#82e0bf;font-size:12px;font-weight:600}
+h1{font-size:19px;letter-spacing:0;margin:0}
+p{margin:-9px 0 0;color:#afbfcd;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font:12px ui-monospace}
+select,input,button{font:inherit;color:inherit;border:1px solid #35434f;background:#1b2830;border-radius:6px;padding:8px 10px}
+input{padding:7px 9px}
+select{background:#0c1319;font:12px ui-monospace;padding:3px}
+option{padding:5px 6px}
+#movies{flex:1;min-height:60px}
+button{cursor:pointer;font-weight:500}
+button:hover:enabled{border-color:#79e4c1}
+button:disabled{opacity:.42;cursor:default}
+button.primary{background:#90edc8;color:#06271b;border-color:transparent;font-weight:bold;padding-inline:20px}
+.buttons span{flex:1}
+#stage{flex:1;min-height:40px;background:#040608;display:grid;place-items:center;border:1px solid #2a3841;overflow:hidden}
+#stage>div{color:#b7c8d2;text-align:center;line-height:1.6}
+#stage>*{width:100%;height:100%;min-width:0;min-height:0}
+#stage>div{height:auto}
+#stats{display:grid;grid-template-columns:repeat(5,1fr);padding:12px 0 0;border-top:1px solid #35434f}
+small{font-size:10px;font-weight:600;letter-spacing:.09em;color:#93a9b7}
+strong{display:block;font:19px ui-monospace;color:#dcfcef}
+output{color:#a2bfce;font-size:13px;min-height:2.2em}
+output.error{color:#ff968c}

@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src atlas: blob: data:; img-src data: blob: atlas:; media-src blob: atlas:; style-src atlas: 'unsafe-inline'; script-src atlas: 'wasm-unsafe-eval'; worker-src blob:; object-src 'none'; form-action 'none'">
+<title>Flash Atlas</title>
+<link rel="stylesheet" href="style.css">
+<aside>
+  <header><b>FLASH ATLAS</b><span id="count"></span></header>
+  <input id="search" type="search" placeholder="Filter archive paths" aria-label="Filter archive paths">
+  <select id="movies" size="20" aria-label="Archived Flash files"></select>
+  <small>LOCAL RECORDINGS</small>
+  <select id="saved" size="5" aria-label="Saved interactions"></select>
+  <div class="buttons"><button id="replay">Replay</button><button id="fork">Replay &amp; record</button></div>
+</aside>
+<main>
+  <header><h1 id="title">Choose an archived movie</h1><span id="mode"></span></header>
+  <p id="detail"></p>
+  <section id="stage"><div>Choose Play to run the original from its tape.<br>Record starts at the first frame.</div></section>
+  <div class="buttons">
+    <button class="primary" id="play">Play</button>
+    <button id="record">Record</button>
+    <button id="finish" disabled>Save</button>
+    <button id="take" disabled>Take over</button>
+    <span></span>
+    <button id="pause" disabled>Pause</button>
+    <button id="sound" disabled>Unmute</button>
+  </div>
+  <section id="stats">
+    <div><small>ROOT FRAME</small><strong id="frame">—</strong></div>
+    <div><small>STEPS</small><strong id="steps">—</strong></div>
+    <div><small>INPUTS</small><strong id="inputs">—</strong></div>
+    <div><small>AVM ENTRIES</small><strong id="entries">—</strong></div>
+    <div><small>DECISIONS</small><strong id="branches">—</strong></div>
+  </section>
+  <output id="status">Keyboard and pointer input go to the stage. Click inside it to focus.</output>
+</main>
+<script src="ruffle.js"></script>
+<script src="stage.js"></script>
+</html>

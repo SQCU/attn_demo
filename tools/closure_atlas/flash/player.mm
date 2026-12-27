@@ -259,7 +259,7 @@ int main(int argc,const char **argv) {
             }
             [NSApplication sharedApplication];
             [NSApp setActivationPolicy:args.count?NSApplicationActivationPolicyAccessory:NSApplicationActivationPolicyRegular];
-            Atlas *delegate=[[Atlas alloc] initWithDirectory:dir options:args];
+            __attribute__((objc_precise_lifetime)) Atlas *delegate=[[Atlas alloc] initWithDirectory:dir options:args];
             NSApp.delegate=delegate;
             [NSApp run];
             (void)delegate;
