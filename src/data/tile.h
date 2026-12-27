@@ -1091,7 +1091,7 @@ public:
     void stream(Size n,Launch launch,Consume consume) {feed(n,launch,consume).finish();}
     template<class F> Team& prepare(Size n,F fn) {
         auto& w=queue.begin();
-        auto* cursor=w.output.make<std::atomic<Size>>(0);
+        auto* cursor=w.output.make<std::atomic<Size>>(Size(0));
         for(Size i=0;i<std::min(n,queue.size());++i) w.submit(i,[this,cursor,n,fn](Worker& lane) {
             Team::Binding active(*teams[lane.id]);
             for(Size j;(j=cursor->fetch_add(1,std::memory_order_relaxed))<n;) fn(j);
