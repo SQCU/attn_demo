@@ -77,12 +77,8 @@ struct Stream {
     std::atomic<Size> pending{0};
     void* state=nullptr;
     void (*issue)(Stream&,Launch&);
-    bool claim(Size lanes) {
-        Size unused=0;
-        return pending.compare_exchange_strong(unused,lanes,std::memory_order_acq_rel);
-    }
-    void submit(Launch& item,bool claimed=false) {
-        if(!claimed) pending.fetch_add(item.op.lanes,std::memory_order_relaxed);
+    void submit(Launch& item) {
+        pending.fetch_add(item.op.lanes,std::memory_order_relaxed);
         auto* prev=tail.exchange(&item,std::memory_order_acq_rel);
         if(!prev) {issue(*this,item);return;}
         if(prev->next.exchange(&item,std::memory_order_acq_rel)==prev) {
@@ -105,13 +101,6 @@ struct Stream {
 struct Streams {
     Stream* plane=nullptr;
     Size depth=0;
-    Stream* acquire(Size cursor,Size lanes) const {
-        for(Size j=0;j<depth;++j) {
-            auto& port=plane[(cursor+j)%depth];
-            if(port.claim(lanes)) return &port;
-        }
-        return nullptr;
-    }
     // For equal service per lane, the least outstanding work is the
     // earliest completion. Saturation adds a successor to that stream.
     void submit(Launch& launch) const {
@@ -129,19 +118,17 @@ struct Streams {
 struct Devices {
     Streams air,ane;
     Size spatial=0;
-    // All queues consume the same borrowed views. The private program
-    // of each ANE port is also its one in-flight credit. No issuer
-    // appends a second request to that program or waits for its event.
+    // The program accepts independent surfaces. A complete spatial
+    // plane retains its destination through brief bursts of ready work.
     template<class F>
-    void apply(Worker& w,mesh_tile x,mesh_tile y,Operation op,F done,Stream* port=nullptr) const {
+    void apply(Worker& w,mesh_tile x,mesh_tile y,Operation op,F done) const {
         auto* item=w.output.make<Launch>();
         item->x=x;item->y=y;item->op=op;
         item->receive=w.defer(w.id,[item,done](Worker& q){
             if(!item->op.complete) extent_error<std::runtime_error>("AIR or ANE completion");
             done(q,item->op);
         });
-        if(port) port->submit(*item,true);
-        else air.submit(*item);
+        (op.tensor_sites?ane:air).submit(*item);
     }
 };
 

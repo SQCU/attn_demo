@@ -112,10 +112,9 @@ struct Machine {
             return;
         }
         Operation op{Kernel::Lift,nullptr,0,sites};
-        auto* port=sites>=engines->spatial?engines->ane.acquire(w.id,sites):nullptr;
-        op.tensor_sites=port?engines->spatial:0;
+        op.tensor_sites=sites>=engines->spatial?engines->spatial:0;
         b.cost().air_color+=sites-op.tensor_sites;
-        if(port) {
+        if(op.tensor_sites) {
             b.cost().ane_color+=op.tensor_sites;b.cost().ane_lanes+=op.tensor_sites;
             ++b.cost().ane_calls;
         }
@@ -125,7 +124,7 @@ struct Machine {
                 b.cost().ane_submit_ns+=result.submit_ns;
             }
             project(q,b);
-        },port);
+        });
     }
 };
 } // namespace cca::field::program

@@ -383,7 +383,7 @@ struct Machine {
             const Size slots=2*std::max<Size>(1,banks);
             // A pair of spatial planes occupies 128 bytes per representative.
             // A full tile has two 16-channel columns for each occupied site.
-            const Size spatial=std::bit_floor(std::max<Size>(16,hardware().share/64));
+            const Size spatial=std::bit_floor(std::max<Size>(16,hardware().share/32));
             engines.reset(new Stream[2*slots+depth]);
             dispatch.reset(new Endpoint[2*slots]);
             product.air={engines.get(),2*slots};
