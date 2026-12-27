@@ -60,7 +60,7 @@ using Pipeline=id<MTLComputePipelineState>;
 using Queue=id<MTL4CommandQueue>;
 struct Archive {
     id<MTLDevice> device;
-    Pipeline dict[4],rank,product,gather;
+    Pipeline dict[4],rank,product,gather,spatial;
     void open() {
         device=MTLCreateSystemDefaultDevice();
         require(device!=nil,@"AIR device");
@@ -82,6 +82,7 @@ struct Archive {
         rank=pipeline(@"dictionary_rank");
         product=pipeline(@"sparse_q32");
         gather=pipeline(@"plane_gather");
+        spatial=pipeline(@"spatial_lift");
     }
 };
 
@@ -158,41 +159,48 @@ struct Endpoint {
         };
         stream.state=op;
         stream.issue=[](Stream& s,Launch& l) {
-            @autoreleasepool {
-                auto& t=*static_cast<T*>(s.state);
-                t.current=&l;
-                t.accepted=true;
-                t.since=0;
-                try {
-                    auto& m=mapping(t.library->device,l.slab());
-                    [t.options addFeedbackHandler:t.finish];
-                    t.lower(l,m);
-                    t.out.commit(t.options);
-                } catch(...) {
-                    s.complete(l,false,0);
-                }
-            }
+            auto& t=*static_cast<T*>(s.state);
+            t.current=&l;
+            t.submit();
         };
     }
+    template<class T> static void encode(T& t) {
+        @autoreleasepool {
+            t.accepted=true;t.since=0;
+            try {
+                auto& m=mapping(t.library->device,t.current->slab());
+                [t.options addFeedbackHandler:t.finish];
+                t.lower(*t.current,m);
+                t.out.commit(t.options);
+            } catch(...) {
+                t.pipe->complete(*t.current,false,0);
+            }
+        }
+    }
+    void submit() {encode(*this);}
     MTLGPUAddress address(Allocation& page,mesh_tile x,const void* remote,const void* mapping) {
         if(x.slab_idx==local_slab) return page.memory.gpuAddress+x.byte_off;
         auto& a=*static_cast<const Allocation*>(mapping);
         [out.command useResidencySet:a.resident];
         return a.translate(remote);
     }
-    void project(Launch& l,Allocation& slab,Allocation* plane) {
+    void lift(Launch& l,Allocation& slab,Allocation* plane) {
         auto base=slab.memory.gpuAddress;
         out.begin(slab);
         auto parameters=out.parameters.memory;
         *static_cast<Slot32*>(parameters.contents)=Slot32(l.op.tensor_sites);
         if(plane) [out.command useResidencySet:plane->resident];
-        out.encode(library->product,{base+l.x.byte_off,base+l.y.byte_off,parameters.gpuAddress,
-            plane?plane->memory.gpuAddress:parameters.gpuAddress,base},Size(l.x.rows)*16);
+        out.encode(library->spatial,{base+l.x.byte_off,parameters.gpuAddress,
+            plane?plane->memory.gpuAddress:parameters.gpuAddress,base},Size(l.x.rows)*32);
     }
     void lower(Launch& l,Allocation& slab) {
-        if(l.op.kind==Kernel::Project) {project(l,slab,nullptr);return;}
+        if(l.op.kind==Kernel::Lift) {lift(l,slab,nullptr);return;}
         auto base=slab.memory.gpuAddress;
         out.begin(slab);
+        if(l.op.kind==Kernel::Project) {
+            out.encode(library->product,{base+l.x.byte_off,base+l.y.byte_off,base},Size(l.x.rows)*16);
+            return;
+        }
         auto& g=*l.op.dictionary;
         auto& b=*static_cast<const Book*>(g.table);
         [out.command useResidencySet:b.resident];
@@ -218,82 +226,139 @@ Result message(id object,const char* selector,A... args) {
         (object,sel_registerName(selector),args...);
 }
 
+struct Transform;
+// A program owns submission only until the driver accepts the request.
+// Planes and commands are independently owned through the last AIR read.
+struct Program {
+    static constexpr unsigned slots=4;
+    st_ane::StAneStreamLane model;
+    std::atomic<unsigned> ready{0};
+    Transform* surface[slots];
+    void post(unsigned slot);
+};
+
 struct Transform:Endpoint {
+    Program* program;
+    unsigned slot;
     st_tile::StTileRing ring;
     st_ane::StAneSurfaceBank result;
-    st_ane::StAneStreamLane* ane=nullptr;
     Command in;
     Allocation x,y;
-    id mapping_request;
+    id mapping_request,produced,consumed;
+    NSDictionary* policy;
+    NSArray *input,*output,*index;
+    Class wait_cls,signal_cls,bundle_cls,request_cls;
     uint64_t seq=0;
-    void bind(Archive& a,Stream& stream,st_ane::StAneStreamLane& lane,Size spatial) {
-        ane=&lane;
+    void bind(Archive& a,Stream& stream,Program& p,unsigned i,Size cells) {
+        program=&p;slot=i;p.surface[i]=this;
+        auto& lane=p.model;
         auto d=a.device;
         auto q=[d newMTL4CommandQueue];
         open(a,q,stream,this);
         in.open(d,q);
-        Size n=spatial*4*sizeof(_Float16);
+        Size n=cells*2*16*sizeof(_Float16);
         require(ring.init(d,1,n)&&result.init(d,1,n),@"ANE surface pair");
-        auto& input=ring.slot_for(1);
-        auto& output=result.slots.front();
-        x.attach(d,input.mtl_buf);y.attach(d,output.mtl_buf);
-        mapping_request=message(NSClassFromString(@"_ANERequest"),
-                "requestWithInputs:inputIndices:outputs:outputIndices:procedureIndex:",
-                @[input.ane_obj],@[@0],@[output.ane_obj],@[@0],@0);
+        auto& source=ring.slot_for(1);
+        auto& dest=result.slots.front();
+        x.attach(d,source.mtl_buf);y.attach(d,dest.mtl_buf);
+        input=@[source.ane_obj];output=@[dest.ane_obj];index=@[@0];
+        produced=message(ring.produced_ev,"IOSurfaceSharedEvent");
+        consumed=message(ring.consumed_ev,"IOSurfaceSharedEvent");
+        wait_cls=NSClassFromString(@"_ANESharedWaitEvent");
+        signal_cls=NSClassFromString(@"_ANESharedSignalEvent");
+        bundle_cls=NSClassFromString(@"_ANESharedEvents");
+        request_cls=NSClassFromString(@"_ANERequest");
+        policy=@{lane.kDisFence:@YES,lane.kFW2FW:@YES};
+        mapping_request=lane.create_request(source.ane_obj,dest.ane_obj);
         require(lane.premap_request(mapping_request),@"ANE DART mappings");
     }
-    ~Transform(){if(ane && mapping_request) ane->unmap_request(mapping_request);}
+    ~Transform(){if(mapping_request) program->model.unmap_request(mapping_request);}
+    void submit() {program->post(slot);}
+    bool enqueue() {
+        auto& lane=program->model;
+        auto wk=message(wait_cls,"waitEventWithValue:sharedEvent:",seq,produced);
+        auto sk=message(signal_cls,"signalEventWithValue:symbolIndex:eventType:sharedEvent:",
+                        seq,uint32_t(0),int64_t(0),consumed);
+        auto events=message(bundle_cls,"sharedEventsWithSignalEvents:waitEvents:",@[sk],@[wk]);
+        auto req=message(request_cls,
+             "requestWithInputs:inputIndices:outputs:outputIndices:weightsBuffer:perfStats:procedureIndex:sharedEvents:",
+             input,index,output,index,nil,nil,@0,events);
+        message<void>(req,"setCompletionHandler:",^(BOOL ok,NSError* error){
+            if(!ok) NSLog(@"ANE spatial contraction %@",error);
+        });
+        unsigned status=0;
+        NSError* error=nil;
+        const auto ok=message<BOOL>(lane.prog_obj,
+              "processRequest:model:qos:qIndex:modelStringID:options:returnValue:error:",
+              req,lane.model_obj,21u,lane.qos_q_idx,lane.string_id,policy,&status,&error);
+        if(!ok) NSLog(@"ANE submission %u %@",status,error);
+        return ok;
+    }
     void lower(Launch& l,Allocation& slab) {
         auto base=slab.memory.gpuAddress;
         in.begin(slab);
         [in.command useResidencySet:x.resident];
         *static_cast<Slot32*>(in.parameters.memory.contents)=Slot32(l.op.tensor_sites);
-        // Each point represents at least one site, so the plane prefix
-        // cannot require more than tensor_sites point descriptors.
-        auto rows=std::min(Size(l.y.rows),l.op.tensor_sites);
-        in.encode(library->gather,{base+l.y.byte_off,in.parameters.memory.gpuAddress,
-                                   base,x.memory.gpuAddress},rows*16);
+        auto rows=std::min(Size(l.x.rows),l.op.tensor_sites);
+        in.encode(library->gather,{base+l.x.byte_off,in.parameters.memory.gpuAddress,
+                                   x.memory.gpuAddress,base},rows*32);
         since=st_tile::now_ns();
         in.commit();
-        ++seq;
-        [in.queue signalEvent:ring.produced_ev value:seq];
+        [in.queue signalEvent:ring.produced_ev value:++seq];
         const auto issue=st_tile::now_ns();
-        accepted=ring.enqueue_ane_consumer(*ane,seq,result.slots[0].ane_obj);
+        accepted=enqueue();
         l.op.submit_ns=st_tile::now_ns()-issue;
         if(accepted) {
             [out.queue waitForEvent:ring.consumed_ev value:seq];
-            project(l,slab,&y);
+            lift(l,slab,&y);
         } else {
-            // Retire the gather in queue order without touching the input
-            // when the ANE request could not be submitted.
             out.begin(slab);
             [out.command endCommandBuffer];
         }
     }
 };
 
-// One distinct program identity per ANE lane. The signed 4x4 basis
-// has integral entries. |delta(Haar)| <= 1020, hence every partial
-// and every final value is representable exactly in binary16.
+void Program::post(unsigned slot) {
+    constexpr unsigned owner=1u<<slots;
+    auto before=ready.fetch_or(owner|(1u<<slot),std::memory_order_acq_rel);
+    if(before&owner) return;
+    dispatch_async_f(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0),this,[](void* opaque) {
+        auto& p=*static_cast<Program*>(opaque);
+        constexpr unsigned busy=1u<<slots;
+        for(;;) {
+            auto bits=p.ready.load(std::memory_order_acquire);
+            if(bits==busy) {
+                if(p.ready.compare_exchange_strong(bits,0,std::memory_order_acq_rel)) return;
+            }
+            auto k=std::countr_zero(bits);
+            p.ready.fetch_and(~(1u<<k),std::memory_order_acq_rel);
+            Endpoint::encode(*p.surface[k]);
+        }
+    });
+}
+
+// H tensor O is the 16 by 16 linear part of the spatial lift. Each
+// intermediate is a sum of at most eight signed bytes, bounded by 2040.
 void load_basis(st_ane::StAneStreamLane& lane,Size spatial,Size ordinal) {
     auto program=[NSString stringWithFormat:
       @"program(1.3)\n"
        "[buildInfo = dict<string, string>({{\"coremlc-component-MIL\", \"3510.2.1\"}, {\"coremlc-version\", \"3505.4.1\"}})]\n"
        "{\n"
-       "  func main<ios18>(tensor<fp16, [1, 4, 1, %zu]> x) {\n"
+       "  func main<ios18>(tensor<fp16, [1, 16, 1, %zu]> x) {\n"
        "    string pt = const()[name=string(\"pt\"), val=string(\"valid\")];\n"
        "    tensor<int32, [2]> st = const()[name=string(\"st\"), val=tensor<int32, [2]>([1, 1])];\n"
        "    tensor<int32, [4]> pd = const()[name=string(\"pd\"), val=tensor<int32, [4]>([0, 0, 0, 0])];\n"
        "    int32 gr = const()[name=string(\"gr\"), val=int32(1)];\n"
-       "    tensor<fp16, [4, 4, 1, 1]> w = const()[name=string(\"w\"), val=tensor<fp16, [4, 4, 1, 1]>(BLOBFILE(path=string(\"@model_path/weights/c%zu.bin\"), offset=uint64(64)))];\n"
-       "    tensor<fp16, [1, 4, 1, %zu]> y = conv(dilations=st, groups=gr, pad=pd, pad_type=pt, strides=st, weight=w, x=x)[name=string(\"opponent\")];\n"
-       "  } -> (y);\n}\n",spatial,ordinal,spatial];
+       "    tensor<fp16, [16, 16, 1, 1]> w = const()[name=string(\"w\"), val=tensor<fp16, [16, 16, 1, 1]>(BLOBFILE(path=string(\"@model_path/weights/c%zu.bin\"), offset=uint64(64)))];\n"
+       "    tensor<fp16, [1, 16, 1, %zu]> y = conv(dilations=st, groups=gr, pad=pd, pad_type=pt, strides=st, weight=w, x=x)[name=string(\"opponent\")];\n"
+       "  } -> (y);\n}\n",2*spatial,ordinal,2*spatial];
     auto text=[program dataUsingEncoding:NSUTF8StringEncoding];
-    _Float16 matrix[16];
-    for(unsigned i=0;i<16;++i) matrix[i]=opponent_matrix[i];
+    _Float16 matrix[256];
+    for(unsigned i=0;i<256;++i) matrix[i]=lift_entry(i/16,i%16);
     Byte blob[128+sizeof(matrix)]{};
     blob[0]=1;blob[4]=2;blob[64]=0xef;blob[65]=0xbe;blob[66]=0xad;blob[67]=0xde;blob[68]=1;
-    blob[72]=sizeof(matrix);blob[80]=128;
+    const uint64_t length=sizeof(matrix);
+    std::memcpy(blob+72,&length,sizeof(length));blob[80]=128;
     std::memcpy(blob+128,matrix,sizeof(matrix));
     auto coefficients=[NSData dataWithBytes:blob length:sizeof(blob)];
     auto path=[NSString stringWithFormat:@"@model_path/weights/c%zu.bin",ordinal];
@@ -306,19 +371,19 @@ struct Machine {
     Archive archive;
     std::unique_ptr<Stream[]> engines;
     std::unique_ptr<Endpoint[]> dispatch;
-    std::unique_ptr<st_ane::StAneStreamLane[]> models;
+    std::unique_ptr<Program[]> models;
     std::unique_ptr<Transform[]> surfaces;
     Machine() {
         @autoreleasepool {
             archive.open();
             const auto hw=st_tile::HwProfile::probe();
             const Size lanes=std::max<Size>(1,hw.num_anes);
-            const Size depth=4*lanes;
+            const Size programs=2*lanes,depth=Program::slots*programs;
             const Size banks=hardware().groups(hardware().workers);
             const Size slots=2*std::max<Size>(1,banks);
-            // One pair of four-channel planes per active command.
-            // Strides are multiples of 64 bytes, including a ragged tail.
-            const Size spatial=std::bit_floor(std::max<Size>(32,hardware().share/(2*sizeof(I16x4))));
+            // A pair of spatial planes occupies 128 bytes per representative.
+            // A full tile has two 16-channel columns for each occupied site.
+            const Size spatial=std::bit_floor(std::max<Size>(16,hardware().share/64));
             engines.reset(new Stream[2*slots+depth]);
             dispatch.reset(new Endpoint[2*slots]);
             product.air={engines.get(),2*slots};
@@ -327,14 +392,11 @@ struct Machine {
             auto d=archive.device;
             for(Size i=0;i<2*slots;++i)
                 dispatch[i].open(archive,[d newMTL4CommandQueue],engines[i],dispatch.get()+i);
-            models.reset(new st_ane::StAneStreamLane[depth]);
+            models.reset(new Program[programs]);
             surfaces.reset(new Transform[depth]);
-            // A distinct MIL identity per port gives each outstanding
-            // submission its own program receiver and mapped surfaces.
-            for(Size i=0;i<depth;++i) {
-                load_basis(models[i],spatial,i);
-                surfaces[i].bind(archive,product.ane.plane[i],models[i],spatial);
-            }
+            for(Size i=0;i<programs;++i) load_basis(models[i].model,spatial,i);
+            for(Size i=0;i<depth;++i)
+                surfaces[i].bind(archive,product.ane.plane[i],models[i%programs],unsigned(i/programs),spatial);
         }
     }
 };

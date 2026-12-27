@@ -50,7 +50,7 @@ struct BitGrid {
 // The closure carries immutable operands. The two coordinate views
 // denote the actual backing memory. Readers see a result only after
 // publication of the associated command or event chain.
-enum class Kernel : unsigned { Match, Select, Measure, Expand, Project };
+enum class Kernel : unsigned { Match, Select, Measure, Expand, Project, Lift };
 struct Operation {
     Kernel kind;
     const BitGrid* dictionary=nullptr;

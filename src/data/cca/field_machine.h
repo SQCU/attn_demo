@@ -38,7 +38,7 @@ struct Machine {
                 auto** members=w.output.array<Square*>(group.count);
                 b->members={members,group.count};
                 for(auto* p=group.first;p;p=p->next) *members++=p->square;
-                self.project(w,*b);
+                self.lift(w,*b,group.size);
             });
         };
     }
@@ -51,7 +51,9 @@ struct Machine {
         }
     }
     void project(Worker& w,Batch& b) {
+        b.table.retire(w.output);
         b.table.enter(w.output);
+        for(auto* s:b.members) for(auto& signal:s->signals) detail_rows(w,signal);
         auto& p=b.projector;
         auto& g=*geometry;
         p.begin(w,g,b.members,b.table);
@@ -60,31 +62,69 @@ struct Machine {
         if(g.wide || !engines->air.depth) {
             for(auto* s:b.members) s->tally.device.cpu_products+=s->tally.products;
             b.cost().cpu_wide_lanes+=p.work;
-            b.cost().cpu_color+=p.sites;
             map_rows(w,p.x,p.y,Projector::contract,[&b](Worker& q){publish(q,b);});
             return;
         }
         for(auto* s:b.members) s->tally.device.gpu_products+=s->tally.products;
         b.cost().gpu_lanes+=p.work;
         b.cost().q32_slots+=p.capacity;
-        // The projection consumes the mapped ANE plane directly. Its
-        // ordinal comes from the same Point used by the sparse sum.
-        // Additional occupied sites use the matrix in AIR registers.
-        auto* port=p.sites>=engines->spatial?engines->ane.acquire(w.id,p.work):nullptr;
-        Operation op{Kernel::Project,nullptr,0,p.work};
+        engines->apply(w,p.x,p.y,{Kernel::Project,nullptr,0,p.work},[&b](Worker& q,const Operation& op) {
+            ++b.cost().gpu_calls;b.cost().gpu_ns+=op.ns;
+            publish(q,b);
+        });
+    }
+    static void host_lift(Worker& w,mesh_tile view,mesh_tile) {
+        auto& slab=w.team->pages();
+        auto& r=*row<LiftRun>(slab,view,0);
+        auto* cells=reinterpret_cast<LiftSite*>(slab.data()+r.offset);
+        for(auto& cell:std::span(cells,r.count)) {
+            auto eval=[&](unsigned t) {
+                std::array<int,16> x;
+                for(unsigned i=0;i<16;++i) x[i]=U8(cell.pair[i/4]>>(32*t+8*(i%4)));
+                return lift_round(lift_linear(x),[](int a,unsigned s){return a>>s;});
+            };
+            auto a=eval(0),b=eval(1);
+            for(unsigned j=0;j<3;++j) {
+                Quad quad;
+                for(unsigned c=0;c<4;++c) quad[c]=int16_t(b[4*j+c]-a[4*j+c]);
+                cell.pair[j]=std::bit_cast<U64>(quad);
+            }
+        }
+    }
+    void lift(Worker& w,Batch& b,Size sites) {
+        if(!sites) {project(w,b);return;}
+        b.table.enter(w.output);
+        auto& slab=w.team->pages();
+        Size n=0;
+        for(auto* s:b.members) for(auto& sig:s->signals)
+            for(auto* r=sig.groups;r;r=r->next) ++n;
+        auto* runs=b.table.array<LiftRun>(n);
+        Size i=0,first=0;
+        for(auto* s:b.members) for(auto& sig:s->signals)
+            for(auto* r=sig.groups;r;r=r->next) {
+                runs[i++]={byte_offset(slab,r->source),U32(first),r->count};
+                first+=r->count;
+            }
+        auto x=borrow(slab,runs,n,2,8,TILE_I64);
+        if(!engines->air.depth) {
+            b.cost().cpu_color+=sites;
+            map_rows(w,x,{},host_lift,[this,&b](Worker& q){project(q,b);});
+            return;
+        }
+        Operation op{Kernel::Lift,nullptr,0,sites};
+        auto* port=sites>=engines->spatial?engines->ane.acquire(w.id,sites):nullptr;
         op.tensor_sites=port?engines->spatial:0;
-        b.cost().air_color+=p.sites-op.tensor_sites;
+        b.cost().air_color+=sites-op.tensor_sites;
         if(port) {
             b.cost().ane_color+=op.tensor_sites;b.cost().ane_lanes+=op.tensor_sites;
             ++b.cost().ane_calls;
         }
-        engines->apply(w,p.x,p.y,op,[&b](Worker& q,const Operation& result) {
-            ++b.cost().gpu_calls;
+        engines->apply(w,x,{},op,[this,&b](Worker& q,const Operation& result) {
             if(result.tensor_sites) {
                 b.cost().ane_ns+=result.ns;
                 b.cost().ane_submit_ns+=result.submit_ns;
-            } else b.cost().gpu_ns+=result.ns;
-            publish(q,b);
+            }
+            project(q,b);
         },port);
     }
 };

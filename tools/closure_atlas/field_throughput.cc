@@ -287,10 +287,12 @@ struct Run {
             field("cpu_cycles_token",double(stop.cycles-start.cycles)/tokens);
         }
         traffic.report(field);
-        tile_cost::Roof::profile().report(field,traffic,32.*d.ane_lanes/wall,2*tokens/wall*1e-9);
-        // 2 integer operations per Q32 multiply-add. 2 subtractions per
-        // opponent product. Nominal ANE conv counts every 4x4 matrix entry,
-        // including structural zeros. Neither is a hardware issue counter.
+        // Two endpoint vectors, 16 inputs and 16 outputs. Report the
+        // complete dense instruction convention and the nonzero terms
+        // independently. An endpoint in either direction uses fp16.
+        const auto plane_flops=2.*2*16*16*d.ane_lanes/wall;
+        const auto interface_gbs=2.*2*16*2*d.ane_lanes/wall*1e-9;
+        tile_cost::Roof::profile().report(field,traffic,plane_flops,interface_gbs,2*tokens/wall*1e-9);
         field("spatial_quads",quads);field("spatial_evaluations",classes);
         field("cpu_basis_sites",d.cpu_color);field("air_basis_sites",d.air_color);
         field("ane_basis_sites",d.ane_color);field("ane_plane_sites",d.ane_lanes);
@@ -302,10 +304,10 @@ struct Run {
         field("air_q32_occupancy",d.q32_slots?double(d.gpu_lanes)/d.q32_slots:0.);
         field("air_q32_intops_s",2*d.gpu_lanes/wall);
         field("active_q32_intops_s",2*(d.gpu_lanes+d.cpu_wide_lanes)/wall);
-        field("ane_basis_interface_GB_s",16*d.ane_lanes/wall*1e-9);
-        field("ane_basis_subtractions_s",2*d.ane_color/wall);
-        field("ane_conv_active_flops_s",32*d.ane_color/wall);
-        field("ane_conv_plane_flops_s",32*d.ane_lanes/wall);
+        field("ane_basis_interface_GB_s",interface_gbs);
+        field("ane_conv_nonzero_flops_s",4.*tiles::lift_nonzeros()*d.ane_color/wall);
+        field("ane_conv_active_flops_s",4.*16*16*d.ane_color/wall);
+        field("ane_conv_plane_flops_s",plane_flops);
         for(size_t j=0;j<results.size();++j) {
             std::cout<<j/names.size()<<'\t'<<names[j%names.size()];
             results[j].print(std::cout);

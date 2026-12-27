@@ -39,7 +39,7 @@ struct Roof {
         };
         return {get("CCCTOK_DRAM_GB_S"),get("CCCTOK_ANE_GB_S"),get("CCCTOK_ANE_TFLOPS")};
     }
-    template<class F> void report(F field,const Traffic& t,double flops,double id_GB_s) const {
+    template<class F> void report(F field,const Traffic& t,double flops,double interface_GB_s,double id_GB_s) const {
         if(memory>0) {
             auto b=t.bw[Traffic::Total];
             field("dram_GB_s_peak",memory);
@@ -47,10 +47,9 @@ struct Roof {
             field("controller_peak_fraction_high",b.high/memory);
             field("id_bytes_peak_fraction",id_GB_s/memory);
         }
-        if(ane_t>0 && ane_bw>0) {
-            // Dense-equivalent 4x4 contraction, two 4-element fp16
-            // vectors at the tensor boundary. Additional staging is extra.
-            constexpr double intensity=32./(2*4*2);
+        if(ane_t>0 && ane_bw>0 && interface_GB_s>0) {
+            // The same occupied sites contribute work and interface bytes.
+            const double intensity=flops*1e-9/interface_GB_s;
             auto ceiling=std::min(ane_t*1000.,intensity*ane_bw);
             field("ane_reference_TFLOP_s",ane_t);
             field("ane_reference_GB_s",ane_bw);

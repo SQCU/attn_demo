@@ -166,7 +166,7 @@ struct TimeGrid {
         };
         auto release=[this,&square,intervals](Worker& r) {
             for(auto& p:intervals) p.pages.retire(r.output);
-            for(auto& s:square.signals) {square.tally+=s.tally;square.lanes+=s.present;}
+            for(auto& s:square.signals) {square.tally+=s.tally;square.lanes+=s.tally.representatives;}
             square.analysis.retire(r.output);
             if(auto* p=square.parent)
                 r.arrived(p->pending,[this,p](Worker& lane){ready(lane,*p);});

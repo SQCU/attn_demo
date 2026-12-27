@@ -1,6 +1,7 @@
 // Shared ABI for occupied lanes. Plane k is one machine word, independent
 // of the number of live lanes. Mask and ordinal are always in logical order.
 #pragma once
+#include <array>
 #include <bit>
 #include <cstdint>
 
@@ -63,8 +64,7 @@ struct mesh_tile {
 // Each row selects one sorted subspan and one shared filter. The lower
 // 16 bits describe occupied columns. Result is the cell of the reader.
 struct Measurement {Slot32 start,count; Slot64 weights,output,result;};
-// The source ordinal indexes the packed colour plane, before the lane rank.
-struct Point {Slot32 tick,ordinal; Slot64 source;};
+struct Point {Slot64 tick,source;};
 constexpr int8_t opponent_matrix[16]={0,1,0,0, 1,-1,0,0, 0,-1,1,0, 0,0,0,1};
 // The same sparse 4x4 product is evaluated over scalar, SIMD and AIR
 // values. Only actual matrix entries introduce arithmetic instructions.
@@ -78,6 +78,54 @@ template<class T> inline auto opponent_product(const T (&input)[4],unsigned i) {
         else value=k>0?value+input[j]:value-input[j];
     }
     return value;
+}
+// The two endpoints share one spatial support. Input uses one packed
+// pair of BGRA pixels per corner. Three signed detail quads replace
+// the four pairs in place after the local contraction.
+struct LiftSite {Slot64 pair[4]; Slot32 tick,columns;};
+struct LiftRun {Slot64 offset; Slot32 first,count;};
+constexpr int8_t spatial_matrix[16]={1,1,1,1, 1,-1,1,-1, 1,1,-1,-1, 1,-1,-1,1};
+constexpr int8_t lift_entry(unsigned row,unsigned col) {
+    return spatial_matrix[4*(row/4)+col/4]*opponent_matrix[4*(row%4)+col%4];
+}
+constexpr unsigned lift_nonzeros() {
+    unsigned n=0;
+    for(unsigned i=0;i<16;++i) for(unsigned j=0;j<16;++j) n+=lift_entry(i,j)!=0;
+    return n;
+}
+// Separable lowering of H (spatial) tensor O (opponent). The tensor
+// engine takes the identical matrix from lift_entry above.
+template<class T> inline auto lift_linear(const std::array<T,16>& raw) {
+    std::array<T,16> out;
+    for(unsigned c=0;c<4;++c) {
+        T v[4];
+        for(unsigned j=0;j<4;++j) {
+            auto* p=raw.data()+j*4;
+            T src[]={p[0],p[1],p[2],p[3]};
+            v[j]=opponent_product(src,c);
+        }
+        auto a=v[0]+v[2],b=v[1]+v[3],u=v[0]-v[2],w=v[1]-v[3];
+        out[c]=a+b;out[c+4]=a-b;out[c+8]=u+w;out[c+12]=u-w;
+    }
+    return out;
+}
+// In the opponent basis floor(R/2^s)-floor(G/2^s) is exactly
+// floor(((R-G) + (G mod 2^s))/2^s). H0 +/- H1 contain twice the
+// column sums. H2 contains the vertical difference and H3 the diagonal.
+template<class T,class Floor> inline auto lift_round(const std::array<T,16>& h,Floor floor) {
+    std::array<T,12> detail;
+    for(unsigned c=0;c<4;++c) {
+        auto left=h[c]+h[4+c],right=h[c]-h[4+c],vertical=h[8+c];
+        if(c==1 || c==2) {
+            left=left+((h[0]+h[4])&3);
+            right=right+((h[0]-h[4])&3);
+            vertical=vertical+(h[8]&1);
+        }
+        detail[c]=floor(left,2)-floor(right,2);
+        detail[4+c]=floor(vertical,1);
+        detail[8+c]=h[12+c];
+    }
+    return detail;
 }
 struct Stripe {
     Slot64 length,words;
