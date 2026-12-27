@@ -298,7 +298,7 @@ struct DigitRun {
 // A sparse row domain is a mask and one page offset per set bit.
 // Indexed input initially supplies unsorted source-row offsets. After
 // rank projection every entry points to [draw, starts, colours...].
-struct PaintCounts {Slot32 rows,sites,runs,invalid;};
+struct alignas(Slot64) PaintCounts {Slot32 rows,sites,runs,invalid;};
 struct RowProjection {Slot64 source,destination;Slot32 count,pad;};
 struct Epoch {
     Slot64 index;
@@ -310,13 +310,13 @@ struct StripMap {
     Slot32 bit;
     Slot16 count,ordinal;
 };
-struct StripMask {Slot32 occupied,boundary;};
+struct alignas(Slot64) StripMask {Slot32 occupied,boundary;};
 // Site order also orders refinement actions at that site. Refinement
 // records borrow the significance run that established their addresses.
 enum BindingMode : unsigned { BindingFold=8, BindingPrefix=16 };
 struct BindingEntry {Slot64 target,value;};
 struct Refinement {Slot64 sites,values,count,code;};
-struct StepBits {Slot32 draw,clear;};
+struct alignas(Slot64) StepBits {Slot32 draw,clear;};
 struct TimeBits {Slot64 draw,clear;};
 struct Incidence {Slot64 step,output;Slot32 starts;Slot16 count,column;};
 // One cut through a 32-column display row. The map carries only view

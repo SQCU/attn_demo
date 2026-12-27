@@ -9,8 +9,12 @@ namespace cca::field::program {
 constexpr U32 transparent_white=0x00ffffffu;
 inline U32 le(const U8* p) {return U32(p[0])+(U32(p[1])<<8);}
 struct Palette {
-    const U32* base;
+    const U8* base;
     U32 count;
+    U32 at(U32 i) const {
+        const auto* p=base+3*i;
+        return 0xff000000u|(U32(p[0])<<16)|(U32(p[1])<<8)|p[2];
+    }
 };
 struct Reader {
     Bytes bytes;
@@ -21,14 +25,10 @@ struct Reader {
         return p;
     }
     U32 byte() {return *take(1);}
-    Palette table(Arena& a,U32 flags) {
+    Palette table(U32 flags) {
         if(!(flags&128)) return {};
         auto n=2u<<(flags&7);
-        auto* p=take(3*n);
-        auto* table=a.array<U32>(n);
-        for(U32 i=0;i<n;++i,p+=3)
-            table[i]=0xff000000u|(U32(p[0])<<16)|(U32(p[1])<<8)|p[2];
-        return {table,n};
+        return {take(3*n),n};
     }
     void skip() {while(auto n=byte()) take(n);}
 };
@@ -141,8 +141,8 @@ struct Source {
         if(std::memcmp(file,"GIF",3)) throw std::invalid_argument("expected indexed GIF stream");
         width=le(file+6);height=le(file+8);
         if(!width || !height) throw std::invalid_argument("empty canvas");
-        const auto global=r.table(a,file[10]);
-        background=file[11]<global.count?global.base[file[11]]:transparent_white;
+        const auto global=r.table(file[10]);
+        background=file[11]<global.count?global.at(file[11]):transparent_white;
         U32 transparent=256,dispose=0,delay=0;
         auto** link=&head;
         for(;;) {
@@ -177,7 +177,7 @@ struct Source {
                 f->start=f->y/side;f->stop=U32(ceil_div(f->bottom,side));
                 f->slices=zeros<Slice>(a,f->stop-f->start);
             }
-            f->colors=d[8]&128?r.table(a,d[8]):global;
+            f->colors=d[8]&128?r.table(d[8]):global;
             f->interlaced=(d[8]&64)!=0;
             f->tick=size++;f->delay=delay;f->dispose=dispose;f->transparent=transparent;
             transparent=256;dispose=delay=0;
@@ -358,10 +358,10 @@ inline void index_shape(const Pages& slab,mesh_tile view,mesh_tile,Range rows) {
         counts[j]=occupied|(slots<<6);
     }
 }
-inline void index_rows(const Pages& slab,mesh_tile view,mesh_tile,Range rows) {
+inline void index_rows(const Pages& slab,mesh_tile view,mesh_tile y,Range rows) {
     const auto& r=*tiles::row<IndexedRows>(slab,view,0);
     auto* words=reinterpret_cast<const IndexedWord*>(slab.data()+r.words);
-    auto* palette=reinterpret_cast<const U32*>(slab.data()+r.palette);
+    const Palette palette{RowPool::source(slab,y)+r.palette,r.colours};
     auto* groups=reinterpret_cast<const IndexedGroup*>(slab.data()+r.groups);
     auto* spans=reinterpret_cast<const SpanIndex*>(slab.data()+r.spans);
     for(Size k=rows.lo;k<rows.hi;++k) {
@@ -401,7 +401,7 @@ inline void index_rows(const Pages& slab,mesh_tile view,mesh_tile,Range rows) {
         out[0]=status|(count<<8);out[1]=draw;out[2]=heads;
         if(status>>31) continue;
         out+=3;
-        for(auto m=heads;m;m&=m-1) *out++=palette[index[std::countr_zero(m)]];
+        for(auto m=heads;m;m&=m-1) *out++=palette.at(index[std::countr_zero(m)]);
     }
 }
 
@@ -469,9 +469,9 @@ template<class Submit> inline void Frame::project(Worker& w,const PhraseTable& p
     if(start==stop) {grammar.retire(w.output);return;}
     const U32 lo=x/side,hi=U32(ceil_div(right,side)),columns=hi-lo;
     const Size squares=Size(columns)*(stop-start),bound=Size(columns)*(bottom-y);
-    auto& slab=w.team->pages();
+    auto& slab=mem;
     const auto tape=p.words;
-    const U64 palette=colors.base?byte_offset(slab,colors.base):0;
+    const U64 palette=colors.base?U64(colors.base-static_cast<const U8*>(payload->pointer)):0;
     auto publish=[this,submit,lo,hi](Worker& q) {
         for(U32 j=start;j<stop;++j) {
             auto& s=slices[j-start];
@@ -536,7 +536,7 @@ template<class Submit> inline void Frame::project(Worker& w,const PhraseTable& p
         v.rows=Slot32(addresses);v.stride_r=0;
         RowPool::offer(q,Kernel::IndexRuns,index_rows,v,work,
             addresses*(sizeof(IndexedHit)+8)+occupied*sizeof(IndexedGroup)+work*sizeof(U32),work*12,
-            [=](Worker& r){project_rows<false>(r,rows,occupied,addresses,publish);});
+            [=](Worker& r){project_rows<false>(r,rows,occupied,addresses,publish);},payload);
       });
 }
 } // namespace cca::field::program

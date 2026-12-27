@@ -55,9 +55,9 @@ template<int Phase> void indexed_shape(Region& r) {
 // positions. The ballot of phrase ends identifies the owner of every
 // position. Prefix links and dyadic jumps never require an index plane.
 template<int Phase> void indexed_runs(Region& r) {
-    Rank32<Phase> rank(r,0);
+    Rank32<Phase> rank(r,0,true);
     V slab=rank.slab,p=slab.as(TY_GI32),lane=rank.lane,bit=1<<lane,row=rank.row;
-    V words=slab.load(row)>>3,table=slab.load(row+1)>>2;
+    V words=slab.load(row)>>3;
     V k=(r.gid()>>5).u64()-rank.origin;
     V addr=(slab.load(row+3)>>3)+2*(k>>6);
     V block=slab.load(addr)+pop(slab.load(addr+1)&below(k&63));
@@ -106,7 +106,11 @@ template<int Phase> void indexed_runs(Region& r) {
         p.store(out+1,draw<<x);
         p.store(out+2,starts<<x);
     });
-    r.when(start&(bad==0),[&]{p.store(out+3+pop(starts&(bit-1)).u64(),p.load(table+index.u64()));});
+    r.when(start&(bad==0),[&]{
+        V src=r.arg(Phase?5:3).addr(slab.load(row+1)+(index*3).u64());
+        V colour=r.u32(0xff000000u)|(src.load(0).u32()<<16)|(src.load(1).u32()<<8)|src.load(2).u32();
+        p.store(out+3+pop(starts&(bit-1)).u64(),colour);
+    });
 }
 
 // Index one partial spatial square. A row key or a promoted site is

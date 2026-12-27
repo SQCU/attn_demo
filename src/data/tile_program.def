@@ -14,7 +14,7 @@ CCC_TILE(ReadCodes, read_codes, BorrowedRows, Rows,  source_codes,        (Lzw::
 CCC_TILE(Phrases,   phrases,    Ranks32,     Rows,   phrase_lengths,      (Lzw::phrases<0>))
 CCC_TILE(Runs,      runs,       Ranks32,     Rows,   phrase_runs,         (Lzw::runs<0>))
 CCC_TILE(IndexShape,index_shape,Ranks32,    Rows,   indexed_shape,       (indexed_shape<0>))
-CCC_TILE(IndexRuns, index_runs, Ranks32,    Rows,   indexed_runs,        (indexed_runs<0>))
+CCC_TILE(IndexRuns, index_runs, BorrowedRows, Rows,   indexed_runs,        (indexed_runs<0>))
 CCC_TILE(Mark,      mark,       Ranks32,    Rows,   mark_results,        (records<false,0>))
 CCC_TILE(Emit,      emit,       Ranks32,    Rows,   emit_results,        (records<true,0>))
 CCC_TILE(Census,    census,     Ranks32,    Rows,   bucket_counts,       (stable<false,0>))
