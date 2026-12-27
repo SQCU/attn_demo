@@ -281,8 +281,6 @@ struct Word {
         if(!width) return {};
         for(U32 k=64;k<hi+cols-1;++k) if(x.read(base+k)!=c) return {};
         auto* dst=x.v.powers.data()+offset;
-        if(rows==1 && cols==1)
-            return Product::forced(dst[(hi-lo-1)*width].value<<lo);
         auto p=Product::table(a,rows,cols);
         if(x.meter) x.meter->local_cells+=rows*cols;
         for(U32 i=0;i<rows;++i) for(U32 j=0;j<cols;++j) {
@@ -323,19 +321,60 @@ struct Word {
         return p;
     }
 
+    // The independent product over connected overlap components
+    // is bitwise union. Only components with competing starts can
+    // contribute anything besides their first bit.
+    template<bool R> U64 closed(Arena& a,const Match<R>& x,Size base,U32 lo,U32 hi) const {
+        const auto cuts=bits(lo,hi)&~crossed;
+        U64 selected=cuts;
+        for(U64 overlap=starts&crossed&bits(lo,hi);overlap;) {
+            const U32 first=std::countr_zero(overlap);
+            const U32 l=std::bit_width(cuts&below(first))-1;
+            const U64 tail=cuts&~below(first);
+            const U32 r=tail?std::countr_zero(tail):hi;
+            overlap&=~below(r);
+            if(length[l]==r-l) continue;
+            if(!(changes&bits(l,r-1))) {
+                const auto run=x.v.repeated[x.read(base+l)];
+                selected|=x.v.powers[run.offset+(r-l-1)*run.width].value<<l;
+            } else if(!(starts&bits(first+1,r))) {
+                // Two competing starts. Either the first covers the
+                // second, or both use their longest compatible words.
+                const auto n=length[l],m=length[first];
+                U32 u=1;
+                U16 id=0;
+                if(first>l+1) x.edges(base+l,x.root(base+l),[&](U16 v,U32 k) {
+                    if(l+k<=first) {u=k;id=v;}
+                });
+                const auto right=bits(l+u,first+1);
+                bool longer=n-1>u+m-2;
+                if(n-1==u+m-2) {
+                    auto head=x.exact(base+l,n);
+                    auto score=R?0:x.v.credit[head]-x.v.credit[id]-x.v.credit[x.exact(base+first,m)];
+                    longer=score>0 || (score==0 && (x.v.method<3 || !x.v.numeric[head]));
+                }
+                selected|=longer?bits(l+n,r):right;
+            } else {
+                selected|=split(a,x,base,l,r,1,1).only;
+            }
+        }
+        return selected;
+    }
+
     template<bool R> Product reduce(Arena& a,const Match<R>& x,Size base,U32 lo,U32 hi,
                                       U32 rows,U32 cols) const {
-        const U64 domain=bits(lo,hi),hits=starts&domain;
-        // Disjoint compounds with forced endpoints have a unique
-        // minimum count. Every interior byte can be excluded at once.
-        if(rows==1 && cols==1 && !(hits&crossed)) return Product::forced(domain&~crossed);
-        if(rows==1 && cols==1 && (hits&(U64(1)<<lo)) && length[lo]==hi-lo)
-            return Product::forced(U64(1)<<lo);
+        if(rows==1 && cols==1) return Product::forced(closed(a,x,base,lo,hi));
+        const auto hits=starts&bits(lo,hi);
         if(!(hits&(hits-1))) return unit(a,x,base,lo,hi,rows,cols,hits);
         if(!(changes&bits(lo,hi+cols-2))) {
             auto result=power(a,x,base,lo,hi,rows,cols);
             if(result.rows) return result;
         }
+        return split(a,x,base,lo,hi,rows,cols);
+    }
+    template<bool R> Product split(Arena& a,const Match<R>& x,Size base,U32 lo,U32 hi,
+                                   U32 rows,U32 cols) const {
+        const auto hits=starts&bits(lo,hi);
         // Independent components split at an uncrossed byte boundary.
         // A connected overlap reduces by a middle-state product.
         U32 mid=(lo+hi)/2;
@@ -482,7 +521,7 @@ template<bool R> struct Block {
             const auto tail=active&(active-1);
             const Size end=tail?std::countr_zero(tail):stop-s+b;
             const auto k=base+std::popcount(mask&below(lane));
-            out[R?total-1-k:k]=x.exact(s+lane,end-lane);
+            out[R?total-1-k:k]=end==lane+1?x.read(s+lane):x.exact(s+lane,end-lane);
         }
     }
 };
