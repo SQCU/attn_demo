@@ -190,11 +190,12 @@ Totals replay(const fs::path& path,const Vocab& v,const fs::path& index,const fs
 
 int main(int argc,char** argv) {
   const bool media_compare=argc==6 && std::string_view(argv[2])=="compare-media";
-  if (!(media_compare || (argc==4 && std::string_view(argv[2])=="catalog") ||
+  if (!(media_compare || (argc==5 && std::string_view(argv[2])=="windows") || (argc==4 && std::string_view(argv[2])=="catalog") ||
         (argc==6 && std::string_view(argv[2])=="compare") ||
         (argc==7 && std::string_view(argv[3])=="text") ||
         (argc==5 && (std::string_view(argv[3])=="media" || std::string_view(argv[3])=="field")))) {
     std::cerr<<"hsreplay ROOT catalog INDEX_DIR\n"
+               "hsreplay ROOT windows REPORT_FILE PAIRS_PER_WINDOW\n"
                "hsreplay ROOT compare|compare-media PACK INDEX_DIR REPORT_FILE\n"
                "hsreplay ROOT direct|ccc text VIEW PAGE FIELD\n"
                "hsreplay ROOT direct|ccc media RELATIVE_PATH\n"
@@ -204,6 +205,12 @@ int main(int argc,char** argv) {
   }
   const fs::path dir=argv[1];
   const std::string action=media_compare?"compare":argv[2];
+  if (action=="windows") {
+    const U64 cap=std::stoull(argv[4]);
+    if (!cap) return 2;
+    windows(dir,argv[3],cap);
+    return 0;
+  }
   Vocab v;
   if (!v.load_ccv1(read(dir/"clodtok-768.ccv"))) throw std::runtime_error("missing dictionary");
   if (action=="catalog") {catalog(dir,argv[3],v);return 0;}

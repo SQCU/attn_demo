@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <atomic>
 #include <map>
+#include <set>
 #include <sstream>
 #include <thread>
 
@@ -117,7 +118,7 @@ inline void catalog(const fs::path& root,const fs::path& declarations,const Voca
         for (size_t j;(j=next.fetch_add(1))<rows.size();) rows[j].observe(root,book);
     });
     pool.clear();
-    std::ofstream index(root/"actions.tsv"),runs(root/"actions.runs",std::ios::binary);
+    std::ofstream index(root/"actions.tsv.new"),runs(root/"actions.runs.new",std::ios::binary);
     index.exceptions(std::ios::badbit|std::ios::failbit);
     runs.exceptions(std::ios::badbit|std::ios::failbit);
     index<<"path\tparent\tmodality\tbytes\tstorage\tid_offset\tids\twire_bytes\trun_offset\trun_bytes\truns\tstage_wire_id_prefixes\n";
@@ -132,6 +133,79 @@ inline void catalog(const fs::path& root,const fs::path& declarations,const Voca
     }
     runs.close();
     index.close();
+    // Readers may still map the previous runs. Leave its inode intact.
+    fs::rename(root/"actions.runs.new",root/"actions.runs");
+    fs::rename(root/"actions.tsv.new",root/"actions.tsv");
     std::cerr<<rows.size()<<" complete observations, "<<offset<<" bytes of scope runs\n";
+}
+
+// Compare the actual window cursor with a sequential replay of the saved
+// actions. The final action of a document has no successor in that document.
+inline void windows(const fs::path& root,const fs::path& report,U64 capacity) {
+    tape::Source source(root.string(),"clodtok-768.ccv",10,"",(root/"actions.tsv").string());
+    struct Metric {
+        U64 ids=0,run_bytes=0,reads=0,active=0,x=0,y=0,scope=0,mask=0,cut=0,wire=0;
+    };
+    std::vector<Metric> measured(source.rows.size());
+    std::atomic<size_t> next=0;
+    std::vector<std::jthread> pool;
+    for (unsigned i=0;i<6;++i) pool.emplace_back([&]{
+        IDs x(capacity),y(capacity),scopes(capacity),reference(capacity);
+        std::vector<float> mask(capacity);
+        for (size_t j;(j=next.fetch_add(1))<source.rows.size();) {
+            const auto& e=source.rows[j];
+            auto& m=measured[j];
+            const auto cut=e.cuts[e.prompt(e.cuts.size(),0.5)];
+            m.ids=e.total;
+            m.run_bytes=e.runs.size();
+            tape::Window w(source,e,0.5);
+            tape::Reader reader(root/e.storage,e.offset,e.total);
+            U16 current=0;
+            reader.read({&current,1});
+            IDTransducer replay(&source.book,false);
+            for (U64 lo=0;lo<w.pairs;) {
+                const auto n=std::min(capacity,w.pairs-lo);
+                w.copy(std::span(x).first(n),std::span(y).first(n),std::span(scopes).first(n),
+                       std::span(mask).first(n));
+                reader.read(std::span(reference).first(n));
+                ++m.reads;
+                for (U64 k=0;k<n;++k) {
+                    m.x+=x[k]!=current;
+                    m.y+=y[k]!=reference[k];
+                    m.scope+=scopes[k]!=replay.current_scope_u16();
+                    m.mask+=mask[k]!=float(lo+k+1>=cut.ids);
+                    m.active+=mask[k]!=0;
+                    replay.push_id(current);
+                    if (lo+k+1==cut.ids) m.cut+=replay.wire_size()!=cut.wire;
+                    current=reference[k];
+                }
+                lo+=n;
+            }
+            replay.push_id(current);
+            m.wire+=replay.wire_size()!=e.wire;
+        }
+    });
+    pool.clear();
+    std::ofstream out(report);
+    out.exceptions(std::ios::badbit|std::ios::failbit);
+    out<<"modality\tsplit\tcapacity\tobservations\tparents\tids\tnext_pairs\twindow_reads\t"
+          "scope_bytes\treply_targets\tinput_diffs\ttarget_diffs\tscope_diffs\tmask_diffs\tcut_diffs\twire_diffs\n";
+    for (U64 holdout=0;holdout<2;++holdout) {
+        for (const auto& [name,g]:source.groups[holdout]) {
+            std::set<std::string_view> parents;
+            Metric m;
+            for (size_t i:g) {
+                parents.insert(source.rows[i].parent);
+                const auto& a=measured[i];
+                m.ids+=a.ids; m.run_bytes+=a.run_bytes; m.reads+=a.reads; m.active+=a.active;
+                m.x+=a.x; m.y+=a.y; m.scope+=a.scope; m.mask+=a.mask; m.cut+=a.cut; m.wire+=a.wire;
+            }
+            out<<(name.empty()?"all":name)<<'\t'<<(holdout?"holdout":"train")<<'\t'<<capacity
+               <<'\t'<<g.size()<<'\t'<<parents.size()<<'\t'<<m.ids<<'\t'<<m.ids-g.size()<<'\t'
+               <<m.reads<<'\t'<<m.run_bytes<<'\t'<<m.active<<'\t'<<m.x<<'\t'<<m.y<<'\t'<<m.scope
+               <<'\t'<<m.mask<<'\t'<<m.cut<<'\t'<<m.wire<<'\n';
+        }
+    }
+    out.close();
 }
 } // namespace hs

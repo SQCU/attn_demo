@@ -60,6 +60,7 @@ if [ -n "${EARLIER_FIELDS:-}" ]; then
 fi
 awk 'NR==1||FNR>1' stats/*/assets.tsv >"$p/assets.tsv"
 awk 'NR==1 {print "collection\t" $0} FNR>1{split(FILENAME,parts,"/");print parts[2] "\t" $0}' stats/*/asset-frequency.tsv >"$p/frequency.tsv"
+if [ -f stats/windows.tsv ]; then cp stats/windows.tsv "$p/"; fi
 cp stats/replay.tsv index/flash/swf.tsv index/flash/unresolved.tsv index/live/playback.tsv "$p/"
 awk -F '\t' 'NR==1{next}
   {split($1,m,"-");a[m[1]]++;a["all"]++

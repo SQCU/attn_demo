@@ -122,6 +122,9 @@ catalog() {
     fi
     bin/hsreplay private catalog index
 }
+windows() {
+    bin/hsreplay private windows stats/windows.tsv "${WINDOW_PAIRS:-16384}"
+}
 reference() {
     sh "$tools/homestuck_reference_fields.sh" reference private/fields/motion.tsv
 }
@@ -156,9 +159,9 @@ PLIST
     codesign --force --sign - "$app"
 }
 case "$mode" in
-    all) build; declare_sources; tapes; fields; compare; catalog
+    all) build; declare_sources; tapes; fields; compare; catalog; windows
         if [ "$(uname)" = Darwin ]; then viewer; fi
         report ;;
-    build|declare_sources|tapes|fields|compare|catalog|reference|viewer|report) "$mode" ;;
-    *) echo 'modes: all, build, declare_sources, tapes, fields, compare, catalog, reference, viewer, report' >&2;exit 2 ;;
+    build|declare_sources|tapes|fields|compare|catalog|windows|reference|viewer|report) "$mode" ;;
+    *) echo 'modes: all, build, declare_sources, tapes, fields, compare, catalog, windows, reference, viewer, report' >&2;exit 2 ;;
 esac
