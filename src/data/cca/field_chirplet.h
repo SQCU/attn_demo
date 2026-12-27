@@ -386,6 +386,7 @@ struct Track {
     struct Cursor {
         std::span<const U8> more;
         U rank=UINT64_MAX;
+        Cursor()=default;
         explicit Cursor(const Track& t):more(t.data) {advance();}
         void advance() {
             if (!more.empty()) rank+=1+read_int(more);
@@ -534,43 +535,126 @@ struct Layout {
         const U32 t=(layer&1)?time.rows[it->td].at(lane/4):0;
         out.push(4*it->sd+lane%4,t,rank%size,value);
     }
-    template<class Emit> void visit_display(const Planes& p,U32 t,Emit emit) const {
-        for (U group=0;group<p.rows.size();++group) {
-            const auto& f=space[group/4];
-            p.visit(group,t,[&](U rank,int32_t v) {
-                U xy[2];
-                f.coordinates(rank,[&](U i,U x){xy[i]=x;});
-                emit(Sample{(xy[0]*g.w+xy[1])*4+group%4,t,v});
-            });
-        }
-    }
 };
 
-// A renderer needs a single current coefficient field and caller-owned
-// output. The token reader can stop at sparse updates without invoking it.
-struct Renderer {
+// Temporal updates and the active spatial coefficients are signed
+// sparse streams. Merge an update without a width x height accumulator.
+// Split the ordered spatial shell into horizontal and bottom strips so
+// the inverse Haar pass needs only one row pair per admitted depth.
+class Renderer {
+    struct Live {
+        Track held;
+        U bottom_bytes=0,bottom_next=0;
+        Track::Cursor x,bottom;
+        void apply(const Track& delta,U split,Track& scratch) {
+            Track::Cursor before(held),change(delta);
+            scratch.next=0;
+            scratch.data.clear();
+            bottom_bytes=bottom_next=0;
+            while (before.rank!=UINT64_MAX || change.rank!=UINT64_MAX) {
+                const U rank=std::min(before.rank,change.rank);
+                int v=before.rank==rank ? before.take() : 0;
+                if (change.rank==rank) v+=change.take();
+                if (v) {
+                    scratch.push(rank,v);
+                    if (rank<split) {
+                        bottom_bytes=scratch.data.size();
+                        bottom_next=scratch.next;
+                    }
+                }
+            }
+            std::swap(held,scratch);
+        }
+        void rewind() {
+            x=Track::Cursor(held);
+            bottom.more=std::span(held.data).subspan(bottom_bytes);
+            bottom.rank=bottom_next-1;
+            bottom.advance();
+        }
+    };
+    struct Pair {
+        std::array<Live,4> lanes;
+        struct Detail {Color x,y,xy;};
+        std::vector<Detail> row;
+        std::vector<Color> a,b;
+        U split;
+        Pair(const Shape& g,U d):row(g.xs[d-1]),a(g.xs[d]),b(g.xs[d]),
+            split(g.ys[d-1]*(g.xs[d]-g.xs[d-1])) {}
+    };
     Shape g;
-    std::vector<Color> state;
-    explicit Renderer(const Shape& g):g(g),state(g.w*g.h) {}
-    void sample(const Sample& s) {state.at(s.slot/4)[s.slot%4]+=s.value;}
-    void write(U d,U x,U y,Color a,std::span<U8> pixels) const {
-        if(d>g.depth()) {store_le32(pixels.data()+(y*g.w+x)*4,pixel(a));return;}
-        bool rx=2*x+1<g.xs[d],ry=2*y+1<g.ys[d];
-        auto get=[&](U x,U y){return correlate(state[y*g.w+x]);};
-        auto [l,r]=expand(a,rx?get(x+g.xs[d-1],y):Color{});
-        auto [u,v]=expand(ry?get(x,y+g.ys[d-1]):Color{},
-                          rx&&ry?get(x+g.xs[d-1],y+g.ys[d-1]):Color{});
-        auto [tl,bl]=expand(l,u);
-        auto [tr,br]=expand(r,v);
-        write(d+1,2*x,2*y,tl,pixels);
-        if(rx) write(d+1,2*x+1,2*y,tr,pixels);
-        if(ry) write(d+1,2*x,2*y+1,bl,pixels);
-        if(rx&&ry) write(d+1,2*x+1,2*y+1,br,pixels);
+    Color low{};
+    std::vector<Pair> levels;
+    Track scratch;
+    void expand_rows(U d,U y,std::span<const Color> src,std::span<U8> pixels) {
+        if (d>levels.size()) {
+            // An unrefined region is a single inherited color. Emit the
+            // requested pixels directly, including ragged right/bottom edges.
+            const U side=U(1)<<(g.depth()-levels.size());
+            auto* base=pixels.data()+(g.w*y*side)*4;
+            for (U x=0;x<src.size();++x) {
+                const U32 value=pixel(src[x]);
+                for(U i=x*side;i<std::min(g.w,(x+1)*side);++i) store_le32(base+i*4,value);
+            }
+            for(U j=1;j<std::min(side,g.h-y*side);++j)
+                std::memcpy(base+g.w*j*4,base,g.w*4);
+            return;
+        }
+        auto& level=levels[d-1];
+        auto& row=level.row;
+        const U w=g.xs[d],k=g.xs[d-1], offset=y*(w-k),under=level.split+y*w;
+        const bool bottom=2*y+1<g.ys[d];
+        std::fill(row.begin(),row.end(),Pair::Detail{});
+        for (U c=0;c<4;++c) {
+            auto& side=level.lanes[c].x;
+            auto& down=level.lanes[c].bottom;
+            while (side.rank<offset+(w-k)) {
+                const U i=side.rank-offset;
+                row[i].x[c]=side.take();
+            }
+            if (bottom) {
+                while (down.rank<under+k) {
+                    const U i=down.rank-under;
+                    row[i].y[c]=down.take();
+                }
+                while (down.rank<under+w) {
+                    const U i=down.rank-under-k;
+                    row[i].xy[c]=down.take();
+                }
+            }
+        }
+        for(U x=0;x<k;++x) {
+            const auto& q=row[x];
+            auto [l,r]=expand(src[x],correlate(q.x));
+            auto [u,v]=expand(correlate(q.y),correlate(q.xy));
+            std::tie(level.a[2*x],level.b[2*x])=expand(l,u);
+            if (2*x+1<w) std::tie(level.a[2*x+1],level.b[2*x+1])=expand(r,v);
+        }
+        expand_rows(d+1,2*y,level.a,pixels);
+        if (bottom) expand_rows(d+1,2*y+1,level.b,pixels);
     }
-    void frame(std::span<U8> pixels) const {
-        auto a=correlate(state[0]),base=channels(neutral);
+public:
+    explicit Renderer(const Shape& shape):g(shape) {levels.reserve(g.depth());}
+    void display(const Planes& p,U32 tick,std::span<U8> out) {
+        bool dirty=!tick;
+        for (U group=0;group<p.rows.size();++group) {
+            const auto& time=p.rows[group];
+            if (tick>=time.size() || time[tick].data.empty()) continue;
+            dirty=true;
+            const auto& delta=time[tick];
+            U sd=group/4;
+            if (!sd) {
+                low[group]+=Track::Cursor(delta).take();
+                continue;
+            }
+            while(levels.size()<sd) levels.emplace_back(g,levels.size()+1);
+            auto& l=levels[sd-1];
+            l.lanes[group%4].apply(delta,l.split,scratch);
+        }
+        if (!dirty) return;
+        for(auto& l:levels) for(auto& lane:l.lanes) lane.rewind();
+        auto a=correlate(low),base=channels(neutral);
         for(int i=0;i<4;++i) a[i]+=base[i];
-        write(1,0,0,a,pixels);
+        expand_rows(1,0,std::span(&a,1),out);
     }
 };
 } // namespace cca::field

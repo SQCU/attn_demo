@@ -158,10 +158,7 @@ public:
     explicit Displays(const Field& f):field(f),synth(f.layout.g),pixels(f.layout.g.row_size()) {}
     bool next() {
         if (tick==field.layout.g.n) return false;
-        bool dirty=!tick;
-        field.layout.visit_display(field.changes,tick,[&](const Sample& s){synth.sample(s);dirty=true;});
-        if (dirty) synth.frame(pixels);
-        ++tick;
+        synth.display(field.changes,tick++,pixels);
         return true;
     }
 };
