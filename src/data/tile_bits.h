@@ -259,7 +259,8 @@ template<class T> inline auto code_link(T ordinal,T epoch,T symbol,T clear) {
 // Compressed phrase index. The last run length and phrase length occupy
 // 12 bits each, followed by an eight-bit palette index. Both references
 // name shorter prefixes in the same immutable index.
-struct IndexedWord {
+// AIR reads the (end,parent) and (term,jump) pairs as 64-bit units.
+struct alignas(Slot64) IndexedWord {
     Slot32 end,parent,term,jump;
     Slot32 size() const {return (term>>12)&4095;}
     Slot32 tail() const {return term&4095;}
