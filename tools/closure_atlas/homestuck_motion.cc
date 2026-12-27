@@ -198,13 +198,9 @@ IDs spell(Bytes wire,const Count& count,const Vocab& v,Result& r) {
     Transducer p(false);
     p.feed(wire);
     const auto f=std::move(p).finish();
-    IDs ids;
-    Vocab::Scratch scratch;
     auto cut=count.cuts.begin();
-    for (const auto& s:f.spans) {
-        const U prev=ids.size();
-        append_spelling(f,s,v,scratch,ids);
-        const U added=ids.size()-prev;
+    auto ids=encode_ids(f,v,[&](const Span& s,U prev,U end) {
+        const U added=end-prev;
         if (s.kind==SPAN_SUPPORT) r.placement_ids+=added;
         else if (s.kind==SPAN_VALUES) r.value_ids+=added;
         else r.metadata_ids+=added;
@@ -218,10 +214,10 @@ IDs spell(Bytes wire,const Count& count,const Vocab& v,Result& r) {
         if (s.kind==SPAN_SUPPORT) r.support+=s.wire_hi-s.wire_lo;
         if (s.kind==SPAN_VALUES) r.values+=s.wire_hi-s.wire_lo;
         if (cut!=count.cuts.end() && s.kind==SPAN_CLOSE && s.wire_hi==cut->bytes) {
-            r.cuts.push_back({cut->stage,cut->bytes,ids.size()});
+            r.cuts.push_back({cut->stage,cut->bytes,end});
             ++cut;
         }
-    }
+    });
     r.ids=ids.size();
     return ids;
 }

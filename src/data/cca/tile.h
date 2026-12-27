@@ -34,6 +34,13 @@ using Page=std::uint32_t;
 constexpr Size quantum=4096;
 constexpr Page nil=UINT32_MAX;
 
+template<class E> [[noreturn]] void fail(E error) {
+#if defined(__cpp_exceptions)
+    throw error;
+#else
+    std::terminate();
+#endif
+}
 inline Size setting(const char* name,Size def) {
     if (auto s=std::getenv(name);s&&*s) return std::stoull(s);
     return def;
@@ -63,18 +70,18 @@ public:
         if (setting("CCCTOK_MESH",0)) {
             static_assert(quantum==MESH_PAGE_BYTES);
             indices.resize(bytes/quantum);
-            if (int e=mesh_attach(&context)) throw std::system_error(e,std::generic_category(),"mesh_attach");
+            if (int e=mesh_attach(&context)) fail(std::system_error(e,std::generic_category(),"mesh_attach"));
             void* p=nullptr;
             if (int e=mesh_alloc_contiguous(&context,Page(indices.size()),indices.data(),&p)) {
                 mesh_detach(&context);
-                throw std::system_error(e,std::generic_category(),"mesh_alloc_contiguous");
+                fail(std::system_error(e,std::generic_category(),"mesh_alloc_contiguous"));
             }
             ptr=static_cast<Byte*>(p);
             return;
         }
 #endif
         ptr=static_cast<Byte*>(mmap(nullptr,len,PROT_READ|PROT_WRITE,MAP_PRIVATE|MAP_ANON,-1,0));
-        if (ptr==MAP_FAILED) throw std::bad_alloc();
+        if (ptr==MAP_FAILED) fail(std::bad_alloc());
     }
     ~Mapping() {
         if (!owner) return;
@@ -116,7 +123,7 @@ class Table {
     void setup() {
         if (!memory.size() || memory.size()/quantum>=nil ||
             reinterpret_cast<uintptr_t>(memory.data())%alignof(std::max_align_t))
-            throw std::invalid_argument("page table size or alignment");
+            fail(std::invalid_argument("page table size or alignment"));
         std::fill_n(head,32,nil);
         links.resize(memory.size()/quantum);
         Page left=Page(links.size());
@@ -140,8 +147,8 @@ public:
         std::lock_guard lock(gate);
         Page level=want;
         while(level<32 && head[level]==nil) ++level;
-        if (level>=32) throw std::length_error("insufficient workspace pages for "+std::to_string(bytes)+
-            " bytes with "+std::to_string(live_)+" live. Set CCCTOK_PAGES before starting the worker");
+        if (level>=32) fail(std::length_error("insufficient workspace pages for "+std::to_string(bytes)+
+            " bytes with "+std::to_string(live_)+" live. Set CCCTOK_PAGES before starting the worker"));
         const Page base=head[level];
         erase(base);
         while(level>want) {--level;insert(base+(Page(1)<<level),level);}
@@ -236,7 +243,7 @@ public:
     ~Buffer(){base->release(pages);}
     void reserve(Size n) {
         if (n<=capacity_) return;
-        if (n>SIZE_MAX/sizeof(T)) throw std::bad_array_new_length();
+        if (n>SIZE_MAX/sizeof(T)) fail(std::bad_array_new_length());
         auto p=base->claim(n*sizeof(T));
         auto next=reinterpret_cast<T*>(base->at(p));
         if (used) std::memcpy(next,ptr,used*sizeof(T));
@@ -271,19 +278,23 @@ void map(Size count,Size lanes,F&& body) {
         std::mutex fault;
         std::exception_ptr error;
         void run(Size lane) noexcept {
+#if defined(__cpp_exceptions)
             try {
+#endif
                 for (;;) {
                     const auto i=next.fetch_add(1,std::memory_order_relaxed);
                     if (i>=count) break;
                     fn(lane,i);
                 }
+#if defined(__cpp_exceptions)
             } catch (...) {
                 next.store(count,std::memory_order_relaxed);
                 std::lock_guard guard(fault);
                 if(!error) error=std::current_exception();
             }
+#endif
         }
-    } state{body,count};
+    } state{body,count,{}, {}, {}};
 #ifdef __APPLE__
     dispatch_apply_f(lanes,dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0),&state,
         [](void* s,Size i){static_cast<State*>(s)->run(i);});
@@ -294,6 +305,8 @@ void map(Size count,Size lanes,F&& body) {
         state.run(0);
     }
 #endif
+#if defined(__cpp_exceptions)
     if(state.error) std::rethrow_exception(state.error);
+#endif
 }
 } // namespace cca::tile

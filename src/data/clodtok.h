@@ -1,6 +1,7 @@
 // clodtok — dictionary spellings of the disclosures produced by ccctok.
 #pragma once
 #include "ccctok.h"
+#include "cca/tile.h"
 
 namespace cca {
 static constexpr U32 kMaxPieceLen = 128; // longest published ctok v3 content piece
@@ -348,15 +349,9 @@ static inline bool land_unmark(std::span<const U8> s, std::vector<U8>& out) {
 }
 
 struct TropicalCost {
-  U32    count = UINT32_MAX;
-  double score = -std::numeric_limits<double>::infinity();
-
-  static constexpr TropicalCost zero() noexcept { return {}; }
-  static constexpr TropicalCost one()  noexcept { return {0, 0.0}; }
-
-  TropicalCost otimes(double w) const noexcept {
-    return count == UINT32_MAX ? zero() : TropicalCost{count + 1, score + w};
-  }
+  U64 count;
+  double score;
+  static constexpr TropicalCost one() noexcept { return {0, 0.0}; }
 };
 
 // CCV1 dictionary methods:
@@ -374,55 +369,29 @@ struct Vocab {
   std::vector<double> scores;
   std::vector<U8>  numeric; // 1 iff all bytes in piece are ASCII digits '0'..'9'
 
-  struct Slot { U64 h = 0; U32 id = UINT32_MAX; };
-  std::vector<Slot> table;
-  U32               mask = 0;
-  std::array<U64, 256 * 4> prefix_pair{};
-  std::array<U64, 256 * 4> suffix_pair{};
-  std::array<U8,  256>     prefix_max{};
-  std::array<U8,  256>     suffix_max{};
-
-  static inline U64 hash_step(U64 h, U8 byte) noexcept {
-    return (h ^ byte) * 0x94d049bb133111ebULL;
-  }
-  static inline U64 hash_finish(U64 h, U32 len) noexcept {
-    h ^= U64(len) * 0xbf58476d1ce4e5b9ULL;
-    return (h ^ (h >> 31)) | 1ULL;
-  }
-  static inline U64 hash_word(const U8* p, U32 len) noexcept {
-    U64 h = 0x9e3779b97f4a7c15ULL;
-    for (U32 i = 0; i < len; ++i) h = hash_step(h, p[i]);
-    return hash_finish(h, len);
-  }
+  // A word is traversed in the direction of the semiring recurrence.
+  // The first two symbols index a dense LUT. Descendants exist only
+  // for observed extensions. Zero is never a compound dictionary ID.
+  struct Edge {U32 child=0, sibling=0; U16 id=0; U8 label=0;};
+  std::vector<U32> pairs;
+  std::vector<Edge> arcs;
 
   std::span<const U8> word(U32 id) const noexcept {
     return {pool.data() + off[id], off[id + 1] - off[id]};
   }
-
-  U32 lookup_hashed(const U8* p, U32 len, U64 h) const noexcept {
-    U32 idx = U32(h) & mask;
-    while (true) {
-      const Slot s = table[idx];
-      if (s.h == 0) return UINT32_MAX;
-      if (s.h == h) {
-        const U32 lo = off[s.id], wlen = off[s.id + 1] - lo;
-        if (wlen == len && std::memcmp(pool.data() + lo, p, len) == 0) return s.id;
-      }
-      idx = (idx + 1) & mask;
-    }
+  static inline U32 pair_key(U8 a,U8 b) {return (U32(a)<<8)|b;}
+  U32 extend(U32 parent,U8 c) const noexcept {
+    auto j=arcs[parent].child;
+    while(j && arcs[j].label!=c) j=arcs[j].sibling;
+    return j;
   }
-
   U32 lookup(const U8* p, U32 len) const noexcept {
-    if (len == 1) return p[0];
-    if (table.empty() || len > max_len) return UINT32_MAX;
-    return lookup_hashed(p, len, hash_word(p, len));
-  }
-
-  bool has_prefix_pair(U8 a, U8 b) const noexcept {
-    return (prefix_pair[U32(a) * 4 + (b >> 6)] >> (b & 63)) & 1ULL;
-  }
-  bool has_suffix_pair(U8 a, U8 b) const noexcept {
-    return (suffix_pair[U32(a) * 4 + (b >> 6)] >> (b & 63)) & 1ULL;
+    if (len==1) return p[0];
+    if (len<2 || len>max_len) return UINT32_MAX;
+    const auto at=[&](U32 k){return p[method==1?len-1-k:k];};
+    U32 j=pairs[pair_key(at(0),at(1))];
+    for (U32 k=2;j && k<len;++k) j=extend(j,at(k));
+    return arcs[j].id?U32(arcs[j].id):UINT32_MAX;
   }
 
   bool load_ccv1(std::span<const U8> raw) {
@@ -463,35 +432,30 @@ struct Vocab {
     new_off[n] = U32(new_pool.size());
     if (pos != raw.size()) return false;
 
-    U32 cap = 1024;
-    while (cap < n * 4) cap <<= 1;
-    std::vector<Slot> new_table(cap, Slot{});
-    const U32 new_mask = cap - 1;
-    std::array<U64, 256 * 4> new_pp{};
-    std::array<U64, 256 * 4> new_sp{};
-    std::array<U8,  256>     new_pm{};
-    std::array<U8,  256>     new_sm{};
-    new_pm.fill(1);
-    new_sm.fill(1);
-
-    for (U32 i = 256; i < n; ++i) {
-      const U32 lo = new_off[i], wlen = new_off[i + 1] - lo;
-      const U8* wp = new_pool.data() + lo;
-      const U64 h = hash_word(wp, wlen);
-      U32 idx = U32(h) & new_mask;
-      while (new_table[idx].h != 0) {
-        if (new_table[idx].h == h) {
-          const U32 elo = new_off[new_table[idx].id], elen = new_off[new_table[idx].id + 1] - elo;
-          if (elen == wlen && std::memcmp(new_pool.data() + elo, wp, wlen) == 0) return false; // duplicate
+    std::vector<U32> starts(65536);
+    std::vector<Edge> nodes(1);
+    for (U32 id=256;id<n;++id) {
+      const auto a=new_off[id], b=new_off[id+1];
+      const auto at=[&](U32 k){return new_pool[m==1?b-1-k:a+k];};
+      auto& top=starts[pair_key(at(0),at(1))];
+      if (!top) {top=U32(nodes.size());nodes.emplace_back();}
+      auto i=top;
+      for(U32 k=2;k<b-a;++k) {
+        const auto x=at(k);
+        U32 j=nodes[i].child;
+        while (j && nodes[j].label!=x) j=nodes[j].sibling;
+        if (!j) {
+          j=U32(nodes.size());
+          nodes.push_back({0,nodes[i].child,0,x});
+          nodes[i].child=j;
         }
-        idx = (idx + 1) & new_mask;
+        i=j;
       }
-      new_table[idx] = {h, i};
-      new_pp[U32(wp[0]) * 4 + (wp[1] >> 6)] |= U64(1) << (wp[1] & 63);
-      new_sp[U32(wp[wlen - 2]) * 4 + (wp[wlen - 1] >> 6)] |= U64(1) << (wp[wlen - 1] & 63);
-      new_pm[wp[0]]        = std::max<U8>(new_pm[wp[0]], U8(wlen));
-      new_sm[wp[wlen - 1]] = std::max<U8>(new_sm[wp[wlen - 1]], U8(wlen));
+      if (nodes[i].id) return false;
+      nodes[i].id=U16(id);
     }
+    pairs=std::move(starts);
+    arcs=std::move(nodes);
 
     method      = m;
     size        = n;
@@ -500,94 +464,88 @@ struct Vocab {
     off         = std::move(new_off);
     scores      = std::move(new_scores);
     numeric     = std::move(new_numeric);
-    table       = std::move(new_table);
-    mask        = new_mask;
-    prefix_pair = new_pp;
-    suffix_pair = new_sp;
-    prefix_max  = new_pm;
-    suffix_max  = new_sm;
     return true;
   }
 
-  // Only the traceback scales with the marked interval. All candidate
-  // distances live in a window one wider than the largest dictionary word.
+  // A physical tile may end at any byte. The recurrence retains its
+  // window across that edge. Only a true disclosure interval starts a
+  // fresh window. Rounding of the right-to-left score is unchanged.
+  static constexpr size_t W=std::bit_ceil(kMaxPieceLen+1);
   struct Scratch {
-    std::array<TropicalCost, kMaxPieceLen + 1> window;
-    std::vector<U16> choice;
+    std::array<TropicalCost,W> window;
+    tile::Owner owner;
+    tile::Buffer<U16> choice;
     std::vector<U8> marked;
+    explicit Scratch(tile::Owner t=tile::local()):owner(std::move(t)),choice(*owner) {}
   };
 
-  void append(std::span<const U8> s, Scratch& work, std::vector<U16>& ids) const {
-    const size_t n = s.size();
-    if (!n) return;
-    if (!method || size <= 256 || n == 1) {
-      ids.insert(ids.end(), s.begin(), s.end());
-      return;
-    }
-    auto& dp = work.window;
-    auto& choice = work.choice;
-    choice.resize(n);
-    constexpr size_t W = kMaxPieceLen + 1;
-    if (method == 1) {
-      dp[0].count = 0;
-      for (size_t i = 1; i <= n; ++i) {
-        const U8 b = s[i-1];
-        U32 best = dp[(i-1)%W].count + 1;
-        U16 id = b;
-        if (i >= 2 && has_suffix_pair(s[i-2], b)) {
-          const U32 L = U32(std::min<size_t>(suffix_max[b], i));
-          for (U32 k = 2; k <= L; ++k) {
-            const U32 count = dp[(i-k)%W].count + 1;
-            if (count > best) continue;
-            const U32 candidate = lookup(s.data() + i-k, k);
-            if (candidate == UINT32_MAX) continue;
-            best = count;
-            id = U16(candidate);
+  template<bool Last>
+  size_t fold(std::span<const U8> s,Scratch& work,U16* choice) const {
+    const size_t n=s.size();
+    auto& dp=work.window;
+    dp[0]=TropicalCost::one();
+    auto best=dp[0];
+    const bool digits=method==3 || method==4;
+    for (size_t k=1;k<=n;++k) {
+      const auto i=Last?k-1:n-k;
+      const auto b=s[i];
+      ++best.count;
+      if constexpr(!Last) best.score+=scores[b];
+      U16 id=b;
+      if (k>=2) {
+        auto j=pairs[pair_key(b,s[Last?i-1:i+1])];
+        for (size_t length=2;j;++length) {
+          const auto& arc=arcs[j];
+          if (const auto candidate=arc.id) {
+            auto cost=dp[(k-length)&(W-1)];
+            ++cost.count;
+            bool win=cost.count<=best.count;
+            if constexpr(!Last) {
+              cost.score+=scores[candidate];
+              if (win && cost.count==best.count &&
+                  (cost.score<best.score || (digits && cost.score==best.score && numeric[candidate]))) win=false;
+            }
+            if (win) {best=cost;id=candidate;}
           }
-        }
-        dp[i%W].count = best;
-        choice[i-1] = id;
-      }
-      size_t j = ids.size() + dp[n%W].count;
-      ids.resize(j);
-      for (size_t i = n; i;) {
-        const U16 id = choice[i-1];
-        ids[--j] = id;
-        i -= off[id+1] - off[id];
-      }
-      return;
-    }
-
-    const bool digit_ties = method == 3 || method == 4;
-    dp[n%W] = TropicalCost::one();
-    for (size_t i = n; i-- > 0;) {
-      const U8 b = s[i];
-      TropicalCost best = dp[(i+1)%W].otimes(scores[b]);
-      U16 id = b;
-      if (i+1 < n && has_prefix_pair(b, s[i+1])) {
-        const U32 L = U32(std::min<size_t>(prefix_max[b], n-i));
-        U64 h = hash_step(0x9e3779b97f4a7c15ULL, b);
-        for (U32 k = 2; k <= L; ++k) {
-          h = hash_step(h, s[i+k-1]);
-          const auto tail = dp[(i+k)%W];
-          if (tail.count + 1 > best.count) continue;
-          const U32 candidate = lookup_hashed(s.data()+i, k, hash_finish(h,k));
-          if (candidate == UINT32_MAX) continue;
-          const auto cost = tail.otimes(scores[candidate]);
-          if (cost.count == best.count && (cost.score < best.score ||
-              (digit_ties && cost.score == best.score && numeric[candidate]))) continue;
-          best = cost;
-          id = U16(candidate);
+          if (!arc.child || length==k) break;
+          j=extend(j,s[Last?i-length:i+length]);
         }
       }
-      dp[i%W] = best;
-      choice[i] = id;
+      dp[k&(W-1)]=best;
+      choice[i]=id;
     }
-    for (size_t i = 0; i < n;) {
-      const U16 id = choice[i];
-      ids.push_back(id);
-      i += off[id+1] - off[id];
+    return best.count;
+  }
+  size_t plan(std::span<const U8> s,Scratch& work,U16* choice) const {
+    if (!method || size<=256 || s.size()<=1) {
+      std::copy(s.begin(),s.end(),choice);
+      return s.size();
     }
+    return method==1 ? fold<true>(s,work,choice) : fold<false>(s,work,choice);
+  }
+  void trace(std::span<const U16> choice,std::span<U16> ids) const {
+    if (ids.size()==choice.size()) {
+      std::copy(choice.begin(),choice.end(),ids.begin());
+    } else if (method==1) {
+      size_t i=choice.size();
+      for (size_t j=ids.size();j;) {
+        const auto id=ids[--j]=choice[i-1];
+        i-=off[id+1]-off[id];
+      }
+    } else {
+      size_t i=0;
+      for(auto& v:ids) {
+        const U16 id=v=choice[i];
+        i+=off[id+1]-off[id];
+      }
+    }
+  }
+  void append(std::span<const U8> s,Scratch& work,std::vector<U16>& ids) const {
+    if (s.empty()) return;
+    const auto begin=ids.size();
+    auto choice=work.choice.resize(s.size());
+    ids.resize(begin+plan(s,work,choice.data()));
+    trace(choice,std::span(ids).subspan(begin));
   }
 
   std::vector<U16> tile(std::span<const U8> s) const {
@@ -676,12 +634,77 @@ static inline void append_spelling(const Forest& f, const Span& s, const Vocab& 
   });
 }
 
-static inline std::vector<U16> encode_ids(const Forest& f, const Vocab& vocab) {
-  std::vector<U16> ids;
-  ids.reserve(f.wire.size());
-  Vocab::Scratch work;
-  for (const auto& s : f.spans) append_spelling(f,s,vocab,work,ids);
+// Map complete spelling intervals to a traceback, scan their exact
+// lengths, scatter once into the caller's contiguous ID vector. Only
+// marked content needs storage beyond a view into the input forest.
+template<class Report>
+static inline std::vector<U16> encode_ids(const Forest& f,const Vocab& vocab,Report report) {
+  struct Piece {std::span<const U8> input; size_t role,offset,count,dst;};
+  struct Batch {size_t begin,end;};
+  auto owner=tile::local();
+  tile::Buffer<Piece> pieces(*owner);
+  tile::Buffer<Batch> batches(*owner);
+  tile::Arena text(*owner);
+  size_t bytes=0;
+  Vocab::Scratch marking(owner);
+  for(size_t i=0;i<f.spans.size();++i) {
+    const U8* copy=nullptr;
+    spelling_intervals(f,f.spans[i],vocab.method,marking,[&](std::span<const U8> s,bool marked){
+      if (marked) {
+        if (!copy) {
+          auto* p=text.emit<U8>(marking.marked.size()-1);
+          std::memcpy(p,marking.marked.data(),marking.marked.size());
+          copy=p;
+        }
+        s={copy+(s.data()-marking.marked.data()),s.size()};
+      }
+      pieces.push_back({s,i,bytes,0,0});
+      bytes+=s.size();
+    });
+  }
+  // Grain only schedules work. A single spelling interval can exceed
+  // it by any amount, preserving the semiring and its tie order.
+  constexpr size_t grain=16384;
+  for(size_t i=0;i<pieces.size();) {
+    size_t j=i+1;
+    while (j<pieces.size() && pieces[j].offset-pieces[i].offset<grain &&
+           pieces[j].input.size()<grain) ++j;
+    batches.push_back({i,j});
+    i=j;
+  }
+  const auto lanes=std::min(tile::concurrency(),batches.size());
+  tile::Buffer<U16> path(*owner);
+  path.resize(bytes);
+  std::vector<Vocab::Scratch> workers;
+  workers.reserve(lanes);
+  for (size_t i=0;i<lanes;++i) workers.emplace_back(owner);
+  tile::map(batches.size(),lanes,[&](size_t lane,size_t j){
+    for(size_t i=batches[j].begin;i<batches[j].end;++i) {
+      auto& p=pieces[i];
+      p.count=vocab.plan(p.input,workers[lane],path.data()+p.offset);
+    }
+  });
+  size_t count=0,at=0;
+  for(size_t i=0;i<f.spans.size();++i) {
+    const auto prev=count;
+    while(at<pieces.size() && pieces[at].role==i) {
+      auto& p=pieces[at++];
+      p.dst=count;
+      count+=p.count;
+    }
+    report(f.spans[i],prev,count);
+  }
+  std::vector<U16> ids(count);
+  tile::map(batches.size(),lanes,[&](size_t,size_t j){
+    for(size_t i=batches[j].begin;i<batches[j].end;++i) {
+      const auto& p=pieces[i];
+      vocab.trace({path.data()+p.offset,p.input.size()},{ids.data()+p.dst,p.count});
+    }
+  });
   return ids;
+}
+static inline std::vector<U16> encode_ids(const Forest& f, const Vocab& vocab) {
+  return encode_ids(f,vocab,[](const Span&,size_t,size_t){});
 }
 
 // Every ID expands in the ordinary byte reader. Only a crossing of an
