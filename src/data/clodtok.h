@@ -1238,7 +1238,7 @@ struct ActionViews {
     void read(std::span<U16> dst,std::span<U16> scopes={}) {
         while(!dst.empty()) {
             while(group<segments.size() && part==segments[group].size()) {++group;part=0;}
-            if(group==segments.size()) throw std::length_error("end of ID window");
+            if(group==segments.size()) tiles::extent_error("end of ID window");
             const auto& entry=segments[group][part];
             const auto view=entry.ids.items.subspan(offset);
             const auto n=std::min(dst.size(),view.size());
@@ -1260,7 +1260,7 @@ template<class Source> struct ActionCursor {
     void copy(std::span<U16> x,std::span<U16> y,std::span<U16> scopes,std::span<float> mask) {
         const size_t n=x.size();
         if(!n || n!=y.size() || n!=scopes.size() || n!=mask.size() || n>pairs-position)
-            throw std::invalid_argument("mismatched window");
+            tiles::extent_error<std::invalid_argument>("mismatched window");
         auto& src=*static_cast<Source*>(this);
         if(!position) src.read({&carry,1},{&key,1});
         x.front()=carry;scopes.front()=key;

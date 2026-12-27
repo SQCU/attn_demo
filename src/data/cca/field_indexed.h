@@ -190,11 +190,11 @@ template<class Submit> inline void Frame::expand_present(Worker& w,Submit submit
     auto scratch=w.temporary.mark();
     auto* dict=w.temporary.array<Run>(4096);
     auto* stack=w.temporary.array<U16>(4096);
-    constexpr U16 nil=4096;
+    constexpr U16 no_phrase=4096;
     const U32 clear=1u<<code_bits,finish=clear+1;
-    for(U32 i=0;i<clear;++i) dict[i]={nil,1,U8(i),U8(i)};
+    for(U32 i=0;i<clear;++i) dict[i]={no_phrase,1,U8(i),U8(i)};
     Codes codes{data,0,0,0};
-    U32 bits=code_bits+1,used=finish+1,prev=nil;
+    U32 bits=code_bits+1,used=finish+1,prev=no_phrase;
     U32 row=0,col=0,pass=0,remaining=height;
     constexpr U32 first_row[]={0,4,2,1},stride[]={8,8,4,2};
     if(dispose==2) for(U32 j=start;j<stop;++j)
@@ -202,12 +202,12 @@ template<class Submit> inline void Frame::expand_present(Worker& w,Submit submit
     while(remaining) {
         auto symbol=codes.next(bits);
         if(symbol==clear) {
-            bits=code_bits+1;used=finish+1;prev=nil;
+            bits=code_bits+1;used=finish+1;prev=no_phrase;
             continue;
         }
-        if(symbol==finish || symbol>used || (symbol==used && prev==nil))
+        if(symbol==finish || symbol>used || (symbol==used && prev==no_phrase))
             throw std::invalid_argument("incomplete indexed phrase");
-        if(prev!=nil && used<4096) {
+        if(prev!=no_phrase && used<4096) {
             const Run a=dict[prev];
             U8 end=symbol==used?a.first:dict[symbol].first;
             dict[used++]=a.last==end ? Run{a.parent,U16(a.count+1),a.first,end}
@@ -216,7 +216,7 @@ template<class Submit> inline void Frame::expand_present(Worker& w,Submit submit
         }
         prev=symbol;
         U32 n=0;
-        for(auto j=symbol;j!=nil;j=dict[j].parent) stack[n++]=U16(j);
+        for(auto j=symbol;j!=no_phrase;j=dict[j].parent) stack[n++]=U16(j);
         while(n && remaining) {
             const auto q=dict[stack[--n]];
             U32 left=q.count;

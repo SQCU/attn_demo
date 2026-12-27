@@ -41,12 +41,17 @@ using Byte=std::uint8_t;
 using Bytes=std::span<const Byte>;
 constexpr Size page_size=4096;
 
-[[noreturn]] inline void exhausted() {
+// API extent failures and exhausted storage are outside the byte grammar.
+template<class Failure=std::length_error> [[noreturn]] inline void extent_error(const char* reason) {
 #if defined(__cpp_exceptions)
-    throw std::length_error("Insufficient tile workspace. Supply more CCCTOK_PAGES.");
+    throw Failure(reason);
 #else
+    (void)reason;
     std::terminate();
 #endif
+}
+[[noreturn]] inline void exhausted() {
+    extent_error("Insufficient tile workspace. Supply more CCCTOK_PAGES.");
 }
 inline Size option(const char* id,Size standard) {
     auto str=std::getenv(id);
