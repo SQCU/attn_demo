@@ -837,14 +837,23 @@ struct Sequence {
         if(!g.views || g.views->phase!=w.team->phase()) {
             g.views=w.output.make<Arguments>();
             g.views->phase=w.team->phase();
+            // Literal header arguments can reside on an executable page.
+            // Encode scalars in the command's own parameter slab. Import
+            // only storage views, never a page of instructions as a buffer.
+            if(x.slab_idx==source_slab && bytes(x)<=sizeof(mesh_tile)) {
+                auto* arg=w.output.array<Byte>(bytes(x));
+                copy_bytes(arg,static_cast<const Byte*>(g.source),bytes(x));
+                x=borrow(pages,arg,x.rows,x.cols,x.stride_c,mesh_tile_dtype(x.dtype));
+            }
             g.views->source=tiles::bind(w,x,g.source);
+            g.views->x=x;
             if(inverse) {
                 auto rank=borrow(pages,g.offsets,ceil_div(g.size,32)+1,1,8,TILE_I64,target_slab);
                 g.views->rank_view=rank;
                 g.views->ranks=tiles::bind(w,rank,g.offsets);
             }
         }
-        g.views->x=x;g.views->y=y;
+        g.views->y=y;
         g.views->destination=tiles::bind(w,y,g.dst);
     }
     template<class Done>
