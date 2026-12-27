@@ -236,10 +236,10 @@ int main(int argc,char** argv) {
              <<"\tstartup_ms\t"<<ms(setup,Timer::now())<<'\n';
     Vocab v;
     if(!v.load_ccv1(read(argv[1]))) throw invalid_argument("dictionary");
-    std::ifstream input(argv[2]);
+    std::ifstream roster(argv[2]);
     std::vector<std::string> names;
     std::string line;
-    while(std::getline(input,line)) if (!line.empty()) names.push_back("pack/"+line);
+    while(std::getline(roster,line)) if (!line.empty()) names.push_back("pack/"+line);
     if(names.empty()) throw invalid_argument("no input files");
     const U workers=std::stoull(argv[3]),rounds=std::stoull(argv[4]);
     const fs::path tapes=argv[5];
