@@ -27,6 +27,7 @@
 #pragma once
 
 #include "tile_tree.h"
+#include "tile_binding.h"
 #include "tile_pyramid.h"
 #include <algorithm>
 #include <array>
@@ -1394,215 +1395,221 @@ struct Forest {
     return restore_byte_tree_into(out);
   }
 
-  // Restore dense int64 array for a single enclosure (capped at kMaxDenseRestore bytes!).
+  // The parser guarantees strict site order within a support word
+  // tree. A value-only frame can inherit several such trees. Preserve
+  // their original order at a repeated address, even for a window.
+  bool bound(U64 lo,U64 hi) const {
+    return lo<=hi && hi<=sites.size() && hi<=values.size();
+  }
   bool restore_enclosure_dense(U32 enc_idx, std::vector<I64>& dense,
                                U64 limit_bytes = kMaxDenseRestore) const {
-    if (enc_idx >= enclosures.size()) return false;
-    const auto& e = enclosures[enc_idx];
-    if (e.extent > limit_bytes / sizeof(I64)) return false;
-    dense.assign(size_t(e.extent), 0);
-    for (U64 k = e.data_lo; k < e.data_hi; ++k) {
-      if (sites[k] < e.extent) dense[size_t(sites[k])] = values[k];
-    }
-    return true;
+    return read_window(enc_idx,0,kMaxExtent,dense,limit_bytes);
   }
-
-  // Restore sparse (sites, values) for any enclosure regardless of extent (safe up to 2^54!).
   bool restore_enclosure_sparse(U32 enc_idx, std::vector<U64>& out_sites,
                                 std::vector<I64>& out_values) const {
-    if (enc_idx >= enclosures.size()) return false;
-    const auto& e = enclosures[enc_idx];
-    out_sites.assign(sites.begin() + e.data_lo, sites.begin() + e.data_hi);
-    out_values.assign(values.begin() + e.data_lo, values.begin() + e.data_hi);
+    if (enc_idx>=enclosures.size()) return false;
+    const auto& e=enclosures[enc_idx];
+    if(!bound(e.data_lo,e.data_hi)) return false;
+    const auto count=size_t(e.data_hi-e.data_lo);
+    out_sites.resize(count);out_values.resize(count);
+    if(!count) return true;
+    auto& team=tiles::Team::local();
+    tiles::Team::Scratch scratch(team);
+    auto& w=team.resume();
+    auto copy=[&](const auto& src,auto& dst) {
+      const auto n=count*8;
+      tiles::transfer(w,{reinterpret_cast<const U8*>(src.data()+e.data_lo),n},
+                        {reinterpret_cast<U8*>(dst.data()),n},{},0,[](tiles::Worker&){});
+    };
+    copy(sites,out_sites);
+    copy(values,out_values);
+    team.finish();
     return true;
   }
-
-  // Bounded dense window read [lo, hi) over an arbitrarily large enclosure (safe up to 2^54!).
   bool read_window(U32 enc_idx, U64 lo, U64 hi, std::vector<I64>& out,
                    U64 limit_bytes = kMaxDenseRestore) const {
-    if (enc_idx >= enclosures.size() || lo > hi) return false;
-    const auto& e = enclosures[enc_idx];
-    if (lo >= e.extent) { out.clear(); return true; }
-    const U64 end_idx = std::min(hi, e.extent);
-    const U64 len = end_idx - lo;
-    if (len > limit_bytes / sizeof(I64)) return false;
-    out.assign(size_t(len), 0);
-    if (e.data_hi <= e.data_lo) return true;
-    const bool sorted_sites = (e.mark & BIT_SUPPORT) && !(e.mark & BIT_ACCUM);
-    if (sorted_sites) {
-      auto it = std::lower_bound(sites.begin() + e.data_lo, sites.begin() + e.data_hi, lo);
-      for (U64 k = U64(it - sites.begin()); k < e.data_hi && sites[k] < end_idx; ++k) {
-        out[size_t(sites[k] - lo)] = values[k];
-      }
-    } else {
-      for (U64 k = e.data_lo; k < e.data_hi; ++k) {
-        const U64 s = sites[k];
-        if (s >= lo && s < end_idx) out[size_t(s - lo)] = values[k];
-      }
+    if(enc_idx>=enclosures.size() || lo>hi) return false;
+    const auto& e=enclosures[enc_idx];
+    if(lo>=e.extent) {out.clear();return true;}
+    hi=std::min(hi,e.extent);
+    if(hi-lo>limit_bytes/sizeof(I64) || !bound(e.data_lo,e.data_hi)) return false;
+    out.assign(size_t(hi-lo),0);
+    if(out.empty() || e.data_lo==e.data_hi) return true;
+    const bool sorted=e.mark&BIT_SUPPORT;
+    auto begin=sites.begin()+e.data_lo,end=sites.begin()+e.data_hi;
+    if(sorted) {
+      begin=std::lower_bound(begin,end,lo);
+      end=std::lower_bound(begin,end,hi);
     }
+    const auto at=size_t(begin-sites.begin()),count=size_t(end-begin);
+    if(!count) return true;
+    auto& team=tiles::Team::local();
+    tiles::Team::Scratch scratch(team);
+    tiles::Bindings{{sites.data()+at,count},{values.data()+at,count},
+        reinterpret_cast<U8*>(out.data()),size_t(lo),out.size(),true,false}.apply(team.resume(),sorted);
+    team.finish();
     return true;
   }
 
-  // Restore progressive bit-plane dense reconstruction from a root progressive enclosure
-  // and all its completed children (works on ANY literal byte prefix wire[:cut]!).
+  // Each sign group supplies a sorted site interval to later refinements.
+  // Descriptors refer to the group's original slice. Intersections are
+  // evaluated by the owners of the requested output intervals.
   bool restore_progressive_dense(U32 root_enc_idx, std::vector<I64>& dense,
                                  U64 limit_bytes = kMaxDenseRestore) const {
-    if (root_enc_idx >= enclosures.size()) return false;
-    const auto& root = enclosures[root_enc_idx];
-    if (root.meta_hi > wire.size() || root.meta_hi - root.meta_lo < 6) return false;
-    const U8 top_p = wire[root.meta_lo + 4];
-    if (top_p > 63) return false;
-    const U64 N = root.extent;
-    if (N > limit_bytes / sizeof(I64)) return false;
-    dense.assign(size_t(N), 0);
-
-    std::vector<U64> sig_sites;
-    int cur_p = int(top_p);
-    bool seen_first_sig = false;
-
-    for (U32 i = root_enc_idx + 1; i < enclosures.size(); ++i) {
-      const auto& ch = enclosures[i];
-      if (ch.parent != root_enc_idx) {
-        if (ch.parent == kNoParent || ch.parent < root_enc_idx) break;
-        continue;
-      }
-      if (!ch.complete) continue;
-      if (ch.mark & BIT_SUPPORT) {
-        // Newly-significant sites at current plane cur_p (1-bit sign in values).
-        if (seen_first_sig && sig_sites.empty()) --cur_p;
-        seen_first_sig = true;
-        if (cur_p < 0) break;
-        const U64 mag = U64(1) << cur_p;
-        for (U64 k = ch.data_lo; k < ch.data_hi; ++k) {
-          const U64 idx = sites[k];
-          if (idx < N) {
-            dense[size_t(idx)] = I64(values[k] ? -mag : mag);
-            sig_sites.push_back(idx);
-          }
-        }
-      } else if (ch.mark & BIT_VALUES) {
-        // Refinement bits for already-significant sites at plane (cur_p - 1)!
-        --cur_p;
-        if (cur_p < 0) break;
-        const U64 mag = U64(1) << cur_p;
-        const U64 cnt = std::min<U64>(sig_sites.size(), ch.data_hi - ch.data_lo);
-        for (U64 j = 0; j < cnt; ++j) {
-          if (values[ch.data_lo + j]) {
-            const U64 idx = sig_sites[j];
-            auto& v = dense[size_t(idx)];
-            v = I64(U64(v) + (v < 0 ? -mag : mag));
-          }
-        }
-      }
+    if(root_enc_idx>=enclosures.size()) return false;
+    const auto& root=enclosures[root_enc_idx];
+    if(root.meta_hi>wire.size() || root.meta_hi-root.meta_lo<6) return false;
+    const U8 top=wire[root.meta_lo+4];
+    if(top>63 || root.extent>limit_bytes/sizeof(I64)) return false;
+    dense.assign(size_t(root.extent),0);
+    auto& team=tiles::Team::local();
+    tiles::Team::Scratch scratch(team);
+    auto& w=team.resume();
+    using Step=tiles::Refinement;
+    size_t end=root_enc_idx+1,groups=0;
+    for(;end<enclosures.size();++end) {
+      const auto& ch=enclosures[end];
+      if(ch.parent==kNoParent || ch.parent<root_enc_idx) break;
+      if(ch.parent!=root_enc_idx || !ch.complete) continue;
+      if(!bound(ch.data_lo,ch.data_hi)) return false;
+      groups+=bool(ch.mark&BIT_SUPPORT);
     }
+    auto* runs=w.output.array<Step>(groups);
+    auto schedule=[&](Step* data) {
+      size_t count=0,n=0;
+      auto append=[&](Step step){if(data) data[count]=step;++count;};
+      int plane=top;
+      bool seen=false;
+      for(size_t i=root_enc_idx+1;i<end;++i) {
+        const auto& ch=enclosures[i];
+        if(ch.parent!=root_enc_idx || !ch.complete) continue;
+        if(ch.mark&BIT_SUPPORT) {
+          if(seen && !n) --plane;
+          seen=true;
+          if(plane<0) break;
+          auto first=sites.begin()+ch.data_lo,last=sites.begin()+ch.data_hi;
+          if(first!=last && last[-1]>=root.extent) last=std::lower_bound(first,last,root.extent);
+          if(last!=first) {
+            runs[n]={ch.data_lo,ch.data_lo,U64(last-first),U64(2*plane+1)};
+            append(runs[n++]);
+          }
+        } else if(ch.mark&BIT_VALUES) {
+          if(--plane<0) break;
+          auto start=ch.data_lo;
+          for(size_t j=0;j<n && start<ch.data_hi;++j) {
+            const auto k=std::min(runs[j].count,ch.data_hi-start);
+            append({runs[j].sites,start,k,U64(2*plane)});
+            start+=k;
+          }
+        }
+      }
+      return count;
+    };
+    auto n=schedule(nullptr);
+    if(!n) return true;
+    auto* actions=w.output.array<Step>(n);
+    schedule(actions);
+    tiles::Refinements{sites,values,{actions,n},dense}.run(w);
+    team.finish();
     return true;
   }
 
-  // Restore contiguous raw bytes from either a single byte leaf enclosure or a nested span tree!
-  // Zero redundant length metadata required: sums extents of value-bearing enclosures in preorder.
-  // Supports BIT_PRIOR_XOR differential lane pervasion against optional prior bytes, capped at limit_bytes.
+  // Byte leaves, nested disclosures, and lifted ranges all share the
+  // same output address convention. A prior is visible to exactly the
+  // differential sections. Different sections own disjoint outputs.
+  void put(tiles::Worker& w,const Enclosure& e,U64 first,U64 last,
+           std::span<U8> out,bool differential,std::span<const U8> prior,
+           std::atomic<bool>* valid=nullptr) const {
+    const auto n=size_t(last-first);
+    const bool sorted=e.mark&BIT_SUPPORT;
+    tiles::Bindings b{std::span(sites).subspan(first,n),std::span(values).subspan(first,n),
+                      out.data(),0,out.size(),false,differential,valid};
+    const auto prefix=std::min(prior.size(),out.size());
+    if(differential && prefix)
+      tiles::transfer(w,prior.first(prefix),out.first(prefix),{},0,
+          [b,sorted](tiles::Worker& q){b.apply(q,sorted);});
+    else b.apply(w,sorted);
+  }
   bool restore_bytes(U32 root_enc_idx, std::vector<U8>& out,
                      std::span<const U8> prior = {},
                      U64 limit_bytes = kMaxDenseRestore) const {
-    if (root_enc_idx >= enclosures.size()) return false;
-    const auto& root = enclosures[root_enc_idx];
-    if (!root.complete || !root.intact) return false;
-    if (root.mark & BIT_LEAF) {
-      if (root.extent > limit_bytes) return false;
-      if ((root.mark&BIT_SUPPORT) && !(root.mark&BIT_ACCUM) &&
-          spec_bit_width(root.val_spec)==8 && !spec_is_signed(root.val_spec)) {
-        auto first=spans.begin()+root.span_idx;
-        auto it=std::find_if(first,spans.end(),[&](const auto& s){
-          return s.owner==root_enc_idx && s.kind==SPAN_SUPPORT;
-        });
-        if(it==spans.end()) return false;
-        out.resize(root.extent);
-        return read_byte_sections({&*it,1},out,prior);
-      }
-      out.assign(size_t(root.extent), 0);
-      const bool pxor = spec_prior_xor(root.val_spec);
-      if (pxor && !prior.empty()) {
-        const size_t copy_n = size_t(std::min<U64>(root.extent, prior.size()));
-        std::memcpy(out.data(), prior.data(), copy_n);
-      }
-      for (U64 k = root.data_lo; k < root.data_hi; ++k) {
-        if (sites[k] >= root.extent) return false;
-        if (pxor) out[size_t(sites[k])] ^= U8(values[k]);
-        else      out[size_t(sites[k])]  = U8(values[k]);
-      }
-      return true;
-    }
-    // Nested span tree: collect all descendants of root_enc_idx in preorder!
-    auto is_desc = [&](U32 idx) {
-      U32 cur = idx;
-      while (cur != kNoParent) {
-        if (cur == root_enc_idx) return true;
-        cur = enclosures[cur].parent;
-      }
-      return false;
+    if(root_enc_idx>=enclosures.size()) return false;
+    const auto& root=enclosures[root_enc_idx];
+    const bool leaf=root.mark&BIT_LEAF;
+    auto contributes=[&](const Enclosure& e) {
+      return leaf || (e.extent && (e.mark&(BIT_SUPPORT|BIT_VALUES)));
     };
-    U64 total = 0;
-    std::vector<U32> parts;
-    for (U32 i = root_enc_idx; i < enclosures.size(); ++i) {
-      if (!is_desc(i)) break;
-      const auto& e = enclosures[i];
-      if (!e.complete || !e.intact) return false;
-      if (e.extent > 0 && ((e.mark & BIT_SUPPORT) || (e.mark & BIT_VALUES))) {
-        if (e.extent > limit_bytes || total > limit_bytes - e.extent) return false;
-        parts.push_back(i);
-        total += e.extent;
-      }
+    bool trees=true;
+    U64 total=0;
+    size_t end=root_enc_idx;
+    for(;end<enclosures.size();++end) {
+      const auto& e=enclosures[end];
+      if(end!=root_enc_idx && (leaf || e.parent==kNoParent || e.parent<root_enc_idx)) break;
+      if(!e.complete || !e.intact) return false;
+      if(!contributes(e)) continue;
+      if(e.extent>limit_bytes-total) return false;
+      total+=e.extent;
+      trees&=(e.mark&BIT_SUPPORT) && !(e.mark&BIT_ACCUM) &&
+             spec_bit_width(e.val_spec)==8 && !spec_is_signed(e.val_spec);
     }
-    out.assign(size_t(total), 0);
-    U64 off = 0;
-    for (U32 idx : parts) {
-      const auto& e = enclosures[idx];
-      const bool pxor = spec_prior_xor(e.val_spec);
-      if (pxor && off < prior.size()) {
-        const size_t copy_n = size_t(std::min<U64>(e.extent, prior.size() - off));
-        std::memcpy(out.data() + off, prior.data() + off, copy_n);
-      }
-      for (U64 k = e.data_lo; k < e.data_hi; ++k) {
-        if (sites[k] >= e.extent) return false;
-        if (pxor) out[size_t(off + sites[k])] ^= U8(values[k]);
-        else      out[size_t(off + sites[k])]  = U8(values[k]);
-      }
-      off += e.extent;
+    if(trees) {
+      const auto stop=end<enclosures.size()?enclosures[end].span_idx:spans.size();
+      out.resize(total);
+      return read_byte_sections(std::span(spans).subspan(root.span_idx,stop-root.span_idx),out,prior);
     }
-    return true;
+    for(size_t i=root_enc_idx;i<end;++i) {
+      const auto& e=enclosures[i];
+      if(contributes(e) && !bound(e.data_lo,e.data_hi)) return false;
+    }
+    out.assign(size_t(total),0);
+    std::atomic<bool> valid{true};
+    auto& team=tiles::Team::local();
+    tiles::Team::Scratch scratch(team);
+    auto& w=team.resume();
+    size_t off=0;
+    for(size_t i=root_enc_idx;i<end;++i) {
+      const auto& e=enclosures[i];
+      if(!contributes(e)) continue;
+      put(w,e,e.data_lo,e.data_hi,std::span(out).subspan(off,e.extent),
+          spec_prior_xor(e.val_spec),prior.subspan(std::min(off,prior.size())),&valid);
+      off+=e.extent;
+    }
+    team.finish();
+    return valid.load();
   }
 
-  // Non-throwing total outer-byte recovery: emits all established byte bindings
-  // concatenated with lifted SPAN_LITERAL slices in preorder, capped at `limit` bytes.
-  // NEVER throws, NEVER OOMs on malicious/malformed on-policy GPT outputs!
+  // Total outer-byte projection. Only the caller's requested prefix
+  // becomes dense. Literal material stays literal at the lifted level.
   std::vector<U8> outer_bytes(U64 limit = kMaxDenseRestore) const {
-    std::vector<U8> out;
-    for (const auto& s : spans) {
-      if (out.size() >= limit) break;
-      const U64 room = limit - out.size();
-      if (s.kind == SPAN_LITERAL) {
-        const U64 len = std::min<U64>(s.wire_hi - s.wire_lo, room);
-        out.insert(out.end(), wire.begin() + s.wire_lo, wire.begin() + s.wire_lo + len);
-      } else if (s.kind == SPAN_VALUES) {
-        if (s.owner < enclosures.size()) {
-          const auto& e = enclosures[s.owner];
-          const U64 emit_len = std::min<U64>(e.extent, room);
-          const size_t base = out.size();
-          out.resize(base + size_t(emit_len), 0);
-          for (U64 k = s.data_lo; k < s.data_hi && k < sites.size() && k < values.size(); ++k) {
-            if (sites[k] < emit_len) out[base + size_t(sites[k])] = U8(values[k]);
-          }
-        }
-      } else if (s.kind == SPAN_SUPPORT) {
-        // Explicit void support (s.data_lo == s.data_hi -> 0 occupied sites) or support-only leaf
-        // without BIT_VALUES: emit established all-zero extent bytes.
-        if (s.owner < enclosures.size() && s.data_lo == s.data_hi) {
-          const auto& e = enclosures[s.owner];
-          const U64 emit_len = std::min<U64>(e.extent, room);
-          out.resize(out.size() + size_t(emit_len), 0);
-        }
+    auto visit=[&](auto emit) {
+      U64 size=0;
+      for(const auto& s:spans) {
+        if(size>=limit) break;
+        U64 count=0;
+        if(s.kind==SPAN_LITERAL) count=s.wire_hi-s.wire_lo;
+        else if(s.owner<enclosures.size() && (s.kind==SPAN_VALUES ||
+                (s.kind==SPAN_SUPPORT && s.data_lo==s.data_hi))) count=enclosures[s.owner].extent;
+        count=std::min(count,limit-size);
+        if(count) emit(s,size,count);
+        size+=count;
       }
-    }
+      return size;
+    };
+    std::vector<U8> out(visit([](const Span&,U64,U64){}),0);
+    if(out.empty()) return out;
+    auto& team=tiles::Team::local();
+    tiles::Team::Scratch scratch(team);
+    auto& w=team.resume();
+    visit([&](const Span& s,U64 offset,U64 n) {
+      auto target=std::span(out).subspan(offset,n);
+      if(s.kind==SPAN_LITERAL) {
+        tiles::transfer(w,std::span(wire).subspan(s.wire_lo,n),target,{},0,[](tiles::Worker&){});
+      } else if(s.kind==SPAN_VALUES) {
+        const U64 last=std::min<U64>(s.data_hi,std::min(sites.size(),values.size()));
+        if(last>s.data_lo) put(w,enclosures[s.owner],s.data_lo,last,target,false,{});
+      }
+    });
+    team.finish();
     return out;
   }
 };

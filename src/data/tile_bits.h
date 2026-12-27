@@ -176,7 +176,7 @@ struct IndexedRow {
 // records. The prefix array is in (key digit, input row) order.
 struct DigitRun {
     Slot64 source,destination,prefix,rows,ordinal;
-    Slot32 words,count,shift,reserved;
+    Slot32 words,count,shift,wide;
     static constexpr unsigned radix=32,depth=5;
 };
 // A sparse row domain is a mask and one page offset per set bit.
@@ -194,6 +194,10 @@ struct StripMap {
     Slot32 bit,count;
 };
 struct StripMask {Slot32 occupied,boundary;};
+// Site order also orders refinement actions at that site. Refinement
+// records borrow the significance run that established their addresses.
+struct BindingEntry {Slot64 target,source;};
+struct Refinement {Slot64 sites,values,count,code;};
 struct StepBits {Slot32 draw,clear;};
 struct TimeBits {Slot64 draw,clear;};
 struct Incidence {Slot64 step,output;Slot32 starts;Slot16 count,column;};

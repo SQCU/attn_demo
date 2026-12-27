@@ -12,12 +12,18 @@ template<bool Place> void stable(Region& r) {
     V src=slab.load(a)>>2,dst=slab.load(a+1)>>2;
     V base=slab.load(a+2)>>3,rows=slab.load(a+3),ordinal=slab.load(a+4);
     V shape=slab.load(a+5),words=shape.u32(),n=(shape>>32).u32(),shift=slab.load(a+6).u32();
+    V wide=slab.load(a+6)>>32;
     V lane=r.lane(),flag=1<<lane,zero=r.u32(0);
     auto index=base+rows*lane.u64()+ordinal;
     auto get=[&](V i) {
         V pos=i+lane,live=pos<n;
-        V id=r.where(live,zero,[&]{return u.load(src+(pos*words).u64());});
-        return std::array{unite(choose(live,flag,0)),(id>>shift)&31};
+        V id=r.where(live,zero,[&]{
+            V base=src+pos.u64()*words.u64();
+            V key=u.load(base).u64();
+            V high=r.where((wide!=0)&(shift>=28),r.u64(0),[&]{return u.load(base+1).u64()<<32;});
+            return ((key|high)>>shift.u64()).u32()&31;
+        });
+        return std::array{unite(choose(live,flag,0)),id};
     };
     auto same=[&](V live,V id,V want) {
         for(unsigned j=0;j<tiles::DigitRun::depth;++j) {

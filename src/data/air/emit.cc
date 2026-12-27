@@ -1,6 +1,7 @@
 // Direct binary AIR 2.8. This build tool links against the Mesh archive
 // encoder. No shader frontend, textual assembly, or runtime compilation.
 #include "arrays.h"
+#include "binding.h"
 #include "cover.h"
 #include "field.h"
 #include "channels.h"

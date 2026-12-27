@@ -2,7 +2,7 @@
 #include "tile_arrays.h"
 
 namespace cca::tiles {
-// Stable ordering on the low 'bits' of the first 32-bit field. An
+// Stable ordering on the low 'bits' of the first unsigned field. An
 // item's destination is the sum of populations of earlier digits,
 // earlier runs of this digit, and earlier peers in its own run.
 // Row size affects neither address identity nor stability.
@@ -18,8 +18,8 @@ struct Order {
         const Byte* input=slab.data()+r.source;
         const auto stride=4*r.words;
         auto read=[&](Size i) {
-            Slot32 v;
-            std::memcpy(&v,input+i*stride,4);
+            Slot64 v=0;
+            std::memcpy(&v,input+i*stride,r.wide?8:4);
             return (v>>r.shift)&31;
         };
         auto* bases=reinterpret_cast<Size*>(slab.data()+r.prefix);
@@ -49,7 +49,7 @@ struct Order {
         for(Size j=0;j<n;++j) {
             auto start=j*grain;
             runs[j]={byte_offset(s,source+start*words*4),byte_offset(s,dest),
-                     bases?byte_offset(s,bases):0,n,j,words,Slot32(std::min(grain,count-start)),shift,0};
+                     bases?byte_offset(s,bases):0,n,j,words,Slot32(std::min(grain,count-start)),shift,Slot32(bits>32)};
         }
         const auto x=borrow(s,runs,n,sizeof(DigitRun)/8,8,TILE_I64);
         auto place=[this,x,shift](Worker& q,Size) {
