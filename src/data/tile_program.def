@@ -14,6 +14,8 @@ CCC_TILE(Support,   support,    Ranks16,    None,   square_support,      support
 CCC_TILE(Wide,      wide,       Rows16,     None,   wide_q32,            project<true>)
 CCC_TILE(Transfer,  transfer,   Arrays,     None,   transfer,            transfer)
 CCC_TILE(Targets,   targets,    Arrays,     None,   window_targets,      targets)
+CCC_TILE(Locate,    locate,     Arrays,     None,   rank_reduce,         rank_reduce)
+CCC_TILE(Rebase,    rebase,     Arrays,     None,   rank_rebase,         rank_rebase)
 CCC_TILE(ScopeRuns, scope_runs, Arrays,     None,   scope_runs,          scope_runs)
 CCC_TILE(ScopeIndex,scope_index,Arrays,     None,   scope_presence,      scope_presence)
 CCC_TILE(Engram,    engram,     Arrays,     None,   engram_keys,         engram_keys)

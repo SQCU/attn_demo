@@ -966,7 +966,7 @@ struct Expansion {
                     counts[i]=tiles::rank_block({width*i,std::min(width*(i+1),groups)},offsets,count);
                 },ready);
             },[=](Worker& q) {
-                tiles::ranks(q,blocks,counts,[counts](Size i){return counts[i];},produce);
+                tiles::ranks(q,blocks,counts,produce);
             });
     }
     void into(Worker& lane,Bytes& output) const {

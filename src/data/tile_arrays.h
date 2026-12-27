@@ -52,6 +52,57 @@ struct Vectors {
     }
 };
 
+// Exclusive ranks in place. The only temporary rows are one count
+// per 32 inputs and its ancestors. No per-row callback or host copy
+// between levels. Origins are 64-bit on every runner.
+struct Ordinals {
+    Size* data;
+    Size n;
+    To<Size> end;
+    void rebase(Worker& w,Size* parents,Size total) const {
+        auto* p=data;
+        p[n]=total;
+        const Size groups=ceil_div(n,32);
+        Vectors v{};
+        v.threads=n;
+        v.set(w,0,parents,groups,TILE_I64,true);
+        v.set(w,1,p,n,TILE_I64,false);
+        v.map(w,{Kernel::Rebase,n,16*n+8*groups,n},
+              {groups,0,0,1,512},[=,count=n](Worker&,Size j) {
+                const Size base=parents[j];
+                for(auto i=j*32;i<std::min(count,(j+1)*32);++i) p[i]+=base;
+              },[finish=end,total](Worker& q){finish(q,total);});
+    }
+    void run(Worker& w) const {
+        const Size groups=ceil_div(n,32);
+        auto* parents=w.output.array<Size>(groups+1);
+        Vectors v{};
+        v.args.shape[0]=n;
+        v.threads=groups*32;
+        v.set(w,0,data,n,TILE_I64,false);
+        v.set(w,1,parents,groups,TILE_I64,false);
+        v.map(w,{Kernel::Locate,n,16*n+8*groups,n},
+              {groups,0,0,1,512},[=,p=data,count=n](Worker&,Size j) {
+                  parents[j]=rank_block({j*32,std::min(count,(j+1)*32)},p,[p](Size i){return p[i];});
+              },[op=*this,groups,parents](Worker& q){
+                  if(groups==1) {
+                      op.data[op.n]=parents[0];
+                      op.end(q,parents[0]);
+                  } else {
+                      auto send=To<Size>::bind(q,[op,parents](Worker& r,Size total){
+                          op.rebase(r,parents,total);
+                      });
+                      Ordinals{parents,groups,send}.run(q);
+                  }
+              });
+    }
+};
+template<class Ready>
+inline void ranks(Worker& w,Size n,Size* data,Ready ready) {
+    if(!n) {data[0]=0;ready(w,0);return;}
+    Ordinals{data,n,To<Size>::bind(w,ready)}.run(w);
+}
+
 // Independent panels share the pool of in-flight page cursors. Final
 // publication returns a cursor directly to a new panel. A panel can
 // consist of any number of operations and never owns a waiting thread.

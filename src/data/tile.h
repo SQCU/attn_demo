@@ -700,11 +700,6 @@ void descend(Worker& w,const Node* node,State state,Split split,Send send,To<Siz
 // A ragged map owns a compact output interval per row. Lengths are
 // retained only at the granularity of one bounded group. Both directions
 // of a variable-width transform share this ordered address calculation.
-struct Counts {
-    Counts *left,*right;
-    Size start,stop,total;
-};
-inline Size rank_rows() {return hardware().line*4/sizeof(Size);}
 template<class Width>
 inline Size rank_block(Range r,Size* out,Width measure) {
     Size total=0;
@@ -714,26 +709,6 @@ inline Size rank_block(Range r,Size* out,Width measure) {
         total+=width;
     }
     return total;
-}
-template<class Width,class Ready>
-void ranks(Worker& w,Size n,Size* output,Width measure,Ready ready) {
-    auto leaf=[=](Worker& q,Range r,To<Counts*> push) {
-        const Size total=rank_block(r,output,measure);
-        push(q,q.output.make<Counts>(nullptr,nullptr,r.lo,r.hi,total));
-    };
-    auto add=[](Worker& q,Counts* a,Counts* b){
-        return q.output.make<Counts>(a,b,a->start,b->stop,a->total+b->total);
-    };
-    auto root=To<Counts*>::bind(w,[=](Worker& q,Counts* tree){
-        auto split=[](const Counts& t,Size base){return std::pair{base,base+t.left->total};};
-        descend(q,tree,Size(0),split,[=](Worker& lane,const Counts* p,Size base,To<Size> done) {
-            if(base) for(Size i=p->start;i<p->stop;++i) output[i]+=base;
-            done(lane,p->total);
-        },To<Size>::bind(q,[=](Worker& lane,Size total){
-            output[n]=total;ready(lane,total);
-        }));
-    });
-    adjacent(w,{0,n},rank_rows(),leaf,add,root);
 }
 
 // A persistent ordered view. The two extents are the byte and leaf

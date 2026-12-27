@@ -2,6 +2,28 @@
 #include "builder.h"
 
 namespace cca::air {
+// The three partial sums (27 + 27 + 10 bits) each fit an unsigned
+// 32-bit register across 32 lanes, even when the total crosses 2^32.
+inline V prefix64(V value) {
+    constexpr uint32_t mask=(1u<<27)-1;
+    V a=exclusive(value.u32()&mask),b=exclusive((value>>27).u32()&mask);
+    V c=exclusive((value>>54).u32());
+    return a.u64()+(b.u64()<<27)+(c.u64()<<54);
+}
+inline void rank_reduce(Region& r) {
+    r.init({TY_GI64,TY_GI64,TY_GI64},1);
+    V i=r.gid().u64(),n=r.arg(0).load(0),x=r.arg(1),totals=r.arg(2);
+    V v=r.where(i<n,r.u64(0),[&]{return x.load(i);});
+    V rank=prefix64(v);
+    r.when(i<n,[&]{x.store(i,rank);});
+    r.when(r.lane()==31,[&]{totals.store(i>>5,rank+v);});
+}
+inline void rank_rebase(Region& r) {
+    r.init({TY_GI64,TY_GI64,TY_GI64},2);
+    V i=r.gid().u64(),x=r.arg(2);
+    x.store(i,x.load(i)+r.arg(1).load(i>>5));
+}
+
 inline void transfer(Region& r) {
     r.init({TY_GI64,TY_GI8,TY_GI8,TY_GI16,TY_GI8},2);
     V flags=r.arg(0).load(0),i=r.gid();
