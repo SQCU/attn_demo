@@ -970,20 +970,16 @@ static inline std::vector<U8> encode_spans(
 static inline void append_progressive_enclosure(std::vector<U8>& wire,U32 kind_tag,
     std::span<const U8> meta,std::span<const I64> dense,U8 min_plane=0) {
   using W=tiles::Worker;
-  using Counts=std::array<size_t,64>;
-  auto plus=[](W&,tiles::Arena&,Counts left,const Counts& right) {
-    for(size_t i=0;i<left.size();++i) left[i]+=right[i];
-    return left;
-  };
   const auto grain=std::max<size_t>(64,tiles::hardware().l1/(sizeof(I64)*8*64)*64);
   const auto n=std::max<size_t>(1,tiles::ceil_div(dense.size(),grain));
   const tiles::Grid rows{n,0,0,1,grain*sizeof(I64)};
   auto& team=tiles::Team::local();
   auto& w=team.begin();
-  auto* parts=w.output.array<Counts>(n+1);
-  Counts totals{};
-  auto& base=parts[n];
-  base={};
+  // The rank order is literally (descending significance, source
+  // tile). One ordinary rank projection supplies every scatter origin.
+  auto* parts=w.output.array<size_t>(64*n+1);
+  std::array<size_t,64> totals{},base{};
+  auto slot=[n](unsigned bit,size_t j){return (63-bit)*n+j;};
   tiles::Storage store;
   U64* sites=nullptr;
   I64* values=nullptr;
@@ -993,9 +989,9 @@ static inline void append_progressive_enclosure(std::vector<U8>& wire,U32 kind_t
   pass.args.shape[0]=dense.size();
   pass.args.shape[1]=grain;
   pass.args.shape[2]=min_plane;
-  pass.args.shape[3]=n*64;
+  pass.args.shape[3]=n;
   pass.set(w,0,dense.data(),dense.size(),tiles::TILE_I64,true);
-  pass.set(w,1,parts,n+1,tiles::TILE_I64,false);
+  pass.set(w,1,parts,64*n+1,tiles::TILE_I64,false);
   auto each=[&](size_t j,auto emit) {
     const auto end=std::min(dense.size(),(j+1)*grain);
     for(size_t i=j*grain;i<end;i+=64) {
@@ -1006,10 +1002,11 @@ static inline void append_progressive_enclosure(std::vector<U8>& wire,U32 kind_t
       }
     }
   };
-  auto publish=[&](W& lane) {
+  auto publish=[&](W& lane,size_t count) {
+    active=count;
     for(int bit=63;bit>=int(min_plane);--bit) {
-      base[bit]=active;
-      active+=totals[bit];
+      base[bit]=parts[slot(bit,0)];
+      totals[bit]=parts[slot(bit,n)]-base[bit];
     }
     if(!active) return;
     sites=store.arena().array<U64>(active);
@@ -1017,33 +1014,24 @@ static inline void append_progressive_enclosure(std::vector<U8>& wire,U32 kind_t
     pass.set(lane,2,sites,active,tiles::TILE_I64,false);
     pass.set(lane,3,values,active,tiles::TILE_I64,false);
     pass.map(lane,{tiles::Kernel::Scatter,dense.size(),
-             dense.size_bytes()+n*sizeof(Counts)+active*16,dense.size()*6},rows,
+             dense.size_bytes()+64*n*sizeof(size_t)+active*16,dense.size()*6},rows,
        [&](W&,size_t j) {
+         std::array<size_t,64> local{};
          each(j,[&](size_t site,unsigned bit) {
            if(bit<min_plane) return;
-           const auto slot=base[bit]+parts[j][bit]++;
-           sites[slot]=site;
-           values[slot]=dense[site];
+           const auto at=parts[slot(bit,j)]+local[bit]++;
+           sites[at]=site;
+           values[at]=dense[site];
          });
        },[](W&){});
   };
-  auto rank=[&](W& q) {
-    auto* offsets=tiles::ordered_scan(q.output,q,n,Counts{},plus,
-        [&](W& lane,size_t j,const Counts& start,auto ready) {
-          if(j+1==n) totals=plus(lane,lane.temporary,start,parts[j]);
-          parts[j]=start;
-          ready(lane);
-        },publish);
-    tiles::map_tiles(q,rows,[parts,offsets](W& lane,size_t j) {
-      offsets->supply(lane,j,parts[j]);
-    },[](W&){});
-  };
+  auto rank=[&](W& q) {tiles::ranks(q,64*n,parts,publish);};
   pass.map(w,{tiles::Kernel::Inventory,dense.size(),
-           dense.size_bytes()+n*sizeof(Counts),dense.size()*4,!dense.empty()},rows,
+           dense.size_bytes()+64*n*sizeof(size_t),dense.size()*4,!dense.empty()},rows,
      [&](W&,size_t j) {
-       auto& counts=parts[j];
-       counts={};
-       each(j,[&](size_t,unsigned bit){++counts[bit];});
+       std::array<size_t,64> counts{};
+       each(j,[&](size_t,unsigned bit){if(bit>=min_plane) ++counts[bit];});
+       for(unsigned bit=0;bit<64;++bit) parts[slot(bit,j)]=counts[bit];
      },rank);
   team.finish();
   int top=63;

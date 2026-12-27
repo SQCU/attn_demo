@@ -86,7 +86,7 @@ void planes(Region& r) {
                 V a=shuffle(x[1],level&31),b=shuffle(x[2],level&31);
                 V offset=choose(level<32,a,b)+pop(peers&(bit-1));
                 r.when((v!=0)&(level>=minimum),[&]{
-                    V base=counts.load(shape.load(3)+level.u64())+counts.load(row*64+level.u64());
+                    V base=counts.load((63-level).u64()*shape.load(3)+row);
                     V at=base+offset.u64();
                     sites.store(at,i);values.store(at,v);
                 });
@@ -94,8 +94,9 @@ void planes(Region& r) {
             return std::array{x[0]+32,x[1]+pop(bin&(high^0xffffffffu)),x[2]+pop(bin&high)};
         });
     if constexpr(!Scatter) {
-        counts.store(row*64+lane.u64(),end[1].u64());
-        counts.store(row*64+32+lane.u64(),end[2].u64());
+        V n=shape.load(3);
+        counts.store((63-lane).u64()*n+row,choose(lane>=minimum,end[1],0).u64());
+        counts.store((31-lane).u64()*n+row,choose(lane+32>=minimum,end[2],0).u64());
     }
 }
 } // namespace cca::air

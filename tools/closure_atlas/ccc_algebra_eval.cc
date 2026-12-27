@@ -563,7 +563,7 @@ int main(int argc, char** argv) {
     // 4g. 1-byte-marked progressive bit-planes (PURE Bricken Pervasion: 0 StageDesc, 1B/plane!):
     {
       ++total_checks;
-      const auto& coeffs = haar0.stages[1];
+      const auto& coeffs = haar0.stages.back();
       const auto bp_wire = encode_progressive_bitplanes(fourcc('B','P','L','N'), {}, coeffs);
       const Forest bp_full = detokenize(bp_wire);
       std::vector<I64> rec_full;
