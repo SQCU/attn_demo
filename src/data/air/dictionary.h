@@ -72,7 +72,7 @@ struct Dictionary {
         V over=intrinsic("air.simd_max.u.i32",TY_I32,max(end,r.u32(32)))-32;
         V extended=unite(choose(m>2,bit,0));
         r.when(lane==0,[&]{
-            auto k=(pos>>5)*CoverageRows;
+            auto k=(r.gid()>>5)*CoverageRows;
             auto out=dst.as(TY_GI32);
             out.store(k+Candidates,hits);
             out.store(k+Crossed,crossed);

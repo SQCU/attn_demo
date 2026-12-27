@@ -21,8 +21,9 @@ struct RunStats {
 };
 
 struct Arguments {
-    mesh_tile x,y;
+    mesh_tile x,y,rank_view;
     Size phase;
+    const void* ranks=nullptr;
     const void* source=nullptr;
     const void* destination=nullptr;
 };
@@ -32,7 +33,6 @@ struct BitGrid {
     Size size;
     const SpanView* parts=nullptr;
     const Size* index=nullptr;
-    Coverage* relation=nullptr;
     Selection* selection=nullptr;
     Size* offsets=nullptr;
     Size grain=0,words=0;

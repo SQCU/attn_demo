@@ -469,18 +469,28 @@ template<bool R> struct Block {
     Traffic* meter;
     U32 first,last;
 
-    Block(const Vocab& b,const Input& in,Worker& w,Size start,Size limit,const tiles::Coverage* packed):
+    Block(const Vocab& b,const Input& in,Worker& w,Size start,Size limit,
+          const tiles::Coverage* packed,bool preceding):
         book(b),input(in),worker(w),lo(start),hi(limit),
         n(tiles::ceil_div(hi-lo,64)),words(w.temporary.array<Word>(n)),
         tree(w.temporary.array<Product>(2*n)),meter(in.meter(w)) {
         auto halo=Size(book.max_len-1);
         const Match<R> x(book,input,w,lo-std::min(lo,halo),std::min(hi+halo,in.size));
-        first=x.reach(lo);
+        // A crossing at the left edge is the maximum overhang of
+        // the preceding ballot rows minus their distance to this edge.
+        // Only the first row of a strip needs to read the source halo.
+        if(preceding) {
+            first=0;
+            for(U32 j=0;32*j<halo;++j) {
+                auto reach=packed[-1-int(j)].mask[tiles::Overhang];
+                first=std::max(first,std::max(reach,32*j)-32*j);
+            }
+        } else first=x.reach(lo);
         last=hi==in.size?0:(hi-lo)%64?x.reach(hi):UINT32_MAX;
         if(meter) ++meter->tiles;
         for(Size i=0;i<n;++i) {
             const Size s=lo+64*i;
-            if(packed) words[i].load(x,s,packed+(s>>5));
+            if(packed) words[i].load(x,s,packed+2*i);
             else if(x.ptr) words[i].map(x,s,U32(std::min<Size>(64,hi-s)));
             else {
                 const Match<R> view(book,input,w,s,std::min<Size>(s+64,in.size));
@@ -611,7 +621,7 @@ struct Sequence {
         auto x=g.index?strided(local_slab,0,ceil_div(g.size,64),64,64,1,TILE_U8,read_only):
                inverse?borrow(pages,g.source,g.size,1,2,TILE_I16):
                        borrow(pages,g.source,g.size,1,1,TILE_U8);
-        auto y=op==Kind::Match?borrow(pages,g.relation,2*ceil_div(g.size,64),CoverageRows,4,TILE_I32,target_slab):
+        auto y=op==Kind::Match?mesh_tile{}:
                op==Kind::Select?borrow(pages,g.dst,g.words,1,2,TILE_I16,target_slab):
                op==Kind::Measure?borrow(pages,g.dst,ceil_div(g.size,32),1,4,TILE_I32,target_slab):
                                  borrow(pages,g.dst,g.words,1,1,TILE_U8,target_slab);
@@ -619,14 +629,20 @@ struct Sequence {
             g.views=w.output.make<Arguments>();
             g.views->phase=w.team->phase();
             g.views->source=tiles::bind(w,x,g.source);
+            if(inverse) {
+                auto rank=borrow(pages,g.offsets,ceil_div(g.size,32)+1,1,8,TILE_I64,target_slab);
+                g.views->rank_view=rank;
+                g.views->ranks=tiles::bind(w,rank,g.offsets);
+            }
         }
         g.views->x=x;g.views->y=y;
         g.views->destination=tiles::bind(w,y,g.dst);
     }
     template<class Done>
-    static void apply(Worker& w,tiles::BitGrid& g,Kind op,Range r,Done done) {
+    static void apply(Worker& w,tiles::BitGrid& g,Kind op,Range r,Done done,tiles::mesh_tile result={}) {
         using namespace tiles;
-        Devices::apply(w,devices().sequence,g.views->x,g.views->y,{op,&g,r.lo,r.hi-r.lo},
+        Devices::apply(w,devices().sequence,g.views->x,op==Kind::Match?result:g.views->y,
+            {op,&g,r.lo,r.hi-r.lo},
             [&g,done](Worker& q,const Operation& o) {
                 auto& time=o.kind==Kind::Match || o.kind==Kind::Measure?g.map_ns:g.store_ns;
                 std::atomic_ref<uint64_t>(time).fetch_add(o.ns,std::memory_order_relaxed);
@@ -699,7 +715,7 @@ struct Expansion {
         auto& team=Team::local();
         Team::Scratch scratch(team);
         auto& lane=team.resume();
-        auto* offsets=lane.output.array<Size>(groups+1);
+        auto* offsets=d.ranks.data();
         const bool issue=Sequence::external(book,ids.size(),sizeof(U16));
         tiles::BitGrid grid{};
         grid.table=book?book->device.get():nullptr;
@@ -726,7 +742,6 @@ struct Expansion {
             tiles::ranks(lane,groups,offsets,count,produce);
         }
         team.finish();
-        std::copy_n(offsets,groups+1,d.ranks.data());
     }
 };
 
@@ -753,7 +768,7 @@ template<bool R> struct Partition {
         if(interval.indexed) return *interval.indexed;
         return {interval.input,interval.input.size(),nullptr,nullptr,nullptr};
     }
-    Node* leaf(Worker& w,Size ordinal) const {
+    Node* leaf(Worker& w,Size ordinal,const tiles::Coverage* packed=nullptr,Size origin=0) const {
         const auto x=source();
         const auto start=ordinal*book.grain;
         const auto end=std::min(x.size,start+book.grain);
@@ -761,7 +776,7 @@ template<bool R> struct Partition {
         auto* t=x.meter(w);
         if(t) t->local_cells=0;
         auto& grid=*interval.grid;
-        Block<R> local(book,x,w,start,end,grid.relation);
+        Block<R> local(book,x,w,start,end,packed?packed+((start-origin)>>5):nullptr,packed && start>origin);
         auto p=local.fold(0,local.n);
         auto* trace=local.retain(grid.selection+(start>>6),0,local.n);
         if(p.entries) {
@@ -794,21 +809,20 @@ template<bool R> struct Partition {
         g.offsets=w.output.array<Size>(n);
         const auto words=tiles::ceil_div(x.size,64);
         g.selection=w.output.array<tiles::Selection>(words);
-        if(book.method && Sequence::external(&book,x.size,1))
-            g.relation=w.output.array<tiles::Coverage>(2*words);
         auto finish=[op=*this,done](Worker& q,Node* root) {
             op.interval.plan=root;
             op.interval.count=root->summary.only;
             done(q,op.interval.count);
         };
         auto middle=[op=*this](Worker& q,Node* l,Node* r){return op.product(q,l,r);};
-        auto reduce=[op=*this,middle](Worker& q,Range band,To<Node*> out) {
+        auto reduce=[op=*this,middle](Worker& q,Range band,To<Node*> out,
+                                      const tiles::Coverage* packed=nullptr) {
             tiles::adjacent(q,band,1,
-                [op](Worker& lane,Range r,To<Node*> emit) {
-                    emit(lane,op.leaf(lane,r.lo));
+                [op,packed,origin=band.lo*op.book.grain](Worker& lane,Range r,To<Node*> emit) {
+                    emit(lane,op.leaf(lane,r.lo,packed,origin));
                 },middle,out);
         };
-        if(!g.relation) {
+        if(!book.method || !Sequence::external(&book,x.size,1)) {
             if(n==1) {finish(w,leaf(w,0));return;}
             reduce(w,{0,n},To<Node*>::bind(w,finish));
             return;
@@ -819,8 +833,17 @@ template<bool R> struct Partition {
         tiles::adjacent(w,{0,n},Sequence::band(g.grain),
             [&g,reduce](Worker& q,Range r,To<Node*> out) {
                 Range bytes{r.lo*g.grain,std::min(g.size,r.hi*g.grain)};
+                auto& arena=*q.output.make<Arena>();
+                arena.enter(q.output);
+                auto rows=2*tiles::ceil_div(bytes.hi-bytes.lo,64);
+                auto* packed=arena.array<tiles::Coverage>(rows);
+                auto y=tiles::borrow(q.team->pages(),packed,rows,tiles::CoverageRows,4,tiles::TILE_I32);
+                auto release=To<Node*>::bind(q,[&arena,out](Worker& lane,Node* root) {
+                    arena.retire(lane.output);
+                    out(lane,root);
+                });
                 Sequence::apply(q,g,tiles::Kernel::Match,bytes,
-                    [reduce,r,out](Worker& lane){reduce(lane,r,out);});
+                    [reduce,r,release,packed](Worker& lane){reduce(lane,r,release,packed);},y);
             },middle,To<Node*>::bind(w,finish));
     }
     void emit(Worker& w,Range r,U16* dst) const {
@@ -858,10 +881,10 @@ template<bool R> struct Partition {
                                          tiles::ceil_div(p->stop-p->start,64),a,b,0);
             const auto count=p->summary.at(a,b).value;
             if(auto t=op.source().meter(q)) t->output+=count;
-            if(!grid.relation) op.emit(q,{p->start,p->stop},dst);
+            if(!grid.views) op.emit(q,{p->start,p->stop},dst);
             end(q,count);
         };
-        if(!grid.relation) {
+        if(!grid.views) {
             tiles::descend(w,interval.plan,Position{},divide,select,done);
             return;
         }

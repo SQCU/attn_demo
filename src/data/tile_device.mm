@@ -187,9 +187,10 @@ struct Endpoint {
         auto ref=[&](const void* p){return p?slab.translate(p):lut;};
         auto in=g.index?base:address(slab,l.x,g.source,g.views->source);
         auto dst=address(slab,l.y,g.dst,g.views->destination);
+        auto offsets=g.views->ranks?address(slab,g.views->rank_view,g.offsets,g.views->ranks):ref(g.offsets);
         out.encode(library->dict[unsigned(l.op.kind)],{
             out.parameters.memory.gpuAddress,in,ref(g.parts),ref(g.index),lut,lut+b.arcs,
-            lut+b.children,ref(g.selection),ref(g.offsets),lut+b.off,lut+b.pool,dst
+            lut+b.children,ref(g.selection),offsets,lut+b.off,lut+b.pool,dst
         },align(l.op.lanes,l.op.kind==Kernel::Measure||l.op.kind==Kernel::Expand?32:64));
     }
 };
