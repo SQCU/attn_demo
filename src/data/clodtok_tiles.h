@@ -455,7 +455,7 @@ template<bool R> struct Partition {
         return s;
     }
     Node* leaf(Worker& w,Size ordinal) const {
-        auto in=source();
+        const Input in=source();
         auto mark=w.temporary.mark();
         auto* meter=in.meter(w);
         if(meter) meter->local_cells=0;
