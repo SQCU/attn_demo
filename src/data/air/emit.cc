@@ -4,10 +4,14 @@
 #include "dictionary.h"
 #include "field.h"
 #include "product.h"
+#include "section.h"
 
 int main() {
     using namespace cca::air;
     constexpr Module program[]={
+        {"field_presence",Section::presence},
+        {"field_pack",Section::pack},
+        {"field_unpack",Section::unpack},
         {"path_compose",Paths::compose},
         {"path_ordinal",Paths::ordinal},
         {"transfer",transfer},

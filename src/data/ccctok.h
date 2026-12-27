@@ -232,94 +232,41 @@ static inline U64 nonzero_mask_i64_64(const I64* p, U64 n) noexcept {
   return mask;
 }
 
-// Every interior octet has one writer. Only the two boundary octets
-// can belong to another tile when positions are narrower than a byte.
-static inline void pack_codes(const U64* codes,U64 n,U8 b,U8* base,U64 bit) noexcept {
-  if(!n || !b) return;
-  U8* dst=base+bit/8;
-  if(b<8) {
-    const U8 mask=U8((1u<<b)-1);
-    auto shift=unsigned(bit&7);
-    while(n) {
-      unsigned lo=shift;
-      U8 value=0;
-      do {
-        value|=U8((*codes++&mask)<<shift);
-        shift+=b;
-      } while(--n && shift<8);
-      if(lo || shift<8) std::atomic_ref<U8>(*dst).fetch_or(value,std::memory_order_relaxed);
-      else *dst=value;
-      shift=0;++dst;
-    }
-    return;
-  }
-  switch (b) {
-    case 8:
-      for (U64 i = 0; i < n; ++i) dst[i] = U8(codes[i]);
-      return;
-    case 16:
-      for (U64 i = 0; i < n; ++i) store_le16(dst + i * 2, U16(codes[i]));
-      return;
-    case 32:
-      for (U64 i = 0; i < n; ++i) store_le32(dst + i * 4, U32(codes[i]));
-      return;
-    case 64:
-      for (U64 i = 0; i < n; ++i) store_le64(dst + i * 8, codes[i]);
-      return;
-    default: return;
-  }
-}
-
-static inline void unpack_values(const U8* src, U64 n, U8 spec, I64* dst) noexcept {
-  const U8 b = spec_bit_width(spec);
-  const bool is_signed = spec_is_signed(spec);
-  const bool obs_zero  = spec_observed_zero(spec);
-  if (!n) return;
-  if (b == 0) {
-    const I64 v = (is_signed && !obs_zero) ? zigzag_nz_decode(0) : 0;
-    for (U64 i = 0; i < n; ++i) dst[i] = v;
-    return;
-  }
-  auto store = [&](U64 i, U64 u) noexcept {
-    dst[i] = is_signed ? (obs_zero ? zigzag_std_decode(u) : zigzag_nz_decode(u)) : I64(u);
-  };
-  switch (b) {
-    case 8:
-      if (!is_signed) {
-        for (U64 i = 0; i < n; ++i) dst[i] = I64(src[i]);
-      } else if (obs_zero) {
-        for (U64 i = 0; i < n; ++i) dst[i] = zigzag_std_decode(src[i]);
-      } else {
-        for (U64 i = 0; i < n; ++i) dst[i] = zigzag_nz_decode(src[i]);
+// Whole-byte ownership for external fields. A single lane reconstructs
+// an index, even if the field is packed into a fraction of an octet.
+static inline void unpack_values(const U8* src,U64 n,U8 spec,I64* dst) {
+  if(!n) return;
+  using namespace tiles;
+  const U8 width=spec_bit_width(spec);
+  const bool sign=spec_is_signed(spec),nz=sign && !spec_observed_zero(spec);
+  const Size bytes=ceil_div(n*width,8),grain=hardware().l1/32;
+  auto& team=Team::local();
+  Team::Scratch frame(team);
+  auto& w=team.resume();
+  Vectors v{};
+  v.args.shape[3]=U64(sign?Zigzag:0)|(nz?OmitZero:0)|(U64(width)<<8);
+  v.threads=n;
+  v.input(w,0,src,bytes);
+  v.set(w,2,dst,n,TILE_I64,false);
+  v.map(w,{Kernel::Unpack,n,bytes+8*n,4*n},
+        {ceil_div(n,grain),0,0,1,grain*8},[=](Worker&,Size j) {
+    const U64 stop=std::min<U64>(n,(j+1)*grain);
+    for(U64 i=j*grain;i<stop;++i) {
+      const U64 bit=i*width;
+      const auto* p=width?src+bit/8:src;
+      U64 value=0;
+      switch(width) {
+        case 64:value=load_le64(p);break;
+        case 32:value=load_le32(p);break;
+        case 16:value=load_le16(p);break;
+        case 8:value=*p;break;
+        case 0:break;
+        default:value=(*p>>(bit&7))&((1u<<width)-1);
       }
-      return;
-    case 16:
-      for (U64 i = 0; i < n; ++i) store(i, load_le16(src + i * 2));
-      return;
-    case 32:
-      for (U64 i = 0; i < n; ++i) store(i, load_le32(src + i * 4));
-      return;
-    case 64:
-      for (U64 i = 0; i < n; ++i) store(i, load_le64(src + i * 8));
-      return;
-    case 4: {
-      U64 i = 0;
-      for (; i + 1 < n; i += 2) {
-        const U8 byte = src[i >> 1];
-        store(i, byte & 0xFu);
-        store(i + 1, byte >> 4);
-      }
-      if (i < n) store(i, src[i >> 1] & 0xFu);
-      return;
+      dst[i]=I64(sign?signed_unzigzag(value+nz):value);
     }
-    case 2:
-      for (U64 i = 0; i < n; ++i) store(i, (src[i >> 2] >> ((i & 3u) * 2u)) & 3u);
-      return;
-    case 1:
-      for (U64 i = 0; i < n; ++i) store(i, (src[i >> 3] >> (i & 7u)) & 1u);
-      return;
-    default: return;
-  }
+  },[](Worker&){});
+  team.finish();
 }
 
 // ---------------------------------------------------------------------------
@@ -604,15 +551,12 @@ struct Plain:MaskSink {
 struct SectionWriter {
   using Worker=tiles::Worker;
   using Support=RankedMasks<Plain::Part>;
+  using Word=tiles::Presence;
   struct Summary {
     Support support;
-    size_t count;
+    size_t count,first;
     U64 peak;
-  };
-  struct Chunk {
-    const U8* bytes;
-    const U64* codes;
-    size_t count;
+    bool has_zero;
   };
   const EnclosureSpec& e;
   ScopeBindings inherited;
@@ -622,11 +566,10 @@ struct SectionWriter {
   ScopeBindings child;
   U64 extent;
   bool explicit_bw,inherit_spec,sign,observed,difference,support,octets,placed;
-  // An optional projection of signed observations for an inherited one-bit section.
-  enum { Sign=64, Whole=65 };
+  enum { Sign=tiles::SignBit, Whole=tiles::AllBits };
   U8 plane=Whole,width=0;
-  size_t length=0,grain=0,n=0;
-  Chunk* chunks=nullptr;
+  size_t length=0,grain=0,n=0,words=0;
+  Word* rows=nullptr;
   U8* destination=nullptr;
   struct Node {Node *left,*right;size_t start,count;Summary data;};
 
@@ -650,69 +593,137 @@ struct SectionWriter {
     } else if(support && !placed) length=std::min<U64>(extent,e.dense_i64.size());
     else if(placed || (!e.emit_support && e.emit_values)) {
       length=placed?e.sparse_sites.size():e.sparse_values.size();
-      if(sign && !observed) {
-        auto x=e.sparse_values.first(std::min(length,e.sparse_values.size()));
-        observed=x.size()!=length || std::find(x.begin(),x.end(),I64(0))!=x.end();
-      }
     }
   }
-  U64 code(I64 v) const {
+  auto numbers() const {return placed || !support?e.sparse_values:e.dense_i64;}
+  auto residual(size_t j,size_t count,U8 (&scratch)[64]) const ->tiles::Bytes {
+    if(!difference) return e.raw_bytes.subspan(j,count);
+    for(size_t k=0;k<count;++k) {
+      auto i=j+k;
+      scratch[k]=(i<e.raw_bytes.size()?e.raw_bytes[i]:0)^(i<e.prior_bytes.size()?e.prior_bytes[i]:0);
+    }
+    return {scratch,count};
+  }
+  U64 code(size_t i) const {
+    if(octets) return (i<e.raw_bytes.size()?e.raw_bytes[i]:0)^(i<e.prior_bytes.size()?e.prior_bytes[i]:0);
+    auto x=numbers();
+    I64 v=i<x.size()?x[i]:0;
+    if(plane==Sign) return v<0;
+    if(plane!=Whole) return (magnitude(v)>>plane)&1;
     return sign?(observed?zigzag_std_encode(v):zigzag_nz_encode(v)):U64(v);
+  }
+  tiles::Vectors operands(Worker& w,bool packing) const {
+    tiles::Vectors v{};
+    auto x=numbers();
+    const size_t fields=std::min(length,octets?e.raw_bytes.size():x.size());
+    const size_t prior=octets?std::min(length,e.prior_bytes.size()):0;
+    v.args.shape[0]=length;v.args.shape[1]=fields;v.args.shape[2]=prior;
+    v.args.shape[3]=(octets?tiles::ByteField:0)|
+        (sign && !octets?tiles::Zigzag:0)|(sign && !observed?tiles::OmitZero:0)|
+        (U64(width)<<8)|(U64(plane)<<16);
+    if(octets) v.input(w,0,e.raw_bytes.data(),fields);
+    else v.set(w,0,x.data(),fields,tiles::TILE_I64,true);
+    v.input(w,1,e.prior_bytes.data(),prior);
+    v.set(w,2,rows,words,tiles::TILE_I64,packing);
+    return v;
+  }
+  void inspect(size_t j) {
+    const auto stop=std::min(words,(j+1)*grain);
+    for(size_t k=j*grain;k<stop;++k) {
+      const auto at=k*64,count=std::min<size_t>(64,length-at);
+      auto& row=rows[k];
+      row.mask=row.index=0;
+      if(octets) {
+        U8 bytes[64];
+        row.mask=tiles::ballot(residual(at,count,bytes));
+      } else {
+        auto x=numbers();
+        for(size_t s=0;s<count && at+s<x.size();++s) {
+          auto v=x[at+s];
+          row.mask|=U64(v!=0)<<s;
+          row.index=std::max(row.index,sign?zigzag_std_encode(v):U64(v));
+        }
+      }
+    }
   }
   Summary occupied(Worker& w,size_t j) {
     auto& scratch=w.temporary;
     const auto saved=scratch.mark();
-    const auto lo=j*grain,hi=std::min(length,lo+grain),size=hi-lo;
-    Placement mask(scratch,extent,!support?0:placed?size:tiles::ceil_div(size,64));
-    auto& result=chunks[j];
-    result={};
-    size_t count=0;
-    U64 peak=0;
-    if(plane!=Whole) {
-      if(placed) for(size_t i=lo;i<hi;++i) mask.add(e.sparse_sites[i]);
-      count=size;peak=1;
-    } else if(octets) {
-      U8 residual[64];
-      auto read=[&](size_t j,size_t n)->tiles::Bytes {
-        const size_t i=lo+j;
-        if(!difference) return e.raw_bytes.subspan(i,n);
-        for(size_t k=0;k<n;++k)
-          residual[k]=(i+k<e.raw_bytes.size()?e.raw_bytes[i+k]:0)^(i+k<e.prior_bytes.size()?e.prior_bytes[i+k]:0);
-        return {residual,n};
-      };
-      auto* out=e.emit_values?scratch.array<U8>(size):nullptr;
-      count=tiles::select_octets(size,read,out,[&](size_t j,U64 bits){mask.word((lo>>6)+j,bits);});
-      if(count==size && !difference) result.bytes=e.raw_bytes.data()+lo;
-      else if(count) {
-        auto* dst=w.output.array<U8>(count);
-        tiles::copy_bytes(dst,out,count);result.bytes=dst;
-      }
-    } else {
-      auto* out=scratch.array<U64>(size);
-      auto take=[&](I64 x){auto u=code(x);peak=std::max(peak,u);out[count++]=u;};
+    const auto lo=j*grain,hi=std::min(words,lo+grain);
+    Placement mask(scratch,extent,!support?0:placed?std::min(length-lo*64,(hi-lo)*64):hi-lo);
+    Summary result{{},0,words,0,false};
+    for(size_t k=lo;k<hi;++k) {
+      auto& r=rows[k];
+      const auto at=k*64,end=std::min(length,at+64);
+      const auto all=tiles::Register::below(end-at);
+      if(plane!=Whole) {r.mask=all;r.index=1;}
       if(placed || !support) {
-        for(auto i=lo;i<hi;++i) {
-          if(placed) mask.add(e.sparse_sites[i]);
-          if(e.emit_values) take(i<e.sparse_values.size()?e.sparse_values[i]:0);
-        }
-      } else for(auto i=lo;i<hi;i+=64) {
-        auto bits=nonzero_mask_i64_64(e.dense_i64.data()+i,std::min<size_t>(64,hi-i));
-        mask.word(i>>6,bits);
-        if(e.emit_values) for(;bits;bits&=bits-1) take(e.dense_i64[i+std::countr_zero(bits)]);
+        if(placed) for(size_t i=at;i<end;++i) mask.add(e.sparse_sites[i]);
+        result.has_zero|=r.mask!=all;
+        r.mask=all;
+      } else if(r.mask) mask.word(k,r.mask);
+      result.peak=std::max(result.peak,r.index);
+      if(!r.mask || !e.emit_values) continue;
+      result.first=std::min(result.first,k);
+      r.index=result.count;
+      result.count+=std::popcount(r.mask);
+    }
+    result.support=mask.release(Plain{w.output});
+    scratch.restore(saved);
+    return result;
+  }
+  // A sub-byte field at global bit zero modulo eight owns the byte.
+  // A jump always lands on a nonempty group. No atomic OR, padding
+  // writes or temporary expansion, including across a word boundary.
+  void pack(size_t j) const {
+    const auto stop=std::min(words,(j+1)*grain);
+    for(size_t k=j*grain;k<stop;++k) {
+      const auto& r=rows[k];
+      if(!r.mask) continue;
+      if(octets && width==8) {
+        U8 bytes[64];
+        tiles::gather(destination+r.index,residual(k*64,std::min<size_t>(64,length-k*64),bytes),r.mask);
+        continue;
       }
-      if(count) {
-        auto* dst=w.output.array<U64>(count);
-        std::copy_n(out,count,dst);result.codes=dst;
+      auto bit=r.index*width;
+      for(auto m=r.mask;m;m&=m-1,bit+=width) {
+        if(bit&7) continue;
+        auto* out=destination+bit/8;
+        if(width>=8) {
+          auto value=code(k*64+std::countr_zero(m));
+          for(unsigned b=0;b<width;b+=8) out[b/8]=U8(value>>b);
+        } else {
+          U64 pending=m,t=k;
+          unsigned value=0;
+          for(unsigned b=0;b<8;b+=width) {
+            if(!pending) {
+              t=rows[t].next;
+              if(t==words) break;
+              pending=rows[t].mask;
+            }
+            value|=(unsigned(code(t*64+std::countr_zero(pending)))&((1u<<width)-1))<<b;
+            pending&=pending-1;
+          }
+          *out=U8(value);
+        }
       }
     }
-    result.count=count;
-    auto masks=mask.release(Plain{w.output});
-    scratch.restore(saved);
-    return {masks,count,peak};
+  }
+  void place(Worker& w,size_t count) {
+    auto v=operands(w,true);
+    auto bytes=tiles::ceil_div(width*count,8);
+    v.threads=length;
+    v.output(w,3,destination,bytes);
+    v.map(w,{tiles::Kernel::Pack,length,bytes+words*sizeof(Word)+count*(octets?1:8),count*4},
+          {n,0,0,1,grain*64},[this](Worker&,size_t j){pack(j);},[](Worker&){});
   }
   void emit(Worker& w,Node* root) {
     auto x=root->data;
     const bool valued=x.count!=0;
+    if(sign && !octets) {
+      observed|=x.has_zero;
+      if(!observed && x.peak && plane==Whole) --x.peak;
+    }
     if(octets) width=explicit_bw?e.bit_width:inherit_spec?spec_bit_width(inherited.val_spec):U8(8);
     else if(support || length) {
       width=min_power2_width(x.peak,valued);
@@ -744,61 +755,37 @@ struct SectionWriter {
     const auto masks=support?x.support.expose(Plain{w.output},extent,valued):tiles::ByteRun{};
     const auto base=payload+masks.size;
     wire.resize(base+tiles::ceil_div(width*x.count,8));
-    masks.distribute(w,[out=wire.data()+payload](Worker&,size_t,size_t rank,tiles::Octets x) {
-        tiles::copy_bytes(out+rank,x.bytes.data(),x.size());
+    masks.distribute(w,[out=wire.data()+payload](Worker& lane,size_t,size_t rank,tiles::Octets x) {
+        tiles::transfer(lane,x.bytes,{out+rank,x.size()},{},0,[](Worker&){});
     },{nullptr,[](void*,Worker&,size_t){}});
     if(record) record->put(SPAN_SUPPORT,payload,base,key.before(FR_SUPPORT));
     if(!valued || !width) return;
     if(record) record->put(SPAN_VALUES,base,wire.size(),key.before(FR_VALUES),text_payload(spec,child.tag));
     destination=wire.data()+base;
-    tiles::descend(w,root,size_t(0),[](const Node& t,size_t base){
-        return std::pair{base,base+t.left->count};
-    },[this](Worker& lane,const Node* leaf,size_t offset,tiles::To<size_t> end) {
-      auto i=leaf->start;
-      auto& part=chunks[i];
-      auto complete=[&]{end(lane,part.count);};
-      if(!part.count) return complete();
-      auto bit=offset*width;
-      if(octets && width==8) {
-        tiles::copy_bytes(destination+bit/8,part.bytes,part.count);
-        return complete();
-      }
-      if(plane!=Whole) {
-        // Each physical tile starts on a 64-bit boundary. Project the
-        // selected bit from the borrowed observations at the final offset.
-        for(size_t j=0;j<part.count;j+=64) {
-          const size_t n=std::min<size_t>(64,part.count-j);
-          auto* v=e.sparse_values.data()+i*grain+j;
-          U64 bits=0;
-          if(plane==Sign) {
-            for(size_t k=0;k<n;++k) bits|=U64(v[k]<0)<<k;
-          } else {
-            for(size_t k=0;k<n;++k) bits|=((magnitude(v[k])>>plane)&1)<<k;
-          }
-          U8 word[8];
-          store_le64(word,bits);
-          tiles::copy_bytes(destination+(bit+j)/8,word,tiles::ceil_div(n,8));
+    struct Ends {size_t rank,next;};
+    tiles::descend(w,root,Ends{0,words},[](const Node& p,Ends x){
+        Ends left{x.rank,p.right->count?p.right->data.first:x.next};
+        return std::pair{left,Ends{x.rank+p.left->count,x.next}};
+    },[this](Worker& lane,const Node* leaf,Ends x,tiles::To<size_t> end) {
+        auto first=leaf->start*grain;
+        for(auto i=std::min(first+grain,words);i>first;) {
+            auto& r=rows[--i];
+            if(!r.mask) continue;
+            r.next=x.next;r.index+=x.rank;x.next=i;
         }
-        return complete();
-      }
-      const auto* codes=part.codes;
-      auto mark=lane.temporary.mark();
-      if(octets) {
-        auto* u=lane.temporary.array<U64>(part.count);
-        std::copy_n(part.bytes,part.count,u);codes=u;
-      }
-      pack_codes(codes,part.count,width,destination,bit);
-      lane.temporary.restore(mark);
-      complete();
-    },tiles::To<size_t>{nullptr,[](void*,Worker&,size_t){}});
+        end(lane,leaf->count);
+    },tiles::To<size_t>{this,[](void* p,Worker& q,size_t count) {
+        static_cast<SectionWriter*>(p)->place(q,count);
+    }});
   }
   ScopeBindings write() {
     auto& team=tiles::Team::local();
     auto& w=team.begin();
     const auto item=octets?1:sizeof(U64);
-    grain=std::max<size_t>(64,tiles::hardware().l1/(4*item)/64*64);
-    n=std::max<size_t>(1,tiles::ceil_div(length,grain));
-    chunks=w.output.array<Chunk>(n);
+    grain=std::max<size_t>(1,tiles::hardware().l1/(4*item*64));
+    words=tiles::ceil_div(length,64);
+    n=std::max<size_t>(1,tiles::ceil_div(words,grain));
+    rows=w.output.array<Word>(words);
     auto launch=[this](Worker& w) {
       tiles::adjacent(w,{0,n},1,
         [this](Worker& q,tiles::Range r,tiles::To<Node*> done) {
@@ -807,13 +794,21 @@ struct SectionWriter {
         },[](Worker& q,Node* l,Node* r) {
           Summary x=l->data;
           x.support.merge(Plain{q.output},r->data.support);
+          x.first=std::min(x.first,r->data.first);
+          x.has_zero|=r->data.has_zero;
           x.count+=r->count;x.peak=std::max(x.peak,r->data.peak);
           return q.output.make<Node>(l,r,l->start,x.count,x);
         },tiles::To<Node*>{this,[](void* p,Worker& q,Node* root) {
           static_cast<SectionWriter*>(p)->emit(q,root);
         }});
     };
-    if(n>1) w.submit(0,launch);else launch(w);
+    if(!length || plane!=Whole) launch(w);
+    else {
+      auto v=operands(w,false);
+      v.threads=words*32;
+      v.map(w,{tiles::Kernel::Presence,length,length*item+words*sizeof(Word),2*length},
+          {n,0,0,1,grain*64*item},[this](Worker&,size_t j){inspect(j);},launch);
+    }
     team.finish();
     return child;
   }

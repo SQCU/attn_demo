@@ -28,6 +28,18 @@ template<class T, unsigned N> struct Planes {
     }
 };
 using Sites=Planes<Slot16,4>;
+// Before rank projection, index is a width statistic. Afterwards it
+// is the first value rank of the word. next skips empty words, so a
+// packed byte uses at most eight ranked reads even on a sparse field.
+struct Presence {
+    Slot64 mask,index,next;
+};
+enum CodeFlags : unsigned { ByteField=1, FixedSites=2, Zigzag=4, OmitZero=8 };
+enum CodePlane : unsigned { SignBit=64, AllBits=65 };
+template<class T> inline auto unsigned_zigzag(T v) {return (v<<1)^(0-(v>>63));}
+template<class T> inline auto signed_unzigzag(T v) {return (v>>1)^(0-(v&1));}
+template<class T> inline auto absolute_value(T v) {auto s=0-(v>>63);return (v^s)-s;}
+
 struct RankHeader:Sites {uint8_t more[4];};
 // Four channels, one digit and at most two excess bytes per channel.
 template<class T> inline auto spatial_stride(T columns) {

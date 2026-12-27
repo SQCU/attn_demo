@@ -1,0 +1,102 @@
+#pragma once
+#include "builder.h"
+#include "tile_bits.h"
+
+namespace cca::air {
+struct Section {
+    Region& r;
+    V size,extent,prior,flags,width,plane,raw,base,words,dst;
+    explicit Section(Region& r):r(r),size(r.arg(0).load(0)),extent(r.arg(0).load(1)),
+        prior(r.arg(0).load(2)),flags(r.arg(0).load(3)),width((flags>>8)&255),
+        plane(flags>>16),raw(r.arg(1)),base(r.arg(2)),words(r.arg(3)),dst(r.arg(4)) {}
+    V flag(unsigned k) const {return (flags&k)!=0;}
+    V read(V i) {
+        auto zero=r.u64(0);
+        return r.either(flag(tiles::ByteField),[&]{
+            V a=r.where(i<extent,zero,[&]{return raw.load(i).u64();});
+            V b=r.where(i<prior,zero,[&]{return base.load(i).u64();});
+            return std::array{a^b};
+        },[&]{
+            return std::array{r.where(i<extent,zero,[&]{return raw.as(TY_GI64).load(i);})};
+        })[0];
+    }
+    V code(V i) {
+        V v=read(i);
+        V z=tiles::unsigned_zigzag(v);
+        V all=choose(flag(tiles::Zigzag),z-(flag(tiles::OmitZero)&(v!=0)).u64(),v);
+        V one=choose(plane==tiles::SignBit,v>>63,(tiles::absolute_value(v)>>(plane&63))&1);
+        return choose(plane==tiles::AllBits,all,one);
+    }
+    static void init(Region& r,int reads) {
+        r.init({TY_GI64,TY_GI8,TY_GI8,TY_GI64,TY_GI8,TY_GI8},reads);
+    }
+    static void presence(Region& r) {
+        init(r,3);
+        Section s(r);
+        V row=(r.gid()>>5).u64(),i=row*64+r.lane().u64(),bit=1<<r.lane();
+        V a=s.read(i),b=s.read(i+32);
+        V lo=unite(choose(a!=0,bit,0)),hi=unite(choose(b!=0,bit,0));
+        V z=choose(s.flag(tiles::Zigzag),max(tiles::unsigned_zigzag(a),tiles::unsigned_zigzag(b)),max(a,b));
+        V peak=choose(s.flag(tiles::ByteField),r.u64(0),z);
+        auto largest=[](V x){return intrinsic("air.simd_max.u.i32",TY_I32,x);};
+        V top=largest((peak>>32).u32());
+        V low=largest(choose((peak>>32).u32()==top,peak.u32(),0));
+        r.when(r.lane()==0,[&]{
+            s.words.store(row*3,lo.u64()|(hi.u64()<<32));
+            s.words.store(row*3+1,low.u64()|(top.u64()<<32));
+        });
+    }
+    static void pack(Region& r) {
+        init(r,4);
+        Section s(r);
+        V i=r.gid().u64(),row=i>>6,mask=s.words.load(row*3),bit=r.u64(1)<<(i&63);
+        r.when((mask&bit)!=0,[&]{
+            V rank=s.words.load(row*3+1)+pop(mask&(bit-1));
+            V start=rank*s.width;
+            // First field owns the entire byte, including the last
+            // partial one. next is the next nonempty word's index.
+            r.when((start&7)==0,[&]{
+                V byte=start>>3;
+                r.when(s.width>=8,[&]{
+                    V v=s.code(i);
+                    r.loop(std::array{r.u64(0)},[&](auto x){return x[0]<(s.width>>3);},[&](auto x){
+                        s.dst.store(byte+x[0],(v>>(x[0]*8)).u8());
+                        return std::array{x[0]+1};
+                    });
+                });
+                r.when(s.width<8,[&]{
+                    V clip=(r.u64(1)<<(s.width&63))-1;
+                    auto result=r.loop(std::array{row,mask&(0-bit),r.u64(0),r.u64(0)},
+                        [&](auto x){return (x[1]!=0)&(x[2]<8);},[&](auto x) {
+                            auto [j,remaining,shift,word]=x;
+                            V k=pop((remaining&(0-remaining))-1);
+                            V v=s.code(j*64+k);
+                            V more=remaining&(remaining-1);
+                            V jump=(more==0)&(shift+s.width<8);
+                            auto step=r.where(jump,std::array{j,more},[&] {
+                                V h=s.words.load(j*3+2);
+                                V next=r.where(h*64<s.size,r.u64(0),[&]{return s.words.load(h*3);});
+                                return std::array{h,next};
+                            });
+                            return std::array{step[0],step[1],shift+s.width,word|((v&clip)<<shift)};
+                        });
+                    s.dst.store(byte,result[3].u8());
+                });
+            });
+        });
+    }
+    static void unpack(Region& r) {
+        init(r,3);
+        Section s(r);
+        V i=r.gid().u64(),bit=i*s.width,at=bit>>3;
+        auto x=r.loop(std::array{r.u64(0),r.u64(0)},[&](auto a){return a[0]<s.width;},
+            [&](auto a){
+                V octet=s.raw.load(at+(a[0]>>3)).u64();
+                return std::array{a[0]+8,a[1]|(octet<<a[0])};
+            });
+        V mask=choose(s.width==64,r.u64(UINT64_MAX),(r.u64(1)<<(s.width&63))-1);
+        V v=(x[1]>>(bit&7))&mask,z=v+s.flag(tiles::OmitZero).u64();
+        s.words.store(i,choose(s.flag(tiles::Zigzag),tiles::signed_unzigzag(z),v));
+    }
+};
+} // namespace cca::air

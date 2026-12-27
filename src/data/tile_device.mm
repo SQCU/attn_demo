@@ -88,6 +88,9 @@ struct Archive {
         dict[2]=pipeline(@"dictionary_measure");
         dict[3]=pipeline(@"dictionary_expand");
         rank=pipeline(@"dictionary_rank");
+        maps[unsigned(Kernel::Presence)]=pipeline(@"field_presence");
+        maps[unsigned(Kernel::Pack)]=pipeline(@"field_pack");
+        maps[unsigned(Kernel::Unpack)]=pipeline(@"field_unpack");
         maps[unsigned(Kernel::Recover)]=pipeline(@"undo_q32");
         maps[unsigned(Kernel::Compose)]=pipeline(@"path_compose");
         ordinal=pipeline(@"path_ordinal");
