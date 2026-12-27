@@ -1,0 +1,42 @@
+10002f26c:	72 83 5f fc	ldur	d18, [x27, #-0x8]
+10002f270:	54 da 61 5e	scvtf	d20, d18
+10002f274:	9c a3 00 91	add	x28, x28, #0x28
+10002f278:	1e f5 7e d3	lsl	x30, x8, #2
+10002f27c:	92 6b 7e fc	ldr	d18, [x28, x30]
+10002f280:	52 a6 20 0f	sshll.2d	v18, v18, #0x0
+10002f284:	52 da 61 4e	scvtf.2d	v18, v18
+10002f288:	42 12 d4 4f	fmla.2d	v2, v18, v20[0]
+10002f28c:	92 6b 73 fc	ldr	d18, [x28, x19]
+10002f290:	52 a6 20 0f	sshll.2d	v18, v18, #0x0
+10002f294:	52 da 61 4e	scvtf.2d	v18, v18
+10002f298:	44 12 d4 4f	fmla.2d	v4, v18, v20[0]
+10002f29c:	92 6b 74 fc	ldr	d18, [x28, x20]
+10002f2a0:	52 a6 20 0f	sshll.2d	v18, v18, #0x0
+10002f2a4:	52 da 61 4e	scvtf.2d	v18, v18
+10002f2a8:	93 6b 75 fc	ldr	d19, [x28, x21]
+10002f2ac:	46 12 d4 4f	fmla.2d	v6, v18, v20[0]
+10002f2b0:	72 a6 20 0f	sshll.2d	v18, v19, #0x0
+10002f2b4:	52 da 61 4e	scvtf.2d	v18, v18
+10002f2b8:	47 12 d4 4f	fmla.2d	v7, v18, v20[0]
+10002f2bc:	92 6b 77 fc	ldr	d18, [x28, x23]
+10002f2c0:	52 a6 20 0f	sshll.2d	v18, v18, #0x0
+10002f2c4:	52 da 61 4e	scvtf.2d	v18, v18
+10002f2c8:	50 12 d4 4f	fmla.2d	v16, v18, v20[0]
+10002f2cc:	92 6b 78 fc	ldr	d18, [x28, x24]
+10002f2d0:	52 a6 20 0f	sshll.2d	v18, v18, #0x0
+10002f2d4:	52 da 61 4e	scvtf.2d	v18, v18
+10002f2d8:	51 12 d4 4f	fmla.2d	v17, v18, v20[0]
+10002f2dc:	92 6b 79 fc	ldr	d18, [x28, x25]
+10002f2e0:	52 a6 20 0f	sshll.2d	v18, v18, #0x0
+10002f2e4:	52 da 61 4e	scvtf.2d	v18, v18
+10002f2e8:	45 12 d4 4f	fmla.2d	v5, v18, v20[0]
+10002f2ec:	92 6b 7a fc	ldr	d18, [x28, x26]
+10002f2f0:	52 a6 20 0f	sshll.2d	v18, v18, #0x0
+10002f2f4:	55 da 61 4e	scvtf.2d	v21, v18
+10002f2f8:	92 1c a4 4e	mov.16b	v18, v4
+10002f2fc:	d3 1c a6 4e	mov.16b	v19, v6
+10002f300:	a3 12 d4 4f	fmla.2d	v3, v21, v20[0]
+10002f304:	f4 1c a7 4e	mov.16b	v20, v7
+10002f308:	15 1e b0 4e	mov.16b	v21, v16
+10002f30c:	36 1e b1 4e	mov.16b	v22, v17
+10002f310:	b7 1c a5 4e	mov.16b	v23, v5

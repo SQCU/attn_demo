@@ -1,0 +1,4 @@
+/Users/v10/attn-tiles-20261227-0134/6358074cb4590ed9c25ade2a4ecf4b57536d6eb8/hsmotion: Mach-O 64-bit executable arm64
+656f24516fcd48a3abe290823ae5ae83ce93d7a7b365e399edf5f177e1f5ac86  /Users/v10/attn-tiles-20261227-0134/6358074cb4590ed9c25ade2a4ecf4b57536d6eb8/hsmotion
+Apple clang version 21.0.0 (clang-2100.4.1.1)
+Target: arm64-apple-darwin27.2.0
