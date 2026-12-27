@@ -304,9 +304,6 @@ struct Endpoint {
             out.encode(body,{base+l.x.byte_off,base+l.y.byte_off,base},
                        l.op.rows*32,library->ordinal,l.op.rows*32);
             return;
-        case GeometryABI::Rows64:
-            out.encode(body,{base+l.x.byte_off,base},Size(l.x.rows)*64);
-            return;
         case GeometryABI::Ranks32:
         case GeometryABI::Ranks16:
         case GeometryABI::Rows16: {

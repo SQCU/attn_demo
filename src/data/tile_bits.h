@@ -6,7 +6,7 @@
 #include <cstdint>
 
 namespace cca { namespace tiles {
-enum class GeometryABI : uint8_t { Dictionary, Rows16, Rows64, Spatial, BorrowedRows, Ranks32, Ranks16, Arrays, Paths, Probe };
+enum class GeometryABI : uint8_t { Dictionary, Rows16, Spatial, BorrowedRows, Ranks32, Ranks16, Arrays, Paths, Probe };
 enum class Contract : uint8_t { None, Prefix, Haar, Cover, Population, Ordinal, Rows, Offsets };
 inline constexpr bool triangular(Contract x) {
     return x!=Contract::None && x!=Contract::Haar;

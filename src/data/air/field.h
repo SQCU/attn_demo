@@ -802,14 +802,21 @@ template<bool Wide,bool Ranked=false> void project(Region& r) {
 // Inverse triangular Q32 contraction. Each set bit has one packed
 // destination at its rank. Inputs are published descendant values.
 // No unoccupied tick or column has either a value or a summand.
-inline void recover(Region& r) {
-    r.init({TY_GI64,TY_GI64},1);
-    V tasks=r.arg(0),page=r.arg(1),row=(r.gid()>>6)*4;
-    V bit=r.u64(1)<<(r.gid()&63).u64(),live=tasks.load(row);
-    r.when((live&bit)!=0,[&]{
-        V at=tasks.load(row+2)+pop(live&(bit-1));
-        V own=r.where((tasks.load(row+1)&bit)!=0,r.u64(0),[&]{return page.load(at);});
-        auto x=r.loop(std::array{tasks.load(row+3),r.u64(1ULL<<31),r.u64(0)},
+template<int Phase> void recover(Region& r) {
+    Rank32<Phase> rank(r,sizeof(tiles::UndoRow)/8);
+    V page=rank.slab,row=rank.row,live=page.load(row);
+    V lane=rank.lane,shift=(lane*2).u64(),mask=live&(r.u64(3)<<shift);
+    V address;
+    if constexpr(Phase==0) address=pop(live&((r.u64(1)<<shift)-1));
+    else {
+        V n=pop(mask).u32();
+        address=(rank.sum(n)-n).u64();
+        if constexpr(Phase==1) return;
+    }
+    r.loop(std::array{mask,page.load(row+2)+address},[&](auto b){return b[0]!=0;},[&](auto b){
+        V bit=b[0]&(0-b[0]),at=b[1];
+        V own=r.where((page.load(row+1)&bit)!=0,r.u64(0),[&]{return page.load(at);});
+        auto x=r.loop(std::array{page.load(row+3),r.u64(1ULL<<31),r.u64(0)},
             [&](auto a){return a[0]!=0;},[&](auto a){
                 V e=a[0],mask=page.load(e);
                 V value=r.where((mask&bit)!=0,r.u64(0),[&]{
@@ -821,6 +828,7 @@ inline void recover(Region& r) {
                 return std::array{page.load(e+3),fraction&0xffffffffu,integer};
             });
         page.store(at,own-x[2]);
+        return std::array{b[0]&(b[0]-1),at+1};
     });
 }
 } // namespace cca::air

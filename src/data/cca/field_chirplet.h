@@ -2,6 +2,7 @@
 // live in the tile graph, independent of this display consumer.
 #pragma once
 #include "field_geometry.h"
+#include "../tile_cohort.h"
 #include <tuple>
 namespace cca::field {
 using U=U64;
@@ -485,9 +486,8 @@ struct Recovery {
         auto n=L.row.size();
         auto rows=tiles::borrow(w.team->pages(),L.row.data,n,4,8,tiles::TILE_I64);
         const auto bytes=sizeof(Row)*n+16*L.sites+sizeof(Edge)*L.links+8*L.terms;
-        const auto op=tiles::Kernel::Recover;
-        tiles::devices().rows(w,rows,{},{op,L.sites,bytes,2*L.terms+L.sites},
-            {op,nullptr,0,L.sites},solve,[this,done](W& q,const tiles::Operation&){advance(q,done);});
+        tiles::RowPool::offer(w,tiles::Kernel::Recover,solve,rows,L.sites,bytes,2*L.terms+L.sites,
+                              [this,done](W& q){advance(q,done);});
     }
 };
 
