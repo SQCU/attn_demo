@@ -54,7 +54,7 @@ struct Router {
         switch(signature(d.kind).contract) {
         case Contract::Haar:return 2*d.lanes;
         case Contract::Prefix:return 2*ceil_div(d.lanes,512);
-        case Contract::Population:return ceil_div(d.lanes,16);
+        case Contract::Offsets:case Contract::Population:return ceil_div(d.lanes,16);
         case Contract::Ordinal:return 10*ceil_div(d.lanes,16);
         case Contract::Cover:return ceil_div(d.lanes,std::min<Size>(1024,d.alignment));
         case Contract::BitPlanes:case Contract::Channels:return d.columns;
@@ -65,6 +65,7 @@ struct Router {
         if(d.columns) return d.columns<=columns?d.lanes:0;
         switch(signature(d.kind).contract) {
         case Contract::Prefix: return columns*256;    // 2 limbs / 512 IDs
+        case Contract::Offsets: return columns*16;   // start bits or lengths <= 128
         case Contract::Population: return columns*16; // popcount <= 64
         case Contract::Ordinal: return columns/20*32; // 10 limbs x 2 halves
         case Contract::Cover: return columns*std::min<Size>(1024,d.alignment);

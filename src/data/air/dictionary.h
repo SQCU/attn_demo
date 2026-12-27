@@ -182,7 +182,23 @@ struct Dictionary {
         });
     }
 
-    void select() {
+    V element() const {return column+(gid>>4)+(gid&15)*pitch;}
+    V inclusive() const {
+        return blocks.as(TY_GF16).load(element()).convert(TY_I16).u32();
+    }
+    // Each column is one exact 16-symbol prefix, on the same plane as
+    // rank blocks and coverage. A start column inherits the popcount of
+    // earlier quarters of its 64-bit selection word in channel zero.
+    template<bool Starts> void positions() {
+        V n;
+        if constexpr(Starts) {
+            V word=selection.load((pos>>6)*2);
+            V j=pos&63,prior=(r.u64(1)<<(j&48))-1;
+            n=((word>>j)&1).u32()+choose((j&15)==0,pop(word&prior).u32(),0);
+        } else n=lengths(r,src.as(TY_GI16),off,pos,size,entries)[1];
+        blocks.as(TY_GF16).store(element(),n.u16().convert(TY_F16));
+    }
+    template<bool Project> void select() {
         V j=pos>>6,k=pos&63;
         V starts=selection.load(j*2);
         V bit=r.u64(1)<<k;
@@ -192,7 +208,10 @@ struct Dictionary {
             V last=min(r.u64(64),size-(j<<6))+(info>>32);
             V next=intrinsic("air.ctz.i64",TY_I64,tail,V{&r.f,fn_i1(&r.f,0)});
             V width=(choose(tail==0,last,next)-k).u32();
-            V base=offsets.load(pos>>leaf_shift.u64())+(info&0xffffffffu)+pop(starts&(bit-1));
+            V rank;
+            if constexpr(Project) rank=(inclusive()-1).u64();
+            else rank=pop(starts&(bit-1));
+            V base=offsets.load(pos>>leaf_shift.u64())+(info&0xffffffffu)+rank;
             V target=choose(reverse,count-1-base,base);
             V a=byte(pos);
             V id=r.where(width>1,a,[&]{
@@ -218,7 +237,7 @@ struct Dictionary {
 
     // The inverse reduces widths by 32. A missing dictionary entry
     // contributes exactly its two literal octets and one provenance bit.
-    template<bool Measure> void expand() {
+    template<bool Measure,bool Project=false> void expand() {
         auto [start,n,id,present]=lengths(r,src.as(TY_GI16),off,pos,size,entries);
         V row=pos>>5;
         if constexpr(Measure) {
@@ -233,8 +252,15 @@ struct Dictionary {
             // a partial last row. The local sum cannot exceed 1024*128.
             V first=r.lane()==0;
             V local=r.where(first,r.u32(0),[&]{return offsets.load(row).u32();});
-            V origin=blocks.load(row>>5)+shuffle(local,r.u32(0)).u64();
-            V where=origin+exclusive(n).u64();
+            V totals=blocks,rank;
+            if constexpr(Project) {
+                totals=r.arg(7).addr(shape.load(15));
+                V width=inclusive();
+                V left=shuffle(width,r.u32(15));
+                rank=width-n+choose(r.lane()>=16,left,0);
+            } else rank=exclusive(n);
+            V origin=totals.load(row>>5)+shuffle(local,r.u32(0)).u64();
+            V where=origin+rank.u64();
             r.when(first,[&]{offsets.store(row,origin);});
             r.loop(std::array{r.u32(0)},[&](auto x){return x[0]<n;},[&](auto x){
                 V k=x[0];

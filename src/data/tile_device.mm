@@ -344,9 +344,11 @@ struct Endpoint {
         Pipeline body=library->maps[unsigned(op)];
         if(match && !gather) body=library->coverage_out;
         if(measure && plane) body=gather?library->width_in:library->width_out;
+        if(plane && op==Kernel::Select) body=gather?library->start_in:library->start_out;
+        if(plane && op==Kernel::Expand) body=gather?library->size_in:library->size_out;
         cb.encode(body,{ref(batch.shapes),src,ref(batch.rows),ref(batch.groups),lut,lut+b.arcs,
             lut+b.children,base,ranks,lut+b.off,lut+b.pool,dst,plane?plane->memory.gpuAddress+2*l.op.origin:base},
-            gather?batch.threads:batch.blocks);
+            (gather || (!match && !measure))?batch.threads:batch.blocks);
         if(gather && match) {
             cb.consume(library->cover,batch.threads);
             cb.consume(plane?library->coverage_in:library->coverage,batch.blocks);

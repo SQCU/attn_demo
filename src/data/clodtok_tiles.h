@@ -808,11 +808,13 @@ struct Interval {
 // Only the immutable dictionary and the lookahead cross a physical cut.
 struct Sequence {
     using Kind=tiles::Kernel;
-    static Size band(Size period) {
+    static Size band(Size period,Kind kind=Kind::Match) {
         // Device dispatch width and CPU leaf size are independent.
         // Each group consists of whole ballot rows or inverse blocks.
         static const auto bytes=tiles::option("CCCTOK_AIR_STRIP_BYTES",tiles::hardware().share/4);
-        return std::max<Size>(bytes/period,1);
+        const auto& pool=tiles::devices().pool;
+        auto rectangle=pool.capacity({kind,0,0,0,true,1,0,period});
+        return std::max<Size>((rectangle?std::min(bytes,rectangle):bytes)/period,1);
     }
     // A dictionary operation sees the same two views on every runner.
     // Cost includes the immutable lookup and the packed result, independent
@@ -889,7 +891,9 @@ struct Sequence {
         }
         bool compatible(const Batch& b) const {
             return resident && b.resident && first->grid->table==b.first->grid->table
-                && threads+b.threads<=band(1024)*1024;
+                && threads+b.threads<=band(1024)*1024
+                && (!columns || !tiles::devices().pool.columns ||
+                    columns+b.columns<=tiles::devices().pool.columns);
         }
         bool full() const {
             return !resident || threads>=band(1024)*1024 ||
@@ -934,8 +938,9 @@ struct Sequence {
         auto width=k==Kind::Match?std::min<Size>(1024,p->grid->grain):1024;
         auto block=k==Kind::Match?steps:k==Kind::Measure?ceil_div(n,1024):0;
         auto rows=k==Kind::Measure && project?1024:k==Kind::Measure || k==Kind::Expand?32:64;
-        auto live=k==Kind::Match?ceil_div(n,width):k==Kind::Measure?2*ceil_div(n,512):0;
-        return {n,1,steps,align(n,rows),32*block,k==Kind::Measure?block*4:live,live,
+        auto live=k==Kind::Match?ceil_div(n,width):k==Kind::Measure?2*ceil_div(n,512):ceil_div(n,16);
+        auto columns=k==Kind::Measure?block*4:k==Kind::Match?live:align(n,rows)/16;
+        return {n,1,steps,align(n,rows),32*block,columns,live,
                 internal,p,p};
     }
     static void submit(Worker& w,Batch batch,Kind op) {
@@ -1002,7 +1007,7 @@ struct Sequence {
     template<class Local,class Done>
     static void inverse(Worker& w,tiles::BitGrid& g,Kind op,Local local,Done done) {
         constexpr Size block=32*32;
-        const Size width=band(block),blocks=tiles::ceil_div(g.size,block);
+        const Size width=band(block,op),blocks=tiles::ceil_div(g.size,block);
         if(blocks>width && g.table) bind(w,g,op);
         tiles::adjacent(w,{0,blocks},width,
             [&g,op,local](Worker& q,Range r,To<Size> send) {
@@ -1312,7 +1317,7 @@ template<bool R> struct Partition {
             return count;
         };
         constexpr auto kind=tiles::Kernel::Select;
-        const Size strip=Sequence::band(grid.grain)*grid.grain;
+        const Size strip=Sequence::band(grid.grain,kind)*grid.grain;
         grid.table=book.device.get();
         if(grid.size>strip && grid.table) Sequence::bind(w,grid,kind);
         tiles::descend(w,interval.plan,Position{},divide,
