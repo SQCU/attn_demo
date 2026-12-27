@@ -119,13 +119,47 @@ descend node a b base =
 
 A tile counts only starts that it owns. If an earlier word covers the entire tile, it emits zero indices. A final partial tile is legal. A one-byte change can move the chosen alignment arbitrarily far through overlapping matches. Physical cuts therefore convey every reachable overhang, even with a small maximum word length.
 
-## Why the tree preserves the answer
+## Closed form for the tile operation
 
-Fix an incoming state. Two distinct paths through a piece of input cannot be proper prefixes of one another in the sequence of chosen words. The shorter path would already reach or cross the end, leaving no further start in that piece. For equal incoming and outgoing states, discarding a costlier path or a later equal-cost path is safe for every continuation. Each surviving row therefore has a total lexicographic order of paths. Comparing the two child ranks in order compares the composed paths. The right ranks are compared only when the left paths agree and hence have the same middle state. Replacing each row's ordered pairs by ordinal ranks preserves this comparison at the next height. This gives the same winning word sequence for every parenthesization. Numeric ranks and internal split points are local to their chosen tree.
+Let \(X[0:n]\) be one released interval with both ends declared by the enclosing grammar. Let \(D\) be a finite set of distinct nonempty byte strings, including every byte literal, with maximum length \(L\). Use the book's integer score \(s_v\) and its total tie order. A longest-last book uses reversed views of the bytes and entries, then reverses the output coordinates. All statements below use the direction of that view.
 
-The first cost component is the number of starts. The second may subtract the contribution of spelling the covered range as individual bytes. For fixed endpoints this changes every candidate by the same amount. A literal then has zero secondary contribution. MinGram orders exact ties by the longest leading word. The marked method gives numeric compounds lower precedence on an exact tie. PathPiece-L reverses the view, matches the reversed book with zero score and reverses the destination order.
+At a cut \(i\), state \(r\in[0,L)\) says that the first \(r\) bytes after the cut belong to an entry that has already started. Its score and output position were charged at that start. Define \(A_i\) on \(L\) incoming and \(L\) outgoing states. The only finite offers are
 
-For N bytes, maximum matching length L, bounded extension cost d, maximum states q ≤ L and fixed physical width B, one conservative work bound is O(N(Ld + q³)). A join considers q³ triples and row rankings take at most q³ comparisons. There are fewer joins than leaves in a binary tree. Building the local trees twice adds a constant factor. Following one split per interior node and visiting the selected starts adds linear work. With fixed dictionary, B and machine word width the span is O(1 + log N), giving an ideal scheduling bound O(N/P + log N) for P workers. The variables hidden in this statement matter. Input parsing, device work, storage, scheduling costs and the bytes per second available at each cache are separate quantities.
+\[
+\begin{aligned}
+A_i[r,r-1] &= (0,0,\epsilon) && (r>0),\\
+A_i[0,|v|-1] &= (1,-s_v,[v]) && (v\in D,\quad i+|v|\le n,\quad X[i:i+|v|]=v).
+\end{aligned}
+\]
+
+The triple contains the number of starts, a cost, and a witness in tie order. Concatenation \(\odot\) adds the two integers and concatenates the witnesses. Absence is the identity for minimum and absorbing for concatenation. The identity tile has \((0,0,\epsilon)\) on the diagonal and every other entry absent. For adjacent tiles define
+
+\[
+(A\otimes B)_{a,c}=\min_b A_{a,b}\odot B_{b,c}.
+\]
+
+Then
+
+\[
+\boxed{\operatorname{spell}_D(X)=
+\operatorname{witness}\!\left[\left(\bigotimes_{i=0}^{n-1} A_i\right)_{0,0}\right].}
+\]
+
+**Bijection.** A legal word starts at state zero, consumes its first byte and leaves exactly its length minus one covered bytes. Their transitions are forced. Repeating this construction gives one path from 0 to 0. Conversely such a path starts only exact matches, skips exactly the bytes already paid for and ends with no unpaid continuation. These constructions undo one another. Literals ensure existence, including at the last byte. The empty product handles an empty interval.
+
+**Composition.** Any path through adjacent tiles has one middle state. For fixed endpoints the prefix and suffix may be optimized independently. Counts and scores add. If both tie, the witnesses have equal numbers of entries, so appending a common suffix cannot reverse their order. Prepending a common prefix also preserves order. Both parenthesizations of three tiles therefore minimize \(A_{a,b}\odot B_{b,c}\odot C_{c,d}\) over exactly the same \((b,c)\). This proves associativity and the displayed formula by induction. No argument requires a physical seam to be a legal token boundary. A lookup may borrow up to \(L-1\) following bytes inside the same disclosure.
+
+**Finite representation.** In a row with fixed entrance, two distinct witness sequences ending in different columns cannot be proper prefixes. The shorter would already reach or pass the end of the tile. Equal left witnesses imply equal middle states. Thus a comparison uses the pair of child row ranks, and replacing the ordered pairs by their row ordinals preserves every future comparison. One cell needs a count, integer score, middle state and ordinal. Counts and scores must be wide enough for the interval. No cell stores an expanding string. For endpoints \(a,c\) on \([i,j)\), all its charged words cover the same range \([i+a,j+c)\) when this range is nonempty. Subtracting the scores of the literal spelling of that range gives the same comparison. A forced one-cell tile can drop this constant.
+
+**Sparsity.** Let \(M_i\) be the maximum length of a matching word at \(i\). In the direction of the tie order define
+
+\[
+H=\bigvee_i\left((2^{M_i-1}-1)\ll(i+1)\right).
+\]
+
+The bit at cut \(j\) is set precisely when some matching edge crosses \(j\). A clear bit forces state zero and the product splits there. A set bit permits an overlap and need not belong to the winning path. The formula is a union over bounded register windows with seam contributions. It never requires a document-sized integer or dense byte-by-byte transition matrices. If the longest match at the start of a connected component spans the entire component, that one word is the unique one-entry optimum. The remaining overlapping components retain the same product.
+
+**Work and span.** For \(n>0\) a balanced tree has \(n-1\) joins and height \(\lceil\log_2 n\rceil\). With bounded trie extension work \(d\) per byte and at most \(q\le L\) boundary states, work is \(O(n(Ld+q^3))\) including ordinal ranks. For a fixed book, bounded physical tile width and constant-time borrowed-byte access this gives \(O(n)\) work and \(O(1+\log n)\) dependency depth, including downward propagation. At a split \(b\), the left destination starts at the parent's base and the right at that base plus the selected left count. Within a register the output coordinate of an owned start is its base plus the population count of lower selected starts. This constructs the witness without a sequential traceback. Hardware throughput, source parsing and memory traffic need their own measurements.
 
 The permanent tree needs O(ceil(N/B) q²) entries. Scratch for concurrent local trees is O(P B q²) in the dense upper bound. A segmented source adds view descriptors. The dictionary, borrowed bytes and 2K-byte final destination are separate. No whole-document buffer of local winning paths is required.
 
