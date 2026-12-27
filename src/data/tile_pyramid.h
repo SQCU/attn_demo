@@ -1,5 +1,5 @@
 #pragma once
-#include "tile_arrays.h"
+#include "tile_cohort.h"
 
 namespace cca::tiles {
 struct MaskProjection {
@@ -58,20 +58,21 @@ struct MaskProjection {
         lanes+=n*height;
         return begin;
     }
+    static void apply(const Pages& pages,mesh_tile x,mesh_tile y) {
+        project(RowPool::source(pages,y),pages,*row<MaskColumn>(pages,x,0));
+    }
     template<class Done>
     void run(Worker& w,Bytes records,Done done) const {
         if(!count || !lanes) {done(w);return;}
-        Vectors v{};
         auto& pages=w.team->pages();
-        v.threads=count*32;
-        v.set(w,0,first,count,TILE_I64,false);
-        v.input(w,1,records.data(),records.size());
-        v.output(w,2,pages.data(),1);
+        auto x=borrow(pages,first,count,sizeof(MaskColumn)/8,8,TILE_I64,target_slab);
+        const auto raw=borrow(pages,records.data(),records.size(),1,1,TILE_U8);
+        const Port* source=nullptr;
+        if(raw.slab_idx==local_slab)
+            for(Size i=0;i<count;++i) first[i].input+=raw.byte_off;
+        else source=w.output.make<Port>(raw,records.data());
         const Size work=lanes*8+count*sizeof(MaskColumn);
-        v.map(w,{Kernel::Collapse,lanes,work,lanes*8},
-              {count,0,0,1,ceil_div(work,count)},[p=first,raw=records.data(),&pages](Worker&,Size j) {
-                  project(raw,pages,p[j]);
-              },done);
+        RowPool::offer(w,Kernel::Collapse,apply,x,lanes,work,lanes*8,done,source);
     }
 };
 } // namespace cca::tiles

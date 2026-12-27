@@ -1,7 +1,7 @@
 // A batch of ready rows with one operation and independent destinations.
 // The order of physical rows has no bearing on any logical destination.
 #pragma once
-#include "tile_device.h"
+#include "tile_arrays.h"
 
 namespace cca::tiles {
 struct RowPool {
@@ -16,6 +16,7 @@ struct RowPool {
         Size size,parts,rows,bytes,ops;
         Part *first,*last;
         Size columns=0;
+        const Port* source=nullptr;
         static void merge(Bundle& a,Bundle& b) {
             a.size+=b.size;a.rows+=b.rows;a.parts+=b.parts;
             a.bytes+=b.bytes;a.ops+=b.ops;a.columns+=b.columns;
@@ -45,19 +46,23 @@ struct RowPool {
     // The only temporary on an indirect issue is an endpoint ballot per
     // 64 rows and a displacement per contributor. Each workgroup reads
     // the original slab without copying its task, input or output rows.
+    static const Byte* source(const Pages& s,mesh_tile y) {
+        return y.rows?static_cast<const Byte*>(row<Port>(s,y,0)->pointer):s.data();
+    }
     static void issue(Worker& w,Bundle b,Kernel kind,Launch::RowFn lower) {
         auto& pool=devices().pool;
         Demand op{kind,b.size,b.bytes,b.ops};
         op.columns=b.columns;
         pool.map(w,op,[b,f=lower](Worker& q,auto publish) {
             auto& slab=q.team->pages();
+            const auto y=b.source?borrow(slab,b.source,1,1,sizeof(Port),TILE_U8):mesh_tile{};
             for(auto* p=b.first;p;p=p->next) {
                 auto x=p->x;
-                if(!x.stride_r) {f(slab,x,{});continue;}
+                if(!x.stride_r) {f(slab,x,y);continue;}
                 const auto n=x.rows;
                 x.rows=1;
                 for(Size j=0;j<n;++j) {
-                    f(slab,x,{});
+                    f(slab,x,y);
                     x.byte_off+=x.stride_r;
                     x.base_page=Slot32(x.byte_off/page_size);
                 }
@@ -91,6 +96,8 @@ struct RowPool {
             auto y=borrow(slab,shifts,b.parts,pitch,8,TILE_I64);
             Operation work{k,nullptr,0,b.size};
             work.engine=e;work.rows=b.rows;
+            if(b.source)
+                work.source=tmp->make<Port>(bind_port(q,b.source->view,b.source->pointer));
             devices().apply(q,x,y,work,[publish,tmp](Worker& r,const Operation&) {
                 tmp->retire(r.output);
                 publish(r);
@@ -102,7 +109,7 @@ struct RowPool {
     // at the end of the ready stack also works for a singleton.
     template<class Done>
     static void offer(Worker& w,Kernel kind,Launch::RowFn lower,mesh_tile x,
-                      Size lanes,Size bytes,Size ops,Done done) {
+                      Size lanes,Size bytes,Size ops,Done done,const Port* source=nullptr) {
         auto& slot=w.partial[unsigned(kind)];
         if(!slot) {
             slot=w.output.make<Bundle>();
@@ -116,8 +123,12 @@ struct RowPool {
             publish(q);
         });
         auto& b=*static_cast<Bundle*>(slot);
-        Bundle item{lanes,1,Size(x.rows),bytes,ops,p,p};
-        if(b.size) Bundle::merge(b,item);
+        Bundle item{lanes,1,Size(x.rows),bytes,ops,p,p,0,source};
+        // An imported operand has its own base and lifetime. Local
+        // operands from unrelated owners share the same slab binding.
+        if(b.size && b.source!=source)
+            issue(w,std::exchange(b,item),kind,lower);
+        else if(b.size) Bundle::merge(b,item);
         else b=item;
         if(b.bytes>=hardware().share)
             issue(w,std::exchange(b,Bundle{}),kind,lower);

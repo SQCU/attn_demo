@@ -77,6 +77,7 @@ struct Operation {
     Engine engine=Engine::Air;
     Size vector_sites=0,rows=0;
     const Arrays* arrays=nullptr;
+    const Port* source=nullptr;
 };
 struct Launch {
     mesh_tile x,y;

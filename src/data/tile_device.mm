@@ -292,6 +292,12 @@ struct Endpoint {
                              port(3),port(4),port(5),port(6)},l.op.rows);
             return;
         }
+        case GeometryABI::BorrowedRows: {
+            const auto* p=l.op.source;
+            const auto source=p?address(slab,p->view,p->pointer,p->allocation):base;
+            out.encode(body,{base+l.x.byte_off,base+l.y.byte_off,base,source},l.op.rows*32);
+            return;
+        }
         case GeometryABI::Paths:
             out.encode(body,{base+l.x.byte_off,base+l.y.byte_off,base},
                        l.op.rows*32,library->ordinal,l.op.rows*32);

@@ -7,8 +7,9 @@ namespace cca::air {
 // one partial word. Lane zero retains the preceding open word. Distinct
 // words are independent and an empty lane contributes no destination.
 inline void collapse(Region& r) {
-    r.init({TY_GI64,TY_GI64,TY_GI8,TY_GI8},1);
-    V row=r.arg(1).addr((r.gid()>>5)*8),raw=r.arg(2).addr(row.load(0)),pool=r.arg(3);
+    r.init({TY_GI64,TY_GI64,TY_GI8,TY_GI8},2);
+    V pool=r.arg(2),row=pool.as(TY_GI64).addr(packed_row(r,r.gid()>>5,sizeof(tiles::MaskColumn)/8));
+    V raw=r.arg(3).addr(row.load(0));
     V n=row.load(1),origin=row.load(2),shape=row.load(3);
     V shift=shape&255,form=(shape>>8)&255,channel=shape>>16;
     V dst=pool.addr(row.load(4)).as(TY_GI64),lane=r.lane(),bit=1<<lane;
