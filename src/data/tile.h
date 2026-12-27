@@ -312,8 +312,29 @@ public:
             occupied|=1u<<i;
         }
     };
+    // The pool moves a continuation, never a cache. The running
+    // callback supplies the sole cache it owns, even when a migrated
+    // arena grows its page list. Nested requests restore their caller.
+    struct Local {
+        Pages *pages;
+        Cache *cache;
+        static Local& current() {
+            static thread_local Local here{};
+            return here;
+        }
+    };
+    class Running {
+        Local prior;
+    public:
+        Running(Pages& pages,Cache& cache):prior(std::exchange(Local::current(),Local{&pages,&cache})) {}
+        ~Running(){Local::current()=prior;}
+    };
 private:
-    Cache* cache=nullptr;
+    bool pooled=false;
+    Cache* recycler() const {
+        const auto lane=Local::current();
+        return pooled && lane.pages==storage?lane.cache:nullptr;
+    }
     Size refill=16*page_size;
     Page* first=nullptr;
     Page* page=nullptr;
@@ -327,6 +348,7 @@ private:
             Size size=std::max(align(n+sizeof(Page),page_size),page?refill:page_size);
             auto* previous=block;
             if(size<=128*page_size) size=std::bit_ceil(size);
+            auto* cache=recycler();
             block=cache?cache->take(n+sizeof(Page)):nullptr;
             if(!block) block=::new(storage->take(size)) Page{nullptr,size};
             block->following=previous;
@@ -336,15 +358,16 @@ private:
     }
 public:
     Pages* backing() const {return storage;}
-    void bind(Pages& s,Cache* c=nullptr) {storage=&s;cache=c;first=page=nullptr;pos=0;}
+    void bind(Pages& s,bool recycle=false) {storage=&s;pooled=recycle;first=page=nullptr;pos=0;}
     // A page cursor may move to a new worker only by dependency edge.
     void enter(Arena& local,Size pages=4) {
-        storage=local.storage;cache=local.cache;refill=pages*page_size;
+        storage=local.storage;pooled=local.pooled;refill=pages*page_size;
     }
     void retire(Arena& local) {
+        auto* cache=local.recycler();
         for(auto* p=first;p;) {
             auto* n=p->following;
-            if(local.cache) local.cache->give(p);
+            if(cache) cache->give(p);
             p=n;
         }
         first=page=nullptr;pos=0;
@@ -898,6 +921,7 @@ class Team {
         return t;
     }
     void drain(Worker& w) noexcept {
+        Arena::Running lane(storage,w.cache);
         do {
             if(supply) supply->enter();
             for(;;) {
@@ -970,9 +994,9 @@ public:
         storage.clear();
         for(Size i=0;i<n;++i) {
             pool[i].cache={};
-            pool[i].output.bind(storage,&pool[i].cache);
-            pool[i].temporary.bind(storage,&pool[i].cache);
-            pool[i].destination.bind(destination?*destination:storage,destination?nullptr:&pool[i].cache);
+            pool[i].output.bind(storage,true);
+            pool[i].temporary.bind(storage,true);
+            pool[i].destination.bind(destination?*destination:storage,!destination);
             pool[i].ready.store(nullptr,std::memory_order_relaxed);
         }
         error=nullptr;cancelled=false;
