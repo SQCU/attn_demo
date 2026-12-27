@@ -528,11 +528,20 @@ struct Vocab {
     U32 size;
     Step at(U32 i) const {return exits?exits[i]:Step{0,i};}
   };
+  struct Action {U16 id,length;};
+  struct Ring {
+    State* value;
+    U8* latest;
+    size_t mask;
+    explicit Ring(tiles::Arena& a,size_t n)
+      :value(a.array<State>(n)),latest(a.array<U8>(n)),mask(n-1) {}
+    State at(size_t i) const {return value[latest[i&mask]];}
+  };
   struct Part {
     size_t start,end;
     U32 inputs,outputs;
     U16* words;
-    U64 offset;
+    Action* deferred;
   };
 
   // A zero-dimensional matrix is the identity. A 1x1 cost can always
@@ -597,24 +606,29 @@ struct Vocab {
     Part span(size_t k) const {
       auto [a,m]=seam(k);
       auto [b,n]=seam(k+1);
-      return {a,b,m,n,nullptr,0};
+      return {a,b,m,n,nullptr,nullptr};
     }
 
     // The ring and the optional decisions live for one tile. Only an
     // ambiguous entrance needs to retain its decisions past this call.
-    void reduce(const Part& p,State* ring,Matrix suffix,U32 target,U16* decisions) const {
-      const auto mask=book->window()-1;
+    void reduce(const Part& p,Ring ring,Matrix suffix,U32 target,Action* decisions) const {
+      // Literal edges leave both scores and the exit unchanged. Keep a
+      // one-byte selector at these sites. The ring advances only on a
+      // winning compound, at most once per byte of lookahead.
+      const auto mask=ring.mask;
       for(U32 k=0;k<p.outputs;++k) {
         Gain tail=target==UINT32_MAX ? suffix.at(k,0) :
           (k==target?Gain{}:Gain{0,UINT64_MAX});
-        ring[(p.end+k)&mask]={tail,k};
+        ring.latest[(p.end+k)&mask]=k;
+        ring.value[k]={tail,k};
       }
-      State best=ring[p.end&mask];
+      U32 cursor=0;
+      State best=ring.value[0];
       const bool marked=book->method>=3;
       for(size_t i=p.end;i-->p.start;) {
-        U16 action=(*this)[i];
+        Action action{(*this)[i],1};
         edges(i,[&](U16 id,U32 length){
-          State option=ring[(i+length)&mask];
+          State option=ring.at(i+length);
           if(option.gain.saved==UINT64_MAX) return;
           option.gain.saved+=length-1;
           if(best.gain.saved!=UINT64_MAX && option.gain.saved<best.gain.saved) return;
@@ -622,48 +636,52 @@ struct Vocab {
           if(best.gain.saved==option.gain.saved &&
              (option.gain.score<best.gain.score ||
               (option.gain.score==best.gain.score && marked && book->numeric[id]))) return;
-          best=option;action=id;
+          best=option;action={id,U16(length)};
         });
-        ring[i&mask]=best;
+        if(action.length>1) {
+          cursor=(cursor-1)&mask;
+          ring.value[cursor]=best;
+        }
+        ring.latest[i&mask]=U8(cursor);
         if(decisions) decisions[i-p.start]=action;
       }
     }
-    void trace(const Part& p,const U16* path,U32 start,Step step,U16* out) const {
+    void trace(const Part& p,const Action* path,U32 start,Step step,U16* out) const {
       size_t i=start;
       for(size_t j=0;j<step.count;++j) {
         const auto word=path[i];
-        out[Reverse?step.count-1-j:j]=word;
-        i+=book->off[word+1]-book->off[word];
+        out[Reverse?step.count-1-j:j]=word.id;
+        i+=word.length;
       }
     }
     Matrix transfer(tiles::Worker& w,const Part& p) const {
       auto mark=w.temporary.mark();
-      auto* dp=w.temporary.array<State>(book->window());
+      Ring dp(w.temporary,book->window());
       auto* costs=w.output.array<Gain>(p.inputs*p.outputs);
       for(U32 col=0;col<p.outputs;++col) {
         reduce(p,dp,{},col,nullptr);
         for(U32 row=0;row<p.inputs;++row)
-          costs[row*p.outputs+col]=dp[(p.start+row)&(book->window()-1)].gain;
+          costs[row*p.outputs+col]=dp.at(p.start+row).gain;
       }
       w.temporary.restore(mark);
       return {costs,p.inputs,p.outputs};
     }
     Route resolve(tiles::Worker& w,Part& p,Matrix right) const {
       auto mark=w.temporary.mark();
-      State* ring=w.temporary.array<State>(book->window());
+      Ring ring(w.temporary,book->window());
       const auto size=p.end-p.start;
-      auto* path=(p.inputs==1?w.temporary:w.output).array<U16>(size);
+      auto* path=(p.inputs==1?w.temporary:w.output).array<Action>(size);
       reduce(p,ring,right,UINT32_MAX,path);
       auto* steps=w.output.array<Step>(p.inputs);
       for(U32 i=0;i<p.inputs;++i) {
-        const auto v=ring[(p.start+i)&(book->window()-1)];
+        const auto v=ring.at(p.start+i);
         const auto savings=v.gain.saved-right.at(v.out,0).saved;
         steps[i]={size+v.out-i-savings,v.out};
       }
       if(p.inputs==1) {
         p.words=w.output.array<U16>(steps[0].count);
         trace(p,path,0,steps[0],p.words);
-      } else p.words=path;
+      } else p.deferred=path;
       w.temporary.restore(mark);
       return {steps,p.inputs};
     }
@@ -702,7 +720,7 @@ struct Vocab {
         auto* words=p.words;
         if(p.inputs!=1) {
           words=lane.output.array<U16>(step.count);
-          reader.trace(p,p.words,enter.next,step,words);
+          reader.trace(p,p.deferred,enter.next,step,words);
         }
         views[Backward?n-i-1:i]={enter.count,{words,step.count}};
         if(i+1==n) result->count=enter.count+step.count;
