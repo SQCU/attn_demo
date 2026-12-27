@@ -11,10 +11,11 @@ namespace cca::air {
 struct Cover {
     Dictionary& d;
     Region& r;
-    V table,correction,stride,rows,zero,none;
+    V table,correction,stride,before,origin,rows,zero,none;
     Cover(Dictionary& book):d(book),r(d.r),table(d.dst.as(TY_GI32)),
         correction(d.dst.as(TY_GI64)),stride(d.shape.as(TY_GI32).load(10)),
-        rows(((d.count.u32()+63)>>6)*2),zero(r.u32(0)),none(r.u32(UINT32_MAX)) {
+        before(d.prefix()),origin(d.shape.load(4)-(before<<5).u64()),
+        rows(((d.count.u32()+63)>>6)*2+before+d.suffix()),zero(r.u32(0)),none(r.u32(UINT32_MAX)) {
         correction=correction.addr((rows>>1)*stride);
     }
     V field(V j,unsigned kind) {
@@ -22,9 +23,9 @@ struct Cover {
     }
     V incoming(V j) {
         // Propagate the greatest endpoint from the immutable left halo.
-        // A noninitial strip has no proof about the preceding strip.
+        // Even the first owned row has the full preceding relation.
         V bound=d.shape.as(TY_GI32).load(12)-1;
-        V initial=choose(d.shape.load(4)!=0,bound,0);
+        V initial=choose(origin!=0,bound,0);
         V past=choose(j<4,max(initial,j*32)-j*32,zero);
         V first=field(j-1,tiles::Overhang)&tiles::reach_mask;
         return r.loop(std::array{r.u32(32),max(first,past)},
@@ -113,7 +114,7 @@ struct Cover {
         V pending=live&(ready==0);
         V need=unite(choose(pending|(live&three),bit,0));
         return r.where(need!=0,answer,[&]{
-            V base=d.shape.load(4)+(j*32+shift).u64();
+            V base=origin+(j*32+shift).u64();
             V a=d.byte(min(base+lane.u64(),d.size-1)),b=shuffle(a,(lane+1)&31);
             V node=choose((m>1)&live,d.root(a,b),0);
             V rank=r.where(live&three,zero,[&]{return d.off.load(d.entries+1+d.terminal(node));});
@@ -205,7 +206,7 @@ struct Cover {
         V index=(d.shape.load(4)+first.u64())>>6;
         auto summary=r.loop(std::array{zero,zero,zero},[&](auto x){return x[0]<words;},
             [&](auto x) {
-                V i=x[0]+lane,j=(first>>5)+i*2;
+                V i=x[0]+lane,j=before+(first>>5)+i*2;
                 V live=i<words;
                 V c=crossed(j),n=crossed(j+1);
                 V a=(c^none)|correction_at(j,0),b=(n^none)|correction_at(j+1,0);
@@ -229,7 +230,7 @@ struct Cover {
                 return std::array{x[0]+32,x[1]+sum,x[2]|fail};
             });
         r.when(lane==0,[&]{
-            V left=boundary(first>>5),right=boundary((first>>5)+words*2);
+            V left=boundary(before+(first>>5)),right=boundary(before+(first>>5)+words*2);
             V valid=(summary[2]==0)&(left!=65535)&(right!=65535);
             d.offsets.store((d.shape.load(4)>>d.leaf_shift.u64())+leaf.u64(),
                             choose(valid,join(summary[1],left|(right<<16)),0));

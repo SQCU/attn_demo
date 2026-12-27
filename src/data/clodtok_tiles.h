@@ -981,7 +981,8 @@ struct Sequence {
         const bool measure=op==Kind::Measure;
         if(!batch.resident && batch.size==first.size) bind(w,first,op);
         auto* shapes=storage.array<Stripe>(batch.count);
-        SpanDirectory primary(storage,batch.count==1?0:projected && measure?batch.blocks:batch.threads/32);
+        const auto extra=match?batch.count*(predecessor_rows(Size(first.longest),Size(1))+2):0;
+        SpanDirectory primary(storage,batch.count==1?0:projected && measure?batch.blocks:batch.threads/32+extra);
         SpanDirectory secondary(storage,batch.count==1?0:batch.blocks/32);
         Size base=0,steps=0,bias=0,n=0;
         auto local=[&](const void* x){return x && byte_offset(slab,x)<slab.reserved()?byte_offset(slab,x):0;};
@@ -989,14 +990,21 @@ struct Sequence {
             auto& g=*p->grid;
             auto width=match?ceil_div(p->length(),g.grain):0;
             auto row=extent(op,p,width,batch.resident,projected);
-            if(match) p->relation=storage.array<U32>((row.threads/32)*(g.planes+4));
+            U32* table=nullptr;
+            if(match) {
+                const Size left=predecessor_rows(Size(g.longest),Size(p->span.lo!=0));
+                const Size right=2*Size(p->span.hi<g.size);
+                row.threads+=32*(left+right);
+                table=storage.array<U32>((row.threads/32)*(g.planes+4));
+                p->relation=table+left*g.planes;
+            }
             auto input=g.index?0:local(g.source);
             if(!batch.resident && !g.index) input=g.views->x.byte_off;
             shapes[n++]={g.size,match?p->length():g.words,U32(std::countr_zero(g.grain)),U32(g.reverse),
                          g.entries,U32(g.index!=nullptr),p->span.lo,g.planes,g.extended,g.longest,
                          U32(projected?devices().pool.columns:0),U32(base),U32(steps),U32(bias),
                          U32(batch.count),input,local(g.parts)>>3,local(g.index)>>3,local(g.selection)>>3,
-                         local(g.offsets)>>3,match?local(p->relation):local(g.dst),local(g.counts)>>3};
+                         local(g.offsets)>>3,match?local(table):local(g.dst),local(g.counts)>>3};
             base+=row.threads;steps+=row.blocks;bias+=row.columns;
             primary.end(base/32);secondary.end(steps/32);
         }
@@ -1188,7 +1196,7 @@ template<bool R> struct Partition {
         if(interval.indexed) return *interval.indexed;
         return {interval.input,interval.input.size(),nullptr,nullptr,nullptr};
     }
-    Node* leaf(Worker& w,Size ordinal,const U32* packed=nullptr,Size origin=0) const {
+    Node* leaf(Worker& w,Size ordinal,const U32* packed,Size origin,Size limit) const {
         const auto x=source();
         const auto start=ordinal*book.grain;
         const auto end=std::min(x.size,start+book.grain);
@@ -1207,8 +1215,8 @@ template<bool R> struct Partition {
                 // selected the identical boundary. At a remaining open
                 // product expose the one reachable state at that port.
                 U32 a=U16(view>>32),b=U16(view>>48);
-                if(a && grid.offsets[ordinal-1]) a=0;
-                if(b && grid.offsets[ordinal+1]) b=0;
+                if(a && start>origin && grid.offsets[ordinal-1]) a=0;
+                if(b && ordinal+1<limit && grid.offsets[ordinal+1]) b=0;
                 Product p=Product::forced(count);
                 if(a || b) {
                     p=Product::table(w.output,(a&255)+1,(b&255)+1);
@@ -1224,7 +1232,7 @@ template<bool R> struct Partition {
                 return w.output.make<Node>(p,nullptr,nullptr,start,end,nullptr);
             }
         }
-        Block<R> local(book,x,w,start,end,packed?packed+((start-origin)>>5)*grid.planes:nullptr,packed && start>origin);
+        Block<R> local(book,x,w,start,end,packed?packed+((start-origin)>>5)*grid.planes:nullptr,packed && start!=0);
         auto p=local.fold(0,local.n);
         auto* trace=local.retain(grid.selection+(start>>6),0,local.n);
         if(p.entries) {
@@ -1297,8 +1305,8 @@ template<bool R> struct Partition {
         auto reduce=[op=*this,middle](Worker& q,Range band,To<Node*> out,
                                       const U32* packed=nullptr) {
             tiles::adjacent(q,band,1,
-                [op,packed,origin=band.lo*op.book.grain](Worker& lane,Range r,To<Node*> emit) {
-                    emit(lane,op.leaf(lane,r.lo,packed,origin));
+                [op,packed,origin=band.lo*op.book.grain,limit=band.hi](Worker& lane,Range r,To<Node*> emit) {
+                    emit(lane,op.leaf(lane,r.lo,packed,origin,limit));
                 },middle,out);
         };
         constexpr auto kind=tiles::Kernel::Match;

@@ -148,8 +148,13 @@ struct Dictionary {
 
     // Emit one stack of bitvectors for 32 adjacent start positions.
     // A trie path depends on the dictionary depth, never on another start.
+    V prefix() {
+        return tiles::predecessor_rows(shape.as(TY_GI32).load(12),(shape.load(4)!=0).u32());
+    }
+    V suffix() {return ((shape.load(4)+count)<size).u32()*2;}
     void relation() {
         using namespace tiles;
+        pos=pos-(prefix()<<5).u64();
         V lane=r.lane(),bit=1<<lane;
         V a=byte(min(pos,size-1));
         V adjacent=intrinsic("air.simd_shuffle_down.u.i8",TY_I8,a.u8(),r.u32(1).u16()).u32();

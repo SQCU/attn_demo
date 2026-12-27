@@ -449,6 +449,13 @@ template<class T,class Floor> inline auto lift_round(const std::array<T,16>& h,F
     }
     return detail;
 }
+// A strip borrows the previous ballot and the longest possible incoming
+// word at that ballot. Round up to a complete pair of 32-site rows.
+// The right side needs just one following ballot (rounded to a pair).
+// Only the interior owns selections. No strip reads a neighbour's results.
+template<class T> inline T predecessor_rows(T longest,T internal) {
+    return internal*(((longest+31+63)>>6)<<1);
+}
 struct Stripe {
     Slot64 length,words;
     Slot32 leaf_shift,reverse,entries,fragmented;
