@@ -13,7 +13,7 @@ struct Demand {
     // Memory visibility, accumulator range and shape are facts about the
     // operands. They are independent of engine load or the source format.
     bool shared=true;
-    Size parallelism=1,plane=0,alignment=1;
+    Size parallelism=1,plane=0,alignment=1,columns=0;
 };
 
 struct Router {
@@ -30,7 +30,7 @@ struct Router {
         std::atomic<Tick> pending{};
         Size capacity=0;
         std::atomic<unsigned> admitted{};
-        std::atomic<Tick> probes{};
+        std::atomic<Tick> probes{},occupied{};
         static unsigned bin(Tick n) {return (std::bit_width(n|1)-1)/4;}
         auto& estimate(Tick n) {return rate[bin(n)];}
     };
@@ -46,12 +46,26 @@ struct Router {
     // One 16x16 inclusive rank program. The unit of a column is derived
     // from the tile contract. Even the 64-bit ordinal path has exact
     // integral intermediates after the radix projection.
+    static Size projection(const Demand& d) {
+        // Occupied tensor columns. Padding used to round a warp to 32
+        // lanes contributes surface traffic, never a useful column.
+        switch(signature(d.kind).contract) {
+        case Contract::Haar:return 2*d.lanes;
+        case Contract::Prefix:return 2*ceil_div(d.lanes,512);
+        case Contract::Population:return ceil_div(d.lanes,16);
+        case Contract::Ordinal:return 10*ceil_div(d.lanes,16);
+        case Contract::Cover:return ceil_div(d.lanes,std::min<Size>(1024,d.alignment));
+        case Contract::BitPlanes:return d.columns;
+        default:return 0;
+        }
+    }
     Size capacity(const Demand& d) const {
         switch(signature(d.kind).contract) {
         case Contract::Prefix: return columns*256;    // 2 limbs / 512 IDs
         case Contract::Population: return columns*16; // popcount <= 64
         case Contract::Ordinal: return columns/20*32; // 10 limbs x 2 halves
         case Contract::Cover: return columns*std::min<Size>(1024,d.alignment);
+        case Contract::BitPlanes:return d.columns && d.columns<=columns?d.lanes:0;
         default:return d.plane;
         }
     }
@@ -118,7 +132,7 @@ struct Router {
         Router* pool;
         Engine engine;
         Kernel kind;
-        Tick lanes,charge,issued,backlog,parallel;
+        Tick lanes,charge,issued,backlog,parallel,occupied;
         void complete(Tick service=0) const {
             auto& p=pool->state[unsigned(engine)];
             auto& s=p.service[unsigned(kind)];
@@ -126,6 +140,7 @@ struct Router {
             p.queued.fetch_sub(charge,relaxed);
             p.active.fetch_sub(1,relaxed);
             if(engine==Engine::Ane) pool->resource(kind).pending.fetch_sub(1,relaxed);
+            if(occupied) s.occupied.fetch_add(occupied,relaxed);
             s.calls.fetch_add(1,relaxed);
             s.lanes.fetch_add(lanes,relaxed);
             s.elapsed.fetch_add(ns,relaxed);
@@ -153,7 +168,8 @@ struct Router {
                 if(!p.slots || !implements(e,op)) continue;
                 const Tick parallel=e==Engine::Vector?std::clamp<Tick>(op.parallelism,1,p.slots):1;
                 const bool plane=e==Engine::Ane && op.plane;
-                const bool whole=plane && op.lanes+op.alignment>op.plane;
+                const Tick occupied=plane?projection(op):0;
+                const bool whole=plane && (op.columns?occupied==columns:op.lanes+op.alignment>op.plane);
                 auto& record=p.service[unsigned(op.kind)];
                 if(plane && !record.capacity) continue;
                 const bool prefix=triangular(signature(op.kind).contract);
@@ -171,13 +187,13 @@ struct Router {
                 // A fresh size class takes one service observation on a free
                 // eligible resource, using the original job exactly once.
                 // A tensor sample needs the real contracted plane shape.
-                const bool sample=available && !rate && (!plane || whole || (prefix && op.lanes*4>=op.plane)) &&
+                const bool sample=available && !rate && (!plane || whole || (prefix && occupied*4>=columns)) &&
                                   !(record.admitted.load(relaxed)&bin);
                 const unsigned rank=sample?2:whole && available && !prefix?1:0;
                 if(rank==priority?ns>=finish:rank<priority) continue;
                 priority=rank;
                 finish=ns;
-                best={this,e,op.kind,op.lanes,cost+overhead,0,debt,parallel};
+                best={this,e,op.kind,op.lanes,cost+overhead,0,debt,parallel,occupied};
             }
             if(priority!=2) break;
             auto& record=state[unsigned(best.engine)].service[unsigned(op.kind)];
@@ -207,6 +223,16 @@ struct Router {
         if(r.engine==Engine::Vector) local(w,ready);
         else remote(w,r.engine,ready);
     }
+    struct Columns { Tick occupied=0,issued=0; };
+    Columns contractions() const {
+        Columns out;
+        for(unsigned k=0;k<kinds;++k) if(triangular(signatures[k].contract)) {
+            auto& s=state[unsigned(Engine::Ane)].service[k];
+            out.occupied+=s.occupied.load(relaxed);
+            out.issued+=s.calls.load(relaxed)*columns;
+        }
+        return out;
+    }
     template<class F> void report(F field) const {
         for(unsigned k=0;k<kinds;++k) for(unsigned i=0;i<count;++i) {
             auto& s=state[i].service[k];
@@ -222,6 +248,7 @@ struct Router {
             emit("ns",s.elapsed.load(relaxed));
             emit("observed_ns",s.active.load(relaxed));
             emit("samples",s.probes.load(relaxed));
+            if(i==unsigned(Engine::Ane)) emit("columns",s.occupied.load(relaxed));
         }
         for(unsigned i=0;i<count;++i) {
             char key[80];

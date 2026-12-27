@@ -55,7 +55,7 @@ inline void incidence(Region& r) {
     r.init({TY_GI64,TY_GI64,TY_GI64},2);
     V tasks=r.arg(2),slab=r.arg(2),k=packed_row(r,r.gid()>>5,3);
     V first=tasks.load(k)>>3,out=tasks.load(k+1)>>3,shape=tasks.load(k+2);
-    V n=(shape>>32).u32(),starts=shape.u32(),lane=r.lane(),bit=1<<lane;
+    V n=(shape>>32).u32()&65535,starts=shape.u32(),lane=r.lane(),bit=1<<lane;
     V a=r.where(lane<n,r.u64(0),[&]{return slab.load(first+lane.u64());});
     V b=r.where(lane+32<n,r.u64(0),[&]{return slab.load(first+lane.u64()+32);});
     // Every lane supplies one time. Transpose 32x32 by five exchanges.
@@ -74,6 +74,48 @@ inline void incidence(Region& r) {
         V j=out+2*pop(starts&(bit-1)).u64();
         slab.store(j,p[0].u64()|(p[2].u64()<<32));
         slab.store(j+1,p[1].u64()|(p[3].u64()<<32));
+    });
+}
+
+// One occupied representative and eight time bits fit a single
+// prefix column. The two output bytes are sum[7] and sum[15]-sum[7].
+// The largest intermediate is 2*255. The input has neither a dense
+// display plane nor rows for unoccupied representatives.
+template<bool Gather> void bit_columns(Region& r) {
+    r.init({TY_GI64,TY_GI64,TY_GI64,TY_GI32,TY_GF16},Gather?4:2);
+    V i=r.gid()>>5,part=span_rank(r,i)*2;
+    V slab=r.arg(2),pitch=r.arg(3).load(0).u64(),plane=r.arg(4);
+    V k=r.arg(1).load(part)+i.u64()*3,shape=slab.load(k+2);
+    V first=slab.load(k)>>3,dst=slab.load(k+1)>>3;
+    V starts=shape.u32(),n=(shape>>32).u32()&65535;
+    V base=r.arg(1).load(part+1)+(shape>>48);
+    V lane=r.lane(),bit=1<<lane,rank=pop(starts&(bit-1)).u64(),width=(n+7)>>3;
+    r.when((starts&bit)!=0,[&]{
+        V column=base+rank*width.u64();
+        auto pair=r.loop(std::array{r.u64(0),r.u64(0),r.u64(0)},
+            [&](auto x){return x[0]<width.u64();},[&](auto x) {
+                auto [block,draw,clear]=x;
+                V site=column+block,t=block*8;
+                if constexpr(Gather) {
+                    for(unsigned j=0;j<8;++j) {
+                        V v=r.where(t+j<n.u64(),r.u64(0),[&]{return slab.load(first+t+j);});
+                        auto value=[&](V word){
+                            return (((word>>lane)&1)<<j).u16().convert(TY_F16);
+                        };
+                        plane.store(site+pitch*j,value(v.u32()));
+                        plane.store(site+pitch*(8+j),value((v>>32).u32()));
+                    }
+                } else {
+                    V a=plane.load(site+7*pitch).convert(TY_I16).u64();
+                    V b=plane.load(site+15*pitch).convert(TY_I16).u64()-a;
+                    draw=draw|(a<<t);clear=clear|(b<<t);
+                }
+                return std::array{block+1,draw,clear};
+            });
+        if constexpr(!Gather) {
+            slab.store(dst+2*rank,pair[1]);
+            slab.store(dst+2*rank+1,pair[2]);
+        }
     });
 }
 

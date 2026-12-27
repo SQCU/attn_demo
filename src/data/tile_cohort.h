@@ -10,13 +10,15 @@ struct RowPool {
         Part* next;
         void* context;
         void (*complete)(Worker&,void*);
+        Size columns=0;
     };
     struct Bundle {
         Size size,parts,rows,bytes,ops;
         Part *first,*last;
+        Size columns=0;
         static void merge(Bundle& a,Bundle& b) {
             a.size+=b.size;a.rows+=b.rows;a.parts+=b.parts;
-            a.bytes+=b.bytes;a.ops+=b.ops;
+            a.bytes+=b.bytes;a.ops+=b.ops;a.columns+=b.columns;
             a.last->next=b.first;
             a.last=b.last;
         }
@@ -45,7 +47,8 @@ struct RowPool {
     // the original slab without copying its task, input or output rows.
     static void issue(Worker& w,Bundle b,Kernel kind,Launch::RowFn lower) {
         auto& pool=devices().pool;
-        const Demand op{kind,b.size,b.bytes,b.ops};
+        Demand op{kind,b.size,b.bytes,b.ops};
+        op.columns=b.columns;
         pool.map(w,op,[b,f=lower](Worker& q,auto publish) {
             auto& slab=q.team->pages();
             for(auto* p=b.first;p;p=p->next) {
@@ -67,13 +70,15 @@ struct RowPool {
             const Size words=ceil_div(b.rows,64);
             auto* index=tmp->array<SpanIndex>(words);
             std::fill_n(index,words,SpanIndex{});
-            const Size pitch=k==Kernel::Compose?2:1;
+            const bool projected=e==Engine::Ane;
+            const Size pitch=(k==Kernel::Compose || projected)?2:1;
             auto* shifts=tmp->array<Slot64>(pitch*b.parts);
-            Size base=0,at=0;
+            Size base=0,at=0,columns=0;
             for(auto* p=b.first;p;p=p->next) {
                 auto x=p->x;
                 shifts[at++]=(x.byte_off>>3)-base*(x.stride_r>>3);
-                if(pitch==2) shifts[at++]=base;
+                if(pitch==2) shifts[at++]=projected?columns:base;
+                columns+=p->columns;
                 base+=x.rows;
                 index[(base-1)>>6].ends|=Slot64(1)<<((base-1)&63);
             }
@@ -118,7 +123,7 @@ struct RowPool {
             issue(w,std::exchange(b,Bundle{}),kind,lower);
     }
     template<class Done>
-    void submit(Worker& w,Arena& home,mesh_tile x,Size lanes,Size bytes,Size ops,Done done) {
+    void submit(Worker& w,Arena& home,mesh_tile x,Size lanes,Size bytes,Size ops,Done done,Size columns=0) {
         // Empty domains have no operation to lower, but they still
         // contribute their producer count to the finite ready frontier.
         Bundle empty{};
@@ -128,7 +133,8 @@ struct RowPool {
                 auto publish=*static_cast<Done*>(p);
                 publish(q);
             });
-            bundle=home.make<Bundle>(lanes,Size(1),Size(x.rows),bytes,ops,part,part);
+            part->columns=columns;
+            bundle=home.make<Bundle>(lanes,Size(1),Size(x.rows),bytes,ops,part,part,columns);
         }
         ready.push(w,*bundle,Bundle::merge,[this](Worker& q,Bundle& group) {
             if(group.size) issue(q,group,kind,lower);

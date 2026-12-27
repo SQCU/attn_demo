@@ -512,6 +512,15 @@ struct Transform:Endpoint {
         if(contract==Contract::Cover) return dictionary(l,slab,cb,&plane,pitch,gather);
         if(contract==Contract::Prefix) return widths(l,slab,cb,plane,gather);
         if(contract==Contract::Haar) return planes(l,slab,cb,&plane,gather);
+        if(contract==Contract::BitPlanes) {
+            auto base=slab.memory.gpuAddress;
+            l.shape[0]=Slot32(pitch);
+            cb.use(plane);
+            cb.encode(gather?library->bits_in:library->bits_out,
+                      {base+l.x.byte_off,base+l.y.byte_off,base,slab.translate(l.shape),
+                       plane.memory.gpuAddress},l.op.rows*32);
+            return;
+        }
         const auto& a=*l.op.arrays;
         auto port=[&](unsigned j){
             const auto& p=a.port[j];

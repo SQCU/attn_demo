@@ -361,6 +361,35 @@ struct Run {
         field("ane_conv_nonzero_flops_s",4.*tiles::lift_nonzeros()*d.ane_color/wall);
         field("ane_conv_active_flops_s",4.*16*16*d.ane_color/wall);
         field("ane_conv_plane_flops_s",plane_flops);
+        // The rank surface has the same physical pitch in channels and
+        // the same fp16 interface as the spatial surface. A triangular
+        // matrix has 136 nonzero weights. Charge every issued plane,
+        // including explicitly unused columns, once for its traffic.
+        const auto prefix=tiles::devices().pool.contractions();
+        const auto columns=prefix.issued+2*d.ane_lanes;
+        const auto live_columns=prefix.occupied+2*d.ane_color;
+        const auto nonzero=4.*tiles::lift_nonzeros()*d.ane_color+2.*136*prefix.occupied;
+        field("ane_prefix_columns_occupied",prefix.occupied);
+        field("ane_prefix_columns_issued",prefix.issued);
+        field("ane_prefix_interface_GB_s",64.*prefix.issued/wall*1e-9);
+        field("ane_prefix_active_flops_s",512.*prefix.occupied/wall);
+        field("ane_prefix_nonzero_flops_s",272.*prefix.occupied/wall);
+        field("ane_total_issued_flops_s",512.*columns/wall);
+        field("ane_total_active_flops_s",512.*live_columns/wall);
+        field("ane_total_nonzero_flops_s",nonzero/wall);
+        field("ane_total_interface_GB_s",64.*columns/wall*1e-9);
+        if(columns) {
+            field("ane_total_fill",double(live_columns)/columns);
+            field("ane_total_active_FLOP_B",8.*live_columns/columns);
+            field("ane_total_nonzero_FLOP_B",nonzero/(64.*columns));
+            const auto roof=tile_cost::Roof::profile();
+            if(roof.ane_bw>0 && roof.ane_t>0) {
+                const double bound=std::min(roof.ane_t*1000.,8.*roof.ane_bw);
+                field("ane_total_GFlop_s_roof",bound);
+                field("ane_total_plane_roof_fraction",512.e-9*columns/(wall*bound));
+                field("ane_total_active_fraction_of_plane_roof",512.e-9*live_columns/(wall*bound));
+            }
+        }
         for(size_t j=0;j<results.size();++j) {
             std::cout<<j/names.size()<<'\t'<<names[j%names.size()];
             results[j].print(std::cout);

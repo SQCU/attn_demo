@@ -326,17 +326,18 @@ struct Panel {
         auto& slab=w.team->pages();
         auto* tasks=pages.array<Incidence>(n);
         Size work=0,i=0;
+        const auto width=ceil_div(events.size(),8);
         for(auto* p:row) if(p && p->occupied) {
             const auto starts=p->boundary&p->occupied;
             const auto k=std::popcount(starts);
             p->temporal=pages.array<TimeBits>(k);
-            tasks[i++]={byte_offset(slab,p->step),byte_offset(slab,p->temporal),starts,U32(events.size())};
+            tasks[i++]={byte_offset(slab,p->step),byte_offset(slab,p->temporal),starts,U16(events.size()),U16(work*width)};
             work+=k;
         }
         const auto x=borrow(slab,tasks,n,3,8,TILE_I64);
         const Size bytes=n*(sizeof(Incidence)+events.size()*sizeof(Step))+work*sizeof(TimeBits);
-        work*=events.size();
-        pool.submit(w,pages,x,work,bytes,4*work,ready);
+        const auto lanes=work*events.size();
+        pool.submit(w,pages,x,lanes,bytes,4*lanes,ready,work*width);
     }
     Interval conclude(bool successor) {
         // The last panel has no outgoing prefix. Its own incoming

@@ -7,10 +7,10 @@
 
 namespace cca { namespace tiles {
 enum class GeometryABI : uint8_t { Dictionary, Rows16, Rows64, Spatial, Ranks32, Ranks16, Arrays, Paths, Probe };
-enum class Contract : uint8_t { None, Prefix, Haar, Cover, Population, Ordinal };
+enum class Contract : uint8_t { None, Prefix, Haar, Cover, Population, Ordinal, BitPlanes };
 inline constexpr bool triangular(Contract x) {
     return x==Contract::Prefix || x==Contract::Population ||
-           x==Contract::Ordinal || x==Contract::Cover;
+           x==Contract::Ordinal || x==Contract::Cover || x==Contract::BitPlanes;
 }
 #define CCC_PHASE(...)
 enum class Kernel : unsigned {
@@ -171,7 +171,7 @@ struct IndexedRow {
 };
 struct StepBits {Slot32 draw,clear;};
 struct TimeBits {Slot64 draw,clear;};
-struct Incidence {Slot64 step,output;Slot32 starts,count;};
+struct Incidence {Slot64 step,output;Slot32 starts;Slot16 count,column;};
 // One cut through a 32-column display row. The map carries only view
 // offsets and register masks. The result is a ballot and one (mask,
 // offset) pair per retained run. Rank zero is the incoming display.
