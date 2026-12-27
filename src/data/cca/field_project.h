@@ -58,6 +58,15 @@ struct Geometry {
     Pivot* pivot;
     Link** incoming;
     Domain* domain;
+    Section** basis;
+    U32 layer(U32 d,U32 tick) const {
+        return tick?2*std::max(d,pivot[position[tick]].depth)+1:2*d;
+    }
+    U64 address(U32 d,U32 tick) const {
+        if(!tick) return 0;
+        const auto& p=pivot[position[tick]];
+        return basis[p.depth*(depth+1)+d]->base+4*axis[d].width*p.rank;
+    }
     Size layers,filter_words;
     bool large,wide_gpu;
     U32 tick(const Section& p,U32 j,U32 id) const {
@@ -152,6 +161,7 @@ struct Geometry {
         }
         layers=2*(1+std::max(height,depth));
         domain=zeros<Domain>(a,layers);
+        basis=zeros<Section*>(a,(height+1)*(depth+1));
         U32 begin=0;
         for(U32 j=0;j<=height+1;++j) {
             const U32 count=j?counts[j-1]:1;
@@ -164,6 +174,7 @@ struct Geometry {
                 const auto base=row.extent;
                 row.extent+=count*4*axis[d].width;
                 auto* q=a.make<Section>(nullptr,base,row.extent,d,begin,count);
+                if(j) basis[(j-1)*(depth+1)+d]=q;
                 if(row.tail) row.tail->next=q;else row.head=q;
                 row.tail=q;
                 // j==1 is the first temporal depth. A larger depth
@@ -292,14 +303,15 @@ struct Projector {
     };
     const Geometry& geometry;
     Worker& worker;
+    Arena& strip;
     Metrics& metrics;
     Bundle* batch;
     U32 pending;
     bool observe;
     tiles::ProjectionSlot* slot;
 
-    Projector(const Geometry& g,Worker& w,Metrics& m,bool raw,tiles::ProjectionSlot* dev)
-        :geometry(g),worker(w),metrics(m),batch(zeros<Bundle>(w.temporary,g.groups)),
+    Projector(const Geometry& g,Worker& w,Arena& scratch,Metrics& m,bool raw,tiles::ProjectionSlot* dev)
+        :geometry(g),worker(w),strip(scratch),metrics(m),batch(zeros<Bundle>(w.temporary,g.groups)),
          pending(0),observe(raw),slot(dev) {}
     Bundle& activate(U32 i,U16 bits) {
         auto& b=batch[i];
@@ -353,7 +365,7 @@ struct Projector {
               }
             }
             const auto t=geometry.pivot[4*group+p].tick;
-            metrics.packets+=digits.emit(worker.output,out,base,t);
+            metrics.packets+=digits.emit(strip,out,base,t);
         }
     }
 
@@ -378,7 +390,7 @@ struct Projector {
             slot->target[i]={&out,base,geometry.pivot[4*group+p].tick,active};
         }
     }
-    static void receive(Worker& w,tiles::ProjectionSlot& gpu,Metrics& stats) {
+    static void receive(Arena& a,tiles::ProjectionSlot& gpu,Metrics& stats) {
         if(!gpu.success) throw std::runtime_error("Metal sparse_q32 failed");
         ++stats.device.gpu_calls;
         stats.device.gpu_ns+=gpu.nanos;
@@ -391,7 +403,7 @@ struct Projector {
                 auto v=gpu.result[16*i+lane];
                 for(int c=0;c<4;++c) digits.add(lane,c,v[c]);
             }
-            stats.packets+=digits.emit(w.output,*static_cast<PacketList*>(t.stream),t.base,t.tick);
+            stats.packets+=digits.emit(a,*static_cast<PacketList*>(t.stream),t.base,t.tick);
         }
     }
 
@@ -408,7 +420,7 @@ struct Projector {
                     for(U32 c=0;c<4;++c) digits.add(std::countr_zero(live),c,(*q)[c]);
                 if(observe) digits.emit(worker.output,out.observation,base,s->tick);
                 if(!s->tick) {
-                    metrics.packets+=digits.emit(worker.output,out.projected,base,0);
+                    metrics.packets+=digits.emit(strip,out.projected,base,0);
                     continue;
                 }
             }

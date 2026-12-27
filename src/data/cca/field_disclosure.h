@@ -80,47 +80,132 @@ struct Support {
         if(!height) {*this=right;return;}
         for(U32 h=0;h<height;++h) levels[h].merge(right.levels[h]);
     }
-    Bytes disclose(Arena& dst,U64 extent,bool values) const {
-        const Size width=extent==1 && values?0:std::min<U64>(8,ceil_div(extent,8));
-        if(!width) return {};
+    // A word that straddles two local strips is merged before either
+    // slice is published. The mask hierarchy is never flattened.
+    template<class Sink> void visit(Arena& dst,U64 extent,Sink send) const {
+        const Size width=std::min<U64>(8,ceil_div(extent,8));
         if(!height || !levels[0].count) {
-            auto* p=dst.array<U8>(width);std::memset(p,0,width);
-            return {p,width};
+            static constexpr U8 vacant[8]{};
+            send(Bytes(vacant,width));
+            return;
         }
-        Size size=width;
-        for(U32 h=0;h+1<height;++h) size+=8*levels[h].count;
-        auto* p=dst.array<U8>(size);
-        auto* out=p;
         for(U32 h=height;h-->0;) for(auto* s=levels[h].head;s;s=s->next) {
-            auto n=h+1==height?width:8*s->used;
             if(!s->used) continue;
-            if constexpr(std::endian::native==std::endian::little) std::memcpy(out,s->data,n);
-            else for(Size j=0;j<n;++j) out[j]=U8(s->data[j>>3]>>(8*(j&7)));
-            out+=n;
+            auto n=h+1==height?width:8*s->used;
+            if constexpr(std::endian::native==std::endian::little)
+                send(Bytes(reinterpret_cast<const U8*>(s->data),n));
+            else {
+                auto* p=dst.array<U8>(n);
+                for(Size j=0;j<n;++j) p[j]=U8(s->data[j>>3]>>(8*(j&7)));
+                send(Bytes(p,n));
+            }
         }
-        return {p,size};
     }
 };
 
-inline U8* number(U8* out,U64 x) {
-    do {*out++=U8(x&127)|U8((x>=128)<<7);x>>=7;}while(x);
-    return out;
-}
+// A physical split can affect a dictionary word. The only cuts that
+// create independent legs are certified by Vocab::interior. Unresolved
+// tails and heads form one ordinary dictionary input, across any number
+// of adjacent storage pages.
+struct Leg {
+    Vocab::Piece piece;
+    Leg* next;
+};
+struct Strand {
+    Bytes raw;
+    Leg* middle;
+    void prepare(Worker& w,const Vocab* book) {
+        if(!book) return;
+        auto cut=book->interior(raw);
+        if(cut.lo==cut.hi) return;
+        middle=w.output.make<Leg>();
+        middle->piece.input=raw.subspan(cut.lo,cut.hi-cut.lo);
+        book->schedule(w,middle->piece,[](Worker&){});
+    }
+};
 
 struct Role {
     SpanKind kind;
-    Vocab::Piece piece;
-    Size wire_offset;
+    Leg *first,*last;
+    Size wire_offset,dst,count,length;
+    void add(Leg* part) {
+        if(last) last->next=part;else first=part;
+        last=part;length+=part->piece.bytes();
+    }
+    template<class Sink> void bytes(Sink sink) const {
+        Size i=wire_offset;
+        for(auto* p=first;p;p=p->next) {
+            const auto& x=p->piece;
+            if(x.slices.empty()) tiles::emit(i,x.input,sink);
+            else for(auto v:x.slices) tiles::emit(i+v.rank,v.items,sink);
+            i+=x.bytes();
+        }
+    }
+    template<class Sink> void ids(Sink sink) const {
+        for(auto* p=first;p;p=p->next) p->piece.emit(sink);
+    }
 };
+
+struct Writer {
+    struct Raw {Raw* previous;View<U8> view;};
+    Worker& w;
+    Role& role;
+    const Vocab* book;
+    Raw* last=nullptr;
+    Size count=0,total=0;
+    void append(Bytes b) {
+        if(b.empty()) return;
+        if(last && last->view.items.data()+last->view.items.size()==b.data()) {
+            last->view.items={last->view.items.data(),last->view.items.size()+b.size()};
+        } else {
+            last=w.temporary.make<Raw>(last,View<U8>{total,b});
+            ++count;
+        }
+        total+=b.size();
+    }
+    void flush() {
+        if(!count) return;
+        auto* p=w.output.make<Leg>();
+        if(count==1) p->piece.input=last->view.items;
+        else {
+            auto* views=w.output.array<View<U8>>(count);
+            p->piece.slices={views,count};
+            while(last) {views[--count]=last->view;last=last->previous;}
+        }
+        last=nullptr;count=total=0;
+        role.add(p);
+        if(book) book->schedule(w,p->piece,[](Worker&){});
+    }
+    void append(Strand part) {
+        if(!part.middle) {append(part.raw);return;}
+        const auto inner=part.middle->piece.input;
+        const auto start=Size(inner.data()-part.raw.data());
+        append(part.raw.first(start));
+        flush();
+        role.add(part.middle);
+        append(part.raw.subspan(start+inner.size()));
+    }
+};
+
 struct Disclosure {
     Role spans[10];
     Size length;
     const Vocab* dictionary;
+    Writer open(Worker& w,SpanKind kind) {
+        auto& s=spans[length++];
+        s.kind=kind;
+        return {w,s,dictionary};
+    }
     void put(Worker& w,SpanKind kind,Bytes bytes) {
         if(bytes.empty()) return;
-        auto& s=spans[length++];
-        s.kind=kind;s.piece.input=bytes;
-        if(dictionary) dictionary->schedule(w,s.piece,[](Worker&){});
+        auto output=open(w,kind);
+        output.append(bytes);output.flush();
+    }
+    void placement(Worker& w,Support support,U64 extent,bool values) {
+        if(extent==1 && values) return;
+        auto output=open(w,SPAN_SUPPORT);
+        support.visit(w.output,extent,[&](Bytes b){output.append(b);});
+        output.flush();
     }
     void header(Worker& w,U64 extent,U64 parent,Bytes meta,bool leaf,bool valued) {
         U8 mark=BIT_SUPPORT;
@@ -150,7 +235,7 @@ struct Disclosure {
             for(auto m=active;m;m&=m-1) b[used++]=b[i+std::countr_zero(m)];
         }
         header(w,b.size(),parent,meta,parent!=0,used!=0);
-        put(w,SPAN_SUPPORT,s.disclose(w.output,b.size(),used!=0));
+        placement(w,s,b.size(),used!=0);
         put(w,SPAN_VALUES,b.first(used));
     }
     void close(Worker& w){put(w,SPAN_CLOSE,{&kClose,1});}
@@ -177,71 +262,116 @@ struct Series {
     }
 };
 
-struct Part {
-    U64 base,width;
-    Series samples;
-    Support supports[4];
-    U8 *values[4],*carry[4];
-    // Both digit and carry buffers are already the final role's memory.
-    void scatter(Worker& w,U64 extent) {
+// The output for one occupied strip. Absolute rank is fixed by
+// geometry before the strip is computed. Neither a neighbouring strip
+// nor an outer depth is needed to construct it.
+struct Strip {
+    Strip* next;
+    Support cover[4];
+    Strand body[4];
+    std::span<U8> excess[4];
+    void encode(Worker& w,const Series& samples,U64 base,U64 width,U64 extent,const Vocab* dict) {
         auto& arena=w.output;
-        for(int c=0;c<4;++c) if(samples.values[c]) supports[c]=Support::start(arena,extent);
+        U8 *value[4],*carry[4];
+        for(int c=0;c<4;++c) if(samples.values[c]) {
+            cover[c]=Support::start(arena,extent);
+            auto n=samples.values[c],e=samples.carry[c];
+            auto* b=arena.array<U8>(n+e);
+            body[c].raw={b,n};excess[c]={b+n,e};
+            value[c]=b;carry[c]=b+n;
+        }
         for(auto* p=samples.first;p;p=p->next) {
-            const U8* src=p->payload();
+            const auto* src=p->payload();
             for(int c=0;c<4;++c) if(p->mask[c]) {
-                supports[c].add(arena,base+c*width+p->base,p->mask[c]);
-                Size n=std::popcount(p->mask[c]);
-                tiles::copy_bytes(values[c],src,n);
-                values[c]+=n;src+=n;
+                cover[c].add(arena,base+c*width+p->base,p->mask[c]);
+                const auto n=std::popcount(p->mask[c]);
+                tiles::copy_bytes(value[c],src,n);
+                value[c]+=n;src+=n;
                 if(auto m=p->more[c]) {
                     tiles::copy_bytes(carry[c],src,m);
                     carry[c]+=m;src+=m;
                 }
             }
         }
+        // Independent interiors can already be spelled. Only their
+        // ordinal offsets will be supplied by the ordered fold.
+        for(auto& b:body) if(!b.raw.empty()) b.prepare(w,dict);
+    }
+};
+struct Part {
+    Strip *first,*last;
+    Size values[4],carry[4];
+    void add(Strip* s) {
+        if(last) last->next=s;else first=s;
+        last=s;
+        for(int c=0;c<4;++c) {
+            values[c]+=s->body[c].raw.size();
+            carry[c]+=s->excess[c].size();
+        }
     }
 };
 
-// Only last-reader events link a layer to its tiles. A vacant layer
-// contributes nothing. Increasing depth belongs to the logical order,
-// and imposes no corresponding execution-order edge on the next layer.
 struct Layer {
     Disclosure out;
     U64 extent;
     Size values,carry;
-    void process(Worker& w,U64 id,U64 parent,std::span<Part*> occupied) {
+    // The fold only handles ordered edges and carries. Each fragment's
+    // rank support, digits and independent spelling are already owned.
+    void close(Worker& w,U64 id,U64 parent,std::span<Part*> occupied) {
         if(occupied.empty()) return;
         for(auto* s:occupied) for(int c=0;c<4;++c) {
-            values+=s->samples.values[c];
-            carry+=s->samples.carry[c];
+            values+=s->values[c];
+            carry+=s->carry[c];
         }
         if(!values) return;
-        auto* body=w.output.array<U8>(values);
-        auto* excess=w.output.array<U8>(carry);
         auto* key=w.output.array<U8>(10);
-        const auto length=number(key,id)-key;
+        auto length=number(key,id)-key;
         out.header(w,extent,parent,{key,Size(length)},false,true);
-        Size v=0,e=0;
-        for(auto* s:occupied) for(int c=0;c<4;++c) {
-            s->values[c]=body+v;v+=s->samples.values[c];
-            s->carry[c]=carry?excess+e:nullptr;e+=s->samples.carry[c];
+        auto* place=&out.spans[out.length++];
+        place->kind=SPAN_SUPPORT;
+        auto value=out.open(w,SPAN_VALUES);
+        Support support{};
+        for(auto* s:occupied) for(int c=0;c<4;++c) if(s->values[c]) {
+            for(auto* z=s->first;z;z=z->next) if(!z->body[c].raw.empty()) {
+                support.merge(z->cover[c]);
+                value.append(z->body[c]);
+            }
         }
-        auto sealed=[=,this](Worker& r) {
-            Support mask{};
-            for(auto* s:occupied) for(auto& x:s->supports) mask.merge(x);
-            out.put(r,SPAN_SUPPORT,mask.disclose(r.output,extent,true));
-            out.put(r,SPAN_VALUES,{body,values});
-            if(carry) out.raw(r,{excess,carry},extent,{});
-            out.close(r);
-        };
-        auto cost=[=,this](Size i){return i<occupied.size()?Size(occupied[i]->values[0]-body):values;};
-        // The work prefix is needed only while launching. Keep it
-        // immutable while the consumers advance their own cursors.
-        auto* boundaries=w.output.array<Size>(occupied.size()+1);
-        for(Size i=0;i<=occupied.size();++i) boundaries[i]=cost(i);
-        map_tiles(w,{occupied.size()},[=,this](Worker& r,Size i) {
-            occupied[i]->scatter(r,extent);
-        },sealed,[=](Size i){return boundaries[i];});
+        value.flush();
+        if(extent==1) {
+            *place=out.spans[--out.length];
+            out.spans[out.length]={};
+        } else {
+            Writer mask{w,*place,out.dictionary};
+            support.visit(w.output,extent,[&](Bytes b){mask.append(b);});
+            mask.flush();
+        }
+        if(carry) {
+            auto support=Support::start(w.output,carry);
+            Size rank=0,used=0;
+            Role content{};
+            content.kind=SPAN_VALUES;
+            Writer suffix{w,content,out.dictionary};
+            for(auto* s:occupied) for(int c=0;c<4;++c) if(s->carry[c])
+                for(auto* z=s->first;z;z=z->next) {
+                    auto b=z->excess[c];
+                    if(b.empty()) continue;
+                    Size active=0;
+                    for(Size i=0;i<b.size();) {
+                        const Size j=rank&63;
+                        const Size n=std::min<Size>(64-j,b.size()-i);
+                        const auto m=tiles::ballot(b.subspan(i,n));
+                        support.word(w.output,rank>>6,m<<j);
+                        for(auto bits=m;bits;bits&=bits-1) b[active++]=b[i+std::countr_zero(bits)];
+                        rank+=n;i+=n;
+                    }
+                    used+=active;suffix.append(Bytes(b.first(active)));
+                }
+            out.header(w,carry,extent,{},true,used!=0);
+            out.placement(w,support,carry,used!=0);
+            if(used) {suffix.flush();out.spans[out.length++]=content;}
+        }
+        out.close(w);
     }
 };
 
@@ -262,8 +392,13 @@ struct Publication {
         auto add=[&](Disclosure& d) {
             for(Size i=0;i<d.length;++i) {
                 auto& s=d.spans[i];
-                s.wire_offset=wire_bytes;s.piece.dst=id_count;
-                wire_bytes+=s.piece.input.size();id_count+=s.piece.count;
+                s.wire_offset=wire_bytes;s.dst=id_count;
+                wire_bytes+=s.length;
+                for(auto* p=s.first;p;p=p->next) {
+                    p->piece.dst=id_count;
+                    id_count+=p->piece.count;
+                }
+                s.count=id_count-s.dst;
             }
         };
         add(root);
@@ -271,10 +406,10 @@ struct Publication {
         add(end);
     }
     template<class Sink> void bytes(Sink sink) const {
-        visit([&](Size,const Role& r){tiles::emit(r.wire_offset,r.piece.input,sink);});
+        visit([&](Size,const Role& r){r.bytes(sink);});
     }
     template<class Sink> void ids(Sink sink) const {
-        visit([&](Size,const Role& r){r.piece.emit(sink);});
+        visit([&](Size,const Role& r){r.ids(sink);});
     }
     void copy(std::vector<U8>& result) const {
         result.clear();result.reserve(wire_bytes);

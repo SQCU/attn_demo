@@ -69,6 +69,7 @@ struct Paint {
 struct Slice {
     Slice* previous;
     Paint* head;
+    Arena pages;
     // Lookup is private to a single descriptor and expires with its
     // expansion. Only the linked occupied claims cross that boundary.
     Paint** lookup;
@@ -88,7 +89,8 @@ struct Frame {
         if(!s.lookup) s.lookup=zeros<Paint*>(w.temporary,ceil_div(right,side)-x/side);
         auto*& cell=s.lookup[col-x/side];
         if(!cell) {
-            cell=w.output.make<Paint>();
+            s.pages.enter(w.output);
+            cell=s.pages.make<Paint>();
             cell->source=this;cell->column=col;
             cell->next=s.head;s.head=cell;
         }
@@ -260,7 +262,7 @@ inline void Frame::expand_present(Worker& w) {
                     U32 a=x+col,j=y+row,end=std::min(a+span,right);
                     while(a<end) {
                         auto count=std::min(end-a,side-a%side);
-                        activate(w,a/side,j/side)->add(w.output,a%side,j%side,count,q.last);
+                        activate(w,a/side,j/side)->add(slices[j/side-start].pages,a%side,j%side,count,q.last);
                         a+=count;
                     }
                 }

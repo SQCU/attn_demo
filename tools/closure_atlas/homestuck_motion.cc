@@ -232,13 +232,13 @@ Planes observations(const program::Graph& graph,const Shape& g,U& holds) {
 void measure_roles(const program::Publication& p,const Count& report,Result& r) {
     auto cut=report.cuts.begin();
     p.visit([&](U id,const program::Role& s) {
-        const auto bytes=s.piece.input.size(),n=s.piece.count;
+        const auto bytes=s.length,n=s.count;
         if(s.kind==SPAN_SUPPORT) {r.support+=bytes;r.placement_ids+=n;}
         else if(s.kind==SPAN_VALUES) {r.values+=bytes;r.value_ids+=n;}
         else r.metadata_ids+=n;
         if(id!=SIZE_MAX && id%2) {r.motion_ids+=n;r.motion_wire+=bytes;}
         if(cut!=report.cuts.end() && s.kind==SPAN_CLOSE && s.wire_offset+bytes==cut->bytes) {
-            r.cuts.push_back({cut->stage,cut->bytes,s.piece.dst+n});
+            r.cuts.push_back({cut->stage,cut->bytes,s.dst+n});
             ++cut;
         }
     });

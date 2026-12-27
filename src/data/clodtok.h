@@ -492,6 +492,26 @@ struct Vocab {
     std::span<const U16> encoded{};
     std::span<tiles::View<U16>> fragments{};
     bool reversed=false;
+    std::span<const tiles::View<U8>> slices{};
+    size_t bytes() const {
+      return slices.empty()?input.size():slices.back().rank+slices.back().items.size();
+    }
+    // Gather at most one dictionary tile and its two dependency halos.
+    // An interval already in one producer page costs no copy.
+    tiles::Bytes window(tiles::Arena& a,size_t begin,size_t end) const {
+      if(slices.empty()) return input.subspan(begin,end-begin);
+      auto* s=std::upper_bound(slices.data(),slices.data()+slices.size(),begin,
+                  [](size_t n,const auto& item){return n<item.rank;})-1;
+      if(end<=s->rank+s->items.size()) return s->items.subspan(begin-s->rank,end-begin);
+      auto* data=a.array<U8>(end-begin);
+      for(size_t i=begin;i<end;++s) {
+        auto r=s->items.subspan(i-s->rank);
+        auto n=std::min(r.size(),end-i);
+        tiles::copy_bytes(data+i-begin,r.data(),n);
+        i+=n;
+      }
+      return {data,end-begin};
+    }
     template<class Sink> void emit(Sink sink) const {
       if(fragments.empty()) {tiles::emit(dst,encoded,sink);return;}
       for(auto view:fragments) {
@@ -574,30 +594,44 @@ struct Vocab {
   template<bool Reverse> struct Reader {
     const Vocab* book;
     tiles::Bytes bytes;
-    U8 operator[](size_t i) const {return bytes[Reverse?bytes.size()-i-1:i];}
+    size_t origin,extent;
+    U8 operator[](size_t i) const {return bytes[(Reverse?extent-i-1:i)-origin];}
+    static Reader view(const Vocab* book,const Piece& piece,size_t k,tiles::Arena& a) {
+      const auto n=piece.bytes();
+      if(piece.slices.empty()) return {book,piece.input,0,n};
+      const auto halo=size_t(book->max_len-1);
+      auto lo=k?k*book->grain-halo:0;
+      auto hi=std::min(n,(k+1)*book->grain+halo+tiles::hardware().line/2);
+      if(Reverse) {auto end=n-lo;lo=n-hi;hi=end;}
+      return {book,piece.window(a,lo,hi),lo,n};
+    }
     template<class F> [[gnu::always_inline]] void edges(size_t i,F match) const {
-      if(i+1>=bytes.size() || book->max_len==1 || !book->method) return;
+      if(i+1>=extent || book->max_len==1 || !book->method) return;
       U32 j=book->pairs[pair_key((*this)[i],(*this)[i+1])];
       for(U32 n=2;j;++n) {
         const auto& e=book->arcs[j];
         if(e.id) match(e.id,n);
-        if(!e.child || i+n>=bytes.size()) break;
+        if(!e.child || i+n>=extent) break;
         j=book->extend(j,(*this)[i+n]);
       }
+    }
+    U32 exits(size_t s) const {
+      U32 ports=1;
+      for(size_t i=s-(book->max_len-1);i<s;++i)
+        edges(i,[&](U16,U32 n){if(i+n>s) ports=std::max(ports,U32(i+n-s+1));});
+      return ports;
     }
     // Any token covering a seam begins within max_len-1 bytes before it.
     // Prefer a free cut. Otherwise retain every possible overshoot.
     std::pair<size_t,U32> seam(size_t k) const {
       if(!k) return {0,1};
       const auto b=k*book->grain;
-      if(b>=bytes.size()) return {bytes.size(),1};
+      if(b>=extent) return {extent,1};
       size_t best=b;
       U32 count=book->max_len+1;
-      const auto limit=std::min(bytes.size(),b+tiles::hardware().line/2);
+      const auto limit=std::min(extent,b+tiles::hardware().line/2);
       for(size_t s=b;s<limit;++s) {
-        U32 ports=1;
-        for(size_t i=s-(book->max_len-1);i<s;++i)
-          edges(i,[&](U16,U32 n){if(i+n>s) ports=std::max(ports,U32(i+n-s+1));});
+        U32 ports=exits(s);
         if(ports<count) {count=ports;best=s;}
         if(count==1) break;
       }
@@ -646,7 +680,7 @@ struct Vocab {
         if(decisions) decisions[i-p.start]=action;
       }
     }
-    void trace(const Part& p,const Action* path,U32 start,Step step,U16* out) const {
+    static void trace(const Part& p,const Action* path,U32 start,Step step,U16* out) {
       size_t i=start;
       for(size_t j=0;j<step.count;++j) {
         const auto word=path[i];
@@ -687,20 +721,41 @@ struct Vocab {
     }
   };
 
+  // With both halos present, a cut with one exit is unconditional.
+  // No continuation or neighbouring producer can change this spelling.
+  tiles::Range interior(tiles::Bytes bytes) const {
+    const size_t h=max_len-1,n=bytes.size();
+    if(!method || !h) return {0,n};
+    const auto reach=tiles::hardware().line/2;
+    if(n<2*(h+reach)+tiles::hardware().line) return {};
+    auto find=[&](auto r) {
+      size_t a=h,b=n-h;
+      while(a<h+reach && r.exits(a)>1) ++a;
+      if(a==h+reach) return tiles::Range{};
+      while(b>n-h-reach && r.exits(b)>1) --b;
+      if(b==n-h-reach) return tiles::Range{};
+      return method==1?tiles::Range{n-b,n-a}:tiles::Range{a,b};
+    };
+    if(method==1) return find(Reader<true>{this,bytes,0,n});
+    return find(Reader<false>{this,bytes,0,n});
+  }
   size_t window() const {return std::bit_ceil(size_t(max_len)+1);}
   template<bool Backward,class Done>
   void schedule_role(tiles::Worker& origin,Piece& piece,Done done) const {
     using W=tiles::Worker;
-    const Reader<Backward> reader{this,piece.input};
-    const size_t n=tiles::ceil_div(piece.input.size(),grain);
+    using R=Reader<Backward>;
+    const size_t n=tiles::ceil_div(piece.bytes(),grain);
     auto* result=&piece;
     piece.fragments={};piece.reversed=Backward;
     if(n<=1) {
       if(n) {
+        auto mark=origin.temporary.mark();
+        auto reader=R::view(this,piece,0,origin.temporary);
         auto one=reader.span(0);
         auto step=reader.resolve(origin,one,{}).at(0);
         piece.count=step.count;
         piece.encoded={one.words,piece.count};
+        origin.temporary.restore(mark);
       } else {piece.count=0;piece.encoded={};}
       done(origin);
       return;
@@ -720,22 +775,28 @@ struct Vocab {
         auto* words=p.words;
         if(p.inputs!=1) {
           words=lane.output.array<U16>(step.count);
-          reader.trace(p,p.deferred,enter.next,step,words);
+          R::trace(p,p.deferred,enter.next,step,words);
         }
         views[Backward?n-i-1:i]={enter.count,{words,step.count}};
         if(i+1==n) result->count=enter.count+step.count;
       };
       tiles::scan_tree<false>(worker,std::span<const Route>(routes,n),Route{},follow,write,done);
     };
-    auto resolve=[=](W& worker) {
+    auto resolve=[=,this](W& worker) {
       if(!*coupled) {publish(worker);return;}
-      auto local=[=](W& w,size_t i,Matrix right) {
-        if(costs[i].weights) routes[i]=reader.resolve(w,parts[i],right);
+      auto local=[=,this](W& w,size_t i,Matrix right) {
+        if(!costs[i].weights) return;
+        auto mark=w.temporary.mark();
+        auto reader=R::view(this,*result,i,w.temporary);
+        routes[i]=reader.resolve(w,parts[i],right);
+        w.temporary.restore(mark);
       };
       tiles::scan_tree<true>(worker,std::span<const Matrix>(costs,n),Matrix{},compose,local,publish);
     };
     tiles::map_tiles(origin,{n,window()*sizeof(State),pairs.size()*sizeof(U32),1,grain*3},
-      [=](W& w,size_t i) {
+      [=,this](W& w,size_t i) {
+        auto mark=w.temporary.mark();
+        auto reader=R::view(this,*result,i,w.temporary);
         auto& p=parts[i];
         p=reader.span(i);
         if(p.inputs==1 && p.outputs==1) {
@@ -745,6 +806,7 @@ struct Vocab {
           std::atomic_ref<U32>(*coupled).store(1,std::memory_order_relaxed);
           costs[i]=reader.transfer(w,p);
         }
+        w.temporary.restore(mark);
       },resolve);
   }
   template<class Done>

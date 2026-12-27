@@ -22,6 +22,7 @@ struct Region {
     U32 column;
     Low* lows;
     Stream* fragment[root_slot+1];
+    Arena records;
     Metrics tally;
 };
 

@@ -10,6 +10,7 @@ struct Segment {
     Segment* next;
     U32 tick;
     Series series;
+    Strip* strip;
 };
 struct RunPair {Segment* front[2];};
 struct Band {
@@ -24,7 +25,6 @@ struct Band {
     Metrics stats;
 };
 struct Shell {
-    Size pending;
     U32 k,nrows;
     Band* bands;
     Part** parts;
@@ -41,94 +41,103 @@ struct Graph {
     bool observe;
     tiles::Devices* machine;
 
-    // A sparse transposition. Ticks identify output ports. Element
-    // order inside each port follows rank, regardless of claim order.
-    void drain(Worker& w,Band& band) {
+    // A band turns its own bounded records directly into the final
+    // support and value strips. Only neighbouring rank edges and word
+    // offsets remain to be joined by later arrivals.
+    void drain(Worker& w,Band& band,U32 d) {
         if(!band.count) return;
         auto saved=w.temporary.mark();
         auto** index=zeros<Segment*>(w.temporary,g.n);
-        auto append=[&](Segment*& head,Packet* p) {
-            while(p) {
-                auto* next=p->next;
-                auto*& entry=index[p->tick];
-                if(!entry) {
-                    entry=w.output.make<Segment>();
-                    entry->tick=p->tick;
-                    entry->next=head;head=entry;
-                }
-                p->next=nullptr;
-                entry->series.append(p);
-                p=next;
-            }
-        };
         auto phase=[&](U32 k,U32 which,U32 start,U32 stop,bool raw) {
             auto& bins=raw?band.observations[k]:band.runs[k];
             auto*& first=bins.front[which];
-            for(U32 slot=start;slot<stop;++slot) for(U32 col=0;col<band.count;++col)
-                if(auto* stream=band.live[col].fragment[slot])
-                    append(first,raw?stream->observation.first:stream->projected.first);
-            for(auto* seg=first;seg;seg=seg->next) index[seg->tick]=nullptr;
+            for(U32 slot=start;slot<stop;++slot) for(U32 col=0;col<band.count;++col) {
+                auto* stream=band.live[col].fragment[slot];
+                if(!stream) continue;
+                auto* p=raw?stream->observation.first:stream->projected.first;
+                while(p) {
+                    auto* next=p->next;
+                    auto*& entry=index[p->tick];
+                    if(!entry) {
+                        entry=w.output.make<Segment>();
+                        entry->tick=p->tick;
+                        entry->next=first;first=entry;
+                    }
+                    p->next=nullptr;
+                    entry->series.append(p);
+                    p=next;
+                }
+            }
+            const auto depth=k==steps?0:d-k;
+            for(auto* seg=first;seg;seg=seg->next) {
+                const auto t=seg->tick;
+                index[t]=nullptr;
+                if(raw) continue;
+                const auto id=g.layer(depth,t);
+                const auto& dest=publication.layer[id];
+                auto* strip=w.output.make<Strip>();
+                strip->encode(w,seg->series,g.address(depth,t),g.axis[depth].width,
+                              dest.extent,dest.out.dictionary);
+                seg->series={};
+                seg->strip=strip;
+            }
         };
-        for(U32 k=0;k<steps;++k) {
+        for(U32 k=0;k<std::min(d,steps);++k) {
             const U32 a=first_row(k),b=a+(side>>(k+1)),c=first_row(k+1);
             phase(k,0,a,b,false);phase(k,1,b,c,false);
             if(observe) {phase(k,0,a,b,true);phase(k,1,b,c,true);}
         }
-        phase(steps,0,root_slot,root_slot+1,false);
-        if(observe) phase(steps,0,root_slot,root_slot+1,true);
+        if(d<=steps) {
+            phase(steps,0,root_slot,root_slot+1,false);
+            if(observe) phase(steps,0,root_slot,root_slot+1,true);
+        }
+        for(U32 i=0;i<band.count;++i) band.live[i].records.retire(w.output);
         w.temporary.restore(saved);
     }
-
-    void disclose(Worker& w,U32 id) {
-        // Select equal max(spatial depth, temporal depth), ordered by
-        // temporal depth, spatial depth, time rank, channel and site.
+    void complete(Worker& w,U32 id) {
+        auto mark=w.temporary.mark();
         Size n=0;
-        auto select=[&](auto visit) {
-            for(auto* part=g.domain[id].head;part;part=part->next) {
-                const auto d=part->d;
-                auto base=part->base;
-                for(U32 i=0;i<part->count;++i) {
-                    const auto t=g.tick(*part,i,id);
-                    if(auto* p=shells[d].parts[t]) {p->base=base;visit(p);}
-                    base+=4*g.axis[d].width;
+        U64 seen=0;
+        auto* ports=w.temporary.array<Part*>(domain_width(id));
+        for(auto* section=g.domain[id].head;section;section=section->next) {
+            const auto d=section->d;
+            auto& shell=shells[d];
+            // Repeated spatial depths above the diagonal share the
+            // same strips. Only one visit order mutates a given tick.
+            if(!(seen&(U64(1)<<d))) {
+                for(U32 phase=0;phase<2;++phase) for(U32 y=0;y<shell.nrows;++y) {
+                    const auto& band=shell.bands[y];
+                    for(auto* s=band.runs[shell.k].front[phase];s;s=s->next) {
+                        if(g.layer(d,s->tick)!=id) continue;
+                        auto*& p=shell.parts[s->tick];
+                        if(!p) p=w.output.make<Part>();
+                        p->add(s->strip);
+                    }
+                    if(!observe) continue;
+                    for(auto* s=band.observations[shell.k].front[phase];s;s=s->next) {
+                        if(g.layer(d,s->tick)!=id) continue;
+                        auto*& q=shell.observed[s->tick];
+                        if(!q) q=w.output.make<Series>();
+                        q->absorb(s->series);
+                    }
                 }
+                seen|=U64(1)<<d;
             }
-        };
-        select([&](Part*){++n;});
-        if(!n) return;
-        auto* ports=w.output.array<Part*>(n);
-        n=0;
-        select([&](Part* p){ports[n++]=p;});
-        publication.layer[id].process(w,id,clock_size,{ports,n});
-    }
-
-    void seal(Worker& w,U32 d) {
-        auto& shell=shells[d];
-        auto** pieces=shell.parts=zeros<Part*>(w.output,g.n);
-        if(observe) shell.observed=zeros<Series*>(w.output,g.n);
-        for(U32 phase=0;phase<2;++phase) for(U32 y=0;y<shell.nrows;++y) {
-            const auto& row=shell.bands[y];
-            for(auto* s=row.runs[shell.k].front[phase];s;s=s->next) {
-                auto*& p=pieces[s->tick];
-                if(!p) {
-                    p=w.output.make<Part>();
-                    p->width=g.axis[d].width;
-                }
-                p->samples.absorb(s->series);
-            }
-            if(observe) for(auto* s=row.observations[shell.k].front[phase];s;s=s->next) {
-                auto*& seq=shell.observed[s->tick];
-                if(!seq) seq=w.output.make<Series>();
-                seq->absorb(s->series);
+            for(U32 i=0;i<section->count;++i) {
+                if(auto* p=shell.parts[g.tick(*section,i,id)]) ports[n++]=p;
             }
         }
-        auto release=[&](U32 id) {
-            w.arrived(pending[id],[=,this](Worker& r) {
-                r.submit(id,[=,this](Worker& q){disclose(q,id);});
-            });
-        };
-        release(2*d);
-        if(g.n>1) for(U32 td=d;td<=std::max(d,g.height);++td) release(2*td+1);
+        publication.layer[id].close(w,id,clock_size,{ports,n});
+        w.temporary.restore(mark);
+    }
+    Size domain_width(U32 id) const {
+        Size n=0;
+        for(auto* p=g.domain[id].head;p;p=p->next) n+=p->count;
+        return n;
+    }
+    template<class F> void outputs(U32 d,F visit) const {
+        visit(2*d);
+        if(g.n>1) for(U32 td=d;td<=std::max(d,g.height);++td) visit(2*td+1);
     }
 
     void promoted(Worker& w,Resident& resident,Band& band,U32 x) {
@@ -160,12 +169,14 @@ struct Graph {
         if(auto* p=row.parent) w.arrived(p->pending,[=,this](Worker& r) {
             r.submit(p->y,[=,this](Worker& q){schedule(q,d-steps,*p);});
         });
-        drain(w,row);
+        for(auto* s=row.input;s;s=s->previous) s->pages.retire(w.output);
+        drain(w,row,d);
         for(U32 k=0;k<=std::min(steps,d);++k) {
             if(k==steps && d>steps) break;
-            const auto depth=d-k;
-            w.arrived(shells[depth].pending,[=,this](Worker& r) {
-                r.submit(depth,[=,this](Worker& q){seal(q,depth);});
+            outputs(d-k,[&](U32 id) {
+                w.arrived(pending[id],[=,this](Worker& r) {
+                    r.submit(id,[=,this](Worker& q){complete(q,id);});
+                });
             });
         }
     }
@@ -185,9 +196,10 @@ struct Graph {
             const Geometry& g=graph->g;
             auto* gpu=(g.filter_words && !g.wide_gpu)?graph->machine->projection(r.id):nullptr;
             {
-                Projector project(g,r,region->tally,graph->observe,gpu);
+                region->records.enter(r.output);
+                Projector project(g,r,region->records,region->tally,graph->observe,gpu);
                 for(U32 j=0;j<=root_slot;++j) if(signal.history[j].head) {
-                    auto* port=r.output.make<Stream>();
+                    auto* port=region->records.make<Stream>();
                     region->fragment[j]=port;
                     project.apply(signal.history[j],signal.base[j],*port);
                 }
@@ -195,7 +207,8 @@ struct Graph {
             if(colour) colour->release();
             if(gpu && gpu->outputs) {
                 gpu->send(r.defer(r.id,[gpu,self=*this](Worker& q) {
-                    Projector::receive(q,*gpu,self.region->tally);
+                    self.region->records.enter(q.output);
+                    Projector::receive(self.region->records,*gpu,self.region->tally);
                     gpu->release();
                     self.publish(q);
                 }));
@@ -258,14 +271,13 @@ struct Graph {
 
     Band* grid(Arena& a) {
         pending=zeros<Size>(a,publication.n);
-        for(Size i=0;i<publication.n;++i) pending[i]=g.domain[i].inputs;
         shells=zeros<Shell>(a,g.depth+1);
         Band *first=nullptr,*below=nullptr;
         for(U32 d=g.depth;;d-=steps) {
             const U32 rows=U32(ceil_div(g.axis[d].y,side));
             auto* band=zeros<Band>(a,rows);
             if(!first) first=band;
-            for(U32 k=0;k<std::min(steps,d);++k) shells[d-k]={rows,k,rows,band,nullptr,nullptr};
+            for(U32 k=0;k<std::min(steps,d);++k) shells[d-k]={k,rows,band,nullptr,nullptr};
             for(U32 y=0;y<rows;++y) {
                 auto& row=band[y];
                 row.y=y;
@@ -275,10 +287,16 @@ struct Graph {
                 for(U32 j=0;j<row.rows;++j) row.children[j].parent=&row;
             }
             if(d<=steps) {
-                shells[0]={1,steps,1,band,nullptr,nullptr};
+                shells[0]={steps,1,band,nullptr,nullptr};
                 break;
             }
             below=band;
+        }
+        for(U32 d=0;d<=g.depth;++d) {
+            auto& shell=shells[d];
+            shell.parts=zeros<Part*>(a,g.n);
+            if(observe) shell.observed=zeros<Series*>(a,g.n);
+            outputs(d,[&](U32 id){pending[id]+=shell.nrows;});
         }
         for(auto* f=source.head;f;f=f->next)
             for(U32 y=f->start;y<f->stop;++y) {

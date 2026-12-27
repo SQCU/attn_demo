@@ -15,7 +15,7 @@ inline Count counts(const program::Graph& g) {
         (i&1?result.motion:result.image)+=row.values;
         result.carry_bytes+=row.carry;
         const auto& last=row.out.spans[row.out.length-1];
-        const U end=last.wire_offset+last.piece.input.size();
+        const U end=last.wire_offset+last.length;
         if(result.cuts.empty() || result.cuts.back().stage!=i/2)
             result.cuts.push_back({i/2,end});
         else result.cuts.back().bytes=end;
@@ -23,7 +23,7 @@ inline Count counts(const program::Graph& g) {
     for(U d=0;d<=g.g.depth;++d) {
         U high[4]{};
         for(U t=0;t<g.g.n;++t) if(auto* part=g.shells[d].parts[t])
-            for(U c=0;c<4;++c) if(part->samples.values[c]) {
+            for(U c=0;c<4;++c) if(part->values[c]) {
                 ++result.tracks.first;high[c]=t+1;
             }
         for(auto x:high) result.tracks.second+=x;

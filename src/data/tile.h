@@ -90,7 +90,8 @@ inline const Topology& hardware() {
 
 // The mapping and worker set persist across requests. A region has
 // exactly one writer until it is published. Only refilling an arena
-// consumes a shared page range. Dropping the document returns all pages.
+// consumes a shared page range. Retiring a producer returns its pages to
+// the last reader's private cache. No return queue or lock is necessary.
 class Pages {
     Byte* base;
     Size capacity;
@@ -148,6 +149,28 @@ public:
 };
 class Arena {
     struct Page {Page* following; Size bytes;};
+public:
+    struct Cache {
+        // Only the consumer's own worker accesses these lists. The storage
+        // stays mapped. No pointer in the old view survives retire().
+        Page* free[8]{};
+        Size returned=0,reused=0;
+        static Size bin(Size bytes) {return std::bit_width(bytes/page_size)-1;}
+        Page* take(Size bytes) {
+            Size i=bin(bytes);
+            if(bytes>128*page_size || i>=std::size(free) || !free[i]) return nullptr;
+            auto* p=free[i];free[i]=p->following;reused+=p->bytes;
+            return p;
+        }
+        void give(Page* p) {
+            auto i=bin(p->bytes);
+            if(p->bytes>128*page_size || i>=std::size(free)) return;
+            p->following=free[i];free[i]=p;returned+=p->bytes;
+        }
+    };
+private:
+    Cache* cache=nullptr;
+    Size refill=16*page_size;
     Page* first=nullptr;
     Page* page=nullptr;
     Size pos=0;
@@ -157,14 +180,30 @@ class Arena {
         auto* block=*link;
         if(!block || block->bytes<n) {
             if(n>SIZE_MAX-sizeof(Page)-page_size) exhausted();
-            const Size size=std::max(align(n+sizeof(Page),page_size),page?page_size*16:page_size);
-            block=::new(storage->take(size)) Page{block,size};
+            Size size=std::max(align(n+sizeof(Page),page_size),page?refill:page_size);
+            auto* previous=block;
+            if(size<=128*page_size) size=std::bit_ceil(size);
+            block=cache?cache->take(size):nullptr;
+            if(!block) block=::new(storage->take(size)) Page{nullptr,size};
+            block->following=previous;
             *link=block;
         }
         page=block;pos=sizeof(Page);
     }
 public:
-    void bind(Pages& s) {storage=&s;first=page=nullptr;pos=0;}
+    void bind(Pages& s,Cache* c=nullptr) {storage=&s;cache=c;first=page=nullptr;pos=0;}
+    // A page cursor may move to a new worker only by dependency edge.
+    void enter(Arena& local,Size pages=4) {
+        storage=local.storage;cache=local.cache;refill=pages*page_size;
+    }
+    void retire(Arena& local) {
+        for(auto* p=first;p;) {
+            auto* n=p->following;
+            if(local.cache) local.cache->give(p);
+            p=n;
+        }
+        first=page=nullptr;pos=0;
+    }
     void rewind(){page=nullptr;pos=0;}
     struct Mark {Page* page;Size pos;};
     Mark mark() const {return {page,pos};}
@@ -373,6 +412,7 @@ struct alignas(128) Worker {
     Team* team;
     Size id;
     Arena output,temporary;
+    Arena::Cache cache;
     std::atomic<Task*> ready{nullptr};
     std::atomic<Size> generation{0};
     std::jthread thread;
@@ -475,12 +515,21 @@ public:
     ~Team() {stop();}
     Size size() const {return n;}
     Size used() const {return storage.used();}
+    Size reused() const {
+        Size bytes=0;for(Size i=0;i<n;++i) bytes+=pool[i].cache.reused;
+        return bytes;
+    }
+    Size retired() const {
+        Size bytes=0;for(Size i=0;i<n;++i) bytes+=pool[i].cache.returned;
+        return bytes;
+    }
     // Returned views live through the next call to begin() on this team.
     Worker& begin() {
         storage.clear();
         for(Size i=0;i<n;++i) {
-            pool[i].output.bind(storage);
-            pool[i].temporary.bind(storage);
+            pool[i].cache={};
+            pool[i].output.bind(storage,&pool[i].cache);
+            pool[i].temporary.bind(storage,&pool[i].cache);
             pool[i].ready.store(nullptr,std::memory_order_relaxed);
         }
         error=nullptr;cancelled=false;live=0;

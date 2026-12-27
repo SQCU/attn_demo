@@ -23,6 +23,7 @@ struct Cost {
     Stamp start,read,done;
     U source,indices,displays,quads,changes,products,terms,wire,ids,reference,errors;
     U wire_errors,first,wire_first,working,packets;
+    U retired,reused;
     tiles::RunStats device;
     void print(std::ostream& out) const {
         for(auto v:{source,indices,displays,quads,changes,products,terms,wire,ids,reference,errors,
@@ -31,7 +32,7 @@ struct Cost {
            <<'\t'<<done.cycles-read.cycles<<'\t'<<done.instructions-read.instructions;
         const auto& d=device;
         for(U v:{d.cpu_color,d.ane_color,d.ane_calls,d.ane_lanes,d.ane_ns,d.cpu_products,
-                 d.cpu_fma_lanes,d.gpu_products,d.gpu_lanes,d.gpu_calls,d.gpu_ns}) out<<'\t'<<v;
+                 d.cpu_fma_lanes,d.gpu_products,d.gpu_lanes,d.gpu_calls,d.gpu_ns,retired,reused}) out<<'\t'<<v;
     }
     void compare(const pipe::Publication& pub,const Vocab& v,const fs::path& path) {
         tape::Reader reader(path);
@@ -85,6 +86,7 @@ Cost observe(const Vocab& v,const std::string& path,const fs::path& tapes) {
     for(U i=0;i<p.n;++i) c.terms+=p.layer[i].values;
     c.wire=p.wire_bytes;c.ids=p.id_count;
     c.working=workers.used();
+    c.retired=workers.retired();c.reused=workers.reused();
     if(tapes!="-") c.compare(p,v,tapes/(path+".u16.zst"));
     return c;
 }
@@ -115,7 +117,7 @@ int main(int argc,char** argv) {
       "\tccc_bytes\tids\treference_ids\tunequal_ids\tunequal_bytes\tid_match_prefix\tbyte_match_prefix"
       "\tworkspace\tpackets\tread_ms\tencode_ms\tcycles\tinstructions"
       "\tcpu_colour\tane_colour\tane_calls\tane_capacity\tane_ns\tcpu_terms\tcpu_fp64_lanes"
-      "\tgpu_terms\tgpu_i64_lanes\tgpu_calls\tgpu_ns\n"
+      "\tgpu_terms\tgpu_i64_lanes\tgpu_calls\tgpu_ns\tretired_bytes\treused_bytes\n"
       <<std::fixed<<std::setprecision(6);
     std::vector<Cost> results(names.size());
     for(U round=0;round<rounds;++round) {

@@ -20,16 +20,19 @@ struct Meter {
         U n=0,total=0,longest=0,marked=0,body=0,support=0,pairs=0,dp=0;
         std::bitset<2048> live;
         pub.visit([&](U,const program::Role& role) {
-            auto x=role.piece.input;
-            if(role.kind==SPAN_VALUES) body+=x.size();
-            if(role.kind==SPAN_SUPPORT) support+=x.size();
-            ++n;total+=x.size();longest=std::max<U>(longest,x.size());
-            if(x.size()<2 || !v.method || v.size<=256) return;
-            dp+=x.size();pairs+=x.size()-1;
-            for(U i=1;i<x.size();++i) {
-                auto key=v.method==1?Vocab::pair_key(x[i],x[i-1]):Vocab::pair_key(x[i-1],x[i]);
-                live.set(key/32);
-            }
+            auto size=role.length;
+            if(role.kind==SPAN_VALUES) body+=size;
+            if(role.kind==SPAN_SUPPORT) support+=size;
+            ++n;total+=size;longest=std::max<U>(longest,size);
+            if(size<2 || !v.method || v.size<=256) return;
+            dp+=size;pairs+=size-1;
+            bool first=true;U8 prev=0;
+            role.bytes([&](auto view) {
+                for(auto b:view.items) {
+                    if(!first) live.set((v.method==1?Vocab::pair_key(b,prev):Vocab::pair_key(prev,b))/32);
+                    first=false;prev=b;
+                }
+            });
         });
         U maxlen=0;
         pub.ids([&](auto view) {
@@ -63,19 +66,20 @@ struct Meter {
         }
         add("time","links",links);add("time","edges",edges);
         add("projection","records",tally.packets);
-        U terms=0,extra=0,aligned=0;
-        for(U d=0;d<=g.depth;++d) for(U t=0;t<g.n;++t)
-            if(auto* part=graph.shells[d].parts[t])
-                for(auto* p=part->samples.first;p;p=p->next) {
-                    U n=sizeof(*p);
-                    for(U i=0;i<4;++i) {
-                        terms+=std::popcount(p->mask[i]);extra+=p->more[i];
-                        n+=std::popcount(p->mask[i])+p->more[i];
-                    }
-                    aligned+=tiles::align(n,alignof(program::Packet));
-                }
+        U terms=0,extra=0;
+        for(U i=0;i<graph.publication.n;++i) {
+            terms+=graph.publication.layer[i].values;
+            extra+=graph.publication.layer[i].carry;
+        }
         add("projection","digits",terms);add("projection","excess",extra);
-        add("projection","aligned_bytes",aligned);
+        auto& m=tally.device;
+        add("engines","cpu_colour",m.cpu_color);add("engines","ane_colour",m.ane_color);
+        add("engines","ane_rows",m.ane_lanes);add("engines","ane_requests",m.ane_calls);
+        add("engines","cpu_terms",m.cpu_products);add("engines","gpu_terms",m.gpu_products);
+        add("engines","fp64_lanes",m.cpu_fma_lanes);add("engines","i64_lanes",m.gpu_lanes);
+        add("engines","gpu_requests",m.gpu_calls);
+        add("all","retired_bytes",tiles::Team::local().retired());
+        add("all","reused_bytes",tiles::Team::local().reused());
         add("all","assigned_page_bytes",tiles::Team::local().used());
         dictionary(graph.publication,v);
     }
