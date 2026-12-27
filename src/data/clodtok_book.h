@@ -35,8 +35,7 @@ struct Vocab {
   U16 extended=0;
   // Third-byte projection of the trie. A row spans all 256 octets in
   // eight words. 0 = no match, 1 = two bytes, 2 = three, 3 = continue.
-  struct Branches {U64 word[8];};
-  std::vector<Branches> thirds;
+  std::vector<tiles::Thirds> thirds;
   U32 third(U32 j,U8 c) const {
     return U32((thirds[j-1].word[c>>5]>>(2*(c&31)))&3);
   }
@@ -116,7 +115,7 @@ struct Vocab {
     }
     // Number the two-byte roots before any descendants. At most n-256
     // roots exist, even in a book with 65,536 entries.
-    std::vector<U16> starts(65536);
+    std::vector<U16> starts(tiles::pair_entries);
     U32 roots=0;
     for(bool deep:{true,false}) {
       for(U32 id=256;id<n;++id) if((new_off[id+1]-new_off[id]>2)==deep) {
@@ -209,7 +208,7 @@ struct Vocab {
       credit[id]=diff;
     }
     compile_powers();
-    device=tiles::compile_table(pairs,arcs,children,off,pool);
+    device=tiles::compile_table(pairs,thirds,arcs,children,off,pool);
     return true;
   }
 

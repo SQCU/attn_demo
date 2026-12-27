@@ -289,10 +289,10 @@ struct Devices {
 Devices& devices();
 void resident(Pages&);
 const void* bind(Worker&,mesh_tile,const void*);
-std::shared_ptr<void> compile_table(std::span<const Slot16>,std::span<const Arc>,
+std::shared_ptr<void> compile_table(std::span<const Slot16>,std::span<const Thirds>,std::span<const Arc>,
                     std::span<const Successors>,std::span<const Slot32>,Bytes);
 #else
-inline std::shared_ptr<void> compile_table(std::span<const Slot16>,std::span<const Arc>,
+inline std::shared_ptr<void> compile_table(std::span<const Slot16>,std::span<const Thirds>,std::span<const Arc>,
                     std::span<const Successors>,std::span<const Slot32>,Bytes){return {};}
 inline void resident(Pages&){}
 inline const void* bind(Worker&,mesh_tile,const void*) {return nullptr;}

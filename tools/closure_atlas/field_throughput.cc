@@ -295,6 +295,7 @@ struct Run {
         field("air_commands",commands);field("air_operations",operations);
         field("ane_sites_per_surface",tiles::devices().spatial);
         field("air_min_bytes",cca::clodtok::Sequence::resident_bytes());
+        field("air_strip_bytes",cca::clodtok::Sequence::band(v.grain)*v.grain);
         field("acquisition_and_binding_ms",mapped);
         const double total=ms(cold,stop.at)/1000;
         field("cold_elapsed_s",total);field("cold_tokens_s",tokens/total);

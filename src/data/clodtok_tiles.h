@@ -807,9 +807,10 @@ struct Interval {
 struct Sequence {
     using Kind=tiles::Kernel;
     static Size band(Size period) {
-        // Source plus two output octets, a 5-plane ballot and ranks.
-        const auto group=tiles::hardware().share/(4*period);
-        return std::max<Size>(group,1);
+        // Device dispatch width and CPU leaf size are independent.
+        // Each group consists of whole ballot rows or inverse blocks.
+        static const auto bytes=tiles::option("CCCTOK_AIR_STRIP_BYTES",tiles::hardware().share/4);
+        return std::max<Size>(bytes/period,1);
     }
     static Size resident_bytes() {
         static const Size bytes=tiles::option("CCCTOK_AIR_MIN_BYTES",tiles::hardware().l1/2);

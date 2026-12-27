@@ -44,15 +44,31 @@ struct Dictionary {
     V terminal(V node) {return arcs.load(node*2+1)&65535;}
     V longest(V a,V b) {
         V start=choose(pos+1<size,root(a,b),0);
-        auto hits=r.loop(std::array{start,r.u32(2),r.u32(1)},
-            [](auto x){return x[0]!=0;},[&](auto x){
-                auto [node,n,found]=x;
-                V word=arcs.load(node*2+1);
-                V next=r.where(((word>>16)!=0)&(pos+n.u64()<size),r.u32(0),
-                               [&]{return child(node,byte(pos+n.u64()));});
-                return std::array{next,n+1,choose((word&65535)!=0,n,found)};
+        V extended=shape.as(TY_GI32).load(11);
+        V direct=choose(start==0,r.u32(1),2);
+        return r.where((start!=0)&(start<=extended),direct,[&]{
+            V prefix=choose(terminal(start)==0,r.u32(1),2);
+            return r.where(pos+2<size,prefix,[&]{
+                V c=byte(pos+2);
+                // The eight words immediately after each pair's base
+                // in the third-byte table use the same codes as the CPU.
+                V k=(start-1)*8+(c>>5)+tiles::pair_entries/4;
+                V word=pairs.as(TY_GI64).load(k);
+                V code=(word>>((c&31)*2).u64()).u32()&3;
+                return r.where(code==3,code+1,[&]{
+                    V at=child(start,c);
+                    auto hits=r.loop(std::array{at,r.u32(3),prefix},
+                        [](auto x){return x[0]!=0;},[&](auto x){
+                            auto [node,n,found]=x;
+                            V arc=arcs.load(node*2+1);
+                            V next=r.where(((arc>>16)!=0)&(pos+n.u64()<size),r.u32(0),
+                                           [&]{return child(node,byte(pos+n.u64()));});
+                            return std::array{next,n+1,choose((arc&65535)!=0,n,found)};
+                        });
+                    return hits[2];
+                });
             });
-        return hits[2];
+        });
     }
 
     // Emit one stack of bitvectors for 32 adjacent start positions.

@@ -51,6 +51,8 @@ struct Selection {
 // The first bitmap ranks a group of 32 octets. Its second bitmap
 // selects the child in constant work regardless of the branch degree.
 struct Arc {Slot32 child; Slot16 id,groups;};
+struct Thirds {Slot64 word[8];};
+constexpr unsigned pair_entries=1u<<16;
 struct Successors {Slot32 bits,first;};
 template<class Word,class Pop>
 inline auto rank_before(Word mask,Word bit,Pop pop) {return pop(mask & (bit-1));}
@@ -157,6 +159,6 @@ struct Stripe {
     Slot64 length,words;
     Slot32 leaf_shift,reverse,entries,fragmented;
     Slot64 first;
-    Slot32 planes;
+    Slot32 planes,extended;
 };
 } }
