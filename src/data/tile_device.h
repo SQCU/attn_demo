@@ -51,7 +51,7 @@ struct BitGrid {
 // The closure carries immutable operands. The two coordinate views
 // denote the actual backing memory. Readers see a result only after
 // publication of the associated command or event chain.
-enum class Kernel : unsigned { Match, Select, Measure, Expand, Project, Lift, Periodic };
+enum class Kernel : unsigned { Match, Select, Measure, Expand, Project, Lift, Periodic, Basis };
 struct Operation {
     Kernel kind;
     const BitGrid* dictionary=nullptr;
@@ -77,6 +77,7 @@ struct Stream {
     alignas(128) std::atomic<Launch*> tail{nullptr};
     std::atomic<Size> pending{0};
     void* state=nullptr;
+    mesh_tile resident_input{};
     void (*issue)(Stream&,Launch&);
     void submit(Launch& item) {
         pending.fetch_add(item.op.lanes,std::memory_order_relaxed);
@@ -129,7 +130,8 @@ struct Devices {
             if(!item->op.complete) extent_error<std::runtime_error>("AIR or ANE completion");
             done(q,item->op);
         });
-        (op.tensor_sites?ane:air).submit(*item);
+        if(op.kind==Kernel::Basis) ane.plane[op.origin].submit(*item);
+        else (op.tensor_sites?ane:air).submit(*item);
     }
 };
 

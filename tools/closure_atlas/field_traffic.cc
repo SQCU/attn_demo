@@ -92,6 +92,53 @@ struct Meter {
         dictionary(graph.publication,v);
     }
 };
+// A shape-specific ANE saturation curve. Every surface was filled by
+// a complete spatial lift from the chosen document. Only the contraction
+// is repeated, with its real prebound inputs and outputs.
+void spatial(const Vocab& v,const char* path,U32 requests) {
+    tape::Mapping input(path);
+    program::encode({input.bytes(),&v},{program::Sink::BytesOnly});
+    auto& dev=tiles::devices();
+    std::vector<Size> planes;
+    for(Size i=0;i<dev.ane.depth;++i) {
+        auto tile=dev.ane.plane[i].resident_input;
+        if(!tile.rows) continue;
+        planes.push_back(i);
+    }
+    tiles::Team team;
+    tile_cost::Controller bus;
+    std::cout<<"sites\tplanes\trequests\tseconds\tnominal_GFLOP_s\tnonzero_GFLOP_s"
+             <<"\tinput_output_GB_s\tsubmit_s_sum\tcontroller_GB_s_low\tcontroller_GB_s_high\n";
+    for(Size depth=1;depth<=planes.size();depth=std::min(depth*2,planes.size())) {
+        auto& first=team.begin();
+        auto* issue=program::zeros<Size>(first.output,depth);
+        const auto n=tiles::ceil_div(requests,depth);
+        for(Size i=0;i<depth;++i) {
+            first.submit(i,[&,i](tiles::Worker& lane){
+                for(Size j=0;j<n;++j) {
+                    auto plane=dev.ane.plane[planes[i]].resident_input;
+                    dev.apply(lane,plane,{}, {tiles::Kernel::Basis,nullptr,planes[i],dev.spatial},
+                        [&,i](tiles::Worker&,const tiles::Operation& k){
+                            std::atomic_ref<Size>(issue[i]).fetch_add(k.submit_ns,std::memory_order_relaxed);
+                        });
+                }
+            });
+        }
+        bus.begin();
+        auto a=tile_cost::Sample::now();
+        team.finish();
+        auto b=tile_cost::Sample::now();
+        auto device=bus.end();
+        auto bw=device.bw[tile_cost::Traffic::Total];
+        double s=std::chrono::duration<double>(b.at-a.at).count();
+        const double sites=double(n*depth)*dev.spatial*1e-9/s;
+        std::cout<<dev.spatial<<'\t'<<depth<<'\t'<<n*depth<<'\t'<<s<<'\t'<<1024*sites<<'\t'
+                 <<4*tiles::lift_nonzeros()*sites<<'\t'<<128*sites<<'\t'
+                 <<std::accumulate(issue,issue+depth,Size(0))*1e-9<<'\t'<<bw.low<<'\t'<<bw.high<<std::endl;
+        if(depth==planes.size()) break;
+    }
+}
+
 // The GPU reference uses the same signed four-channel MAC as the
 // sparse projection. Sweep a periodic support over a power-of-two
 // prefix of one released value body, interpreted as packed lanes. This
@@ -289,6 +336,10 @@ int main(int argc,char** argv) {
     if(argc<3) {std::cerr<<"field-traffic BOOK SOURCE ...\n";return 2;}
     Vocab v;
     if(!v.load_ccv1(read(argv[1]))) throw invalid_argument("dictionary");
+    if(argc>=5 && std::string_view(argv[2])=="--spatial") {
+        spatial(v,argv[3],std::max(1,std::atoi(argv[4])));
+        return 0;
+    }
     if(argc>=5 && std::string_view(argv[2])=="--ridge") {
         ridge(v,argv[3],std::max(1,std::atoi(argv[4])));
         return 0;

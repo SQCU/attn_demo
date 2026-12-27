@@ -53,7 +53,7 @@ struct SpanView {Slot64 byte_off,begin,end;};
 // Shape and strides of a physical view follow Mesh section 2.
 // All offsets are byte offsets relative to the named storage, even when
 // a smaller physical row is a slice of the original.
-enum mesh_tile_dtype : uint8_t {TILE_U8,TILE_I16,TILE_I32,TILE_I64,TILE_F32,TILE_F64,TILE_BIT1};
+enum mesh_tile_dtype : uint8_t {TILE_U8,TILE_I16,TILE_I32,TILE_I64,TILE_F32,TILE_F64,TILE_BIT1,TILE_F16};
 struct mesh_tile {
     Slot32 slab_idx,base_page;
     Slot64 byte_off;

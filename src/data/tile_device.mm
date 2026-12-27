@@ -269,7 +269,7 @@ struct Transform:Endpoint {
     NSDictionary* policy;
     NSArray *input,*output,*index;
     Class wait_cls,signal_cls,bundle_cls,request_cls;
-    uint64_t seq=0;
+    uint64_t seq=0,input_seq=0;
     void bind(Archive& a,Stream& stream,Program& p,unsigned i,Size cells) {
         program=&p;slot=i;p.surface[i]=this;
         auto& lane=p.model;
@@ -294,7 +294,16 @@ struct Transform:Endpoint {
         require(lane.premap_request(mapping_request),@"ANE DART mappings");
     }
     ~Transform(){if(mapping_request) program->model.unmap_request(mapping_request);}
-    void submit(){encode(*this);}
+    void submit(){
+        if(current->op.kind!=Kernel::Basis) {encode(*this);return;}
+        // A standalone measurement reuses a completed, fully occupied
+        // input surface. No gather or output reader on this command.
+        @autoreleasepool {
+            ++seq;since=st_tile::now_ns();
+            prepare_request();
+            program->post(slot);
+        }
+    }
     void submit_commands() {
         // Each surface has a dedicated queue. Its input dispatch can
         // execute while other surfaces enter the shared program.
@@ -311,15 +320,17 @@ struct Transform:Endpoint {
     }
     void landed(bool ok,uint64_t ns) {elapsed=ns;arrive(1,ok);}
     void prepare_request() {
-        id wk=message(wait_cls,"waitEventWithValue:sharedEvent:",seq,produced);
+        id wk=message(wait_cls,"waitEventWithValue:sharedEvent:",input_seq,produced);
         id sk=message(signal_cls,"signalEventWithValue:symbolIndex:eventType:sharedEvent:",
                         seq,uint32_t(0),int64_t(0),consumed);
         id events=message(bundle_cls,"sharedEventsWithSignalEvents:waitEvents:",@[sk],@[wk]);
         request=message(request_cls,
              "requestWithInputs:inputIndices:outputs:outputIndices:weightsBuffer:perfStats:procedureIndex:sharedEvents:",
              input,index,output,index,nil,nil,@0,events);
+        auto* replay=current->op.kind==Kernel::Basis?this:nullptr;
         message<void>(request,"setCompletionHandler:",^(BOOL ok,NSError* error){
             if(!ok) NSLog(@"ANE spatial contraction %@",error);
+            if(replay) replay->landed(ok,st_tile::now_ns()-replay->since);
         });
     }
     void enqueue() {
@@ -334,7 +345,8 @@ struct Transform:Endpoint {
         request=nil;
         if(!ok) {
             NSLog(@"ANE submission %u %@",status,error);
-            ring.consumed_ev.signaledValue=seq;
+            if(current->op.kind==Kernel::Basis) landed(false,0);
+            else ring.consumed_ev.signaledValue=seq;
         }
         arrive(2,ok);
     }
@@ -348,7 +360,10 @@ struct Transform:Endpoint {
                                    x.memory.gpuAddress,base},rows*16);
         since=st_tile::now_ns();
         in.commit();
-        [in.queue signalEvent:ring.produced_ev value:++seq];
+        input_seq=++seq;
+        [in.queue signalEvent:ring.produced_ev value:input_seq];
+        pipe->resident_input=strided(surface_slab,0,16,2*l.op.tensor_sites,
+                                     4*l.op.tensor_sites,2,TILE_F16,read_only);
         prepare_request();
         [out.queue waitForEvent:ring.consumed_ev value:seq];
         lift(l,slab,&y);
