@@ -283,9 +283,13 @@ struct Endpoint {
                 auto& b=a->port[i];
                 return address(slab,b.view,b.pointer,b.allocation);
             };
-            auto rank=l.op.kind==Kernel::Compose && a->shape[2]>1?library->ordinal:nil;
             out.encode(library->maps[unsigned(l.op.kind)],{slab.translate(a->shape),
-                       port(0),port(1),port(2),port(3),port(4)},l.op.rows,rank,l.op.rows);
+                       port(0),port(1),port(2),port(3),port(4)},l.op.rows);
+            return;
+        }
+        if(l.op.kind==Kernel::Compose) {
+            out.encode(library->maps[unsigned(l.op.kind)],{base+l.x.byte_off,base+l.y.byte_off,base},
+                       l.op.rows*32,library->ordinal,l.op.rows*32);
             return;
         }
         if(l.op.kind==Kernel::Recover) {

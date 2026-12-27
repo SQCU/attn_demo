@@ -553,7 +553,15 @@ struct alignas(128) Worker {
             p->drop(p->address);
         }
     }
-    std::atomic<Task*> ready{nullptr};
+    std::atomic<Task*> ready{nullptr},deferred{nullptr};
+    // Only the owner appends to a partial batch or executes its yield.
+    // The task remains runnable even when no more input can arrive.
+    void* partial[unsigned(Kernel::Count)]{};
+    template<class F> void at_yield(F fn) {
+        auto* task=defer<false>(id,fn).task;
+        task->next=deferred.load(std::memory_order_relaxed);
+        deferred.store(task,std::memory_order_release);
+    }
     std::atomic<bool> active{false};
 #ifndef __APPLE__
     std::jthread thread;
@@ -843,6 +851,10 @@ class Team {
         auto* t=w.pop();
         for(Size i=1;!t && i<w.width;++i) t=pool[w.near(w.id-w.base+i)].pop();
         for(Size i=w.width;!t && i<n;++i) t=pool[(w.base+i)%n].pop();
+        if(!t) {
+            t=w.deferred.load(std::memory_order_acquire);
+            if(t) w.deferred.store(t->next,std::memory_order_relaxed);
+        }
         return t;
     }
     void drain(Worker& w) noexcept {
@@ -964,11 +976,15 @@ public:
     void start() {
         open.store(true,std::memory_order_seq_cst);
         for(Size i=0;i<n;++i)
-            if(pool[i].ready.load(std::memory_order_seq_cst)) activate(pool[i]);
+            if(pool[i].ready.load(std::memory_order_seq_cst) ||
+               pool[i].deferred.load(std::memory_order_acquire)) activate(pool[i]);
     }
     std::exception_ptr collect() {
         open.store(false,std::memory_order_release);
-        for(Size i=0;i<n;++i) pool[i].release();
+        for(Size i=0;i<n;++i) {
+            pool[i].release();
+            std::fill_n(pool[i].partial,unsigned(Kernel::Count),nullptr);
+        }
         ++generation;
         return error;
     }

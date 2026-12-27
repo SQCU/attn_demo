@@ -6,6 +6,9 @@
 #include <cstdint>
 
 namespace cca { namespace tiles {
+// The first four ordinals are also the dictionary entries in the AIR archive.
+enum class Kernel : unsigned { Match, Select, Measure, Expand, Project, Lift,
+                               Incidence, Timeline, Support, Wide, Transfer, Targets, Inventory, Scatter, Compose, Recover, Presence, Pack, Unpack, Periodic, Basis, Count };
 using Slot16=uint16_t;
 using Slot32=uint32_t;
 using Slot64=uint64_t;
@@ -76,6 +79,12 @@ inline auto rank_before(Word mask,Word bit,Pop pop) {return pop(mask & (bit-1));
 // boundary after byte j inside the 64-byte word. Address addition
 // is unsigned so a fragment may lie before its logical position.
 struct SpanIndex {Slot64 base,ends;};
+// Paths in a single seam have a common row, inner and column shape.
+// The descriptor is broadcast to all its output cells.
+struct PathProduct {
+    Slot64 left,right,output,order;
+    Slot32 rows,inner,cols,reserved;
+};
 struct SpanView {Slot64 displacement,end;};
 // Shape and strides of a physical view follow Mesh section 2.
 // All offsets are byte offsets relative to the named storage, even when

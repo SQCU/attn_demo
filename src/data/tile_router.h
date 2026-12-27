@@ -6,9 +6,6 @@
 #include <chrono>
 
 namespace cca::tiles {
-// The first four ordinals are also the dictionary entries in the AIR archive.
-enum class Kernel : unsigned { Match, Select, Measure, Expand, Project, Lift,
-                               Incidence, Timeline, Support, Wide, Transfer, Targets, Inventory, Scatter, Compose, Recover, Presence, Pack, Unpack, Periodic, Basis, Count };
 enum class Engine : unsigned { Vector, Air, Ane, Count };
 struct Demand {
     Kernel kind;

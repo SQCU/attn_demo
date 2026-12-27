@@ -1,6 +1,7 @@
 // One min-count dictionary product on borrowed, disclosed bytes.
 #pragma once
 #include "clodtok_book.h"
+#include "tile_cohort.h"
 
 namespace cca::clodtok {
 using tiles::Arena;
@@ -992,6 +993,17 @@ struct Scratch {
     std::vector<U8> marked;
 };
 
+inline void seam_rows(const tiles::Pages& slab,tiles::mesh_tile x,tiles::mesh_tile) {
+    const auto& p=*tiles::row<tiles::PathProduct>(slab,x,0);
+    auto ptr=[&](U64 off){return reinterpret_cast<Path*>(slab.data()+off);};
+    Product a{ptr(p.left),0,U16(p.rows),U16(p.inner),0};
+    Product b{ptr(p.right),0,U16(p.inner),U16(p.cols),0};
+    auto* dst=ptr(p.output);
+    Arena unbound;
+    const auto result=join<false>(unbound,a,b,nullptr,dst);
+    if(!result.entries) *dst=result.at(0,0);
+}
+
 struct Position {U32 a,b;Size base;};
 inline auto divide(const Node& p,Position start) {
     auto [a,b,base]=start;
@@ -1051,30 +1063,23 @@ template<bool R> struct Partition {
             out(q,node);
             return;
         }
-        auto& router=tiles::devices().pool;
+        const auto& slab=q.team->pages();
+        auto view=[&](Product p) {
+            return tiles::byte_offset(slab,p.entries?p.entries:q.output.make<Path>(p.at(0,0)));
+        };
+        auto* dst=q.output.array<Path>(cells);
+        auto order=b.cols>1?tiles::byte_offset(slab,q.output.array<U32>(cells)):0;
+        auto* p=q.output.make<tiles::PathProduct>(view(a),view(b),tiles::byte_offset(slab,dst),
+                                                order,U32(a.rows),U32(a.cols),U32(b.cols),0u);
         const Size touched=sizeof(Path)*(a.rows*a.cols+b.rows*b.cols+cells);
-        tiles::Demand work{tiles::Kernel::Compose,triples,touched,triples*16+cells*b.cols};
-        router.map(q,work,[=](Worker& w,auto publish) {
-            node->summary=join<false>(w.output,a,b,nullptr);
-            publish(w);
-        },[=](Worker& w,tiles::Engine e,auto publish) {
-            auto view=[&](Product p){
-                return p.entries?p.entries:w.output.make<Path>(p.at(0,0));
-            };
-            auto* dst=w.output.array<Path>(cells);
-            tiles::Vectors v{};
-            v.threads=cells*32;
-            v.args.shape[0]=a.rows;v.args.shape[1]=a.cols;v.args.shape[2]=b.cols;
-            v.set(w,0,view(a),a.rows*a.cols,tiles::TILE_I64,true);
-            v.set(w,1,view(b),b.rows*b.cols,tiles::TILE_I64,true);
-            v.set(w,2,dst,cells,tiles::TILE_I64,false);
-            if(b.cols>1) v.set(w,3,w.output.array<U32>(cells),cells,tiles::TILE_I32,false);
-            v.submit(w,work,e,[=](Worker& lane) {
-                node->summary=cells==1?Product::forced(dst->value,dst->middle)
-                                      :Product{dst,0,a.rows,b.cols,0};
-                publish(lane);
-            });
-        },[node,out](Worker& w){out(w,node);});
+        auto x=tiles::borrow(slab,p,1,sizeof(*p)/8,8,tiles::TILE_I64);
+        x.rows=U32(cells);x.stride_r=0;
+        tiles::RowPool::offer(q,tiles::Kernel::Compose,seam_rows,x,triples,touched,
+                              triples*16+cells*b.cols,[=](Worker& w) {
+            node->summary=cells==1?Product::forced(dst->value,dst->middle)
+                                  :Product{dst,0,a.rows,b.cols,0};
+            out(w,node);
+        });
     }
     void build(Worker& w,To<Size> done) const {
         auto x=source();

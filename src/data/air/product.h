@@ -18,15 +18,22 @@ struct Paths {
         V win=(na<nb)|((na==nb)&((ha>hb)|((ha==hb)&((la>lb)|((la==lb)&(oa<ob))))));
         return {choose(win,na,nb),choose(win,ha,hb),choose(win,la,lb),choose(win,oa,ob)};
     }
-    static void init(Region& r) {
-        r.init({TY_GI64,TY_GI64,TY_GI64,TY_GI64,TY_GI32,TY_GI8},3);
+    struct Cell {
+        V cell,shape;
+    };
+    static Cell init(Region& r) {
+        r.init({TY_GI64,TY_GI64,TY_GI64},2);
+        V index=r.gid()>>5,part=span_rank(r,index)*2,table=r.arg(1);
+        V shape=r.arg(2).addr(table.load(part));
+        return {index-table.load(part+1).u32(),shape};
     }
     static void compose(Region& r) {
-        init(r);
-        V cell=r.gid()>>5,lane=r.lane(),shape=r.arg(0);
-        V inner=shape.load(1).u32(),cols=shape.load(2).u32();
+        auto [cell,shape]=init(r);
+        V lane=r.lane(),slab=r.arg(2);
+        V inner=(shape.load(4)>>32).u32(),cols=shape.load(5).u32();
         V row=cell/cols,col=cell%cols;
-        V left=r.arg(1),right=r.arg(2),result=r.arg(3);
+        V left=slab.addr(shape.load(0)>>3),right=slab.addr(shape.load(1)>>3);
+        V result=slab.addr(shape.load(2)>>3);
         V sign=r.u64(1)<<63;
         const Record zero{r.u64(UINT64_MAX),r.u64(0),r.u64(0),r.u32(UINT32_MAX)};
         auto out=r.loop(std::array{r.u32(0),zero[0],zero[1],zero[2],zero[3]},
@@ -60,25 +67,28 @@ struct Paths {
             result.store(index+1,choose(valid,v[1]^sign,0));
             result.store(index+2,choose(valid,v[0],0));
             result.store(index+3,info.u64());
-            r.when(cols>1,[&]{r.arg(4).store(cell,order);});
+            r.when(cols>1,[&]{slab.as(TY_GI32).store((shape.load(3)>>2)+cell.u64(),order);});
         });
     }
     // Each cell reads the immutable pair orders and writes only its
     // own row rank. Rank never depends on a sibling's new rank.
     static void ordinal(Region& r) {
-        init(r);
-        V cell=r.gid()>>5,lane=r.lane(),cols=r.arg(0).load(2).u32();
-        V order=r.arg(4),own=order.load(cell),base=cell-cell%cols;
-        auto rank=r.loop(std::array{r.u32(0),r.u32(0)},[&](auto x){return x[0]<cols;},
-            [&](auto x){
-                V j=x[0]+lane;
-                V p=r.where(j<cols,r.u32(65535),[&]{return order.load(base+j);});
-                V less=unite(choose(p<own,1<<lane,0));
-                return std::array{x[0]+32,x[1]+pop(less)};
-            })[1];
-        r.when((lane==0)&(own!=65535),[&]{
-            V v=r.arg(3).as(TY_GI16);
-            v.store(cell*16+12,rank.u16());
+        auto [cell,shape]=init(r);
+        V lane=r.lane(),cols=shape.load(5).u32(),slab=r.arg(2);
+        r.when(cols>1,[&]{
+            V order=slab.as(TY_GI32).addr(shape.load(3)>>2);
+            V own=order.load(cell),base=cell-cell%cols;
+            auto rank=r.loop(std::array{r.u32(0),r.u32(0)},[&](auto x){return x[0]<cols;},
+                [&](auto x){
+                    V j=x[0]+lane;
+                    V p=r.where(j<cols,r.u32(65535),[&]{return order.load(base+j);});
+                    V less=unite(choose(p<own,1<<lane,0));
+                    return std::array{x[0]+32,x[1]+pop(less)};
+                })[1];
+            r.when((lane==0)&(own!=65535),[&]{
+                V v=slab.as(TY_GI16).addr(shape.load(2)>>1);
+                v.store(cell*16+12,rank.u16());
+            });
         });
     }
 };

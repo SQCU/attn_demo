@@ -3,13 +3,6 @@
 #include "tile_bits.h"
 
 namespace cca::air {
-inline V packed_row(Region& r,V row,unsigned words) {
-    V index=r.arg(0),shifts=r.arg(1);
-    V i=(row>>6)*2,ends=index.load(i+1);
-    V j=index.load(i)+pop(ends&((r.u64(1)<<(row&63).u64())-1));
-    return shifts.load(j)+row.u64()*words;
-}
-
 // A warp transposes two bit matrices of at most 64 rows. The two
 // 32-bit halves of each ballot are already in temporal order. No lane
 // reads a clock outside its interval. Emit complete columns by rank.

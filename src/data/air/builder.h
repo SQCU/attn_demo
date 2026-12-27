@@ -162,6 +162,15 @@ struct Region {
     }
 };
 
+inline V span_rank(Region& r,V row) {
+    V index=r.arg(0),i=(row>>6)*2;
+    V ends=index.load(i+1);
+    return index.load(i)+pop(ends&((r.u64(1)<<(row&63).u64())-1));
+}
+inline V packed_row(Region& r,V row,unsigned words) {
+    return r.arg(1).load(span_rank(r,row))+row.u64()*words;
+}
+
 struct Module {
     const char* name;
     void (*lower)(Region&);

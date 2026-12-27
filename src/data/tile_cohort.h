@@ -43,13 +43,14 @@ struct RowPool {
     // The only temporary on an indirect issue is an endpoint ballot per
     // 64 rows and a displacement per contributor. Each workgroup reads
     // the original slab without copying its task, input or output rows.
-    void issue(Worker& w,Bundle b) const {
+    static void issue(Worker& w,Bundle b,Kernel kind,Launch::RowFn lower) {
         auto& pool=devices().pool;
         const Demand op{kind,b.size,b.bytes,b.ops};
         pool.map(w,op,[b,f=lower](Worker& q,auto publish) {
             auto& slab=q.team->pages();
             for(auto* p=b.first;p;p=p->next) {
                 auto x=p->x;
+                if(!x.stride_r) {f(slab,x,{});continue;}
                 const auto n=x.rows;
                 x.rows=1;
                 for(Size j=0;j<n;++j) {
@@ -66,11 +67,13 @@ struct RowPool {
             const Size words=ceil_div(b.rows,64);
             auto* index=tmp->array<SpanIndex>(words);
             std::fill_n(index,words,SpanIndex{});
-            auto* shifts=tmp->array<Slot64>(b.parts);
+            const Size pitch=k==Kernel::Compose?2:1;
+            auto* shifts=tmp->array<Slot64>(pitch*b.parts);
             Size base=0,at=0;
             for(auto* p=b.first;p;p=p->next) {
                 auto x=p->x;
                 shifts[at++]=(x.byte_off>>3)-base*(x.stride_r>>3);
+                if(pitch==2) shifts[at++]=base;
                 base+=x.rows;
                 index[(base-1)>>6].ends|=Slot64(1)<<((base-1)&63);
             }
@@ -80,7 +83,7 @@ struct RowPool {
                 at+=std::popcount(index[i].ends);
             }
             auto x=borrow(slab,index,words,2,8,TILE_I64);
-            auto y=borrow(slab,shifts,b.parts,1,8,TILE_I64);
+            auto y=borrow(slab,shifts,b.parts,pitch,8,TILE_I64);
             Operation work{k,nullptr,0,b.size};
             work.engine=e;work.rows=b.rows;
             devices().apply(q,x,y,work,[publish,tmp](Worker& r,const Operation&) {
@@ -88,6 +91,31 @@ struct RowPool {
                 publish(r);
             });
         },[first=b.first](Worker& q){release(q,first);});
+    }
+    // An irregular dependency graph need not know a future count of
+    // operands. Combine just the currently ready descriptors. A flush
+    // at the end of the ready stack also works for a singleton.
+    template<class Done>
+    static void offer(Worker& w,Kernel kind,Launch::RowFn lower,mesh_tile x,
+                      Size lanes,Size bytes,Size ops,Done done) {
+        auto& slot=w.partial[unsigned(kind)];
+        if(!slot) {
+            slot=w.output.make<Bundle>();
+            w.at_yield([kind,lower](Worker& q){
+                auto* b=static_cast<Bundle*>(std::exchange(q.partial[unsigned(kind)],nullptr));
+                if(b->size) issue(q,*b,kind,lower);
+            });
+        }
+        auto* p=w.output.make<Part>(x,nullptr,w.output.make<Done>(done),[](Worker& q,void* p){
+            auto publish=*static_cast<Done*>(p);
+            publish(q);
+        });
+        auto& b=*static_cast<Bundle*>(slot);
+        Bundle item{lanes,1,Size(x.rows),bytes,ops,p,p};
+        if(b.size) Bundle::merge(b,item);
+        else b=item;
+        if(b.bytes>=hardware().share)
+            issue(w,std::exchange(b,Bundle{}),kind,lower);
     }
     template<class Done>
     void submit(Worker& w,Arena& home,mesh_tile x,Size lanes,Size bytes,Size ops,Done done) {
@@ -103,7 +131,7 @@ struct RowPool {
             bundle=home.make<Bundle>(lanes,Size(1),Size(x.rows),bytes,ops,part,part);
         }
         ready.push(w,*bundle,Bundle::merge,[this](Worker& q,Bundle& group) {
-            if(group.size) issue(q,group);
+            if(group.size) issue(q,group,kind,lower);
         });
         if(!lanes) done(w);
     }
