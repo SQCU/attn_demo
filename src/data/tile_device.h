@@ -65,6 +65,7 @@ struct Operation {
     Size tensor_sites=0,isolated_rows=0,planes=0;
     uint64_t gather_ns=0,ready_ns=0,queue_ns=0,reply_ns=0,scatter_ns=0;
     Engine engine=Engine::Air;
+    Size vector_sites=0;
 };
 struct Launch {
     mesh_tile x,y;
@@ -79,6 +80,9 @@ struct Launch {
     Launch *root=nullptr,*suffix=nullptr;
     std::atomic<Size> parts{1};
     Size count=0;
+    Router::Route route{};
+    using RowFn=void(*)(const Pages&,mesh_tile,mesh_tile);
+    RowFn lower=nullptr;
     // Owned through device publication. Multiple dispatches in one
     // command never share the same writable set of scalar parameters.
     union {Slot32 shape[3]{};Stripe stripe;};
@@ -92,7 +96,7 @@ struct Launch {
         q->peer=peer;
         peer=suffix=q;
         q->receive=receive;
-        q->op=op;
+        q->op=op;q->lower=lower;
         q->x=slice(x,n,0,x.rows-n,x.cols);
         q->op.lanes-=sites;
         q->op.isolated_rows-=std::min(n,op.isolated_rows);
@@ -106,6 +110,7 @@ struct Launch {
         for(auto* x=suffix;x;x=x->suffix) {
             r.complete&=x->op.complete;
             r.tensor_sites+=x->op.tensor_sites;
+            r.vector_sites+=x->op.vector_sites;
             r.lanes+=x->op.lanes;
             r.planes+=x->op.planes;
             if(x->op.planes) {
@@ -118,6 +123,7 @@ struct Launch {
         return r;
     }
     void publish(){
+        if(route.pool) route.complete(op.ns);
         auto* item=this;
         const bool valid=op.complete;
         do {
@@ -197,7 +203,7 @@ struct Streams {
     }
 };
 struct Devices {
-    Router pool;
+    mutable Router pool;
     Streams air,ane;
     Size spatial=0;
     // Input producers do not depend on the tensor result. A single
@@ -206,25 +212,53 @@ struct Devices {
     // kept alive by each producer's existing completion ticket.
     mutable std::atomic<Size> producers{0};
     mutable std::atomic<Launch*> partial{nullptr};
-    void flush() const {
-        auto* tail=partial.exchange(nullptr);
-        if(!tail) return;
-        for(auto* x=tail;x;x=x->peer)
-            x->shape[1]=Slot32(x->op.isolated_rows);
-        air.submit(*tail);
+    // Route a ready view. A plane may mix page tables. No runner sees a
+    // partial submission as queued service, or a hold on one of its slots.
+    void dispatch(Worker& w,Launch& a) const {
+        Size slices=0,n=0;
+        for(auto* p=&a;p;p=p->peer) {++slices;n+=p->x.rows;}
+        const Size sites=a.count;
+        a.route=pool.route({Kernel::Lift,sites,n*sizeof(LiftRun)+sites*sizeof(LiftSite),
+                            4*lift_nonzeros()*sites,true,false,w.team->size(),spatial});
+        const auto engine=a.route.engine;
+        for(auto* p=&a;p;p=p->peer) {
+            auto& op=p->op;
+            op.engine=engine;
+            if(engine==Engine::Ane) {
+                op.tensor_sites=op.lanes;
+                op.planes=p==&a;
+                p->shape[0]=Slot32(spatial);
+            } else if(engine==Engine::Vector) op.vector_sites=op.lanes;
+            p->shape[1]=Slot32(op.isolated_rows);
+        }
+        if(engine==Engine::Ane) {ane.submit(a);return;}
+        if(engine==Engine::Air) {air.submit(a);return;}
+        auto* left=w.output.make<Size>(slices);
+        for(auto* p=&a;p;) {
+            auto* item=p;
+            p=p->peer;
+            const auto grain=std::max<Size>(1,hardware().l1/(4*sizeof(LiftSite)*16));
+            Grid grid{item->x.rows,0,0,grain,sizeof(LiftRun)};
+            map_rows(w,item->slab(),item->x,{},grid,item->lower,[&a,left](Worker& r) {
+                r.arrived(*left,[&a](Worker&){a.op.complete=true;a.publish();});
+            });
+        }
+    }
+    void flush(Worker& w) const {
+        if(auto* tail=partial.exchange(nullptr)) dispatch(w,*tail);
     }
     void begin_input(Team& team) {
         if(!ane.depth) return;
         producers.fetch_add(1);
-        team.begin_input(this,[](void* p) {
+        team.begin_input(this,[](void* p,Worker& w) {
             auto& d=*static_cast<Devices*>(p);
-            if(d.producers.fetch_sub(1)==1) d.flush();
+            if(d.producers.fetch_sub(1)==1) d.flush(w);
         });
     }
     // The ragged physical end is at most 15 sites short. A row owns
     // its ballot and cannot straddle planes. Cut the address range only.
     // Input and result storage, including every rank, is unchanged.
-    Launch* plane(Launch* a) const {
+    Launch* plane(Worker& w,Launch* a) const {
         const Size total=a->count;
         auto* last=a->last;
         Launch* end=nullptr;
@@ -241,10 +275,6 @@ struct Devices {
                 if(x==last) last=tail;
             }
             x->op.origin=prefix;
-            x->op.tensor_sites=x->op.lanes;
-            x->op.planes=prefix==0;
-            x->shape[0]=Slot32(spatial);
-            x->shape[1]=Slot32(x->op.isolated_rows);
             x->shape[2]=Slot32(prefix-start);
             prefix+=x->op.lanes;
             end=x;
@@ -252,17 +282,17 @@ struct Devices {
         auto* rest=std::exchange(end->peer,nullptr);
         if(rest) {rest->count=total-prefix;rest->last=last;}
         a->count=prefix;
-        ane.submit(*a);
+        dispatch(w,*a);
         return rest;
     }
-    void lift(Launch& l) const {
+    void lift(Worker& w,Launch& l) const {
         l.count=l.op.lanes;l.last=&l;
         auto* a=&l;
         while(a) {
-            if(a->count>=spatial) {a=plane(a);continue;}
+            if(a->count>=spatial) {a=plane(w,a);continue;}
             Launch* empty=nullptr;
             if(partial.compare_exchange_strong(empty,a)) {
-                if(!producers.load()) flush();
+                if(!producers.load()) flush(w);
                 return;
             }
             if(auto* b=partial.exchange(nullptr)) {
@@ -276,7 +306,7 @@ struct Devices {
     // The program accepts independent surfaces. A complete spatial
     // plane retains its destination through brief bursts of ready work.
     template<class F>
-    void apply(Worker& w,mesh_tile x,mesh_tile y,Operation op,F done) const {
+    Launch* packet(Worker& w,mesh_tile x,mesh_tile y,Operation op,F done) const {
         auto* item=w.output.make<Launch>();
         item->x=x;item->y=y;item->op=op;
         item->receive=w.defer(w.id,[item,done](Worker& q){
@@ -284,23 +314,31 @@ struct Devices {
             if(!result.complete) extent_error<std::runtime_error>("AIR or ANE completion");
             done(q,result);
         });
+        return item;
+    }
+    template<class F>
+    void apply(Worker& w,mesh_tile x,mesh_tile y,Operation op,F done) const {
+        auto* item=packet(w,x,y,op,done);
         if(op.kind==Kernel::Basis) ane.plane[op.origin].submit(*item);
-        else if(op.engine==Engine::Ane) lift(*item);
-        else {
-            item->shape[1]=Slot32(op.isolated_rows);
-            air.submit(*item);
-        }
+        else air.submit(*item);
     }
     // A contraction has one signature over views. Only its lowerings see
     // the execution resource. The consumer receives the same result view.
     template<class F,class Done>
     void rows(Worker& w,mesh_tile x,mesh_tile y,Demand demand,Operation op,F f,Done done) {
+        if(op.kind==Kernel::Lift) {
+            auto* item=packet(w,x,y,op,done);
+            item->lower=f;
+            if(ane.depth) lift(w,*item);
+            else {item->count=op.lanes;dispatch(w,*item);}
+            return;
+        }
         const auto per_row=std::max<Size>(ceil_div(demand.bytes,x.rows),Size(x.stride_r)+y.stride_r);
         const auto group=std::max<Size>(1,hardware().l1/4/per_row);
         const Grid grid{x.rows,0,0,group,per_row};
         demand.parallelism=std::min(grid.groups(),w.team->size());
         pool.map(w,demand,[=](Worker& q,auto ready) {
-            map_rows(q,x,y,grid,f,[=](Worker& lane) {
+            map_rows(q,q.team->pages(),x,y,grid,f,[=](Worker& lane) {
                 auto result=op;
                 result.engine=Engine::Vector;
                 result.complete=true;

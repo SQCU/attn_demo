@@ -16,7 +16,7 @@ struct Demand {
     // Memory visibility, accumulator range and shape are facts about the
     // operands. They are independent of engine load or the source format.
     bool shared=true,wide=false;
-    Size parallelism=1;
+    Size parallelism=1,plane=0;
 };
 
 struct Router {
@@ -68,7 +68,7 @@ struct Router {
         Engine engine;
         Kernel kind;
         Tick lanes,charge,issued,backlog,parallel;
-        void complete() const {
+        void complete(Tick service=0) const {
             auto& p=pool->state[unsigned(engine)];
             auto& s=p.service[unsigned(kind)];
             const Tick ns=now()-issued;
@@ -78,8 +78,9 @@ struct Router {
             s.elapsed.fetch_add(ns,relaxed);
             // Do not feed time spent behind already reserved work back
             // into per-lane cost. Fused commands share the issue floor.
-            if(ns<=backlog+p.issue || !lanes) return;
-            const Tick sample=((ns-backlog-p.issue)*parallel*256)/lanes;
+            const Tick execution=service?service:(ns>backlog+p.issue?ns-backlog-p.issue:0);
+            if(!execution || !lanes) return;
+            const Tick sample=execution*parallel*256/lanes;
             auto& rate=s.estimate(lanes);
             auto prior=rate.load(relaxed);
             const Tick next=prior?(prior*7+sample+4)/8:sample;
@@ -96,9 +97,11 @@ struct Router {
             const Tick parallel=e==Engine::Vector?std::min(op.parallelism,p.slots):1;
             auto& s=p.service[unsigned(op.kind)];
             const Tick rate=s.estimate(op.lanes).load(relaxed);
-            const Tick roof=std::max(ceil_div(op.bytes,p.bandwidth),ceil_div(op.ops,p.compute));
+            const Tick bytes=e==Engine::Ane?128*op.plane:op.bytes;
+            const Tick ops=e==Engine::Ane?1024*op.plane:op.ops;
+            const Tick roof=std::max(ceil_div(bytes,p.bandwidth),ceil_div(ops,p.compute));
             const Tick cost=std::max<Tick>(roof,(rate*op.lanes+255)/256);
-            const Tick debt=p.queued.load(relaxed)/p.slots;
+            const Tick debt=e==Engine::Vector && parallel==1?0:p.queued.load(relaxed)/p.slots;
             const Tick ns=debt+p.issue+ceil_div(cost,parallel);
             if(ns>=finish) continue;
             finish=ns;

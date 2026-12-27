@@ -243,8 +243,7 @@ struct Panel {
     // Each set bit names one change in one column. The physical output
     // contains only representatives. Refinements of an inherited run
     // recover the same column by predecessor rank at either input cut.
-    static void transpose(Worker& w,mesh_tile view,mesh_tile) {
-        auto& slab=w.team->pages();
+    static void transpose(const Pages& slab,mesh_tile view,mesh_tile) {
         auto a=*tiles::row<Incidence>(slab,view,0);
         auto* domain=reinterpret_cast<const Step*>(slab.data()+a.step);
         auto* out=reinterpret_cast<TimeBits*>(slab.data()+a.output);

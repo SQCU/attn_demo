@@ -218,8 +218,7 @@ struct Projector {
     }
     // Exact integer lowering over the same two interval views for a host
     // target or a coefficient bound exceeding the signed AIR accumulator.
-    static void contract(Worker& w,mesh_tile a,mesh_tile b) {
-        auto& slab=w.team->pages();
+    static void contract(const Pages& slab,mesh_tile a,mesh_tile b) {
         const auto m=*row<Measurement>(slab,a,0);
         const auto* points=row<Point>(slab,b,0);
         const auto* weights=reinterpret_cast<const I64*>(slab.data());

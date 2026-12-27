@@ -40,7 +40,7 @@ struct Machine {
                 for(auto* p=group.first;p;p=p->next) *members++=p->square;
                 self.lift(w,*b,group.size);
             });
-            if(last) r.team->finish_input();
+            if(last) r.team->finish_input(r);
         };
     }
 
@@ -82,8 +82,7 @@ struct Machine {
                 publish(q,b);
             });
     }
-    static void lift_row(Worker& w,mesh_tile view,mesh_tile) {
-        auto& slab=w.team->pages();
+    static void lift_row(const Pages& slab,mesh_tile view,mesh_tile) {
         auto& r=*row<LiftRun>(slab,view,0);
         auto* cells=reinterpret_cast<LiftSite*>(slab.data()+r.offset);
         U32 head=0,mask[3]{},channels[3]{},n[3]{};
@@ -167,8 +166,8 @@ struct Machine {
         engines->rows(w,x,{},{Kernel::Lift,sites,n*sizeof(LiftRun)+sites*sizeof(LiftSite),
                              4*lift_nonzeros()*sites},op,lift_row,
           [this,&b](Worker& q,const Operation& result) {
-            if(result.engine==Engine::Vector) b.cost().cpu_color+=result.lanes;
-            else b.cost().air_color+=result.lanes-result.tensor_sites;
+            b.cost().cpu_color+=result.vector_sites;
+            b.cost().air_color+=result.lanes-result.tensor_sites-result.vector_sites;
             b.cost().ane_color+=result.tensor_sites;
             b.cost().ane_lanes+=result.planes*engines->spatial;
             if(result.planes) {

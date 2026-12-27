@@ -45,8 +45,7 @@ struct Signal {
 // One row has a fixed input set and one instant. Rank on a time
 // mask reads the pair of display values. Rank on the detail ballot
 // stores one pair of endpoints for each nonconstant square.
-inline void support_row(Worker& w,mesh_tile view,mesh_tile) {
-    auto& slab=w.team->pages();
+inline void support_row(const Pages& slab,mesh_tile view,mesh_tile) {
     auto a=*row<Support>(slab,view,0);
     auto* cell=reinterpret_cast<const Corners*>(slab.data()+a.cells);
     auto& desc=*reinterpret_cast<SiteRun*>(slab.data()+a.output);

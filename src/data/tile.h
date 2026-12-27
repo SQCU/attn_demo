@@ -798,7 +798,7 @@ class Team {
     const Size n;
     std::atomic<bool> open{false},cancelled{false};
     std::atomic<void*> producer{nullptr};
-    void (*last_input)(void*)=nullptr;
+    void (*last_input)(void*,Worker&)=nullptr;
     std::exception_ptr error;
     Pages storage;
     Size generation=0;
@@ -855,7 +855,7 @@ class Team {
                 } catch(...) {
                     if(!cancelled.exchange(true)) {
                         error=std::current_exception();
-                        finish_input();
+                        finish_input(w);
                     }
                 }
 #endif
@@ -868,12 +868,12 @@ public:
     // A map can finish supplying device work before its final readers
     // release their pages. Close the input on either normal exit or
     // cancellation, without tying it to completion of device requests.
-    void begin_input(void* stream,void (*finish)(void*)) {
+    void begin_input(void* stream,void (*finish)(void*,Worker&)) {
         last_input=finish;
         producer.store(stream,std::memory_order_release);
     }
-    void finish_input() {
-        if(auto* s=producer.exchange(nullptr,std::memory_order_acq_rel)) last_input(s);
+    void finish_input(Worker& w) {
+        if(auto* s=producer.exchange(nullptr,std::memory_order_acq_rel)) last_input(s,w);
     }
     explicit Team(Size workers=hardware().workers,std::span<Byte> borrowed={}):
         pool(new Worker[std::max<Size>(workers,1)]),n(std::max<Size>(workers,1)),storage(borrowed) {
