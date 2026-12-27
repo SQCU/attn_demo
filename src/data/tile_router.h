@@ -164,8 +164,12 @@ struct Router {
     // A queue grants an independent submission, never another copy of
     // the physical machine. A packed contract can reserve an idle surface
     // if the remaining space is smaller than one indivisible row.
-    Route route(Demand op) {
-        op.plane=capacity(op);
+    Route route(Demand full,const Demand* face=nullptr) {
+        // An engine prices the largest contiguous view it can accept.
+        // A smaller contraction competes on projected time per occupied
+        // lane. Only the winning route can split the requested band.
+        auto tensor=face?*face:full;
+        tensor.plane=capacity(tensor);
         Route best{};
         unsigned priority;
         // At most one lost first-sample race per eligible runner. Each
@@ -173,10 +177,11 @@ struct Router {
         for(;;) {
             Tick finish=~Tick(0);
             priority=0;
-            const unsigned bin=1u<<Service::bin(op.lanes);
             for(unsigned i=0;i<count;++i) {
                 auto& p=state[i];
                 const auto e=Engine(i);
+                const auto& op=e==Engine::Ane?tensor:full;
+                const unsigned bin=1u<<Service::bin(op.lanes);
                 if(!p.slots || !implements(e,op)) continue;
                 const Tick parallel=e==Engine::Vector?std::clamp<Tick>(op.parallelism,1,p.slots):1;
                 const bool plane=e==Engine::Ane && op.plane;
@@ -202,13 +207,15 @@ struct Router {
                 const bool sample=available && !rate && (!plane || whole || (prefix && occupied*4>=columns)) &&
                                   !(record.admitted.load(relaxed)&bin);
                 const unsigned rank=sample?2:whole && available && !prefix?1:0;
-                if(rank==priority?ns>=finish:rank<priority) continue;
+                const Tick estimate=op.lanes==full.lanes?ns:ns*full.lanes/std::max<Tick>(1,op.lanes);
+                if(rank==priority?estimate>=finish:rank<priority) continue;
                 priority=rank;
-                finish=ns;
+                finish=estimate;
                 best={this,e,op.kind,op.lanes,cost+overhead,0,debt,parallel,occupied};
             }
             if(priority!=2) break;
-            auto& record=state[unsigned(best.engine)].service[unsigned(op.kind)];
+            const unsigned bin=1u<<Service::bin(best.lanes);
+            auto& record=state[unsigned(best.engine)].service[unsigned(best.kind)];
             if(record.admitted.fetch_or(bin,relaxed)&bin) continue;
             record.probes.fetch_add(1,relaxed);
             break;
@@ -223,11 +230,14 @@ struct Router {
         best.issued=now();
         return best;
     }
-    // Both implementations publish through exactly the same continuation.
+    // Every engine publishes through the same continuation.
     // This boundary owns the credit up to, and only up to, publication.
     template<class Local,class Remote,class Done>
     void map(Worker& w,Demand demand,Local local,Remote remote,Done done) {
-        auto r=route(demand);
+        launch(w,route(demand),local,remote,done);
+    }
+    template<class Local,class Remote,class Done>
+    void launch(Worker& w,Route r,Local local,Remote remote,Done done) {
         auto ready=[r,done](Worker& q,auto... result) {
             r.complete();
             done(q,result...);

@@ -1,6 +1,7 @@
 // Array maps over the very same mapped slabs as the sparse field kernels.
 #pragma once
 #include "tile_cohort.h"
+#include <tuple>
 
 namespace cca::tiles {
 struct Vectors {
@@ -38,10 +39,8 @@ struct Vectors {
             [publish](Worker& r,const Operation&){publish(r);});
     }
     template<class F,class Done>
-    void dispatch(Worker& w,Demand demand,Grid grid,F f,Done done) const {
-        demand.shared&=representable && threads<=UINT32_MAX;
-        demand.parallelism=std::min(grid.groups(),w.team->size());
-        devices().pool.map(w,demand,[=](Worker& q,auto publish) {
+    void dispatch(Worker& w,Router::Route route,Demand demand,Grid grid,F f,Done done) const {
+        devices().pool.launch(w,route,[=](Worker& q,auto publish) {
             map_tiles(q,grid,f,publish);
         },[this,demand](Worker& q,Engine e,auto publish) {
             submit(q,demand,e,publish);
@@ -49,36 +48,55 @@ struct Vectors {
     }
     template<class F,class Done>
     void map(Worker& w,Demand op,Grid grid,F f,Done done) const {
+        auto& pool=devices().pool;
         const Size width=columns_per_row(op.kind)*repeats;
-        const Size limit=width?(devices().pool.columns/width)*32/row_threads:0;
+        const Size limit=width?(pool.columns/width)*32/row_threads:0;
         op.columns=ceil_div(threads,32)*width;
-        if(!limit || grid.size<=limit || !representable || !op.shared) {
-            dispatch(w,op,grid,f,done);
+        op.parallelism=std::min(grid.groups(),w.team->size());
+        op.shared&=representable && threads<=UINT32_MAX;
+        if(!limit || grid.size<=limit || !op.shared) {
+            dispatch(w,pool.route(op),op,grid,f,done);
             return;
         }
-        // A column pitch describes an offered contraction. The stripe
-        // begins at the same logical row for every implementation.
         auto* view=w.output.make<Vectors>(*this);
         view->bind(w);
-        const Size n=ceil_div(grid.size,limit);
+        const auto align_rows=ceil_div(32,row_threads);
+        const Size band=std::max(limit,Router::band(align_rows,grid.element)*align_rows);
+        const Size n=ceil_div(grid.size,band);
         auto* pending=w.output.make<Size>(n);
         for(Size k=0;k<n;++k) w.submit(w.id+k,[=](Worker& q) {
-            auto stripe=*view;
-            const Size lo=k*limit,hi=std::min(lo+limit,grid.size);
-            const Size start=lo*stripe.row_threads;
-            stripe.args.shape[4]=start;
-            stripe.threads=std::min(hi*stripe.row_threads,stripe.threads)-start;
-            auto sub=grid;
-            sub.size=hi-lo;
-            sub.group=std::min(sub.size,sub.group);
-            auto share=[&](Size total) {
-                return Size((__uint128_t(total)*hi)/grid.size-(__uint128_t(total)*lo)/grid.size);
+            Size lo=k*band;
+            const Size hi=std::min(lo+band,grid.size);
+            const auto plan=[&](Size stop){
+                auto stripe=*view;
+                const Size start=lo*stripe.row_threads;
+                stripe.args.shape[4]=start;
+                stripe.threads=std::min(stop*stripe.row_threads,view->threads)-start;
+                auto sub=grid;
+                sub.size=stop-lo;
+                sub.group=std::min(sub.size,sub.group);
+                auto share=[&](Size total) {
+                    return Size((__uint128_t(total)*stop)/grid.size-(__uint128_t(total)*lo)/grid.size);
+                };
+                Demand d=op;
+                d.lanes=share(op.lanes);d.bytes=share(op.bytes);d.ops=share(op.ops);
+                d.parallelism=std::min(sub.groups(),q.team->size());
+                d.columns=ceil_div(stripe.threads,32)*width;
+                return std::tuple{stripe,d,sub};
             };
-            Demand d=op;
-            d.lanes=share(op.lanes);d.bytes=share(op.bytes);d.ops=share(op.ops);
-            d.columns=ceil_div(stripe.threads,32)*width;
-            stripe.dispatch(q,d,sub,[=](Worker& r,Size i){f(r,i+lo);},
-                            [=](Worker& r){r.arrived(*pending,done);});
+            while(lo<hi) {
+                auto large=plan(hi);
+                auto end=std::min(lo+limit,hi);
+                auto small=plan(end);
+                auto r=devices().pool.route(std::get<1>(large),&std::get<1>(small));
+                const bool cut=r.engine==Engine::Ane && end!=hi;
+                auto& [stripe,d,sub]=cut?small:large;
+                if(cut) std::atomic_ref<Size>(*pending).fetch_add(1,std::memory_order_relaxed);
+                stripe.dispatch(q,r,d,sub,[=](Worker& t,Size i){f(t,i+lo);},
+                    [=](Worker& t){t.arrived(*pending,done);});
+                if(!cut) return;
+                lo=end;
+            }
         });
     }
 };
