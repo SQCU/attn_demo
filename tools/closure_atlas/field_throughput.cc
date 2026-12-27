@@ -287,12 +287,20 @@ struct Run {
         field("page_sets",requests.capacity());field("request_workers",requests.width());
         auto& air=tiles::devices().air;
         field("air_streams",air.depth);field("ane_surfaces",tiles::devices().ane.depth);
-        U commands=0,operations=0;
+        U commands=0,operations=0,mixed=0,live=0,gpu=0,shared=0;
         for(size_t i=0;i<air.depth;++i) {
             commands+=air.plane[i].commands;
             operations+=air.plane[i].operations;
+            mixed+=air.plane[i].mixed;live+=air.plane[i].active_ns;
+            gpu+=air.plane[i].gpu_ns;shared+=air.plane[i].mixed_ns;
         }
         field("air_commands",commands);field("air_operations",operations);
+        field("air_mixed_commands",mixed);field("air_mean_outstanding",live*1e-9/wall);
+        field("air_gpu_s_sum",gpu*1e-9);field("air_mixed_gpu_s_sum",shared*1e-9);
+        if(commands) {
+            field("air_issue_to_finish_us",live*1e-3/commands);
+            field("air_dispatch_gpu_us",gpu*1e-3/commands);
+        }
         field("ane_sites_per_surface",tiles::devices().spatial);
         field("air_min_bytes",cca::clodtok::Sequence::resident_bytes());
         field("air_strip_bytes",cca::clodtok::Sequence::band(v.grain)*v.grain);
@@ -320,7 +328,7 @@ struct Run {
         field("cpu_basis_sites",d.cpu_color);field("air_basis_sites",d.air_color);
         field("ane_basis_sites",d.ane_color);field("ane_plane_sites",d.ane_lanes);
         field("air_projection_requests",d.gpu_calls);
-        field("air_only_gpu_s_sum",d.gpu_ns*1e-9);
+        field("air_projection_only_gpu_s_sum",d.gpu_ns*1e-9);
         field("ane_requests",d.ane_calls);field("ane_submit_s_sum",d.ane_submit_ns*1e-9);
         field("ane_chain_s_sum",d.ane_ns*1e-9);
         field("ane_mean_chains",d.ane_ns*1e-9/wall);

@@ -152,9 +152,15 @@ struct Endpoint {
     Command out;
     MTL4CommitOptions* options;
     MTL4CommitFeedbackHandler finish;
-    uint64_t since=0;
-    void landed(bool ok,uint64_t ns) {pipe->complete(*current,*last,ok,ns);}
-    void submit_commands(){out.commit(options);}
+    uint64_t since=0,issued=0;
+    bool mixed=false;
+    void landed(bool ok,uint64_t ns) {
+        pipe->active_ns+=st_tile::now_ns()-issued;
+        pipe->gpu_ns+=ns;
+        if(mixed) {++pipe->mixed;pipe->mixed_ns+=ns;}
+        pipe->complete(*current,*last,ok,mixed?0:ns);
+    }
+    void submit_commands(){issued=st_tile::now_ns();out.commit(options);}
     template<class T>
     void open(Archive& a,Queue queue,Stream& stream,T* op) {
         library=&a;pipe=&stream;
@@ -192,8 +198,9 @@ struct Endpoint {
     void submit() {encode(*this);}
     void record(Allocation& first) {
         // Snapshot only the work already offered. An unlinked producer
-        // belongs to the next submission. Homogeneous groups let the
-        // feedback clock charge the kernel kind once per command.
+        // belongs to the next submission. Independent kernel kinds
+        // can share the encoder since each owns disjoint output views.
+        mixed=false;
         auto* stop=pipe->tail.load(std::memory_order_acquire);
         out.begin(first);
         ++pipe->commands;
@@ -204,7 +211,8 @@ struct Endpoint {
             ++pipe->operations;
             if(last==stop) break;
             auto* next=last->next.load(std::memory_order_acquire);
-            if(!next || next->op.kind!=current->op.kind) break;
+            if(!next) break;
+            mixed|=next->op.kind!=current->op.kind;
             last=next;
         }
         out.end();

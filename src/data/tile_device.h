@@ -138,7 +138,10 @@ struct Stream {
     std::atomic<Size> pending{0};
     void* state=nullptr;
     mesh_tile resident_input{};
-    Size commands=0,operations=0;
+    // Written only by the current stream owner. A mixed command has
+    // one hardware time, never one charge per participating operation.
+    Size commands=0,operations=0,mixed=0;
+    uint64_t active_ns=0,gpu_ns=0,mixed_ns=0;
     void (*issue)(Stream&,Launch&);
     void submit(Launch& item) {
         pending.fetch_add(item.cost(),std::memory_order_relaxed);
