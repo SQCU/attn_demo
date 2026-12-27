@@ -23,79 +23,20 @@ inline U64 endpoint(const Timeline& line,U64 time) {
 inline U64 mean8(U64 x,U64 y) {return (x&y)+(((x^y)&0xfefefefefefefefeULL)>>1);}
 struct LiftInput {
     LiftInput* next;
-    LiftSite* source;
-    U32 level,row,ticks,candidates,count;
+    std::span<LiftRun> runs;
 };
-struct Sample {
-    Quad* values;
-    U32 tick;
-    U16 mask,channels;
-    U32 size() const {return std::popcount(mask);}
-};
+using Sample=Point;
 struct Signal {
     Arena pages,inputs;
     LiftInput* groups;
     std::span<Sample> rows[root_slot+1];
     std::span<Low> lows;
-    Size present;
+    Size runs;
     Metrics tally;
-    template<class F> void each(F visit) {
-        for(auto row:rows) for(auto& sample:row) visit(sample);
-    }
-};
-// The candidate count comes from the occupied input mask. Only occupied
-// output values and their row headers touch storage. The published prefix
-// of each row is already the strided input of the basis change.
-struct Samples {
-    Sample* rows;
-    Quad* values;
-    U32 entries=0,sites=0;
-    void put(U32 time,U32 span,Quad q) {
-        if(!std::bit_cast<U64>(q)) return;
-        if(!entries || rows[entries-1].tick!=time)
-            rows[entries++]={values+sites,time,0,0};
-        auto& dst=rows[entries-1];
-        dst.mask|=U16(span);
-        U32 live=0;
-        for(auto v:q) live+=v!=0;
-        const auto n=std::popcount(span);
-        dst.channels+=live*n;
-        std::fill_n(values+sites,n,q);
-        sites+=n;
-    }
-    void publish(Signal& output,U32 slot) const {
-        output.rows[slot]={rows,entries};
-        output.present+=sites;
-    }
-    template<Size N> static void bind(Arena& pages,Samples (&out)[N],U32 ticks,U32 candidates) {
-        if(!candidates) {
-            for(auto& v:out) v={};
-            return;
-        }
-        const auto quad_bytes=Size(candidates)*N*sizeof(Quad);
-        auto* mem=pages.get(quad_bytes+N*ticks*sizeof(Sample),alignof(Sample));
-        auto* values=::new(mem) Quad[N*candidates];
-        auto* rows=::new(values+N*candidates) Sample[N*ticks];
-        for(Size i=0;i<N;++i) out[i]={rows+ticks*i,values+candidates*i};
-    }
 };
 
 // Pairwise floor means on four separate unsigned octets.
 inline U32 mean4(U32 l,U32 r) {return (l&r)+(((l^r)&0xfefefefeu)>>1);}
-// Consume the exact same three signed quads for every lowering. The
-// only materialized band entries are the nonzero changes.
-inline void detail_rows(Worker& w,Signal& signal) {
-    signal.pages.enter(w.output);
-    for(auto* g=signal.groups;g;g=g->next) {
-        Samples rows[3];
-        Samples::bind(signal.pages,rows,g->ticks,g->candidates);
-        for(auto& s:std::span(g->source,g->count))
-            for(U32 b=0;b<3;++b) rows[b].put(s.tick,s.columns,std::bit_cast<Quad>(s.pair[b]));
-        for(U32 b=0;b<3;++b) rows[b].publish(signal,row_number(g->level,g->row,b));
-    }
-    signal.inputs.retire(w.output);
-    signal.groups=nullptr;
-}
 struct Cell {
     Timeline a,b,c,d,next;
     U32 used,span;
@@ -105,9 +46,9 @@ struct Cell {
                 a.array<U32>(std::popcount(active()))};
         used=0;
     }
-    void stage(U64 t,U32 tick,LiftSite& site) {
+    void stage(U64 t,LiftSite& site) {
         auto tl=endpoint(a,t),tr=endpoint(b,t),bl=endpoint(c,t),br=endpoint(d,t);
-        site={{tl,tr,bl,br},tick,span};
+        site={{tl,tr,bl,br}};
         // The low band is consumed immediately by the enclosing square.
         // It has no data dependency on the spatial detail commands.
         auto low=mean8(mean8(tl,bl),mean8(tr,br));
@@ -125,6 +66,7 @@ inline void lift_changed_sites(Worker& w,Signal& output,const Geometry& g,Owner 
     output.inputs.enter(w.output);
     output.tally.painted=interval.painted;
     output.tally.restored=interval.restored;
+    auto& slab=w.team->pages();
     auto& tmp=w.temporary;
     Plane field,next;
     interval.expand(tmp,field,prefix,seed);
@@ -166,20 +108,33 @@ inline void lift_changed_sites(Worker& w,Signal& output,const Geometry& g,Owner 
             }
             output.tally.lifted+=candidates;
             output.tally.representatives+=representatives;
-            auto* input=output.inputs.array<LiftSite>(representatives);
-            if(representatives) {
-                output.groups=output.inputs.make<LiftInput>(output.groups,input,k,y,
-                    U32(std::popcount(mask)),candidates,representatives);
-            }
-            // The set bits are independent evaluations of the same
-            // difference, packed in local rank. No earlier evaluation
-            // is needed to obtain a pixel or its prior value.
-            for(U64 bits=mask;bits;bits&=bits-1) {
-                const auto i=std::countr_zero(bits);
-                auto tick=interval.events[i].tick;
-                for(U32 m=lanes[i];m;m&=m-1) {
-                    auto x=std::countr_zero(m);
-                    cell[x].stage(bits&-bits,tick,*input++);
+            // Only active time rows own output. Inside each row the
+            // tensor engines choose occupied runs by warp-local rank.
+            if(mask) {
+                const U32 ticks=std::popcount(mask);
+                auto* data=output.inputs.array<LiftSite>(representatives);
+                auto* desc=output.inputs.array<LiftRun>(ticks);
+                output.runs+=ticks;
+                output.groups=output.inputs.make<LiftInput>(output.groups,std::span{desc,ticks});
+                auto* mem=output.pages.get(3*(ticks*sizeof(Sample)+representatives*sizeof(Quad)),alignof(Sample));
+                auto* labels=::new(mem) Sample[3*ticks];
+                auto* values=::new(labels+3*ticks) Quad[3*representatives];
+                for(U32 b=0;b<3;++b)
+                    output.rows[row_number(k,y,b)]={labels+b*ticks,ticks};
+                U32 j=0,index=0;
+                for(U64 bits=mask;bits;bits&=bits-1,++j) {
+                    const auto i=std::countr_zero(bits);
+                    const auto first=index;
+                    U32 columns=0;
+                    for(U32 m=lanes[i];m;m&=m-1) {
+                        auto& c=cell[std::countr_zero(m)];
+                        columns|=c.span;
+                        c.stage(bits&-bits,data[index++]);
+                    }
+                    auto target=byte_offset(slab,labels+j);
+                    auto skip=(byte_offset(slab,values+3*first)-target)/sizeof(Quad);
+                    desc[j]={byte_offset(slab,data+first),first,lanes[i],U16(columns),target,
+                             interval.events[i].tick,U16(ticks),U16(skip)};
                 }
             }
             for(auto m=pairs;m;m&=m-1) {
@@ -201,22 +156,30 @@ inline void lift_changed_sites(Worker& w,Signal& output,const Geometry& g,Owner 
         }
         output.lows={out,n};
     } else {
-        Samples tail[1];
         const U32 selected=std::popcount(low.mask)+initial;
-        Samples::bind(output.pages,tail,selected,selected);
-        auto& terminal=tail[0];
+        auto* tail=output.pages.array<Sample>(selected);
+        auto* values=output.pages.array<Quad>(selected);
+        U32 size=0;
+        auto terminal=[&](U32 t,Quad v) {
+            if(!std::bit_cast<U64>(v)) return;
+            U16 live=0;
+            for(auto c:v) live+=c!=0;
+            values[size]=v;
+            tail[size]={t,1,live,(byte_offset(slab,values+size)<<16)|1};
+            ++size;
+        };
         if(initial) {
             U32 first=low.initial;
             if(!interval.events.front().tick && (low.mask&1)) first=low.value[0];
-            terminal.put(0,1,opponent(delta(unpack(first),unpack(0xff808080u))));
+            terminal(0,opponent(delta(unpack(first),unpack(0xff808080u))));
         }
         for(auto m=low.mask;m;m&=m-1) {
             const auto tick=interval.events[std::countr_zero(m)].tick;
             if(!tick) continue;
             const auto [before,after]=low.pair(m&-m);
-            terminal.put(tick,1,opponent(delta(unpack(after),unpack(before))));
+            terminal(tick,opponent(delta(unpack(after),unpack(before))));
         }
-        terminal.publish(output,root_slot);
+        output.rows[root_slot]={tail,size};
     }
     tmp.restore(mark);
 }

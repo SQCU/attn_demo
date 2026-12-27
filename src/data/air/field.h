@@ -8,13 +8,12 @@ namespace cca::air {
 template<bool Gather> void lift(Region& r) {
     r.init({TY_GI64,TY_GI32,TY_GF16,TY_GI64},Gather?2:3);
     auto rows=r.arg(0),field=r.arg(3),plane=r.arg(2),limit=r.arg(1).load(0);
-    auto row=r.gid()>>5;
-    V start=rows.load(row*2)>>3,span=rows.load(row*2+1);
-    V first=span.u32(),n=(span>>32).u32();
-    if constexpr(Gather) n=min(n,limit-min(first,limit));
-    r.loop(std::array{r.lane()},[&](auto x){return x[0]<n;},[&](auto x){
-        auto src=start+x[0].u64()*(sizeof(tiles::LiftSite)/8);
-        auto pos=first+x[0];
+    V row=r.gid()>>4,lane=r.gid()&15,half=r.lane()&16,bit=1<<lane;
+    V span=rows.load(row*4+1),starts=(span>>32).u32()&65535;
+    V rank=pop(starts&(bit-1)),pos=span.u32()+rank;
+    V src=(rows.load(row*4)>>3)+(rank.u64()<<2);
+    V active=(starts&bit)!=0;
+    auto corner=[&]{
         auto read=[&]{
             std::array<V,4> p;
             for(unsigned i=0;i<4;++i) p[i]=field.load(src+i);
@@ -48,7 +47,7 @@ template<bool Gather> void lift(Region& r) {
                 }
                 return out;
             };
-            auto value=r.either(pos<limit,[&]{
+            return r.either(pos<limit,[&]{
                 return delta([&](unsigned t){
                     std::array<V,16> h;
                     for(unsigned i=0;i<16;++i) h[i]=plane.load(index(i,t)).convert(TY_I16);
@@ -58,10 +57,41 @@ template<bool Gather> void lift(Region& r) {
                 auto data=read();
                 return delta([&](unsigned t){return tiles::lift_linear(endpoint(data,t));});
             });
-            for(unsigned i=0;i<3;++i) field.store(src+i,value[i]);
         }
-        return std::array{x[0]+32};
-    });
+    };
+    if constexpr(Gather) {
+        r.when(active&(pos<limit),corner);
+    } else {
+        // A pair of rows fits in a single warp. One lane per run start
+        // evaluates the change. The ballot expands only *bits* over the
+        // columns covered by that run. Each live quad is stored once.
+        auto z=r.u64(0);
+        auto value=r.where(active,std::array{z,z,z},corner);
+        V columns=(span>>48).u32();
+        V tail=starts&(0-(bit<<1));
+        V cover=columns&((tail&(0-tail))-bit);
+        V target=rows.load(row*4+2),layout=rows.load(row*4+3);
+        V stride=(layout>>32)&65535,base=(target>>3)+(layout>>48);
+        for(unsigned b=0;b<3;++b) {
+            V quad=value[b];
+            V extent=choose(quad!=0,cover,0);
+            V mask=(unite(extent<<half)>>half)&65535;
+            V live=mask&starts;
+            V address=base+(pop(starts)*b).u64();
+            V header=(target>>3)+(stride*(2*b));
+            V n=r.u32(0);
+            for(unsigned c=0;c<4;++c) n=n+(((quad>>(16*c))&65535)!=0).u32();
+            V count=pop(extent)*n;
+            V scan=exclusive(count);
+            V channels=shuffle(scan+count,half+15)-shuffle(scan,half);
+            r.when(lane==0,[&]{
+                V metadata=layout.u32().u64()|(live.u64()<<32)|(channels.u64()<<48);
+                field.store(header,metadata);
+                field.store(header+1,(address<<19)|mask.u64());
+            });
+            r.when(quad!=0,[&]{field.store(address+pop(live&(bit-1)).u64(),quad);});
+        }
+    }
 }
 
 // Contraction of a sparse incidence row with four signed channels.
@@ -78,12 +108,13 @@ inline void project(Region& r) {
         [&](auto x){return x[0]<stop;},[&](auto x){
             V j=x[0]*2;
             V src=points.load(j+1);
-            V weight=slab.as(TY_GI64).load(weights+points.load(j));
+            V label=points.load(j);
+            V weight=slab.as(TY_GI64).load(weights+label.u32().u64());
             // One quad per occupied column. No substitution of the first
             // sample for empty positions, even on a sparse input row.
             auto y=r.where(((src.u32()&bit)!=0)&(weight!=0),
                            std::array{x[1],x[2],x[3],x[4]},[&]{
-                V rank=pop(src.u32()&(bit-1));
+                V rank=pop((label>>32).u32()&((bit<<1)-1))-1;
                 V quad=slab.as(TY_GI64).load((src>>19)+rank.u64());
                 std::array<V,4> result;
                 for(unsigned c=0;c<4;++c)

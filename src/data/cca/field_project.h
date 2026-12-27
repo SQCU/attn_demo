@@ -78,12 +78,12 @@ struct Digits:tiles::Sites {
         }
         return reinterpret_cast<const Byte*>(out);
     }
-    static const Byte* direct(Arena& a,const Sample& input) {
+    static const Byte* direct(Arena& a,const Pages& slab,const Sample& input) {
         Digits d;
         d.begin();
-        auto* v=input.values;
-        for(U32 m=input.mask;m;m&=m-1,++v) {
-            const auto& value=*v;
+        auto* v=reinterpret_cast<const Quad*>(slab.data()+(input.source>>16));
+        for(U32 m=input.mask();m;m&=m-1) {
+            const auto& value=v[input.rank(m&-m)];
             for(U32 c=0;c<4;++c) d.add(std::countr_zero(m),c,value[c]);
         }
         return d.compact(a);
@@ -108,6 +108,7 @@ struct Projector {
                 const Geometry::Analysis* last=nullptr;
                 Size count=0;
                 for(auto& sig:square->signals) for(auto& p:sig.rows[i]) {
+                    if(!p.mask()) continue;
                     ++sources;
                     const auto taps=g.incoming[p.tick].size();
                     square->tally.changes+=p.channels;
@@ -195,12 +196,13 @@ struct Projector {
             const auto first=np;
             if(observe) {
                 Size n=0;
-                for(auto& sig:square.signals) n+=sig.rows[i].size();
+                for(auto& sig:square.signals) for(const auto& p:sig.rows[i]) n+=p.mask()!=0;
                 rank->observed={w.output.array<Result>(n),n};
             }
             for(auto& sig:square.signals) for(const auto& p:sig.rows[i]) {
-                if(observe) rank->observed[np-first]={Digits::direct(w.output,p),p.tick};
-                points[np++]={p.tick,(byte_offset(slab,p.values)<<16)|p.mask};
+                if(!p.mask()) continue;
+                if(observe) rank->observed[np-first]={Digits::direct(w.output,slab,p),p.tick};
+                points[np++]=p;
             }
             Column{*this,g,slab,out.pages,rank->results.data()}.apply(first,np);
         }
@@ -212,9 +214,9 @@ struct Projector {
         const auto m=*row<Measurement>(slab,a,0);
         const auto* points=row<Point>(slab,b,0);
         const auto* weights=reinterpret_cast<const I64*>(slab.data());
-        auto value=[&](U64 at,U32 bit)->const Quad& {
-            auto* p=reinterpret_cast<const Quad*>(slab.data()+(at>>16));
-            return p[std::popcount(U32(at)&(bit-1))];
+        auto value=[&](Point e,U32 bit)->const Quad& {
+            auto* p=reinterpret_cast<const Quad*>(slab.data()+(e.source>>16));
+            return p[e.rank(bit)];
         };
         Digits digits;
         digits.begin();
@@ -222,7 +224,7 @@ struct Projector {
             const U32 bit=bits&-bits;
             __int128 sum[4]={};
             for(auto e:std::span(points+m.start,m.count)) if(e.source&bit) {
-                const auto& v=value(e.source,bit);
+                const auto& v=value(e,bit);
                 for(unsigned c=0;c<4;++c) sum[c]+=__int128(weights[m.weights+e.tick])*v[c];
             }
             for(unsigned c=0;c<4;++c) {

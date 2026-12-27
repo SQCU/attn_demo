@@ -64,7 +64,16 @@ struct mesh_tile {
 // Each row selects one sorted subspan and one shared filter. The lower
 // 16 bits describe occupied columns. Result is the cell of the reader.
 struct Measurement {Slot32 start,count; Slot64 weights,output,result;};
-struct Point {Slot64 tick,source;};
+// A source holds the byte address in the high bits and occupied columns
+// in the low 16. Each set start stores one quad, including for long runs.
+struct Point {
+    Slot32 tick;
+    Slot16 starts,channels;
+    Slot64 source;
+    Slot16 mask() const {return Slot16(source);}
+    unsigned size() const {return std::popcount(mask());}
+    unsigned rank(Slot32 bit) const {return std::popcount(starts&((bit<<1)-1))-1;}
+};
 constexpr int8_t opponent_matrix[16]={0,1,0,0, 1,-1,0,0, 0,-1,1,0, 0,0,0,1};
 // The same sparse 4x4 product is evaluated over scalar, SIMD and AIR
 // values. Only actual matrix entries introduce arithmetic instructions.
@@ -80,10 +89,18 @@ template<class T> inline auto opponent_product(const T (&input)[4],unsigned i) {
     return value;
 }
 // The two endpoints share one spatial support. Input uses one packed
-// pair of BGRA pixels per corner. Three signed detail quads replace
-// the four pairs in place after the local contraction.
-struct LiftSite {Slot64 pair[4]; Slot32 tick,columns;};
-struct LiftRun {Slot64 offset; Slot32 first,count;};
+// pair of BGRA pixels per corner. One physical row covers up to 16
+// columns at one time. Its three output bands are strided Point views,
+// followed by compact runs of quads. Values is measured in quads.
+struct LiftSite {Slot64 pair[4];};
+struct LiftRun {
+    Slot64 offset;
+    Slot32 first;
+    Slot16 starts,columns;
+    Slot64 target;
+    Slot32 tick;
+    Slot16 stride,values;
+};
 constexpr int8_t spatial_matrix[16]={1,1,1,1, 1,-1,1,-1, 1,1,-1,-1, 1,-1,-1,1};
 constexpr int8_t lift_entry(unsigned row,unsigned col) {
     return spatial_matrix[4*(row/4)+col/4]*opponent_matrix[4*(row%4)+col%4];

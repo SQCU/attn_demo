@@ -191,7 +191,7 @@ struct Endpoint {
         *static_cast<Slot32*>(parameters.contents)=Slot32(l.op.tensor_sites);
         if(plane) [out.command useResidencySet:plane->resident];
         out.encode(library->spatial,{base+l.x.byte_off,parameters.gpuAddress,
-            plane?plane->memory.gpuAddress:parameters.gpuAddress,base},Size(l.x.rows)*32);
+            plane?plane->memory.gpuAddress:parameters.gpuAddress,base},Size(l.x.rows)*16);
     }
     void lower(Launch& l,Allocation& slab) {
         if(l.op.kind==Kernel::Lift) {lift(l,slab,nullptr);return;}
@@ -301,7 +301,7 @@ struct Transform:Endpoint {
         *static_cast<Slot32*>(in.parameters.memory.contents)=Slot32(l.op.tensor_sites);
         auto rows=std::min(Size(l.x.rows),l.op.tensor_sites);
         in.encode(library->gather,{base+l.x.byte_off,in.parameters.memory.gpuAddress,
-                                   x.memory.gpuAddress,base},rows*32);
+                                   x.memory.gpuAddress,base},rows*16);
         since=st_tile::now_ns();
         in.commit();
         [in.queue signalEvent:ring.produced_ev value:++seq];

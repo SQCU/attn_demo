@@ -53,7 +53,7 @@ struct Machine {
     void project(Worker& w,Batch& b) {
         b.table.retire(w.output);
         b.table.enter(w.output);
-        for(auto* s:b.members) for(auto& signal:s->signals) detail_rows(w,signal);
+        for(auto* s:b.members) for(auto& sig:s->signals) sig.inputs.retire(w.output);
         auto& p=b.projector;
         auto& g=*geometry;
         p.begin(w,g,b.members,b.table);
@@ -77,7 +77,14 @@ struct Machine {
         auto& slab=w.team->pages();
         auto& r=*row<LiftRun>(slab,view,0);
         auto* cells=reinterpret_cast<LiftSite*>(slab.data()+r.offset);
-        for(auto& cell:std::span(cells,r.count)) {
+        U32 head=0,mask[3]{},channels[3]{},n[3]{};
+        auto* rows=reinterpret_cast<Sample*>(slab.data()+r.target);
+        auto* values=reinterpret_cast<Quad*>(slab.data()+r.target+8*r.values);
+        const U32 width=std::popcount(r.starts);
+        for(U32 m=r.starts;m;m&=m-1) {
+            const auto bit=m&-m,tail=m&(m-1);
+            const auto span=r.columns&((tail&-tail)-bit);
+            auto& cell=cells[head++];
             auto eval=[&](unsigned t) {
                 std::array<int,16> x;
                 for(unsigned i=0;i<16;++i) x[i]=U8(cell.pair[i/4]>>(32*t+8*(i%4)));
@@ -87,25 +94,35 @@ struct Machine {
             for(unsigned j=0;j<3;++j) {
                 Quad quad;
                 for(unsigned c=0;c<4;++c) quad[c]=int16_t(b[4*j+c]-a[4*j+c]);
-                cell.pair[j]=std::bit_cast<U64>(quad);
+                if(!std::bit_cast<U64>(quad)) continue;
+                mask[j]|=span;
+                for(auto v:quad) channels[j]+=(v!=0)*std::popcount(span);
+                values[j*width+n[j]++]=quad;
             }
         }
+        for(U32 j=0;j<3;++j)
+            rows[j*r.stride]={r.tick,U16(r.starts&mask[j]),U16(channels[j]),
+                            (byte_offset(slab,values+j*width)<<16)|mask[j]};
     }
     void lift(Worker& w,Batch& b,Size sites) {
         if(!sites) {project(w,b);return;}
         b.table.enter(w.output);
         auto& slab=w.team->pages();
         Size n=0;
-        for(auto* s:b.members) for(auto& sig:s->signals)
-            for(auto* r=sig.groups;r;r=r->next) ++n;
+        for(auto* s:b.members) for(auto& sig:s->signals) n+=sig.runs;
         auto* runs=b.table.array<LiftRun>(n);
-        Size i=0,first=0;
+        U32 first=0;
+        auto* dst=runs;
         for(auto* s:b.members) for(auto& sig:s->signals)
-            for(auto* r=sig.groups;r;r=r->next) {
-                runs[i++]={byte_offset(slab,r->source),U32(first),r->count};
-                first+=r->count;
+            for(auto* g=sig.groups;g;g=g->next) {
+                for(auto r:g->runs) {
+                    r.first+=first;
+                    *dst++=r;
+                }
+                auto& last=g->runs.back();
+                first+=last.first+std::popcount(last.starts);
             }
-        auto x=borrow(slab,runs,n,2,8,TILE_I64);
+        auto x=borrow(slab,runs,n,4,8,TILE_I64);
         if(!engines->air.depth) {
             b.cost().cpu_color+=sites;
             map_rows(w,x,{},host_lift,[this,&b](Worker& q){project(q,b);});
