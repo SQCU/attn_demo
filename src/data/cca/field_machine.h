@@ -162,6 +162,9 @@ struct Machine {
                 b.cost().ane_calls+=result.planes;
                 b.cost().ane_ns+=result.ns;
                 b.cost().ane_submit_ns+=result.submit_ns;
+                b.cost().gather_ns+=result.gather_ns;
+                b.cost().reply_ns+=result.reply_ns;
+                b.cost().scatter_ns+=result.scatter_ns;
             }
             project(q,b);
         });

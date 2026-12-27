@@ -164,6 +164,7 @@ struct Endpoint {
             auto elapsed=info.GPUEndTime-info.GPUStartTime;
             uint64_t ns=self->since?st_tile::now_ns()-self->since:
                         uint64_t(elapsed>0?elapsed*1e9:0);
+            if(self->since) self->current->op.scatter_ns=uint64_t(elapsed>0?elapsed*1e9:0);
             if(info.error) NSLog(@"AIR dispatch %@",info.error);
             self->landed(!info.error,ns);
         };
@@ -284,13 +285,15 @@ struct Transform:Endpoint {
     st_ane::StAneSurfaceBank result;
     Command in;
     Allocation x,y;
-    id mapping_request,produced,consumed,request;
+    id mapping_request,consumed,request;
+    MTL4CommitOptions* acquired;
+    MTL4CommitFeedbackHandler publish;
     std::atomic<unsigned> finished{0};
     uint64_t elapsed=0;
     NSDictionary* policy;
     NSArray *input,*output,*index;
-    Class wait_cls,signal_cls,bundle_cls,request_cls;
-    uint64_t seq=0,input_seq=0;
+    Class signal_cls,bundle_cls,request_cls;
+    uint64_t seq=0,submitted=0;
     void bind(Archive& a,Stream& stream,Program& p,unsigned i,Size cells) {
         program=&p;slot=i;p.surface[i]=this;
         auto& lane=p.model;
@@ -305,9 +308,18 @@ struct Transform:Endpoint {
         x.attach(d,source.mtl_buf);y.attach(d,dest.mtl_buf);
         x.retain_pages();y.retain_pages();
         input=@[source.ane_obj];output=@[dest.ane_obj];index=@[@0];
-        produced=message(ring.produced_ev,"IOSurfaceSharedEvent");
+        acquired=[MTL4CommitOptions new];
+        auto* self=this;
+        publish=^(id<MTL4CommitFeedback> info) {
+            auto elapsed=info.GPUEndTime-info.GPUStartTime;
+            self->current->op.gather_ns=uint64_t(elapsed>0?elapsed*1e9:0);
+            if(info.error) {
+                NSLog(@"AIR acquisition %@",info.error);
+                self->request=nil;
+                self->pipe->complete(*self->current,false,st_tile::now_ns()-self->since);
+            } else self->program->post(self->slot);
+        };
         consumed=message(ring.consumed_ev,"IOSurfaceSharedEvent");
-        wait_cls=NSClassFromString(@"_ANESharedWaitEvent");
         signal_cls=NSClassFromString(@"_ANESharedSignalEvent");
         bundle_cls=NSClassFromString(@"_ANESharedEvents");
         request_cls=NSClassFromString(@"_ANERequest");
@@ -327,10 +339,11 @@ struct Transform:Endpoint {
         }
     }
     void submit_commands() {
-        // Each surface has a dedicated queue. Its input dispatch can
-        // execute while other surfaces enter the shared program.
-        out.commit(options);
-        program->post(slot);
+        // The input completion supplies only ready work to the program.
+        // Output commands are pre-encoded and issued by the ANE reply.
+        [acquired addFeedbackHandler:publish];
+        since=st_tile::now_ns();
+        in.commit(acquired);
     }
     // Firmware completion and CPU return from processRequest may race.
     // Either event can release the surface, but only after seeing both.
@@ -342,46 +355,43 @@ struct Transform:Endpoint {
     }
     void landed(bool ok,uint64_t ns) {elapsed=ns;arrive(1,ok);}
     void prepare_request() {
-        id wk=message(wait_cls,"waitEventWithValue:sharedEvent:",input_seq,produced);
         id sk=message(signal_cls,"signalEventWithValue:symbolIndex:eventType:sharedEvent:",
                         seq,uint32_t(0),int64_t(0),consumed);
-        id events=message(bundle_cls,"sharedEventsWithSignalEvents:waitEvents:",@[sk],@[wk]);
+        id events=message(bundle_cls,"sharedEventsWithSignalEvents:waitEvents:",@[sk],@[]);
         request=message(request_cls,
              "requestWithInputs:inputIndices:outputs:outputIndices:weightsBuffer:perfStats:procedureIndex:sharedEvents:",
              input,index,output,index,nil,nil,@0,events);
-        auto* replay=current->op.kind==Kernel::Basis?this:nullptr;
+        auto* self=this;
         message<void>(request,"setCompletionHandler:",^(BOOL ok,NSError* error){
+            auto now=st_tile::now_ns();
+            self->current->op.reply_ns=now-self->submitted;
             if(!ok) NSLog(@"ANE spatial contraction %@",error);
-            if(replay) replay->landed(ok,st_tile::now_ns()-replay->since);
+            if(!ok || self->current->op.kind==Kernel::Basis) self->landed(ok,now-self->since);
+            else self->out.commit(self->options);
         });
     }
     void enqueue() {
         auto& lane=program->model;
         unsigned status=0;
         NSError* error=nil;
-        const auto issue=st_tile::now_ns();
+        submitted=st_tile::now_ns();
         const auto ok=message<BOOL>(lane.prog_obj,
               "processRequest:model:qos:qIndex:modelStringID:options:returnValue:error:",
               request,lane.model_obj,21u,lane.qos_q_idx,lane.string_id,policy,&status,&error);
-        current->op.submit_ns=st_tile::now_ns()-issue;
+        current->op.submit_ns=st_tile::now_ns()-submitted;
         request=nil;
         if(!ok) {
             NSLog(@"ANE submission %u %@",status,error);
-            if(current->op.kind==Kernel::Basis) landed(false,0);
-            else ring.consumed_ev.signaledValue=seq;
+            landed(false,0);
         }
         arrive(2,ok);
     }
     void lower(Launch& l,Allocation& slab) {
         planes(l,slab,in,&x,true);
-        since=st_tile::now_ns();
-        in.commit();
-        input_seq=++seq;
-        [in.queue signalEvent:ring.produced_ev value:input_seq];
+        ++seq;
         pipe->resident_input=strided(surface_slab,0,16,2*l.shape[0],
                                      4*l.shape[0],2,TILE_F16,read_only);
         prepare_request();
-        [out.queue waitForEvent:ring.consumed_ev value:seq];
         planes(l,slab,out,&y,false);
     }
 };

@@ -316,6 +316,15 @@ struct Run {
         field("ane_requests",d.ane_calls);field("ane_submit_s_sum",d.ane_submit_ns*1e-9);
         field("ane_chain_s_sum",d.ane_ns*1e-9);
         field("ane_mean_chains",d.ane_ns*1e-9/wall);
+        if(d.ane_calls) {
+            const auto per=1e-3/d.ane_calls;
+            field("spatial_gather_gpu_us",d.gather_ns*per);
+            field("spatial_submit_host_us",d.ane_submit_ns*per);
+            field("spatial_submit_to_reply_us",d.reply_ns*per);
+            field("spatial_scatter_gpu_us",d.scatter_ns*per);
+            field("spatial_chain_us",d.ane_ns*per);
+            field("spatial_issue_interval_us",wall*1e6/d.ane_calls);
+        }
         field("ane_requests_s",d.ane_calls/wall);
         field("ane_basis_sites_s",d.ane_color/wall);
         field("ane_surface_fill",d.ane_lanes?double(d.ane_color)/d.ane_lanes:0.);

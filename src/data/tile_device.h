@@ -11,6 +11,7 @@ struct RunStats {
     uint64_t cpu_color=0,ane_color=0,ane_calls=0,ane_lanes=0,ane_ns=0;
     uint64_t q32_slots=0,q32_inputs=0,q32_rows=0,q32_outputs=0,identity_rows=0;
     uint64_t air_color=0,ane_submit_ns=0;
+    uint64_t gather_ns=0,reply_ns=0,scatter_ns=0;
     uint64_t cpu_products=0,cpu_wide_lanes=0,gpu_products=0,gpu_lanes=0,gpu_calls=0,gpu_ns=0;
     RunStats& operator+=(const RunStats& s) {
         cpu_color+=s.cpu_color;ane_color+=s.ane_color;ane_calls+=s.ane_calls;
@@ -18,6 +19,7 @@ struct RunStats {
         q32_slots+=s.q32_slots;q32_inputs+=s.q32_inputs;
         q32_rows+=s.q32_rows;q32_outputs+=s.q32_outputs;identity_rows+=s.identity_rows;
         air_color+=s.air_color;ane_submit_ns+=s.ane_submit_ns;
+        gather_ns+=s.gather_ns;reply_ns+=s.reply_ns;scatter_ns+=s.scatter_ns;
         cpu_products+=s.cpu_products;cpu_wide_lanes+=s.cpu_wide_lanes;
         gpu_products+=s.gpu_products;gpu_lanes+=s.gpu_lanes;
         gpu_calls+=s.gpu_calls;gpu_ns+=s.gpu_ns;
@@ -60,6 +62,7 @@ struct Operation {
     uint64_t ns=0,submit_ns=0;
     bool complete=false;
     Size tensor_sites=0,isolated_rows=0,planes=0;
+    uint64_t gather_ns=0,reply_ns=0,scatter_ns=0;
 };
 struct Launch {
     mesh_tile x,y;
@@ -101,7 +104,11 @@ struct Launch {
             r.tensor_sites+=x->op.tensor_sites;
             r.lanes+=x->op.lanes;
             r.planes+=x->op.planes;
-            if(x->op.planes) {r.ns+=x->op.ns;r.submit_ns+=x->op.submit_ns;}
+            if(x->op.planes) {
+                r.ns+=x->op.ns;r.submit_ns+=x->op.submit_ns;
+                r.gather_ns+=x->op.gather_ns;r.reply_ns+=x->op.reply_ns;
+                r.scatter_ns+=x->op.scatter_ns;
+            }
         }
         return r;
     }
