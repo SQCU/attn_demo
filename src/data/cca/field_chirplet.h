@@ -462,7 +462,7 @@ struct Planes {
     std::vector<tile::Buffer<Track>> rows;
     struct Pending:Pack {U base=0; U32 tick=0;};
     tile::Buffer<Pending> tails;
-    U count=0,words=0,bytes=0;
+    U count=0,words=0,bytes=0,products=0;
     explicit Planes(const Shape& g,tile::Owner storage=tile::local(),U lanes=1):
         table(std::move(storage)),tails(*table) {
         stores.reserve(lanes);
@@ -564,11 +564,12 @@ struct Blocks {
 struct Projection {
     using Wide=ClockPlan::Wide;
     struct Node {
-        U marks;
+        U marks,own_mask;
         U32 link;
         int32_t own[64];
         Wide sum[64];
     };
+    U products=0;
     tile::Buffer<Node> nodes;
     tile::Buffer<U32> head;
     explicit Projection(tile::Table& table,const ClockPlan& p):nodes(table),head(table) {
@@ -585,6 +586,7 @@ struct Projection {
             if (!a.marks) {
                 auto& top=head[p.addresses[t].depth];
                 a.link=top;top=t;
+                a.own_mask=0;
                 std::fill_n(a.own,64,0);
                 std::fill_n(a.sum,64,Wide(0));
             }
@@ -601,6 +603,7 @@ struct Projection {
             }
             job.moving|=w->mask;
             auto& a=touch(w->tick,w->mask);
+            a.own_mask=w->mask;
             w->each([&](U i,int32_t v){a.own[i]=v;});
         }
         Pack pack;
@@ -614,7 +617,7 @@ struct Projection {
                     if constexpr(Inverse) a.own[i]=int32_t(v);
                     if (v) pack.add(i,int32_t(v));
                 }
-                const U lanes=Inverse ? pack.mask : a.marks;
+                const U lanes=Inverse ? pack.mask : a.own_mask;
                 if(pack.mask) output(pack.write(dst,base,t));
                 a.marks=0;
                 if (!lanes) continue;
@@ -622,6 +625,7 @@ struct Projection {
                     const auto& addr=p.addresses[ancestor];
                     const auto weight=p.filters[addr.filter][t-addr.start-1-(addr.depth && t>ancestor)];
                     if (!weight) continue;
+                    products+=std::popcount(lanes);
                     auto& r=touch(ancestor,lanes);
                     for(U bits=lanes;bits;bits&=bits-1) {
                         auto i=std::countr_zero(bits);
@@ -677,6 +681,7 @@ struct Layout {
                     maps[lane].apply<Inverse>(time,blocks.view(job),job,out.stores[lane]);
                 }
             });
+            for (auto& map:maps) out.products+=map.products;
         }
         if constexpr(std::is_rvalue_reference_v<Input&&>) in.retire();
         blocks.input.reset();
