@@ -7,13 +7,14 @@
 namespace cca::field::program {
 struct Low {U32 tick,site,colour;};
 struct Claim {
-    U32 tick;
+    U32 tick,rows;
     Paint* paint;
-    std::span<const Low> promoted;
+    U64 index;
+    Size low_bytes;
     Size live_bytes() const {
-        if(!paint) return sizeof(Claim)+promoted.size_bytes();
+        if(!paint) return sizeof(Claim)+low_bytes;
         auto clear=paint->source->dispose==2;
-        auto cells=clear?side*side:paint->octets;
+        auto cells=clear?side*side:paint->counts.sites;
         return sizeof(Claim)+sizeof(U32)*cells;
     }
 };
@@ -27,7 +28,7 @@ struct Claims {
         for(auto* p=list;p;p=p->neighbour) ++n;
         auto* x=a.array<Claim>(std::max(Size(1),2*n));
         Size j=0;
-        for(auto* p=list;p;p=p->neighbour) x[j++]={p->source->tick,p,{}};
+        for(auto* p=list;p;p=p->neighbour) x[j++]={p->source->tick,p->counts.rows,p,byte_offset(*a.backing(),p->offsets),0};
         Order::by_key(w,a,x,n,std::bit_width(clocks-1),[=](Worker& q,Claim* ordered) {
             // A temporary display followed by a gap needs one carry.
             Size end=2*n;
@@ -36,22 +37,49 @@ struct Claims {
                 const auto claim=ordered[--i];
                 auto mode=claim.paint->source->dispose;
                 if((mode==2 || mode==3) && claim.tick+1<next)
-                    x[--end]={claim.tick+1,nullptr,{}};
+                    x[--end]={claim.tick+1,0,nullptr,0,0};
                 x[--end]=claim;
                 next=claim.tick;
             }
             out(q,{x+end,2*n-end});
         });
     }
-    static Claims inherited(Arena& a,Low* lows,Size n) {
-        auto* x=a.array<Claim>(n);
-        Size j=0;
-        for(Size i=0;i<n;) {
-            auto first=i++;
-            while(i<n && lows[i].tick==lows[first].tick) ++i;
-            x[j++]={lows[first].tick,nullptr,{lows+first,i-first}};
+    static void inherited(Worker& w,Arena& a,Low* lows,Size n,To<Claims> ready) {
+        // Sorted low records form one run per (tick,y). The row mask
+        // fixes the address in the same index as a source claim. Values
+        // remain on the producer's pages until projection completes.
+        auto& slab=w.team->pages();
+        Size ticks=0,lines=0;
+        for(Size i=0;i<n;++i) {
+            const auto head=!i || lows[i].tick!=lows[i-1].tick;
+            ticks+=head;
+            lines+=head || lows[i].site/side!=lows[i-1].site/side;
         }
-        return {x,j};
+        auto* x=a.array<Claim>(ticks);
+        auto* index=a.array<U64>(lines);
+        auto* words=a.array<U32>(n+lines*2);
+        auto* maps=a.array<RowProjection>(lines);
+        Size j=0,k=0;
+        for(Size i=0;i<n;) {
+            const U32 tick=lows[i].tick;
+            Size first=i;
+            auto* rows=index+k;
+            U32 mask=0;
+            do {
+                const auto y=lows[i].site/side;
+                const Size start=i++;
+                while(i<n && lows[i].tick==tick && lows[i].site/side==y) ++i;
+                const auto count=U32(i-start);
+                maps[k++]={byte_offset(slab,lows+start),byte_offset(slab,words),count,0};
+                mask|=1u<<y;
+                words+=2+count;
+            } while(i<n && lows[i].tick==tick);
+            auto* end=index+k;
+            // Low records arrive in descending spatial rank.
+            for(auto m=mask;m;m&=m-1) *rows++=maps[--end-index].destination;
+            x[j++]={tick,mask,nullptr,byte_offset(slab,end),sizeof(Low)*(i-first)};
+        }
+        project_rows<true>(w,maps,lines,n,[=](Worker& q){ready(q,{x,j});});
     }
 };
 
@@ -138,21 +166,8 @@ struct Panel {
     struct Strip {
         Step* step;
         U64* runs;
-        U32 occupied,boundary;
+        StripMask mask;
         TimeBits* temporal=nullptr;
-        void attach(const Pages& slab,Size t,U32 mask,const U32* words) {
-            occupied|=mask;
-            boundary|=words[0]|((mask<<1)&~mask);
-            step[t].draw=mask;
-            runs[t]=byte_offset(slab,words);
-        }
-        U32 span(U32 i,U32 n) {
-            const U32 end=(1u<<((i+n)&31))*U32(i+n!=side);
-            const U32 mask=end-(1u<<i);
-            occupied|=mask;
-            boundary|=end|(1u<<i);
-            return mask;
-        }
     };
     struct Site {
         U64 draw,clear;
@@ -171,32 +186,78 @@ struct Panel {
     U64 keep=0,restore=0;
     U64 painted=0,restored=0;
 
-    void bind(Owner owner) {
+    // Bind time records by rank. An unoccupied strip has no Step,
+    // no offsets and no temporal incidence, even inside a large square.
+    static void bind_strip(const Pages& slab,mesh_tile view,mesh_tile) {
+        const auto& a=*tiles::row<StripMap>(slab,view,0);
+        auto* base=slab.data();
+        auto* epochs=reinterpret_cast<const Epoch*>(base+a.events);
+        auto* steps=reinterpret_cast<Step*>(base+a.steps);
+        auto* runs=reinterpret_cast<U64*>(base+a.runs);
+        U32 active=0,cuts=0;
+        for(U32 i=0;i<a.count;++i) {
+            const auto e=epochs[i];
+            const U32 clear=e.discard&a.bit?e.clear:0;
+            U32 draw=0;
+            if(e.rows&a.bit) {
+                const auto* offsets=reinterpret_cast<const U64*>(base+e.index);
+                auto off=offsets[std::popcount(e.rows&(a.bit-1))];
+                const auto* row=reinterpret_cast<const U32*>(base+off);
+                draw=row[0];cuts|=row[1];
+                runs[i]=off+4;
+            }
+            active|=clear|draw;
+            cuts|=((draw<<1)&~draw)|(clear^(clear<<1));
+            steps[i]={draw,clear};
+        }
+        *reinterpret_cast<StripMask*>(base+a.summary)={active,cuts};
+    }
+    template<class Done> void bind(Worker& w,Owner owner,U32 bg,Done done) {
+        auto& slab=w.team->pages();
+        auto* epochs=pages.array<Epoch>(events.size());
         U32 occupied=0;
-        for(auto& e:events) {
+        for(Size t=0;t<events.size();++t) {
+            const auto& e=events[t];
+            const auto bit=U64(1)<<t;
+            auto& epoch=epochs[t];
+            epoch={e.index,e.rows,0,0,0};
             if(auto* p=e.paint) {
-                occupied|=p->occupied;
-                if(p->source->dispose!=2) continue;
                 auto* f=p->source;
-                U32 lo=std::max(owner.top(),f->y)-owner.top();
-                U32 hi=std::min(owner.top()+side,f->bottom)-owner.top();
-                occupied|=U32((U64(1)<<hi)-(U64(1)<<lo));
-            } else for(auto low:e.promoted) occupied|=1u<<(low.site/side);
+                painted+=p->counts.sites;
+                if(f->dispose==2) {
+                    U32 lo=std::max(owner.top(),f->y)-owner.top();
+                    U32 hi=std::min(owner.top()+side,f->bottom)-owner.top();
+                    U32 l=std::max(owner.left(),f->x)-owner.left();
+                    U32 r=std::min(owner.left()+side,f->right)-owner.left();
+                    background[t]=f->outside(bg);
+                    epoch.discard=U32((U64(1)<<hi)-(U64(1)<<lo));
+                    epoch.clear=U32((U64(1)<<r)-(U64(1)<<l));
+                    restored+=(hi-lo)*(r-l);
+                } else if(f->dispose==3) {restore|=bit;restored+=p->counts.sites;}
+                else keep|=bit;
+            } else keep|=bit;
+            occupied|=epoch.rows|epoch.discard;
         }
         std::fill_n(row,side,nullptr);
-        if(!occupied) return;
-        const auto n=std::popcount(occupied);
-        const auto lanes=n*events.size();
+        if(!occupied) {done(w);return;}
+        const Size n=std::popcount(occupied),lanes=n*events.size();
         auto* mem=pages.get(n*sizeof(Strip)+lanes*(sizeof(Step)+sizeof(U64)),alignof(Strip));
         auto* stripe=::new(mem) Strip[n];
-        auto* steps=::new(stripe+n) Step[lanes]{};
+        auto* steps=::new(stripe+n) Step[lanes];
         auto* runs=::new(steps+lanes) U64[lanes];
+        auto* maps=pages.array<StripMap>(n);
+        Size k=0;
         for(auto m=occupied;m;m&=m-1) {
             auto y=std::countr_zero(m);
             row[y]=stripe;
-            *stripe++={steps,runs,0,0};
-            steps+=events.size();runs+=events.size();
+            *stripe={steps,runs,{}};
+            maps[k++]={byte_offset(slab,epochs),byte_offset(slab,steps),byte_offset(slab,runs),
+                       byte_offset(slab,&stripe->mask),m&-m,U32(events.size())};
+            ++stripe;steps+=events.size();runs+=events.size();
         }
+        auto x=borrow(slab,maps,n,sizeof(StripMap)/8,8,TILE_I64);
+        RowPool::offer(w,Kernel::Bind,bind_strip,x,lanes,
+            n*(sizeof(StripMap)+8)+lanes*(sizeof(Epoch)+16+sizeof(Step)+sizeof(U64)),12*lanes,done);
     }
     // Each set bit names one change in one column. The physical output
     // contains only representatives. Refinements of an inherited run
@@ -233,10 +294,10 @@ struct Panel {
         }
         Site site(U32 x) const {
             const U32 through=UINT32_MAX>>(31-x);
-            if(!strip || !((strip->occupied>>x)&1)) return {0,0,nullptr,base,through};
+            if(!strip || !((strip->mask.occupied>>x)&1)) return {0,0,nullptr,base,through};
             const auto a=strip->step[0];
             auto m=strip->temporal?
-                strip->temporal[std::popcount(strip->boundary&strip->occupied&through)-1]:
+                strip->temporal[std::popcount(strip->mask.boundary&strip->mask.occupied&through)-1]:
                 TimeBits{(a.draw>>x)&1u,(a.clear>>x)&1u};
             return {m.draw,m.clear,strip->runs,base,through};
         }
@@ -246,27 +307,6 @@ struct Panel {
         return p.clear&bit?background[std::countr_zero(bit)]:p.literal(bit);
     }
     U64 assignments(const Site& p) const {return (p.draw&keep)|p.clear;}
-    void attach(Size t,const Claim& e) {
-        if(auto* p=e.paint) {
-            painted+=p->octets;
-            if(restore&(U64(1)<<t)) restored+=p->octets;
-            for(auto* b=p->first;b;b=b->next) row[b->y]->attach(*pages.backing(),t,b->draw,b->words());
-            return;
-        }
-        // Promotions arrive in reverse spatial rank. A promoted cell
-        // already names its exact one-column domain.
-        const auto a=e.promoted;
-        for(Size i=a.size();i;) {
-            auto y=a[i-1].site/side;
-            Size end=i;
-            U32 mask=0;
-            do {mask|=U32(1)<<(a[--i].site%side);} while(i && a[i-1].site/side==y);
-            auto* words=pages.array<U32>(end-i+1);
-            words[0]=mask;
-            for(auto j=end;j>i;--j) words[1+end-j]=a[j-1].colour;
-            row[y]->attach(*pages.backing(),t,mask,words);
-        }
-    }
     void release_inputs(Worker& w) const {
         for(auto& e:events) if(e.paint) {
             auto* s=e.paint->owner;
@@ -275,30 +315,18 @@ struct Panel {
     }
     template<class Send> void summarize(Worker& w,RowPool& pool,Owner owner,U32 bg,bool successor,Send send) {
         pages.enter(w.output);
-        bind(owner);
-        for(Size t=0;t<events.size();++t) {
-            const auto& e=events[t];
-            const auto bit=U64(1)<<t;
-            const auto* f=e.paint?e.paint->source:nullptr;
-            if(f && f->dispose==2) {
-                auto l=std::max(owner.left(),f->x)-owner.left();
-                auto r=std::min(owner.left()+side,f->right)-owner.left();
-                background[t]=f->outside(bg);
-                for(auto y=std::max(owner.top(),f->y);y<std::min(owner.top()+side,f->bottom);++y) {
-                    auto& strip=*row[y-owner.top()];
-                    strip.step[t].clear|=strip.span(l,r-l);
-                    restored+=r-l;
-                }
-            } else if(f && f->dispose==3) restore|=bit;
-            else keep|=bit;
-            attach(t,e);
-        }
+        bind(w,owner,bg,[this,&pool,successor,send](Worker& q){
+            pages.enter(q.output);
+            project(q,pool,successor,send);
+        });
+    }
+    template<class Send> void project(Worker& w,RowPool& pool,bool successor,Send send) {
         auto ready=[this,successor,send](Worker& r) {
             pages.enter(r.output);
             send(r,conclude(successor));
         };
         U32 n=0;
-        if(events.size()>1) for(auto* p:row) n+=p && p->occupied;
+        if(events.size()>1) for(auto* p:row) n+=p && p->mask.occupied;
         // One time step already *is* the temporal address bit. It has no
         // inner dimension to contract or additional incidence data to own.
         if(!n) {pool.submit(w,pages,{},0,0,0,ready);return;}
@@ -306,8 +334,8 @@ struct Panel {
         auto* tasks=pages.array<Incidence>(n);
         Size work=0,i=0;
         const auto width=ceil_div(events.size(),8);
-        for(auto* p:row) if(p && p->occupied) {
-            const auto starts=p->boundary&p->occupied;
+        for(auto* p:row) if(p && p->mask.occupied) {
+            const auto starts=p->mask.boundary&p->mask.occupied;
             const auto k=std::popcount(starts);
             p->temporal=pages.array<TimeBits>(k);
             tasks[i++]={byte_offset(slab,p->step),byte_offset(slab,p->temporal),starts,U16(events.size()),U16(work*width)};
@@ -330,9 +358,9 @@ struct Panel {
         auto* visible=keeps?end:pages.make<Patch>();
         for(U32 y=0;y<side;++y) if(row[y]) {
             U32 shown[side],carried[side],s=0,c=0,sm=0,cm=0,ss=0,cs=0;
-            const U32 cuts=row[y]->boundary;
-            const Columns columns(*this,y,cuts&row[y]->occupied);
-            for(auto m=cuts&row[y]->occupied;m;m&=m-1) {
+            const U32 cuts=row[y]->mask.boundary;
+            const Columns columns(*this,y,cuts&row[y]->mask.occupied);
+            for(auto m=cuts&row[y]->mask.occupied;m;m&=m-1) {
                 const U32 b=m&-m,next=cuts&-(b<<1);
                 const U32 span=(next&-next)-b;
                 auto p=columns.site(std::countr_zero(m));
@@ -410,7 +438,7 @@ struct Panel {
         plane.reset();
         U32 rows=0;
         for(U32 y=0;y<side;++y)
-            rows+=bool((row[y] && row[y]->occupied) || (prefix.shown && prefix.shown->row[y].mask)
+            rows+=bool((row[y] && row[y]->mask.occupied) || (prefix.shown && prefix.shown->row[y].mask)
                      || (prefix.carry && prefix.carry->row[y].mask));
         if(!rows) {pool.submit(w,scratch,{},0,0,0,done);return;}
         auto* maps=scratch.array<TimelineMap>(rows);
@@ -419,9 +447,9 @@ struct Panel {
             auto shown=prefix.shown?prefix.shown->row[y]:Patch::Row{};
             auto pass=prefix.carry?prefix.carry->row[y]:Patch::Row{};
             const auto* strip=row[y];
-            const U32 active=strip?strip->occupied:0;
+            const U32 active=strip?strip->mask.occupied:0;
             const U32 inherited=shown.mask|pass.mask;
-            const U32 edges=strip?strip->boundary:0;
+            const U32 edges=strip?strip->mask.boundary:0;
             const U32 cuts=edges|shown.edges()|pass.edges();
             const U32 pieces=(active|inherited)&cuts;
             if(!pieces) continue;

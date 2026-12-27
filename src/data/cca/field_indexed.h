@@ -38,36 +38,59 @@ struct Slice;
 // One row is final on crossing a spatial tile or a source scanline.
 // The header is followed by a start mask and exactly popcount(starts)
 // colours. Frame order, including interlace, never revisits this row.
+template<bool Low> inline void project_row(const Pages& slab,mesh_tile view,mesh_tile) {
+    const auto& a=*tiles::row<RowProjection>(slab,view,0);
+    auto* base=slab.data();
+    if constexpr(Low) {
+        auto* output=reinterpret_cast<U32*>(base+a.destination);
+        auto* in=reinterpret_cast<const U32*>(base+a.source);
+        U32 mask=0;
+        for(U32 i=0;i<a.count;++i) mask|=1u<<(in[3*i+1]&31);
+        output[0]=output[1]=mask;
+        for(U32 i=0;i<a.count;++i) {
+            auto bit=1u<<(in[3*i+1]&31);
+            output[2+std::popcount(mask&(bit-1))]=in[3*i+2];
+        }
+    } else {
+        auto* offsets=reinterpret_cast<U64*>(base+a.source);
+        PaintCounts counts{};
+        U64 slot[side];
+        for(U32 j=0;j<a.count;++j) {
+            auto* p=reinterpret_cast<const U32*>(base+offsets[j]);
+            counts.invalid|=p[0]>>31;
+            counts.runs+=(p[0]>>8)&127;
+            if(p[1]) {
+                counts.sites+=std::popcount(p[1]);
+                U32 y=p[0]&31;
+                slot[y]=offsets[j]+4;
+                counts.rows|=1u<<y;
+            }
+        }
+        U32 i=0;
+        for(auto m=counts.rows;m;m&=m-1) offsets[i++]=slot[std::countr_zero(m)];
+        *reinterpret_cast<PaintCounts*>(base+a.destination)=counts;
+    }
+}
+template<bool Low,class Done>
+inline void project_rows(Worker& w,RowProjection* rows,Size n,Size lanes,Done done) {
+    if(!n) {done(w);return;}
+    auto v=borrow(w.team->pages(),rows,n,sizeof(RowProjection)/8,8,TILE_I64);
+    RowPool::offer(w,Low?Kernel::Promote:Kernel::PaintIndex,project_row<Low>,v,
+                   lanes,sizeof(RowProjection)*n+24*lanes,12*lanes,done);
+}
+
 struct Paint {
     Paint* neighbour;
     Slice* owner;
-    U32 octets;
     const Frame* source;
-    U32 occupied;
-    struct Row {
-        Row* next;
-        U32 y,draw;
-        const U32* words() const {return reinterpret_cast<const U32*>(this+1);}
-    };
-    Row* first;
-
-    Row* reserve(Arena& a,U32 line,U32 capacity) {
-        auto* mem=a.get(sizeof(Row)+sizeof(U32)*(capacity+1),alignof(Row));
-        first=::new(mem) Row{first,line%side,0};
-        ::new(first+1) U32[capacity+1];
-        return first;
-    }
-    void summarize(U64& runs) {
-        for(auto** link=&first;*link;) {
-            auto* p=*link;
-            if(p->y>>31) throw std::invalid_argument("absent indexed colour");
-            runs+=p->y>>8;
-            p->y&=31;
-            if(!p->draw) {*link=p->next;continue;}
-            occupied|=U32(1)<<p->y;
-            octets+=std::popcount(p->draw);
-            link=&p->next;
-        }
+    PaintCounts counts;
+    U64* offsets;
+    U32 reserved;
+    U32* reserve(Arena& a,U32 line,U32 capacity) {
+        auto* words=a.array<U32>(capacity+3);
+        *words=line%side;
+        offsets[reserved++]=byte_offset(*a.backing(),words);
+        return words;
     }
 };
 
@@ -89,6 +112,7 @@ struct Frame {
     U32 code_bits,dispose,delay,transparent;
     bool interlaced;
     U64 skipped,runs;
+    Size occupied=0,addresses=0;
 
     Paint* activate(Worker& w,U32 col,U32 row) {
         auto& s=slices[row-start];
@@ -98,6 +122,9 @@ struct Frame {
             s.pages.enter(w.output);
             cell=s.pages.make<Paint>();
             cell->source=this;
+            const auto lines=std::min(bottom,(row+1)*side)-std::max(y,row*side);
+            cell->offsets=s.pages.array<U64>(lines);
+            ++occupied;
             cell->owner=&s;++s.readers;
         }
         return cell;
@@ -313,8 +340,8 @@ template<class Submit> inline void Frame::expand_present(Worker& w,Submit submit
                     ++pending;
                 }
                 const U32 range=(left%side)|(n<<5)|(transparent<<11)|(colors.count<<20)|(U32(col==0)<<29);
-                list->items[list->n++]={tape,palette,byte_offset(slab,&out->y),first,ordinal+1-first,begin,range};
-                list->work+=n;
+                list->items[list->n++]={tape,palette,byte_offset(slab,out),first,ordinal+1-first,begin,range};
+                list->work+=n;++addresses;
             }
             first=ordinal+(end==next);starts=end>next?v.starts:0;
             begin=next;col+=step;
@@ -337,8 +364,9 @@ template<class Submit> inline void Frame::expand_present(Worker& w,Submit submit
             auto& s=slices[j-start];
             if(s.lookup) {
                 for(U32 i=0;i<hi-lo;++i) if(auto* p=s.lookup[i]) {
-                    p->summarize(runs);
-                    if(!p->occupied && dispose!=2) {s.lookup[i]=nullptr;--s.readers;}
+                    if(p->counts.invalid) throw std::invalid_argument("absent indexed colour");
+                    runs+=p->counts.runs;
+                    if(!p->counts.rows && dispose!=2) {s.lookup[i]=nullptr;--s.readers;}
                 }
                 if(!s.readers) s.pages.retire(q.output);
             }
@@ -346,14 +374,28 @@ template<class Submit> inline void Frame::expand_present(Worker& w,Submit submit
         }
         grammar.retire(q.output);
     };
-    if(!pending) {publish(w);return;}
+    auto collect=[this,publish](Worker& q) {
+        grammar.enter(q.output);
+        auto* rows=grammar.array<RowProjection>(occupied);
+        auto& pages=q.team->pages();
+        Size n=0;
+        for(U32 j=start;j<stop;++j) {
+            auto& s=slices[j-start];
+            if(!s.lookup) continue;
+            for(U32 i=0;i<ceil_div(right,side)-x/side;++i)
+                if(auto* p=s.lookup[i];p && p->reserved)
+                    rows[n++]={byte_offset(pages,p->offsets),byte_offset(pages,&p->counts),p->reserved,0};
+        }
+        project_rows<false>(q,rows,n,addresses,publish);
+    };
+    if(!pending) {collect(w);return;}
     auto* open=w.output.make<Size>(pending);
     for(auto* b=list;b;) {
         auto* p=b;b=p->next;
         auto x=borrow(slab,p->items,p->n,sizeof(IndexedRow)/8,8,TILE_I64);
         RowPool::offer(w,Kernel::IndexRuns,index_row,x,p->work,
                        p->n*sizeof(IndexedRow)+p->work*sizeof(U32),p->work*12,
-                       [open,publish](Worker& q){q.arrived(*open,publish);});
+                       [open,collect](Worker& q){q.arrived(*open,collect);});
     }
 }
 } // namespace cca::field::program

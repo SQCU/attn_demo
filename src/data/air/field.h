@@ -48,6 +48,66 @@ inline void indexed_runs(Region& r) {
     r.when(start&(bad==0),[&]{p.store(out+3+pop(starts&(bit-1)).u64(),p.load(table+index.u64()));});
 }
 
+// Index one partial spatial square. A row key or a promoted site is
+// unique in this domain. The ballot is both the membership proof and
+// the directory for the same output representation in either case.
+template<bool Low> void row_projection(Region& r) {
+    r.init({TY_GI64,TY_GI64,TY_GI64},2);
+    V slab=r.arg(2),p=slab.as(TY_GI32),lane=r.lane();
+    V row=packed_row(r,r.gid()>>5,sizeof(tiles::RowProjection)/8);
+    V source=slab.load(row),dest=slab.load(row+1)>>2;
+    V inside=lane<slab.load(row+2).u32();
+    V i=choose(inside,lane,0).u64();
+    if constexpr(Low) {
+        V cell=(source>>2)+3*i;
+        V site=p.load(cell+1)&31,bit=1<<site;
+        V mask=unite(choose(inside,bit,0));
+        r.when(lane==0,[&]{p.store(dest,mask);p.store(dest+1,mask);});
+        r.when(inside,[&]{p.store(dest+2+pop(mask&(bit-1)).u64(),p.load(cell+2));});
+    } else {
+        V slot=source>>3,record=slab.load(slot+i);
+        V status=p.load(record>>2),draw=p.load((record>>2)+1);
+        V bit=1<<(status&31),live=inside&(draw!=0);
+        V mask=unite(choose(live,bit,0));
+        V invalid=unite(choose(inside,status>>31,0));
+        auto total=[&](V v) {V x=choose(inside,v,0);return shuffle(exclusive(x)+x,r.u32(31));};
+        V sites=total(pop(draw)),runs=total((status>>8)&127);
+        r.when(lane==0,[&]{
+            p.store(dest,mask);p.store(dest+1,sites);p.store(dest+2,runs);p.store(dest+3,invalid);
+        });
+        // mask is the warp-wide reduction of every source value.
+        r.when(live,[&]{slab.store(slot+pop(mask&(bit-1)).u64(),record+4);});
+    }
+}
+
+// One lane binds a time step of one occupied strip. All rank queries
+// are relative to the time step's own directory, including interlace.
+inline void bind_strip(Region& r) {
+    r.init({TY_GI64,TY_GI64,TY_GI64},2);
+    V slab=r.arg(2),p=slab.as(TY_GI32),lane=r.lane();
+    V row=packed_row(r,r.gid()>>5,sizeof(tiles::StripMap)/8);
+    V epochs=slab.load(row)>>3,steps=slab.load(row+1)>>3;
+    V runs=slab.load(row+2)>>3,summary=slab.load(row+3)>>3;
+    V shape=slab.load(row+4),bit=shape.u32(),count=(shape>>32).u32();
+    auto a=r.loop(std::array{lane,r.u32(0),r.u32(0)},[&](auto t){return t[0]<count;},[&](auto t){
+        V j=t[0].u64(),event=epochs+j*(sizeof(tiles::Epoch)/8);
+        V flags=slab.load(event+1),rows=flags.u32();
+        V clear=choose(((flags>>32).u32()&bit)!=0,slab.load(event+2).u32(),0);
+        V record=r.where((rows&bit)!=0,r.u64(0),[&]{
+            V k=(slab.load(event)>>3)+pop(rows&(bit-1)).u64();
+            V pos=slab.load(k);
+            slab.store(runs+j,pos+4);
+            return p.load(pos>>2).u64()|(p.load((pos>>2)+1).u64()<<32);
+        });
+        V draw=record.u32(),starts=(record>>32).u32();
+        slab.store(steps+j,draw.u64()|(clear.u64()<<32));
+        V cuts=starts|((draw<<1)&(draw^UINT32_MAX))|(clear^(clear<<1));
+        return std::array{t[0]+32,t[1]|draw|clear,t[2]|cuts};
+    });
+    V occupied=unite(a[1]),boundary=unite(a[2]);
+    r.when(lane==0,[&]{slab.store(summary,occupied.u64()|(boundary.u64()<<32));});
+}
+
 // A warp transposes two bit matrices of at most 64 rows. The two
 // 32-bit halves of each ballot are already in temporal order. No lane
 // reads a clock outside its interval. Emit complete columns by rank.

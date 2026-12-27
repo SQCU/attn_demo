@@ -169,7 +169,7 @@ struct TimeGrid {
         Order::by_key(w,square.analysis,data,n,std::bit_width(geometry->n-1),
             [ready,&square,n](Worker& q,Low* sorted){
                 square.analysis.enter(q.output);
-                ready(q,Claims::inherited(square.analysis,sorted,n));
+                Claims::inherited(q,square.analysis,sorted,n,ready);
             });
     }
 

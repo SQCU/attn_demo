@@ -179,6 +179,21 @@ struct DigitRun {
     Slot32 words,count,shift,reserved;
     static constexpr unsigned radix=32,depth=5;
 };
+// A sparse row domain is a mask and one page offset per set bit.
+// Indexed input initially supplies unsorted source-row offsets. After
+// rank projection every entry points to [draw, starts, colours...].
+struct PaintCounts {Slot32 rows,sites,runs,invalid;};
+struct RowProjection {Slot64 source,destination;Slot32 count,pad;};
+struct Epoch {
+    Slot64 index;
+    Slot32 rows,discard;
+    Slot32 clear,pad;
+};
+struct StripMap {
+    Slot64 events,steps,runs,summary;
+    Slot32 bit,count;
+};
+struct StripMask {Slot32 occupied,boundary;};
 struct StepBits {Slot32 draw,clear;};
 struct TimeBits {Slot64 draw,clear;};
 struct Incidence {Slot64 step,output;Slot32 starts;Slot16 count,column;};
