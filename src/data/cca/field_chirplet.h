@@ -138,7 +138,7 @@ inline Bands lift(Color a,Color b,Color c,Color d) {
     return {smooth(l,r),difference(l,r),smooth(u,v),difference(u,v)};
 }
 
-struct Work {U painted=0,lifted=0,live=0,peak=0,events=0;};
+struct Work {U painted=0,lifted=0,live=0,peak=0,events=0,rectangles=0;};
 // Rate-one chirplet on [lo,hi). Smooth is the normalized real zero bin.
 // Contrast is the imaginary centered -1 bin, stripped of DC and scaled to
 // unit response to a step at the split. Each real measurement introduces
@@ -703,6 +703,7 @@ public:
     U32 at(U x,U y) const {return grids.front().at(x,y);}
     void set(U left,U top,U right,U bottom,U32 v) {
         auto& first=grids.front();
+        ++work.rectangles;
         work.painted+=(right-left)*(bottom-top);
         if (uniform && !left && !top && right==first.g.w && bottom==first.g.h) {
             for(auto& grid:grids) grid.seed=v;
