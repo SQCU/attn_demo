@@ -127,7 +127,6 @@ template<class Done> struct Spatial {
     U32 seed;
     bool initial;
     Done done;
-    RowPool* pool;
     Plane plane[2];
     Arena pages[2],table;
     struct Group {
@@ -137,13 +136,13 @@ template<class Done> struct Spatial {
     Group* groups;
     U32 k=0,ng=0;
 
-    void start(Worker& w,RowPool& display,Interval prefix) {
+    void start(Worker& w,Interval prefix) {
         output.pages.enter(w.output);
         output.inputs.enter(w.output);
         output.tally.painted=interval.painted;
         output.tally.restored=interval.restored;
         pages[0].enter(w.output);
-        interval.expand(w,display,pages[0],plane[0],prefix,seed,[this](Worker& q) {
+        interval.expand(w,pages[0],plane[0],prefix,seed,[this](Worker& q) {
             interval.release_inputs(q);
             scale(q);
         });
@@ -202,10 +201,10 @@ template<class Done> struct Spatial {
             slots+=n;work+=p+capacity;
         }
         auto publish=[this](Worker& r){consume(r);};
-        if(!ng) {pool[k].submit(w,table,{},0,0,0,publish);return;}
+        if(!ng) {publish(w);return;}
         auto x=borrow(slab,rows,ng,sizeof(tiles::Support)/8,8,TILE_I64);
         auto bytes=ng*sizeof(tiles::Support)+slots*sizeof(SiteRun)+work*(sizeof(LiftSite)+4);
-        pool[k].submit(w,table,x,work,bytes,64*work,publish);
+        RowPool::offer(w,Kernel::Support,support_row,x,work,bytes,64*work,publish);
     }
 
     void consume(Worker& w) {
@@ -286,9 +285,9 @@ template<class Done> struct Spatial {
 
 template<class Done>
 inline void lift_changed_sites(Worker& w,Signal& output,const Geometry& g,Owner owner,
-                               Panel& interval,Interval prefix,U32 seed,bool initial,RowPool& display,RowPool* pool,Done done) {
+                               Panel& interval,Interval prefix,U32 seed,bool initial,Done done) {
     interval.pages.enter(w.output);
-    auto* input=interval.pages.make<Spatial<Done>>(output,g,owner,interval,seed,initial,done,pool);
-    input->start(w,display,prefix);
+    auto* input=interval.pages.make<Spatial<Done>>(output,g,owner,interval,seed,initial,done);
+    input->start(w,prefix);
 }
 } // namespace cca::field::program

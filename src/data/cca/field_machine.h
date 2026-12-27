@@ -15,32 +15,39 @@ struct Machine {
     Devices* engines;
     const Geometry* geometry;
     struct Member {Square* square;Member* next;};
-    struct Ready {Size size,count;Member *first,*last;};
-    tiles::Pack<Ready> pack;
+    struct Ready {
+        Machine* machine;
+        Size size,sites;
+        Member *first,*last;
+        static void merge(Ready& a,const Ready& b) {
+            a.last->next=b.first;a.last=b.last;
+            a.size+=b.size;a.sites+=b.sites;
+        }
+        bool compatible(const Ready& b) const {return machine==b.machine;}
+        bool full() const {
+            return sites*sizeof(LiftSite)+size*sizeof(Member)>=hardware().share;
+        }
+    };
+    Size remaining=0;
     bool observe;
 
     void open(Worker&,TimeGrid& grid,Devices& devices,bool audit) {
         engines=&devices;geometry=grid.geometry;observe=audit;
-        const Size page=std::bit_floor(hardware().share/sizeof(LiftSite));
-        pack.capacity=devices.spatial?std::min(devices.spatial,page):page;
-        pack.remaining=0;
-        for(auto* s=grid.first;s;s=s->parent) pack.remaining+=s->squares;
+        for(auto* s=grid.first;s;s=s->parent) remaining+=s->squares;
         grid.context=this;
         grid.on_lift=[](void* ctx,Worker& r,Square& s){
             auto& self=*static_cast<Machine*>(ctx);
             auto* member=r.output.make<Member>(&s,nullptr);
-            auto* ready=r.output.make<Ready>(s.lanes,Size(1),member,member);
-            bool last=self.pack.push(r,*ready,[](Ready& a,Ready& b){
-                a.last->next=b.first;a.last=b.last;
-                a.count+=b.count;a.size+=b.size;
-            },[&self](Worker& w,Ready& group) {
+            coalesce(r,Kernel::Lift,Ready{&self,1,s.lanes,member,member},[](Worker& w,Ready group){
                 auto* b=w.output.make<Batch>();
-                auto** members=w.output.array<Square*>(group.count);
-                b->members={members,group.count};
+                auto** members=w.output.array<Square*>(group.size);
+                b->members={members,group.size};
                 for(auto* p=group.first;p;p=p->next) *members++=p->square;
-                self.lift(w,*b,group.size);
+                auto* machine=group.machine;
+                machine->lift(w,*b,group.sites);
+                if(std::atomic_ref<Size>(machine->remaining).fetch_sub(group.size,
+                      std::memory_order_acq_rel)==group.size) w.team->finish_input(w);
             });
-            if(last) r.team->finish_input(r);
         };
     }
 

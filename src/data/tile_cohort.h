@@ -59,19 +59,6 @@ struct RowPool {
             a.last=b.last;
         }
     };
-    Kernel kind;
-    Launch::RowFn lower;
-    Pack<Bundle> ready;
-    void open(Kernel op,Size inputs,Size lane_bytes,Launch::RowFn f) {
-        kind=op;lower=f;
-        ready.remaining=inputs;
-        ready.capacity=std::bit_floor(std::max<Size>(1,hardware().share/lane_bytes));
-    }
-    // A producer may refine its obligation into n independent panels.
-    // This happens before any child can publish or release its view.
-    void refine(Size n) {
-        if(n>1) std::atomic_ref<Size>(ready.remaining).fetch_add(n-1,std::memory_order_relaxed);
-    }
     static void release(Worker& w,Part* p) {
         while(p) {
             auto* part=p;p=p->next;
@@ -158,25 +145,6 @@ struct RowPool {
         p->columns=columns;
         Bundle item{lanes,1,Size(x.rows),bytes,ops,p,p,columns,source};
         coalesce(w,kind,item,[kind,lower](Worker& q,Bundle group){issue(q,group,kind,lower);});
-    }
-    template<class Done>
-    void submit(Worker& w,Arena& home,mesh_tile x,Size lanes,Size bytes,Size ops,Done done,Size columns=0) {
-        // Empty domains have no operation to lower, but they still
-        // contribute their producer count to the finite ready frontier.
-        Bundle empty{};
-        Bundle* bundle=&empty;
-        if(lanes) {
-            auto* part=home.make<Part>(x,nullptr,home.make<Done>(done),[](Worker& q,void* p) {
-                auto publish=*static_cast<Done*>(p);
-                publish(q);
-            });
-            part->columns=columns;
-            bundle=home.make<Bundle>(lanes,Size(1),Size(x.rows),bytes,ops,part,part,columns);
-        }
-        ready.push(w,*bundle,Bundle::merge,[this](Worker& q,Bundle& group) {
-            if(group.size) issue(q,group,kind,lower);
-        });
-        if(!lanes) done(w);
     }
 };
 } // namespace cca::tiles

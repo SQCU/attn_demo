@@ -313,14 +313,14 @@ struct Panel {
             w.arrived(s->readers,[s](Worker& r){s->pages.retire(r.output);});
         }
     }
-    template<class Send> void summarize(Worker& w,RowPool& pool,Owner owner,U32 bg,bool successor,Send send) {
+    template<class Send> void summarize(Worker& w,Owner owner,U32 bg,bool successor,Send send) {
         pages.enter(w.output);
-        bind(w,owner,bg,[this,&pool,successor,send](Worker& q){
+        bind(w,owner,bg,[this,successor,send](Worker& q){
             pages.enter(q.output);
-            project(q,pool,successor,send);
+            project(q,successor,send);
         });
     }
-    template<class Send> void project(Worker& w,RowPool& pool,bool successor,Send send) {
+    template<class Send> void project(Worker& w,bool successor,Send send) {
         auto ready=[this,successor,send](Worker& r) {
             pages.enter(r.output);
             send(r,conclude(successor));
@@ -329,7 +329,7 @@ struct Panel {
         if(events.size()>1) for(auto* p:row) n+=p && p->mask.occupied;
         // One time step already *is* the temporal address bit. It has no
         // inner dimension to contract or additional incidence data to own.
-        if(!n) {pool.submit(w,pages,{},0,0,0,ready);return;}
+        if(!n) {ready(w);return;}
         auto& slab=w.team->pages();
         auto* tasks=pages.array<Incidence>(n);
         Size work=0,i=0;
@@ -344,7 +344,7 @@ struct Panel {
         const auto x=borrow(slab,tasks,n,3,8,TILE_I64);
         const Size bytes=n*(sizeof(Incidence)+events.size()*sizeof(Step))+work*sizeof(TimeBits);
         const auto lanes=work*events.size();
-        pool.submit(w,pages,x,lanes,bytes,4*lanes,ready,work*width);
+        RowPool::offer(w,Kernel::Incidence,transpose,x,lanes,bytes,4*lanes,ready,nullptr,work*width);
     }
     Interval conclude(bool successor) {
         // The last panel has no outgoing prefix. Its own incoming
@@ -432,7 +432,7 @@ struct Panel {
         *reinterpret_cast<BandRow*>(base+a.receipt)={active,starts,instants,footprint,0};
     }
     template<class Done>
-    void expand(Worker& w,RowPool& pool,Arena& scratch,Plane& plane,Interval prefix,U32 seed,Done done) const {
+    void expand(Worker& w,Arena& scratch,Plane& plane,Interval prefix,U32 seed,Done done) const {
         auto& slab=w.team->pages();
         auto offset=[&](const void* p){return p?byte_offset(slab,p):U64(0);};
         plane.reset();
@@ -440,7 +440,7 @@ struct Panel {
         for(U32 y=0;y<side;++y)
             rows+=bool((row[y] && row[y]->mask.occupied) || (prefix.shown && prefix.shown->row[y].mask)
                      || (prefix.carry && prefix.carry->row[y].mask));
-        if(!rows) {pool.submit(w,scratch,{},0,0,0,done);return;}
+        if(!rows) {done(w);return;}
         auto* maps=scratch.array<TimelineMap>(rows);
         Size work=0,n=0;
         for(U32 y=0;y<side;++y) {
@@ -464,7 +464,7 @@ struct Panel {
                 offset(plane.rows[y]),offset(values),offset(&plane.band[y])};
         }
         auto x=borrow(slab,maps,n,sizeof(TimelineMap)/8,8,TILE_I64);
-        pool.submit(w,scratch,x,work,n*sizeof(TimelineMap)+work*20,work*24,done);
+        RowPool::offer(w,Kernel::Timeline,emit_row,x,work,n*sizeof(TimelineMap)+work*20,work*24,done);
     }
 };
 

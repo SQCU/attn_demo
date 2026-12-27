@@ -675,47 +675,6 @@ struct alignas(128) Worker {
     }
 };
 
-// Combine independently ready rows of comparable occupied extent. Each
-// slot owns at most one partial operand. Exchanging it is a transfer of
-// ownership, never a lock on it. Every successful merge at least doubles
-// the lower bound on the extent. No producer waits for a partner.
-template<class T> struct Pack {
-    static constexpr unsigned levels=std::numeric_limits<Size>::digits;
-    std::atomic<T*> open[levels]{};
-    Size remaining,capacity;
-    template<class Merge,class Send>
-    bool push(Worker& w,T& x,Merge merge,Send send) {
-        auto* group=&x;
-        while(group->size && group->size<capacity) {
-            auto& slot=open[std::bit_width(group->size)-1];
-            T* empty=nullptr;
-            if(slot.compare_exchange_strong(empty,group,std::memory_order_release,
-                                           std::memory_order_relaxed)) {
-                group=nullptr;
-                break;
-            }
-            if(auto* peer=slot.exchange(nullptr,std::memory_order_acquire))
-                merge(*group,*peer);
-        }
-        if(group) send(w,*group);
-        // Only the last producer can see a final ragged suffix. The
-        // occupied work held here is strictly less than 2*capacity
-        // for a power-of-two capacity, independent of document size.
-        bool final=false;
-        w.arrived(remaining,[&](Worker& lane) {
-            final=true;
-            T* tail=nullptr;
-            for(unsigned i=0;i<std::bit_width(capacity-1);++i)
-                if(auto* p=open[i].exchange(nullptr,std::memory_order_acquire)) {
-                    if(!tail) tail=p;
-                    else merge(*tail,*p);
-                }
-            if(tail) send(lane,*tail);
-        });
-        return final;
-    }
-};
-
 struct Readers {
     Size remaining=1;
     void* owner=nullptr;
