@@ -9,6 +9,8 @@ CCC_TILE(Project,   project,    Rows16,     None,   sparse_q32,          project
 CCC_TILE(Lift,      lift,       Spatial,    Haar,   spatial_lift,        lift<Band::Temporal>)
 CCC_TILE(IndexRuns, index_runs, Ranks32,    None,   indexed_runs,        indexed_runs)
 CCC_TILE(Incidence, incidence,  Ranks32,    None,   transpose_incidence, incidence)
+CCC_TILE(ChannelCount,channel_count,Ranks32,None,   channel_inventory,  channels<false>)
+CCC_TILE(ChannelPlace,channel_place,Ranks32,None,   channel_placement,  channels<true>)
 CCC_TILE(Timeline,  timeline,   Ranks32,    None,   display_intervals,   display)
 CCC_TILE(Support,   support,    Ranks16,    None,   square_support,      support)
 CCC_TILE(Wide,      wide,       Rows16,     None,   wide_q32,            project<true>)

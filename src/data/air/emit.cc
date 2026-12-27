@@ -3,6 +3,7 @@
 #include "arrays.h"
 #include "cover.h"
 #include "field.h"
+#include "channels.h"
 #include "engram.h"
 #include "product.h"
 #include "section.h"

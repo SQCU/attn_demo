@@ -79,6 +79,11 @@ struct ByteRoot {
 template<class T> inline T first_child(T rank,T root) {return rank-root+1;}
 
 struct RankHeader:Sites {uint8_t more[4];};
+struct RankItem {Slot32 tick,reserved;Slot64 base,word;};
+struct ChannelRow {
+    Slot64 input,count,output;
+    Slot32 digits[4],more[4];
+};
 // Four channels, one digit and at most two excess bytes per channel.
 template<class T> inline auto spatial_stride(T columns) {
     return sizeof(RankHeader)+12*columns;

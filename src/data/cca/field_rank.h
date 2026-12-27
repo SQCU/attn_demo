@@ -14,8 +14,12 @@ struct Neighbourhood {
     Scheme* owner;
     std::span<RankRow*> rows;
     Size pending,number;
-    Arena ranks;
+    Arena ranks,staging;
     Readers readers;
+    Tracks result{};
+    Columns* columns=nullptr;
+    void combine(Worker&,mesh_tile,Size);
+    void publish(Worker&);
     void summarize(Worker& w);
     void arrive(Worker& w) {
         w.arrived(pending,[this](Worker& r) {
@@ -136,16 +140,16 @@ struct Scheme {
 };
 
 inline void Neighbourhood::summarize(Worker& w) {
-    // Only rank references participate in this tile's stable permutation.
-    auto mark=w.temporary.mark();
     const auto& g=*owner->geometry;
+    auto& slab=w.team->pages();
     Size n=0;
     for(auto* row:rows) n+=row->results.size();
-    auto* items=w.temporary.array<Ranked>(n);
+    staging.enter(w.output);
+    auto* items=staging.array<Ranked>(n);
     Size live=0;
     for(auto* row:rows) for(const auto& v:row->results) if(v.bytes) {
         const auto key=v.tick?g.position[v.tick]+1:0;
-        items[live++]={key,row->interval.base,&v.word()};
+        items[live++]={key,0,row->interval.base,byte_offset(slab,v.bytes)};
     }
     readers={1,this,[](void* ctx,Worker& lane) {
         auto* n=static_cast<Neighbourhood*>(ctx);
@@ -155,29 +159,52 @@ inline void Neighbourhood::summarize(Worker& w) {
         auto* p=row->owner;
         w.arrived(p->fragments,[p](Worker& q){p->labels.retire(q.output);});
     }
-    Tracks result{};
-    if(live) {
-        std::atomic_ref<U64>(owner->occupied).fetch_add(live,std::memory_order_relaxed);
-        Claims::order(w.temporary,items,live);
-        ranks.enter(w.output);
-        Size entries=0;
-        for(Size j=0;j<live;++j) entries+=(!j || items[j].tick!=items[j-1].tick);
-        result.pages.enter(w.output);
-        result.first=result.pages.array<Track>(entries);
-        const auto d=owner->depth;
-        for(Size i=0;i<live;) {
-            const Size start=i;
-            const auto key=items[i++].tick;
-            while(i<live && items[i].tick==key) ++i;
-            const auto t=key?g.pivot[key-1].tick:0;
-            const auto base=g.address(d,t),width=g.axis[d].width;
-            const auto extent=g.domain[g.layer(d,t)].extent;
-            auto& entry=result.first[result.size++];
-            entry={key,{}};
-            entry.write(w,extent,base,width,{items+start,i-start},ranks,readers);
-        }
+    if(!live) {publish(w);return;}
+    std::atomic_ref<U64>(owner->occupied).fetch_add(live,std::memory_order_relaxed);
+    Claims::order(w.temporary,items,live);
+    Size entries=0;
+    for(Size j=0;j<live;++j) entries+=(!j || items[j].tick!=items[j-1].tick);
+    result.pages.enter(w.output);
+    result.first=result.pages.array<Track>(entries);
+    columns=staging.array<Columns>(entries);
+    for(Size i=0;i<live;) {
+        const Size start=i;
+        const auto key=items[i++].tick;
+        while(i<live && items[i].tick==key) ++i;
+        columns[result.size]={byte_offset(slab,items+start),i-start};
+        result.first[result.size++]={key,{}};
     }
-    w.temporary.restore(mark);
+    auto view=borrow(slab,columns,entries,sizeof(Columns)/8,8,TILE_I64);
+    RowPool::offer(w,Kernel::ChannelCount,inventory,view,live,
+                   live*(sizeof(Ranked)+sizeof(RankWord))+entries*sizeof(Columns),12*live,
+                   [this,view,live](Worker& q){combine(q,view,live);});
+}
+inline void Neighbourhood::combine(Worker& w,mesh_tile x,Size live) {
+    ranks.enter(w.output);
+    const auto& slab=w.team->pages();
+    Size total=0;
+    for(Size i=0;i<result.size;++i) {
+        auto& p=columns[i];
+        Size n=0;
+        for(U32 c=0;c<4;++c) n+=p.digits[c]+p.more[c];
+        p.output=byte_offset(slab,ranks.array<U8>(n));
+        total+=n;
+    }
+    RowPool::offer(w,Kernel::ChannelPlace,weave,x,total,
+                   live*(sizeof(Ranked)+sizeof(RankWord))+result.size*sizeof(Columns)+2*total,
+                   16*live+2*total,[this](Worker& q){publish(q);});
+}
+inline void Neighbourhood::publish(Worker& w) {
+    ranks.enter(w.output);
+    const auto& g=*owner->geometry;
+    const auto d=owner->depth;
+    for(Size i=0;i<result.size;++i) {
+        auto& x=result.first[i];
+        const auto t=x.key?g.pivot[x.key-1].tick:0;
+        const auto base=g.address(d,t),width=g.axis[d].width;
+        x.disclose(w,g.domain[g.layer(d,t)].extent,base,width,columns[i],ranks,readers);
+    }
+    staging.retire(w.output);
     for(auto* row:rows) row->owner->users.drop(w);
     readers.drop(w);
     owner->neighbours.offer(w,number,result);
