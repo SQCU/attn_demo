@@ -64,6 +64,7 @@ struct Machine {
         }
         for(auto* s:b.members) s->tally.device.gpu_products+=s->tally.products;
         b.cost().gpu_lanes+=p.work;
+        b.cost().q32_slots+=p.issued;
         engines->apply(w,p.x,p.y,{Kernel::Project,nullptr,0,p.work},
             [&b](Worker& q,const Operation& op) {
                 ++b.cost().gpu_calls;b.cost().gpu_ns+=op.ns;

@@ -3,6 +3,7 @@
 #include "homestuck_tape.h"
 #include "cca/field_program.h"
 #include "tile_cost.h"
+#include "field_counters.h"
 #include <chrono>
 #include <iomanip>
 #include <sstream>
@@ -61,7 +62,7 @@ struct Cost {
         const auto& d=device;
         for(U v:{d.cpu_color,d.ane_color,d.ane_calls,d.ane_lanes,d.ane_ns,d.cpu_products,
                  d.cpu_wide_lanes,d.gpu_products,d.gpu_lanes,d.gpu_calls,d.gpu_ns,retired,reused,
-                 ids_read,bytes_read,scopes_read,scope_errors,pair_errors,mask_errors,coverage_errors,expanded,expansion_errors,affected_roles,changed_roles,mapped,placed,match_ns,select_ns,bit_tiles,d.air_color,d.air_color_calls,d.air_color_ns,d.ane_submit_ns}) out<<'\t'<<v;
+                 ids_read,bytes_read,scopes_read,scope_errors,pair_errors,mask_errors,coverage_errors,expanded,expansion_errors,affected_roles,changed_roles,mapped,placed,match_ns,select_ns,bit_tiles,d.air_color,d.air_color_calls,d.air_color_ns,d.ane_submit_ns,d.q32_slots}) out<<'\t'<<v;
     }
     void compare(const pipe::Publication& pub,const Vocab& v,Output& out,const IDs& saved) {
         using S=pipe::Sink;
@@ -177,25 +178,24 @@ struct Cost {
 };
 struct Active {
     IDs saved;
-    tape::Mapping input;
+    tiles::Bytes raw;
     std::optional<Output> output;
     const pipe::Graph* graph;
-    void issue(tiles::Team& team,Cost& c,const Vocab& v,const std::string& path,
+    void issue(tiles::Team& team,Cost& c,const Vocab& v,const std::string& path,tiles::Bytes bytes,
                const fs::path& tapes,std::string_view mode) {
         if(tapes!="-") saved=recover(tapes/(path+".u16.zst"));
         output.emplace(mode,v,saved);
         c={};
         c.start=Stamp::now();
-        input.open(path);
-        input.prefetch();
-        c.read=Stamp::now();
-        graph=&pipe::issue({input.bytes(),&v},output->sink,team);
+        raw=bytes;
+        c.read=c.start;
+        graph=&pipe::issue({raw,&v},output->sink,team);
     }
 };
 void observe(Cost& c,const Vocab& v,tiles::Team& workers,Active& active,bool verify) {
     const auto& graph=*active.graph;
     c.done=Stamp::now();
-    c.source=active.input.bytes().size();
+    c.source=active.raw.size();
     c.indices=graph.source.indices;
     c.displays=4*U(graph.source.width)*graph.source.height*graph.source.size;
     auto metrics=graph.report();
@@ -250,27 +250,68 @@ int main(int argc,char** argv) {
       "\tworkspace\tpackets\tread_ms\tencode_ms\tcycles\tinstructions"
       "\tcpu_colour\tane_colour\tane_calls\tane_capacity\tane_ns\tcpu_terms\tcpu_i128_lanes"
       "\tgpu_terms\tgpu_i64_lanes\tgpu_calls\tgpu_ns\tretired_bytes\treused_bytes"
-      "\tids_read\tbytes_read\tscopes_read\tunequal_scopes\tunequal_targets\tunequal_masks\trank_errors\texpanded_bytes\texpansion_errors\troles_with_changed_bytes\troles_with_changed_ids\tair_map_bytes\tair_selected_ids\tmap_ns\tselect_ns\tpacked_words\tair_colour\tair_colour_calls\tair_colour_ns\tane_submit_ns\n"
+      "\tids_read\tbytes_read\tscopes_read\tunequal_scopes\tunequal_targets\tunequal_masks\trank_errors\texpanded_bytes\texpansion_errors\troles_with_changed_bytes\troles_with_changed_ids\tair_map_bytes\tair_selected_ids\tmap_ns\tselect_ns\tpacked_words\tair_colour\tair_colour_calls\tair_colour_ns\tane_submit_ns\tq32_air_macs\n"
       <<std::fixed<<std::setprecision(6);
-    std::vector<Cost> results(names.size());
+    std::vector<Cost> results(names.size()*rounds);
     tiles::Requests requests(workers);
     auto active=std::make_unique<Active[]>(requests.capacity());
-    for(U round=0;round<rounds;++round) {
-        const double before=cpu();
-        const auto start=Timer::now();
-        requests.stream(names.size(),[&](tiles::Team& team,size_t slot,size_t j) {
-            active[slot].issue(team,results[j],v,names[j],tapes,mode);
-        },[&](tiles::Team& team,size_t slot,size_t j,std::exception_ptr failure) {
-            if(failure) std::rethrow_exception(failure);
-            observe(results[j],v,team,active[slot],tapes!="-");
-        });
-        const double wall=ms(start,Timer::now())/1000,used=cpu()-before;
-        std::cerr<<round<<'\t'<<names.size()<<'\t'<<wall<<'\t'<<used<<'\t'<<used/wall<<'\n';
-        for(size_t i=0;i<names.size();++i) {
-            std::cout<<round<<'\t'<<names[i];
-            results[i].print(std::cout);
-            std::cout<<'\n';
-        }
-        std::cout.flush();
+    std::vector<tape::Mapping> source(names.size());
+    const auto acquisition=Timer::now();
+    requests.map(names.size(),[&](size_t j){
+        source[j].open(names[j]);
+        source[j].prefetch();
+    });
+    const double mapped=ms(acquisition,Timer::now());
+    tile_cost::Controller bus;
+    bus.begin();
+    const auto before=cpu();
+    const auto start=Stamp::now();
+    // The list can wrap while older requests are still occupying their
+    // pages. No drain, output formatting or file opens between wraps.
+    requests.stream(results.size(),[&](tiles::Team& team,size_t slot,size_t j) {
+        const auto doc=j%names.size();
+        active[slot].issue(team,results[j],v,names[doc],source[doc].bytes(),tapes,mode);
+    },[&](tiles::Team& team,size_t slot,size_t j,std::exception_ptr failure) {
+        if(failure) std::rethrow_exception(failure);
+        observe(results[j],v,team,active[slot],tapes!="-");
+    });
+    const auto stop=Stamp::now();
+    const double wall=ms(start,stop)/1000,used=cpu()-before;
+    auto traffic=bus.end();
+    U tokens=0,input=0,wire=0;
+    tiles::RunStats d;
+    for(auto& r:results) {d+=r.device;tokens+=r.ids;input+=r.source;wire+=r.wire;}
+    std::cerr<<std::setprecision(12);
+    auto field=[](const char* name,auto value){std::cerr<<name<<'\t'<<value<<'\n';};
+    field("mode",tapes=="-"?"stream":"stream_with_reference_comparison");
+    field("document_count",results.size());field("distinct_list_entries",names.size());
+    field("page_sets",requests.capacity());field("source_map_ms",mapped);
+    field("elapsed_s",wall);field("cpu_core_seconds",used);field("mean_cpu_cores",used/wall);
+    field("cpu_instructions_s",(stop.instructions-start.instructions)/wall);
+    field("input_bytes",input);field("ccc_bytes",wire);field("tokens",tokens);
+    field("tokens_s",tokens/wall);field("input_GB_s",input/wall*1e-9);
+    field("ccc_GB_s",wire/wall*1e-9);field("id_GB_s",2*tokens/wall*1e-9);
+    field("controller_GB_s_low",traffic.low);field("controller_GB_s_high",traffic.high);
+    field("gpu_active_fraction",traffic.gpu_active);field("gpu_top_state_fraction",traffic.gpu_top);
+    for(unsigned i=0;i<traffic.count;++i) {
+        auto& c=traffic.raw[i];
+        std::cerr<<"io\t"<<c.name<<'\t'<<c.unit<<'\t'<<c.delta<<'\n';
+    }
+    // 2 integer operations per Q32 multiply-add. 2 subtractions per
+    // opponent product. Nominal ANE conv counts every 4x4 matrix entry,
+    // including structural zeros. Neither is a hardware issue counter.
+    field("cpu_basis_sites",d.cpu_color);field("air_basis_sites",d.air_color);
+    field("ane_basis_sites",d.ane_color);field("ane_plane_sites",d.ane_lanes);
+    field("ane_requests",d.ane_calls);field("ane_submit_s_sum",d.ane_submit_ns*1e-9);
+    field("ane_chain_s_sum",d.ane_ns*1e-9);
+    field("air_q32_intops_s",2*d.q32_slots/wall);
+    field("active_q32_intops_s",2*(d.gpu_lanes+d.cpu_wide_lanes)/wall);
+    field("ane_basis_subtractions_s",2*d.ane_color/wall);
+    field("ane_conv_active_flops_s",32*d.ane_color/wall);
+    field("ane_conv_plane_flops_s",32*d.ane_lanes/wall);
+    for(size_t j=0;j<results.size();++j) {
+        std::cout<<j/names.size()<<'\t'<<names[j%names.size()];
+        results[j].print(std::cout);
+        std::cout<<'\n';
     }
 }

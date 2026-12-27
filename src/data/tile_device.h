@@ -9,11 +9,13 @@ using I16x4=std::array<int16_t,4>;
 
 struct RunStats {
     uint64_t cpu_color=0,ane_color=0,ane_calls=0,ane_lanes=0,ane_ns=0;
+    uint64_t q32_slots=0;
     uint64_t air_color=0,air_color_calls=0,air_color_ns=0,ane_submit_ns=0;
     uint64_t cpu_products=0,cpu_wide_lanes=0,gpu_products=0,gpu_lanes=0,gpu_calls=0,gpu_ns=0;
     RunStats& operator+=(const RunStats& s) {
         cpu_color+=s.cpu_color;ane_color+=s.ane_color;ane_calls+=s.ane_calls;
         ane_lanes+=s.ane_lanes;ane_ns+=s.ane_ns;
+        q32_slots+=s.q32_slots;
         air_color+=s.air_color;air_color_calls+=s.air_color_calls;
         air_color_ns+=s.air_color_ns;ane_submit_ns+=s.ane_submit_ns;
         cpu_products+=s.cpu_products;cpu_wide_lanes+=s.cpu_wide_lanes;
