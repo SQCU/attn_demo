@@ -4,6 +4,14 @@ set -eu
 src=$(cd "$(dirname "$0")" && pwd)
 mkdir -p "$1"
 cd "$1"
+if ! xcrun --find metal >/dev/null 2>&1; then
+    for tool in /Applications/Xcode*.app/Contents/Developer; do
+        if DEVELOPER_DIR="$tool" xcrun --find metal >/dev/null 2>&1; then
+            export DEVELOPER_DIR="$tool"
+            break
+        fi
+    done
+fi
 xcrun metal -std=metal4.0 -O3 -c "$src/tile_projection.metal" -o tile_projection.air
 xcrun metallib tile_projection.air -o tile_projection.metallib
 xxd -i tile_projection.metallib > tile_projection.inc
