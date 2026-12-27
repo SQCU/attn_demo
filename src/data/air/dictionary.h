@@ -71,6 +71,34 @@ struct Dictionary {
         });
     }
 
+    // For each lane, form the two uncrossed cuts surrounding it. A cut
+    // within the left halo is provisional, as is an overhanging right
+    // endpoint. Else all complete covers must agree on both boundaries.
+    // Resolve full words, even chains of pairs, and competing dimers in
+    // parallel. The remaining starts retain every admissible port.
+    V close(V a,V b,V m,V cuts,V over) {
+        V lane=r.lane(),bit=1<<lane;
+        V before=cuts&(bit|(bit-1));
+        for(unsigned d=1;d<32;d*=2) before=before|(before>>d);
+        V l=pop(before)-1;
+        V after=cuts&(0-(bit<<1)),upper=(after&(0-after))-1;
+        V h=pop(upper),n=h-l;
+        V cap=shape.as(TY_GI32).load(12)-1;
+        V closed=((l>=cap)|(pos==lane.u64()))&((after!=0)|(over==0));
+        V word=shuffle(m,l);
+        V longer=unite(choose(m>2,bit,0));
+        V pairs_only=(longer&upper&(0-(1<<l)))==0;
+        V even=pairs_only&((n&1)==0);
+        V first=lane==l,odd=((lane-l)&1)!=0;
+        V pair=r.where((m==2)&closed&(n==3),r.u32(0),[&]{
+            return off.load(entries+1+terminal(root(a,b)));
+        });
+        V left=tiles::prefer_first(shuffle(pair,l),shuffle(pair,(l+1)&31));
+        V lose=((word==n)&(first==0))|(even&odd)|
+            (pairs_only&(n==3)&(first!=left));
+        return choose(closed&lose,r.u32(1),m);
+    }
+
     // Emit one stack of bitvectors for 32 adjacent start positions.
     // A trie path depends on the dictionary depth, never on another start.
     void relation() {
@@ -80,12 +108,16 @@ struct Dictionary {
         V adjacent=intrinsic("air.simd_shuffle_down.u.i8",TY_I8,a.u8(),r.u32(1).u16()).u32();
         V b=r.where((lane==31)&(pos+1<size),adjacent,[&]{return byte(pos+1);});
         V m=longest(a,b);
-        V hits=unite(choose(m>1,bit,0));
         V end=lane+m;
         V interior=choose(end>=32,r.u32(~0u),below(end&31))&((0-bit)<<1);
         V crossed=unite(interior);
         V changes=unite(choose((pos+1<size)&(a!=b),bit,0));
         V over=intrinsic("air.simd_max.u.i32",TY_I32,max(end,r.u32(32)))-32;
+        V resolved=close(a,b,m,crossed^0xffffffffu,over);
+        V removed=unite(choose(resolved!=m,bit,0));
+        crossed=unite(choose(resolved==m,interior,0));
+        m=resolved;
+        V hits=unite(choose(m>1,bit,0));
         V planes=shape.as(TY_GI32).load(10);
         auto k=(r.gid()>>5)*planes;
         auto out=dst.as(TY_GI32);
@@ -93,7 +125,7 @@ struct Dictionary {
             out.store(k+Candidates,hits);
             out.store(k+Crossed,crossed);
             out.store(k+Changes,changes);
-            out.store(k+Overhang,over);
+            out.store(k+Overhang,over|(pop(removed)<<8));
         });
         V extra=max(m,r.u32(2))-2;
         r.loop(std::array{r.u32(Extent)},[&](auto p){return p[0]<planes;},[&](auto p){

@@ -61,7 +61,7 @@ Allocation& mapping(id<MTLDevice> d,Pages& store) {
     return *static_cast<Allocation*>(p->buffer);
 }
 struct Book:Allocation {
-    Size arcs,children,off,pool,entries,extended;
+    Size arcs,children,off,pool,entries,extended,longest;
 };
 using Pipeline=id<MTLComputePipelineState>;
 using Queue=id<MTL4CommandQueue>;
@@ -279,7 +279,7 @@ struct Endpoint {
         auto& b=*static_cast<const Book*>(g.table);
         [out.command useResidencySet:b.resident];
         l.stripe={g.size,g.words,Slot32(std::countr_zero(g.grain)),Slot32(g.reverse),Slot32(b.entries),
-                Slot32(g.index!=nullptr),l.op.origin,g.planes,Slot32(b.extended)};
+                Slot32(g.index!=nullptr),l.op.origin,g.planes,Slot32(b.extended),Slot32(b.longest)};
         auto lut=b.memory.gpuAddress;
         auto ref=[&](const void* p){return p?slab.translate(p):lut;};
         auto in=g.index?base:address(slab,l.x,g.source,g.views->source);
@@ -552,15 +552,16 @@ const void* bind(Worker& w,mesh_tile x,const void* src) {
 std::shared_ptr<void> compile_table(std::span<const Slot16> pairs,std::span<const Thirds> thirds,
                                     std::span<const Arc> arcs,
                                     std::span<const Successors> children,
-                                    std::span<const Slot32> off,Bytes pool) {
+                                    std::span<const Slot32> off,std::span<const Slot32> priority,
+                                    Bytes pool,Size max_len) {
     @autoreleasepool {
         auto d=machine().archive.device;
         auto b=std::make_shared<Book>();
-        b->extended=thirds.size();
+        b->extended=thirds.size();b->longest=max_len;
         b->arcs=pairs.size_bytes()+thirds.size_bytes();
         b->children=align(b->arcs+arcs.size_bytes(),16);
         b->off=align(b->children+children.size_bytes(),16);
-        b->pool=align(b->off+off.size_bytes(),16);
+        b->pool=align(b->off+off.size_bytes()+priority.size_bytes(),16);
         b->entries=off.size()-1;
         b->attach(d,[d newBufferWithLength:b->pool+pool.size_bytes() options:MTLResourceStorageModeShared]);
         b->retain_pages();
@@ -570,6 +571,7 @@ std::shared_ptr<void> compile_table(std::span<const Slot16> pairs,std::span<cons
         std::memcpy(p+b->arcs,arcs.data(),arcs.size_bytes());
         std::memcpy(p+b->children,children.data(),children.size_bytes());
         std::memcpy(p+b->off,off.data(),off.size_bytes());
+        std::memcpy(p+b->off+off.size_bytes(),priority.data(),priority.size_bytes());
         std::memcpy(p+b->pool,pool.data(),pool.size_bytes());
         return b;
     }

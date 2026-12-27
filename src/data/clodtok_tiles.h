@@ -15,7 +15,7 @@ struct alignas(128) Traffic {
     U64 tiles=0,blocks=0,starts=0,lookbehind=0,joins=0,triples=0;
     U64 tree_nodes=0,tree_cells=0,output=0,local_cells=0,max_cells=0;
     U64 unresolved=0,crossings=0,resolved=0;
-    U64 components=0,paired=0,reused=0;
+    U64 components=0,paired=0,reused=0,pruned=0;
 };
 
 // One rank query identifies a byte even if every position within a
@@ -317,9 +317,11 @@ struct Word {
         auto a=words,b=words+stride;
         auto stack=[&](unsigned p){return U64(a[p])|(U64(b[p])<<32);};
         starts=stack(Candidates);
-        crossed=stack(Crossed)|(below(a[Overhang])<<32);
+        const auto left=a[Overhang]&reach_mask,right=b[Overhang]&reach_mask;
+        if(x.meter) x.meter->pruned+=(a[Overhang]>>8)+(b[Overhang]>>8);
+        crossed=stack(Crossed)|(below(left)<<32);
         changes=stack(Changes);
-        reach=U16(std::max(32+a[Overhang],64+b[Overhang]));
+        reach=U16(std::max(32+left,64+right));
         if(x.meter) {++x.meter->blocks;x.meter->starts+=std::min<Size>(64,x.x.size-s);}
         for(unsigned k=0;k<std::size(extents);++k)
             extents[k]=Extent+k<stride?stack(Extent+k):0;
@@ -498,8 +500,7 @@ struct Word {
                 bool left=true;
                 if constexpr(!R) {
                     const auto a=x.exact(base+l,2),b=x.exact(base+l+1,2);
-                    left=x.v.credit[a]>x.v.credit[b] ||
-                         (x.v.credit[a]==x.v.credit[b] && (x.v.method<3 || !x.v.numeric[a]));
+                    left=tiles::prefer_first(x.v.priority[a],x.v.priority[b]);
                 }
                 selected|=U64(1)<<(l+1+left);
                 continue;
@@ -650,7 +651,7 @@ template<bool R> struct Block {
         if(preceding) {
             first=0;
             for(U32 j=0;32*j<halo;++j) {
-                auto reach=packed[-int((1+j)*stride)+int(tiles::Overhang)];
+                auto reach=packed[-int((1+j)*stride)+int(tiles::Overhang)]&tiles::reach_mask;
                 first=std::max(first,std::max(reach,32*j)-32*j);
             }
         } else first=x.reach(lo);

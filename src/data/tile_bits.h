@@ -43,6 +43,10 @@ enum : unsigned { Candidates, Crossed, Changes, Overhang, Extent };
 inline unsigned relation_width(unsigned longest) {
     return Extent+std::bit_width(longest>2?longest-2:0u);
 }
+// The overhang of a single ballot is at most the maximum word width
+// minus one. The unused high bits count locally eliminated alternatives.
+constexpr unsigned reach_mask=255u;
+template<class T> inline auto prefer_first(T a,T b) {return a>(b&~1u);}
 struct Selection {
     Slot64 starts;
     Slot32 rank;
@@ -190,6 +194,6 @@ struct Stripe {
     Slot64 length,words;
     Slot32 leaf_shift,reverse,entries,fragmented;
     Slot64 first;
-    Slot32 planes,extended;
+    Slot32 planes,extended,longest;
 };
 } }

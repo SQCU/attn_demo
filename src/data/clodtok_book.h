@@ -208,7 +208,18 @@ struct Vocab {
       credit[id]=diff;
     }
     compile_powers();
-    device=tiles::compile_table(pairs,thirds,arcs,children,off,pool);
+    // Preserve comparisons of the exact signed credit, including the
+    // numeric tie convention, in a single ordinal for two-edge covers.
+    std::vector<U32> ids(size);
+    for(U32 i=0;i<size;++i) ids[i]=i;
+    std::sort(ids.begin(),ids.end(),[&](U32 a,U32 b){return credit[a]<credit[b];});
+    priority.resize(size);
+    U32 rank=0;
+    for(U32 i=0;i<size;++i) {
+      if(i && method!=1 && credit[ids[i-1]]<credit[ids[i]]) rank+=2;
+      priority[ids[i]]=rank+U32(method<3 || !numeric[ids[i]]);
+    }
+    device=tiles::compile_table(pairs,thirds,arcs,children,off,priority,pool,max_len);
     return true;
   }
 
@@ -221,6 +232,7 @@ struct Vocab {
   // contributes exactly (0,0). A matching word v contributes |v|-1
   // saved positions and its score minus the scores of its own bytes.
   std::vector<__int128> credit;
+  std::vector<U32> priority;
   // Physical tile budget in bytes. A power of two exposes the leaf index
   // directly in the address while preserving arbitrary logical extents.
   size_t grain=std::bit_floor(std::max<size_t>(2*kMaxPieceLen,tiles::option("CCCTOK_TILE_BYTES",
