@@ -94,7 +94,7 @@ struct Digits:tiles::Sites {
 struct Projector {
     Measurement* rows=nullptr;
     Point* points=nullptr;
-    Size nr=0,np=0,work=0,issued=0;
+    Size nr=0,np=0,work=0,capacity=0;
     mesh_tile x{},y{};
 
     void begin(Worker& w,const Geometry& g,std::span<Square*> input,Arena& table) {
@@ -141,9 +141,9 @@ struct Projector {
         Arena& storage;
         Result* out;
         void emit(U32 t,Size first,Size end,U32 mask) {
-            // A row contracts exactly 16 spatial lanes by 4 channels,
-            // even when bits in its source mask are absent.
-            op.issued+=64*(end-first);
+            // This is the rectangular domain before applying the masks.
+            // Only points counted in work participate in the contraction.
+            op.capacity+=64*(end-first);
             const auto& f=g.analysis[t];
             // Bias the table origin in element units before adding the
             // observed clock. Only a final in-bounds address is dereferenced.

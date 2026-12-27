@@ -110,17 +110,23 @@ struct Region {
         enter(yes);run();branch(end);
         enter(end);
     }
-    template<class F> V where(V cond,V otherwise,F run) {
+    template<size_t N,class F>
+    std::array<V,N> where(V cond,std::array<V,N> otherwise,F run) {
         auto skip=block,yes=next(),end=next();
         split(cond,yes,end);
         enter(yes);
-        V y=run();
+        auto y=run();
         int exit=block;
         branch(end);
         enter(end);
-        V r=phi(skip,otherwise);
-        settle(r,exit,y);
-        return r;
+        for(unsigned i=0;i<N;++i) {
+            otherwise[i]=phi(skip,otherwise[i]);
+            settle(otherwise[i],exit,y[i]);
+        }
+        return otherwise;
+    }
+    template<class F> V where(V cond,V otherwise,F run) {
+        return where(cond,std::array{otherwise},[&]{return std::array{run()};})[0];
     }
     template<size_t N,class Cond,class Body>
     std::array<V,N> loop(std::array<V,N> initial,Cond cond,Body body) {

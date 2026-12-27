@@ -81,7 +81,7 @@ template<class T> inline auto opponent_product(const T (&input)[4],unsigned i) {
 struct SurfaceRun {Slot64 byte_off; Slot32 first,count;};
 struct Stripe {
     Slot64 length,words;
-    Slot32 grain,reverse,entries,fragmented;
+    Slot32 leaf_shift,reverse,entries,fragmented;
     Slot64 first;
     Slot32 planes;
 };

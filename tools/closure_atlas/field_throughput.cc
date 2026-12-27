@@ -293,7 +293,9 @@ struct Run {
         field("ane_basis_sites",d.ane_color);field("ane_plane_sites",d.ane_lanes);
         field("ane_requests",d.ane_calls);field("ane_submit_s_sum",d.ane_submit_ns*1e-9);
         field("ane_chain_s_sum",d.ane_ns*1e-9);
-        field("air_q32_intops_s",2*d.q32_slots/wall);
+        field("q32_rectangular_slots",d.q32_slots);
+        field("air_q32_occupancy",d.q32_slots?double(d.gpu_lanes)/d.q32_slots:0.);
+        field("air_q32_intops_s",2*d.gpu_lanes/wall);
         field("active_q32_intops_s",2*(d.gpu_lanes+d.cpu_wide_lanes)/wall);
         field("ane_basis_subtractions_s",2*d.ane_color/wall);
         field("ane_conv_active_flops_s",32*d.ane_color/wall);
@@ -339,7 +341,7 @@ int main(int argc,char** argv) {
       "\tworkspace\tpackets\tread_ms\tencode_ms\tcycles\tinstructions"
       "\tcpu_colour\tane_colour\tane_calls\tane_capacity\tane_ns\tcpu_terms\tcpu_i128_lanes"
       "\tgpu_terms\tgpu_i64_lanes\tgpu_calls\tgpu_ns\tretired_bytes\treused_bytes"
-      "\tids_read\tbytes_read\tscopes_read\tunequal_scopes\tunequal_targets\tunequal_masks\trank_errors\texpanded_bytes\texpansion_errors\troles_with_changed_bytes\troles_with_changed_ids\tair_map_bytes\tair_selected_ids\tmap_ns\tselect_ns\tpacked_words\tair_colour\tair_colour_calls\tair_colour_ns\tane_submit_ns\tq32_air_macs\n"
+      "\tids_read\tbytes_read\tscopes_read\tunequal_scopes\tunequal_targets\tunequal_masks\trank_errors\texpanded_bytes\texpansion_errors\troles_with_changed_bytes\troles_with_changed_ids\tair_map_bytes\tair_selected_ids\tmap_ns\tselect_ns\tpacked_words\tair_colour\tair_colour_calls\tair_colour_ns\tane_submit_ns\tq32_rectangular_slots\n"
       <<std::fixed<<std::setprecision(6);
     run.run(std::stoull(argv[4]));
 #ifdef __APPLE__

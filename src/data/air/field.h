@@ -39,23 +39,24 @@ inline void project(Region& r) {
     V row=r.gid()>>4,lane=r.gid()&15,bit=1<<lane,first=r.lane()&16;
     V span=tasks.load(row*4),weights=tasks.load(row*4+1),output=tasks.load(row*4+2);
     V start=span.u32(),stop=start+(span>>32).u32();
-    auto source=[&](V packed){
-        auto rank=pop(packed.u32()&(bit-1));
-        return slab.addr((packed>>16)+rank.u64()*8).as(TY_GI16);
-    };
     V initial=r.u64(1ULL<<31);
     auto sum=r.loop(std::array{start,initial,initial,initial,initial},
         [&](auto x){return x[0]<stop;},[&](auto x){
             V j=x[0]*2;
             V src=points.load(j+1);
-            V live=(src.u32()&bit)!=0;
-            V weight=choose(live,slab.as(TY_GI64).load(weights+points.load(j)),0);
-            // A masked lane can share the row's first valid input.
-            V values=source(choose(live,src,src&r.u64(~65535ULL)));
-            for(unsigned c=0;c<4;++c)
-                x[c+1]=x[c+1]+weight*values.load(c).i64();
-            x[0]=x[0]+1;
-            return x;
+            V weight=slab.as(TY_GI64).load(weights+points.load(j));
+            // One quad per occupied column. No substitution of the first
+            // sample for empty positions, even on a sparse input row.
+            auto y=r.where(((src.u32()&bit)!=0)&(weight!=0),
+                           std::array{x[1],x[2],x[3],x[4]},[&]{
+                V rank=pop(src.u32()&(bit-1));
+                V quad=slab.as(TY_GI64).load((src>>19)+rank.u64());
+                std::array<V,4> result;
+                for(unsigned c=0;c<4;++c)
+                    result[c]=x[c+1]+weight*(quad>>(16*c)).u16().i64();
+                return result;
+            });
+            return std::array{x[0]+1,y[0],y[1],y[2],y[3]};
         });
     std::array<V,4> mask,digit,carry,extra,prefix,position;
     V size=r.u32(12);

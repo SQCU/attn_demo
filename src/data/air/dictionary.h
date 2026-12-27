@@ -8,12 +8,12 @@ namespace cca::air {
 struct Dictionary {
     Region& r;
     V shape,src,parts,index,pairs,arcs,children,selection,offsets,off,pool,dst,blocks;
-    V size,count,grain,reverse,entries,fragmented,pos;
+    V size,count,leaf_shift,reverse,entries,fragmented,pos;
     explicit Dictionary(Region& k):r(k),
         shape(k.arg(0)),src(k.arg(1)),parts(k.arg(2)),index(k.arg(3)),
         pairs(k.arg(4)),arcs(k.arg(5)),children(k.arg(6)),selection(k.arg(7)),
         offsets(k.arg(8)),off(k.arg(9)),pool(k.arg(10)),dst(k.arg(11)),blocks(k.arg(12)),
-        size(shape.load(0)),count(shape.load(1)),grain(shape.as(TY_GI32).load(4)),
+        size(shape.load(0)),count(shape.load(1)),leaf_shift(shape.as(TY_GI32).load(4)),
         reverse(shape.as(TY_GI32).load(5)!=0),entries(shape.as(TY_GI32).load(6)),
         fragmented(shape.as(TY_GI32).load(7)!=0),pos(shape.load(4)+r.gid().u64()) {}
 
@@ -97,7 +97,7 @@ struct Dictionary {
             V last=min(r.u64(64),size-(j<<6))+(info>>32);
             V next=intrinsic("air.ctz.i64",TY_I64,tail,V{&r.f,fn_i1(&r.f,0)});
             V width=(choose(tail==0,last,next)-k).u32();
-            V base=offsets.load(pos/grain.u64())+(info&0xffffffffu)+pop(starts&(bit-1));
+            V base=offsets.load(pos>>leaf_shift.u64())+(info&0xffffffffu)+pop(starts&(bit-1));
             V target=choose(reverse,count-1-base,base);
             V a=byte(pos);
             V id=r.where(width>1,a,[&]{

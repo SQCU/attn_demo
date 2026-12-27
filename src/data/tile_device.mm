@@ -198,7 +198,7 @@ struct Endpoint {
         auto& b=*static_cast<const Book*>(g.table);
         [out.command useResidencySet:b.resident];
         auto* shape=static_cast<Stripe*>(out.parameters.memory.contents);
-        *shape={g.size,g.words,Slot32(g.grain),Slot32(g.reverse),Slot32(b.entries),
+        *shape={g.size,g.words,Slot32(std::countr_zero(g.grain)),Slot32(g.reverse),Slot32(b.entries),
                 Slot32(g.index!=nullptr),l.op.origin,g.planes};
         auto lut=b.memory.gpuAddress;
         auto ref=[&](const void* p){return p?slab.translate(p):lut;};

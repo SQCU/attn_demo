@@ -198,8 +198,10 @@ struct Vocab {
   // contributes exactly (0,0). A matching word v contributes |v|-1
   // saved positions and its score minus the scores of its own bytes.
   std::vector<__int128> credit;
-  size_t grain=tiles::align(std::max<size_t>(2*kMaxPieceLen,tiles::option("CCCTOK_TILE_BYTES",
-      std::bit_floor(std::max<size_t>(2*kMaxPieceLen,tiles::hardware().l1/8)))),64);
+  // Physical tile budget in bytes. A power of two exposes the leaf index
+  // directly in the address while preserving arbitrary logical extents.
+  size_t grain=std::bit_floor(std::max<size_t>(2*kMaxPieceLen,tiles::option("CCCTOK_TILE_BYTES",
+      tiles::hardware().l1/8)));
 };
 
 } // namespace cca
