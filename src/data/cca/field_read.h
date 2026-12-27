@@ -62,8 +62,8 @@ struct ReadLayer {
             parents[0]=mask;
             if(Size(std::popcount(mask))!=size()) throw invalid_argument("inconsistent field support");
             internal=0;
-            auto* block=w.output.make<Size>(0);
-            auto* local=w.output.make<Slot16>(0);
+            auto* block=w.output.make<Size>();
+            auto* local=w.output.make<Slot16>();
             unpack(w,block,local);
             return;
         }
