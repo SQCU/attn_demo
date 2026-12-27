@@ -112,6 +112,9 @@ compare() {
 reference() {
     sh "$tools/homestuck_reference_fields.sh" reference private/fields/motion.tsv
 }
+report() {
+    sh "$tools/homestuck_report.sh" "$run"
+}
 viewer() {
     app="$run/private/Closure Atlas.app"
     mkdir -p "$app/Contents/MacOS"
@@ -141,7 +144,8 @@ PLIST
 }
 case "$mode" in
     all) build; declare_sources; tapes; fields; compare
-        if [ "$(uname)" = Darwin ]; then viewer; fi ;;
-    build|declare_sources|tapes|fields|compare|reference|viewer) "$mode" ;;
-    *) echo 'modes: all, build, declare_sources, tapes, fields, compare, reference, viewer' >&2;exit 2 ;;
+        if [ "$(uname)" = Darwin ]; then viewer; fi
+        report ;;
+    build|declare_sources|tapes|fields|compare|reference|viewer|report) "$mode" ;;
+    *) echo 'modes: all, build, declare_sources, tapes, fields, compare, reference, viewer, report' >&2;exit 2 ;;
 esac
