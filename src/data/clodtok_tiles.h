@@ -553,7 +553,7 @@ template<bool R> struct Block {
     Trace* retain(tiles::Selection* y,Size i,Size j) const {
         const auto p=at(i,j);
         if(!p.entries) {select(y,i,j,0,0,0);return nullptr;}
-        auto& mem=worker.output;
+        Arena& mem=worker.output;
         auto* t=mem.make<Trace>();
         const auto size=Size(p.rows)*p.cols;
         t->cols=p.cols;

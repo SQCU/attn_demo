@@ -554,7 +554,7 @@ public:
         // byte or an invalid ID, which must be interpreted in context.
         if(start && !invalid) {
           auto count=std::min<U64>(bytes.size()-p,tx_.released_bytes());
-          auto limit=p+count;
+          size_t limit=p+count;
           if(bad!=ids.size()) limit=std::min(limit,d.ranks[bad/W]);
           edge=std::max(edge,limit);
           // A partial last word is consumed in the next frame only
