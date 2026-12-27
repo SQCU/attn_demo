@@ -64,6 +64,32 @@ inline std::vector<std::string> cells(const std::string& line, char delimiter='\
     for (std::string x;std::getline(in,x,delimiter);) a.push_back(std::move(x));
     return a;
 }
+struct ActionIndex {
+    std::ofstream index,runs;
+    U64 offset=0;
+    ActionIndex(const fs::path& root):
+        index(root/"actions.tsv.new"),runs(root/"actions.runs.new",std::ios::binary) {
+        index.exceptions(std::ios::badbit|std::ios::failbit);
+        runs.exceptions(std::ios::badbit|std::ios::failbit);
+        index<<"path\tparent\tmodality\tobservation\tbytes\tstorage\tzstd\tid_offset\tids\twire_bytes\trun_offset\trun_bytes\truns\tstage_wire_id_prefixes\n";
+    }
+    void append(const ActionRow& e) {
+        index<<e.path<<'\t'<<e.parent<<'\t'<<e.group<<'\t'<<e.observation<<'\t'
+             <<e.source<<'\t'<<e.storage<<'\t'<<e.packed<<'\t'
+             <<e.offset<<'\t'<<e.count<<'\t'<<e.wire<<'\t'<<offset<<'\t'<<e.runs.size()<<'\t'<<e.changes<<'\t';
+        for (auto& cut:e.cuts) index<<cut.stage<<'/'<<cut.wire<<'/'<<cut.ids<<',';
+        index<<'\n';
+        runs.write(reinterpret_cast<const char*>(e.runs.data()),e.runs.size());
+        offset+=e.runs.size();
+    }
+    void publish(const fs::path& root) {
+        runs.close();
+        index.close();
+        // Readers may still map the previous runs. Leave its inode intact.
+        fs::rename(root/"actions.runs.new",root/"actions.runs");
+        fs::rename(root/"actions.tsv.new",root/"actions.tsv");
+    }
+};
 inline void catalog(const fs::path& root,const fs::path& declarations,const Vocab& book) {
     using Provenance=std::pair<std::string,std::string>;
     std::map<std::string,Provenance> groups;
@@ -122,26 +148,10 @@ inline void catalog(const fs::path& root,const fs::path& declarations,const Voca
         for (size_t j;(j=next.fetch_add(1))<rows.size();) rows[j].observe(root,book);
     });
     pool.clear();
-    std::ofstream index(root/"actions.tsv.new"),runs(root/"actions.runs.new",std::ios::binary);
-    index.exceptions(std::ios::badbit|std::ios::failbit);
-    runs.exceptions(std::ios::badbit|std::ios::failbit);
-    index<<"path\tparent\tmodality\tobservation\tbytes\tstorage\tzstd\tid_offset\tids\twire_bytes\trun_offset\trun_bytes\truns\tstage_wire_id_prefixes\n";
-    U64 offset=0;
-    for (auto& e:rows) {
-        index<<e.path<<'\t'<<e.parent<<'\t'<<e.group<<'\t'<<e.observation<<'\t'
-             <<e.source<<'\t'<<e.storage<<'\t'<<e.packed<<'\t'
-             <<e.offset<<'\t'<<e.count<<'\t'<<e.wire<<'\t'<<offset<<'\t'<<e.runs.size()<<'\t'<<e.changes<<'\t';
-        for (auto& cut:e.cuts) index<<cut.stage<<'/'<<cut.wire<<'/'<<cut.ids<<',';
-        index<<'\n';
-        runs.write(reinterpret_cast<const char*>(e.runs.data()),e.runs.size());
-        offset+=e.runs.size();
-    }
-    runs.close();
-    index.close();
-    // Readers may still map the previous runs. Leave its inode intact.
-    fs::rename(root/"actions.runs.new",root/"actions.runs");
-    fs::rename(root/"actions.tsv.new",root/"actions.tsv");
-    std::cerr<<rows.size()<<" complete observations, "<<offset<<" bytes of scope runs\n";
+    ActionIndex index(root);
+    for (const auto& e:rows) index.append(e);
+    index.publish(root);
+    std::cerr<<rows.size()<<" complete observations, "<<index.offset<<" bytes of scope runs\n";
 }
 
 // Compare the actual window cursor with a sequential replay of the saved
