@@ -77,10 +77,11 @@ struct Claims {
 
 struct Patch {
     struct Row {
-        U32 mask;
+        U32 mask,starts;
         U32* colour;
+        U32 edges() const {return starts|((mask<<1)&~mask);}
         U32 read(U32 bit,U32 seed) const {
-            return mask&bit?colour[std::popcount(mask&(bit-1))]:seed;
+            return mask&bit?colour[std::popcount(starts&(bit|(bit-1)))-1]:seed;
         }
     };
     Row row[side];
@@ -93,9 +94,12 @@ struct Patch {
             if(!r.mask) {result->row[y]=l;continue;}
             if(!(l.mask&~r.mask)) {result->row[y]=r;continue;}
             const U32 m=l.mask|r.mask;
-            auto* dest=a.array<U32>(std::popcount(m));
-            result->row[y]={m,dest};
-            for(auto bits=m;bits;bits&=bits-1) {
+            // A later assignment occludes all interior cuts in the
+            // earlier run. At its end the earlier run can resume.
+            const U32 starts=r.starts|((l.starts|(r.mask<<1))&l.mask&~r.mask);
+            auto* dest=a.array<U32>(std::popcount(starts));
+            result->row[y]={m,starts,dest};
+            for(auto bits=starts;bits;bits&=bits-1) {
                 auto b=bits&-bits;
                 *dest++=(r.mask&b?r:l).read(b,0);
             }
@@ -326,24 +330,27 @@ struct Panel {
         const bool keeps=(keep&final)!=0;
         auto* visible=keeps?end:pages.make<Patch>();
         for(U32 y=0;y<side;++y) if(row[y]) {
-            U32 shown[side],carried[side],s=0,c=0,sm=0,cm=0;
-            for(auto m=row[y]->occupied;m;m&=m-1) {
+            U32 shown[side],carried[side],s=0,c=0,sm=0,cm=0,ss=0,cs=0;
+            const U32 cuts=row[y]->boundary;
+            for(auto m=cuts&row[y]->occupied;m;m&=m-1) {
+                const U32 b=m&-m,next=cuts&-(b<<1);
+                const U32 span=(next&-next)-b;
                 auto p=site(std::countr_zero(m),y);
                 auto last=top(assignments(p));
-                if(last) {carried[c++]=assignment(p,last);cm|=m&-m;}
+                if(last) {carried[c++]=assignment(p,last);cm|=span;cs|=b;}
                 if(keeps) continue;
-                if(p.draw&final) {shown[s++]=p.literal(final);sm|=m&-m;}
+                if(p.draw&final) {shown[s++]=p.literal(final);sm|=span;ss|=b;}
                 else if(auto prev=top(assignments(p)&(final-1))) {
-                    shown[s++]=assignment(p,prev);sm|=m&-m;
+                    shown[s++]=assignment(p,prev);sm|=span;ss|=b;
                 }
             }
-            auto save=[&](Patch* q,U32 mask,U32 n,U32* src) {
+            auto save=[&](Patch* q,U32 mask,U32 starts,U32 n,U32* src) {
                 if(!n) return;
                 auto* dst=pages.array<U32>(n);
-                std::copy_n(src,n,dst);q->row[y]={mask,dst};
+                std::copy_n(src,n,dst);q->row[y]={mask,starts,dst};
             };
-            save(end,cm,c,carried);
-            if(!keeps) save(visible,sm,s,shown);
+            save(end,cm,cs,c,carried);
+            if(!keeps) save(visible,sm,ss,s,shown);
         }
         return {visible,end,true};
     }
@@ -355,15 +362,15 @@ struct Panel {
             auto pass=prefix.carry?prefix.carry->row[y]:Patch::Row{};
             const U32 active=row[y]?row[y]->occupied:0;
             const U32 inherited=shown.mask|pass.mask;
-            // The prefix may distinguish adjacent sites. Refine once at
-            // each inherited site and immediately after it.
-            const U32 cuts=(row[y]?row[y]->boundary:0)|inherited|(inherited<<1);
+            // Each incoming run shares its one rank until either an
+            // earlier boundary or a new local distinction is crossed.
+            const U32 cuts=(row[y]?row[y]->boundary:0)|shown.edges()|pass.edges();
             const U32 pieces=(active|inherited)&cuts;
             if(!pieces) continue;
             // Count in the input orientation before transposing. One
             // first assignment per inherited position, one event per
             // draw and at most one successor to each temporary display.
-            U32 changes=std::popcount(inherited);
+            U32 changes=std::popcount(inherited&pieces);
             if(auto* strip=row[y]) for(Size t=0;t<events.size();++t) {
                 const auto step=strip->step[t];
                 changes+=std::popcount(pieces&step.draw);
