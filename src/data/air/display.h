@@ -1,74 +1,26 @@
 #pragma once
-#include "rows.h"
-#include "tile_bits.h"
+#include "digits.h"
 
 namespace cca::air {
-// Select the n-th stop bit from an occupied register.
-inline V stop_bit(V mask,V n) {
-    V pos=mask.literal(0);
-    for(unsigned shift=16;shift;shift>>=1) {
-        V left=pop(mask&((1u<<shift)-1)),take=n>=left;
-        n=choose(take,n-left,n);
-        mask=choose(take,mask>>shift,mask);
-        pos=choose(take,pos+shift,pos);
-    }
-    return pos;
-}
 template<int Phase> void accumulate(Region& r) {
     Rank32<Phase> scan(r,sizeof(tiles::DisplayDelta)/8,true);
     V s=scan.slab,q=s.as(TY_GI32),desc=s.addr(scan.row);
     V w=r.arg(Phase?5:3).addr(desc.load(0));
     V cell=desc.load(1)>>3,mask=w.as(TY_GI64).load(2);
     V before=s.load(cell),prior=desc.load(2)>>2,dest=s.load(cell+1)>>2;
-    V count=pop(mask),extra=w.as(TY_GI32).load(7),lane=scan.lane;
-    V bytes=w.addr(r.u64(32)),tail=bytes.addr(count);
-    std::array<V,2> digit,hit,bit;
-    V escapes=r.u32(0);
-    for(unsigned j=0;j<2;++j) {
-        V pos=lane*2+j;
-        bit[j]=r.u64(1)<<pos.u64();
-        hit[j]=(mask&bit[j])!=0;
-        V rank=pop(mask&(bit[j]-1));
-        digit[j]=bytes.load(min(rank,count-1)).u32();
-        escapes=escapes|(choose(hit[j]&(digit[j]==255),r.u32(1u<<j),0));
-    }
-    V begins=scan.sum(pop(escapes))-pop(escapes);
+    auto delta=read_digits(r,scan,w,mask);
     if constexpr(Phase==1) return;
-    V zero=r.u32(0);
-    // All escape origins are selected together. Each pass consumes
-    // another 32 tail bytes, independent of individual escape lengths.
-    auto origin=r.loop(std::array{zero,zero,zero,zero},[&](auto p){return p[0]<extra;},[&](auto p){
-        V pos=p[0]+lane;
-        V byte=tail.load(min(pos,extra-1)).u32();
-        V ends=unite(choose((pos<extra)&(byte<128),1<<lane,0));
-        V end=p[1]+pop(ends);
-        auto start=[&](V i,V old) {
-            V k=i-p[1]-1;
-            return choose((i>p[1])&(i<=end),p[0]+stop_bit(ends,k)+1,old);
-        };
-        return std::array{p[0]+32,end,start(begins,p[2]),start(begins+(escapes&1),p[3])};
-    });
-    std::array<V,2> value;
-    V here=r.u32(0);
+    std::array<V,2> value,bit;
+    V zero=r.u32(0),here=zero,lane=scan.lane;
     for(unsigned j=0;j<2;++j) {
-        V z=r.where((escapes&(1u<<j))!=0,digit[j],[&]{
-            auto x=r.loop(std::array{origin[2+j],zero,zero,r.u32(1)},[&](auto p){
-                return (p[3]!=0)&(p[0]<extra)&(p[2]<32);
-            },[&](auto p){
-                V b=tail.load(p[0]).u32();
-                return std::array{p[0]+1,p[1]|((b&127)<<p[2]),p[2]+7,b>>7};
-            });
-            return x[1]+255;
-        });
+        bit[j]=r.u64(1)<<(lane.u64()*2+j);
         V old=r.where((before&bit[j])!=0,zero,[&]{
             return q.load(prior+pop(before&(bit[j]-1)));
         });
-        value[j]=old+choose(hit[j],tiles::signed_unzigzag(z+1),0);
+        value[j]=old+delta[j];
         here=here|choose(value[j]!=0,r.u32(1u<<j),0);
     }
-    V bits=unite(here<<((lane&15)*2)&choose(lane<16,r.u32(UINT32_MAX),0));
-    V hi=unite(here<<((lane&15)*2)&choose(lane>=16,r.u32(UINT32_MAX),0));
-    V active=bits.u64()|(hi.u64()<<32);
+    V active=live_bits(r,here);
     r.when(lane==0,[&]{s.store(cell,active);});
     for(unsigned j=0;j<2;++j) r.when(value[j]!=0,[&]{
         q.store(dest+pop(active&(bit[j]-1)),value[j]);

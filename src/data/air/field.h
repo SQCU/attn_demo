@@ -1,6 +1,5 @@
 #pragma once
-#include "rows.h"
-#include "tile_bits.h"
+#include "digits.h"
 
 namespace cca::air {
 // One warp owns a source square. An exclusive sum of nonempty row
@@ -594,8 +593,7 @@ inline V emit_digits(Region& r,V bytes,const std::array<V,4>& values) {
         V y=zz-1;
         digit[c]=min(y,y.literal(255)).u32();
         carry[c]=zz-256;
-        V n=(zz>=256).u32();
-        for(unsigned k=7;k<=MaxShift;k+=7) n=n+(zz>=((uint64_t(1)<<k)+256u)).u32();
+        V n=spill_count<MaxShift>(zz);
         V ballot=unite(choose(zz!=0,1<<r.lane(),0));
         mask[c]=(ballot>>first)&65535;
         V rank=exclusive(n);
@@ -620,11 +618,7 @@ inline V emit_digits(Region& r,V bytes,const std::array<V,4>& values) {
                     bytes.store(at,choose(carry[c]<128,carry[c],carry[c]|128).u8());
                     r.when(carry[c]>=128,[&]{bytes.store(at+1,(carry[c]>>7).u8());});
                 } else {
-                    auto state=r.loop(std::array{at,carry[c]},[](auto x){return x[1]>=128;},[&](auto x){
-                        bytes.store(x[0],(x[1]|128).u8());
-                        return std::array{x[0]+1,x[1]>>7};
-                    });
-                    bytes.store(state[0],state[1].u8());
+                    spill(r,bytes,at,carry[c]);
                 }
             });
         });
@@ -900,27 +894,69 @@ template<int Phase> void low_band(Region& r) {
 // destination at its rank. Inputs are published descendant values.
 // No unoccupied tick or column has either a value or a summand.
 template<int Phase> void recover(Region& r) {
-    Rank32<Phase> rank(r,sizeof(tiles::UndoRow)/8);
+    Rank32<Phase> rank(r,sizeof(tiles::UndoRow)/8,true);
     V page=rank.slab,row=rank.row,live=page.load(row);
-    V lane=rank.lane,shift=(lane*2).u64(),mask=live&(r.u64(3)<<shift);
-    V address=rank.pair_begin(live);
+    V w=r.arg(Phase?5:3).addr(page.load(row+4));
+    auto input=read_digits(r,rank,w,page.load(row+1));
     if constexpr(Phase==1) return;
-    r.loop(std::array{mask,page.load(row+2)+address},[&](auto b){return b[0]!=0;},[&](auto b){
-        V bit=b[0]&(0-b[0]),at=b[1];
-        V own=r.where((page.load(row+1)&bit)!=0,r.u64(0),[&]{return page.load(at);});
-        auto x=r.loop(std::array{page.load(row+3),r.u64(1ULL<<31),r.u64(0)},
-            [&](auto a){return a[0]!=0;},[&](auto a){
-                V e=a[0],mask=page.load(e);
-                V value=r.where((mask&bit)!=0,r.u64(0),[&]{
-                    return page.load(page.load(e+1)+pop(mask&(bit-1)));
+    V active=r.u32(0),extra=active,overflow=active;
+    for(unsigned j=0;j<2;++j) {
+        V bit=r.u64(1)<<(rank.lane.u64()*2+j);
+        V value=r.where((live&bit)!=0,r.u64(0),[&]{
+            auto x=r.loop(std::array{page.load(row+3),r.u64(1ULL<<31),r.u64(0)},
+                [&](auto a){return a[0]!=0;},[&](auto a){
+                    V e=a[0],mask=page.load(e);
+                    V value=r.where((mask&bit)!=0,r.u64(0),[&]{
+                        return page.load(page.load(e+1)+pop(mask&(bit-1)));
+                    });
+                    V weight=page.load(e+2);
+                    V fraction=a[1]+(weight&0xffffffffu)*value;
+                    V integer=a[2]+weight.ashr(32)*value+fraction.ashr(32);
+                    return std::array{page.load(e+3),fraction&0xffffffffu,integer};
                 });
-                V weight=page.load(e+2);
-                V fraction=a[1]+(weight&0xffffffffu)*value;
-                V integer=a[2]+weight.ashr(32)*value+fraction.ashr(32);
-                return std::array{page.load(e+3),fraction&0xffffffffu,integer};
-            });
-        page.store(at,own-x[2]);
-        return std::array{b[0]&(b[0]-1),at+1};
+            V result=input[j].i64()-x[2];
+            page.store(page.load(row+2)+pop(live&(bit-1)),result);
+            return result;
+        });
+        active=active|choose(value!=0,r.u32(1u<<j),0);
+        extra=extra+spill_count(tiles::unsigned_zigzag(value));
+        overflow=overflow|(value!=value.u32().i64()).u32();
+    }
+    auto mask=live_bits(r,active);
+    V count=intrinsic("air.simd_sum.u.i32",TY_I32,extra);
+    V size=count.u64()|(unite(overflow).u64()<<32);
+    r.when(rank.lane==0,[&]{
+        page.store(row+1,mask);
+        page.store(row+4,size);
     });
+}
+
+// Only rows surviving cancellation have an output. The spill count
+// is bounded by ten per lane even for int32_min, exact in fp16.
+template<int Phase> void redigit(Region& r) {
+    Rank32<Phase> a(r,sizeof(tiles::DigitRow)/8,true);
+    V s=a.slab,k=a.row,live=s.load(k+1),support=s.load(k);
+    std::array<V,2> zz,length,bit;
+    for(unsigned j=0;j<2;++j) {
+        bit[j]=r.u64(1)<<(a.lane.u64()*2+j);
+        zz[j]=r.where((live&bit[j])!=0,r.u32(0),[&]{
+            V value=s.load(s.load(k+2)+pop(support&(bit[j]-1)));
+            return tiles::unsigned_zigzag(value).u32();
+        });
+        length[j]=spill_count(zz[j]);
+    }
+    V total=length[0]+length[1];
+    V pos=a.sum(total)-total;
+    if constexpr(Phase==1) return;
+    V bytes=r.arg(Phase?5:3).addr(s.load(k+3));
+    V tail=bytes.addr(pop(live));
+    for(unsigned j=0;j<2;++j) {
+        r.when(zz[j]!=0,[&]{
+            V digit=min(zz[j]-1,r.u32(255));
+            bytes.store(pop(live&(bit[j]-1)),digit.u8());
+            r.when(zz[j]>=256,[&]{spill(r,tail,pos,zz[j]-256);});
+        });
+        pos=pos+length[j];
+    }
 }
 } // namespace cca::air

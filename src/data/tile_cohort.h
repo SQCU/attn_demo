@@ -16,6 +16,14 @@ inline Port bind_port(Worker& w,mesh_tile view,const void* pointer) {
     return {view,pointer,tiles::bind(w,view,pointer)};
 }
 
+// Borrow an already paged input or output arena once for the whole
+// computation. Each descriptor carries a displacement in this address space.
+inline Port page_port(Pages& pages,Slot32 slab=source_slab) {
+    auto view=strided(slab,0,pages.reserved()/page_size,page_size,page_size,1,
+                      TILE_U8,slab==source_slab?read_only:0);
+    return {view,pages.data(),mapped_pages(pages)};
+}
+
 // One queue per operation on the current producer. A ready list leaves
 // at its physical footprint, on a binding change or at producer yield.
 // An incomplete list is runnable even if no further input arrives.
@@ -192,7 +200,8 @@ struct RowPool {
         Operation work{k,nullptr,0,choice.lanes};
         work.engine=choice.engine;work.rows=v.rows;
         work.columns=v.columns;
-        if(source) work.source=source->dictionary?source:tmp->make<Port>(bind_port(w,source->view,source->pointer));
+        if(source) work.source=source->dictionary || source->allocation
+                ?source:tmp->make<Port>(bind_port(w,source->view,source->pointer));
         devices().apply(w,x,y,work,[publish,tmp](Worker& r,const Operation&) {
             tmp->retire(r.output);
             publish(r);

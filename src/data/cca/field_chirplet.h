@@ -120,6 +120,7 @@ struct Word {
     struct Values {
         const U8* next;
         std::span<const U8> carry;
+        Values()=default;
         explicit Values(const Word& w):next(w.digits()),carry(next+w.size(),w.extra) {}
         int32_t take() {
             const U v=*next++;
@@ -136,16 +137,6 @@ struct Pack {
     U mask=0;
     U32 n=0,e=0;
     U8 data[64],carry[5*64];
-    void add(U i,int32_t v) {
-        mask|=U(1)<<i;
-        U z=zigzag_nz_encode(v);
-        data[n++]=U8(std::min<U>(255,z));
-        if (z>=255) {
-            z-=255;
-            while(z>=128) {carry[e++]=U8(z|128);z>>=7;}
-            carry[e++]=U8(z);
-        }
-    }
     Word* write(tiles::Arena& arena,U base,U32 t) {
         auto w=::new(arena.get(sizeof(Word)+n+e,alignof(Word))) Word;
         *w={nullptr,base,mask,t,e};
@@ -337,7 +328,6 @@ struct Recovery {
     using W=tiles::Worker;
     struct Node {
         Node* next;
-        const Word* input;
         Row row;
         U32 tick;
     };
@@ -348,7 +338,7 @@ struct Recovery {
         U sites,terms,links;
     };
     tiles::Arena arena;
-    tiles::Arena* dest;
+    const tiles::Port *input,*target;
     Level* level;
     U32 depth;
     const program::Geometry* geometry;
@@ -357,9 +347,10 @@ struct Recovery {
     static I64* values(const tiles::Pages& p,U i) {
         return reinterpret_cast<I64*>(p.data()+8*i);
     }
-    void prepare(W& w,const program::Geometry& g,Blocks& source,tiles::Range jobs,tiles::Arena* dst) {
+    void prepare(W& w,const program::Geometry& g,Blocks& source,tiles::Range jobs,
+                 const tiles::Port* src,const tiles::Port* dst) {
         const auto& p=w.team->pages();
-        dest=dst;geometry=&g;
+        input=src;target=dst;geometry=&g;
         arena.enter(w.output);
         depth=g.height+1;
         level=program::zeros<Level>(arena,depth);
@@ -370,7 +361,7 @@ struct Recovery {
         auto get=[&](U32 t)->Node& {
             auto*& v=by_tick[t];
             if(!v) {
-                auto& head=by_depth[g.pivot[g.position[t]].depth];
+                auto& head=by_depth[g.analysis[t].depth];
                 v=w.temporary.make<Node>();v->tick=t;
                 v->next=head;head=v;
             }
@@ -382,16 +373,9 @@ struct Recovery {
             auto items=source.view(job);
             const auto base=items.front()->base;
             for(auto* word:items) {
-                if(!word->tick) {
-                    const auto n=sizeof(Word)+word->size()+word->extra;
-                    auto* x=static_cast<Word*>(dst[w.id].get(n,alignof(Word)));
-                    std::memcpy(x,word,n);
-                    x->next=job.result;job.result=x;
-                    continue;
-                }
                 auto& v=get(word->tick);
-                v.input=word;
-                v.row.observed=word->mask;
+                v.row.word=uintptr_t(word)-uintptr_t(src->pointer);
+                v.row.occupied=word->mask;
                 v.row.support|=word->mask;
             }
             for(U32 d=depth;d-->0;) {
@@ -401,11 +385,7 @@ struct Recovery {
                     const auto t=v->tick;
                     by_tick[t]=nullptr;
                     const U occupied=std::popcount(row.support);
-                    auto* x=arena.array<I64>(occupied);
-                    row.values=offset(p,x);
-                    if(v->input) v->input->each([&](unsigned j,int32_t value) {
-                        x[tiles::Register::rank(row.support,j)]=value;
-                    });
+                    row.values=offset(p,arena.array<I64>(occupied));
                     L.sites+=occupied;
                     L.row.push_back(row);
                     L.target.push_back({&job,base,t});
@@ -424,9 +404,13 @@ struct Recovery {
         }
         w.temporary.restore(local);
     }
-    static void solve(const tiles::Pages& p,tiles::mesh_tile x,tiles::mesh_tile) {
-        const auto& r=*tiles::row<Row>(p,x,0);
+    static void solve(const tiles::Pages& p,tiles::mesh_tile x,tiles::mesh_tile y) {
+        auto& r=*tiles::row<Row>(p,x,0);
         auto* out=values(p,r.values);
+        const auto* raw=reinterpret_cast<const Word*>(tiles::RowPool::source(p,y)+r.word);
+        Word::Values incoming{};
+        if(r.occupied) incoming=Word::Values(*raw);
+        U live=0,carries=0;
         for(auto mask=r.support;mask;mask&=mask-1) {
             const auto bit=mask&-mask;
             __int128 sum=__int128(1)<<31;
@@ -436,40 +420,65 @@ struct Recovery {
                     sum+=__int128(values(p,e.values)[std::popcount(e.support&(bit-1))])*e.weight;
                 at=e.next;
             }
-            auto& v=*out++;
-            v=I64((r.observed&bit?v:0)-(sum>>32));
+            const auto own=r.occupied&bit?incoming.take():0;
+            const auto v=*out++=I64(own-(sum>>32));
+            if(!v) continue;
+            live|=bit;
+            if(v<INT32_MIN || v>INT32_MAX) carries|=U(1)<<32;
+            const auto z=zigzag_std_encode(v);
+            if(z>=256) carries+=std::max(1u,(unsigned(std::bit_width(z-256))+6)/7);
+        }
+        r.occupied=live;r.word=carries;
+    }
+    static void digits(const tiles::Pages& p,tiles::mesh_tile x,tiles::mesh_tile y) {
+        const auto& d=*tiles::row<tiles::DigitRow>(p,x,0);
+        auto* data=const_cast<tiles::Byte*>(tiles::RowPool::source(p,y))+d.target;
+        auto* carry=data+std::popcount(d.occupied);
+        const auto* v=values(p,d.values);
+        for(auto m=d.occupied;m;m&=m-1) {
+            const auto pos=std::popcount(d.support&((m&-m)-1));
+            auto z=zigzag_nz_encode(v[pos]);
+            *data++=U8(std::min<U>(255,z));
+            if(z<255) continue;
+            z-=255;
+            while(z>=128) {*carry++=U8(z|128);z>>=7;}
+            *carry++=U8(z);
         }
     }
-    void commit(W& w) {
-        Pack out;
+    template<class Done> void commit(W& w,Done done) {
+        using D=tiles::DigitRow;
+        tiles::List<D> packets{&arena,nullptr,0,0};
+        U sites=0,bytes=0;
         for(U32 d=geometry->height+1;d-->0;) {
             auto& L=level[d];
             for(U i=0;i<L.row.size();++i) {
                 const auto& b=L.target[i];
                 const auto& r=L.row[i];
-                const auto* src=values(w.team->pages(),r.values);
-                for(auto mask=r.support;mask;mask&=mask-1) {
-                    auto x=*src++;
-                    if(x<INT32_MIN || x>INT32_MAX) throw invalid_argument("temporal range");
-                    if(x) out.add(std::countr_zero(mask),int32_t(x));
-                }
-                if(out.mask) {
-                    auto* word=out.write(dest[w.id],b.base,b.tick);
-                    word->next=b.job->result;b.job->result=word;
-                }
+                if(!r.occupied) continue;
+                if(r.word>UINT32_MAX) throw invalid_argument("temporal range");
+                const U n=std::popcount(r.occupied);
+                auto* word=::new(w.destination.get(sizeof(Word)+n+r.word,alignof(Word)))
+                    Word{b.job->result,b.base,r.occupied,b.tick,U32(r.word)};
+                b.job->result=word;
+                packets.push_back({r.support,r.occupied,r.values,tiles::byte_offset(*w.destination.backing(),word+1)});
+                sites+=n;bytes+=n+r.word;
             }
         }
-        arena.retire(w.output);
+        auto release=[this,done](W& lane){arena.retire(lane.output);done(lane);};
+        if(!sites) return release(w);
+        auto view=tiles::borrow(w.team->pages(),packets.data,packets.size(),sizeof(D)/8,8,tiles::TILE_I64);
+        tiles::RowPool::offer(w,tiles::Kernel::Redigit,digits,view,sites,
+                  sizeof(D)*packets.size()+8*sites+bytes,6*sites+3*bytes,release,target);
     }
     template<class Done> void advance(W& w,Done done) {
         while(depth && !level[depth-1].sites) --depth;
-        if(!depth) {commit(w);done(w);return;}
+        if(!depth) return commit(w,done);
         auto& L=level[--depth];
         auto n=L.row.size();
-        auto rows=tiles::borrow(w.team->pages(),L.row.data,n,4,8,tiles::TILE_I64);
+        auto rows=tiles::borrow(w.team->pages(),L.row.data,n,sizeof(Row)/8,8,tiles::TILE_I64);
         const auto bytes=sizeof(Row)*n+16*L.sites+sizeof(Edge)*L.links+8*L.terms;
-        tiles::RowPool::offer(w,tiles::Kernel::Recover,solve,rows,L.sites,bytes,2*L.terms+L.sites,
-                              [this,done](W& q){advance(q,done);});
+        tiles::RowPool::offer(w,tiles::Kernel::Recover,solve,rows,L.sites,bytes,2*L.terms+8*L.sites,
+                              [this,done](W& q){advance(q,done);},input);
     }
 };
 
@@ -485,9 +494,9 @@ struct Layout {
         Blocks source(coded);
         Planes out(g);
         auto& team=tiles::Team::local();
-        auto& w=team.begin();
-        auto* buffers=w.output.array<tiles::Arena>(team.size());
-        for(U i=0;i<team.size();++i) buffers[i].bind(out.storage.pages());
+        auto& w=team.begin(&out.storage.pages());
+        auto* src=w.output.make<tiles::Port>(tiles::page_port(coded.storage.pages()));
+        auto* dst=w.output.make<tiles::Port>(tiles::page_port(out.storage.pages(),tiles::target_slab));
         const auto jobs=source.jobs.size();
         // Size panels by occupied words, respecting the address boundary
         // of each job. Long time series remain intact, including the tail.
@@ -501,7 +510,7 @@ struct Layout {
         }
         tiles::stream(w,panels.size(),[&](tiles::Worker& q,U i,auto done) {
             auto* op=q.output.make<Recovery>();
-            op->prepare(q,geometry,source,panels[i],buffers);
+            op->prepare(q,geometry,source,panels[i],src,dst);
             op->advance(q,done);
         });
         team.finish();
@@ -692,9 +701,7 @@ public:
         if(!n) surface(w,out);
         else {
             auto& s=team.pages();
-            auto input=tiles::strided(tiles::source_slab,0,src.reserved()/tiles::page_size,
-                tiles::page_size,tiles::page_size,1,tiles::TILE_U8,tiles::read_only);
-            auto* remote=w.output.make<tiles::Port>(input,src.data(),nullptr);
+            auto* remote=w.output.make<tiles::Port>(tiles::page_port(src));
             auto grid=tiles::borrow(s,rows,n,sizeof(Delta)/8,8,tiles::TILE_I64);
             tiles::RowPool::offer(w,tiles::Kernel::Accumulate,accumulate,grid,live,
                 n*(sizeof(Delta)+sizeof(Word)+sizeof(Cell))+live*9,live*12,[this,out](W& q){surface(q,out);},remote);

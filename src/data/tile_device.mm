@@ -743,6 +743,9 @@ Devices& devices(){return machine().product;}
 void resident(Pages& pages) {
     @autoreleasepool {mapping(machine().archive.device,pages).retain_pages();}
 }
+const void* mapped_pages(Pages& pages) {
+    @autoreleasepool {return &mapping(machine().archive.device,pages);}
+}
 const void* bind(Worker& w,mesh_tile x,const void* src) {
     if(x.slab_idx==local_slab) return nullptr;
     @autoreleasepool {
