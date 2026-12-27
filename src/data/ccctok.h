@@ -1761,8 +1761,22 @@ public:
   // consequences (e.g. a forced support) consume no dictionary input.
   size_t consume(std::span<const U8> chunk, bool stop_on_leaf) {
     if (chunk.empty()) return 0;
-    const U32 initial_leaf = last_leaf_;
     out_.wire.insert(out_.wire.end(), chunk.begin(), chunk.end());
+    return consume_loaded(chunk,stop_on_leaf);
+  }
+
+  // A producer handing off a complete buffer can give it directly to
+  // the same parser. All interior spans keep offsets into this owner.
+  static Forest take_wire(std::vector<U8>&& bytes,bool bind) {
+    Transducer reader(bind);
+    reader.out_.wire=std::move(bytes);
+    if (!reader.out_.wire.empty()) reader.consume_loaded(reader.out_.wire,false);
+    return std::move(reader).finish();
+  }
+
+private:
+  size_t consume_loaded(std::span<const U8> chunk, bool stop_on_leaf) {
+    const U32 initial_leaf = last_leaf_;
     const U8* in  = chunk.data();
     const U8* end = in + chunk.size();
 
@@ -2001,6 +2015,7 @@ public:
     return size_t(in - chunk.data());
   }
 
+public:
   void feed(std::span<const U8> chunk) { consume(chunk, false); }
 
   // Const non-destructive snapshot of the current streaming parse state.

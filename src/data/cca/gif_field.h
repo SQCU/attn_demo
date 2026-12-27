@@ -164,6 +164,6 @@ struct GifReader {
 };
 inline Buffer tokenize_gif(Bytes input,Count& count) {
     auto a=GifReader(input).analyze();
-    return tokenize(a.clock,Layout(a.clock.shape()),a.events,count);
+    return tokenize(a.clock,Layout(a.clock.shape()),std::move(a.events),count);
 }
 } // namespace cca::field

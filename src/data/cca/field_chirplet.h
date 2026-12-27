@@ -468,7 +468,7 @@ struct Planes {
 
     // Merge the heads of the nonempty planes. A fixed number of cursors
     // per active tick replaces a sort or table over all sites and ticks.
-    template<class Emit> void histories(Emit emit) const {
+    template<class Emit,class Done> void histories(Emit emit,Done done) const {
         std::vector<Track::Cursor> cursor;
         std::vector<U32> heap;
         Updates history;
@@ -506,8 +506,10 @@ struct Planes {
                 } while(cursor[heap.front()].rank==rank);
                 emit(g,rank,std::span<const Sample>(history));
             }
+            done(g);
         }
     }
+    template<class Emit> void histories(Emit emit) const {histories(emit,[](U){});}
 };
 
 // Finite products are packed by max(space depth, time depth), then
@@ -546,14 +548,18 @@ struct Layout {
         }
         display.clear();
     }
-    template<bool Inverse>
-    Planes transform(const Planes& in,U* moving_rows=nullptr) const {
+    // Verification may borrow the input to compare it with the inverse.
+    // With ownership, release each input lane as its last rank is read.
+    template<bool Inverse,class Input>
+    Planes transform(Input&& in,U* moving_rows=nullptr) const {
         ClockPlan::Scratch scratch(time);
         Planes out(g);
         std::vector<U32> index(time.n);
         in.histories([&](U group,U rank,std::span<const Sample> x) {
             if (moving_rows && (x.size()>1 || x[0].tick)) ++*moving_rows;
             time.project<Inverse>(x,scratch,[&](U32 t,int32_t v){out.scatter(index,group,t,rank,v);});
+        },[&](U group){
+            if constexpr(std::is_rvalue_reference_v<Input&&>) std::vector<Track>().swap(in.rows[group]);
         });
         for (auto& r:out.rows) {
             if (r.size()>1) std::sort(r.begin(),r.end(),[](const Track& a,const Track& b){return a.next<b.next;});
@@ -561,11 +567,11 @@ struct Layout {
         return out;
     }
     template<class Emit>
-    void ordered(const Planes& p,U id,Emit emit) const {
+    void ordered(Planes& p,U id,Emit emit) const {
         for (auto part:layers.at(id).parts) {
             // The four increasing tick streams can be merged directly.
             // The rank within each temporal depth also increases by tick.
-            std::array<std::span<const Track>,4> lanes;
+            std::array<std::span<Track>,4> lanes;
             for (U c=0;c<4;++c) lanes[c]=p.rows[part.sd*4+c];
             for (;;) {
                 U32 first=UINT32_MAX;
@@ -589,6 +595,8 @@ struct Layout {
                         const U site=base+cur.rank;
                         emit(site,cur.take());
                     }
+                    // Each occupied track belongs to one product layer.
+                    std::vector<U8>().swap(lane.front().data);
                     lane=lane.subspan(1);
                 }
                 if (!(id&1)) break;

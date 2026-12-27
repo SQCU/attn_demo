@@ -82,6 +82,23 @@ inline IDs recover(const fs::path& path,U64 stop=UINT64_MAX) {
     return ids;
 }
 
+// Feed ID chunks into the ordinary reader until the requested cut.
+// The ID list is never held alongside the reconstructed wire.
+inline Forest replay(const fs::path& path,const Vocab& book,U64 stop=UINT64_MAX,U64* used=nullptr) {
+    Reader input(path);
+    U64 n=std::min(input.left(),stop);
+    if (used) *used=n;
+    IDs scratch(std::min<U64>(n,ZSTD_DStreamOutSize()/sizeof(U16)));
+    IDTransducer tx(&book,false);
+    while (n) {
+        auto part=std::span(scratch).first(std::min<U64>(n,scratch.size()));
+        input.read(part);
+        tx.push_ids(part);
+        n-=part.size();
+    }
+    return std::move(tx).finish();
+}
+
 // Scope runs are index data on disk. The only training-facing quantity
 // is the pre-action state at each requested position, never a run length.
 class Mapping {

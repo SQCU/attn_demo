@@ -31,10 +31,11 @@ struct Count {
 // zero have no site. A marked final digit (255) asks for an unsigned
 // excess in that layer's child. The current magnitude never changes
 // placement, signedness, width or the identity of a layer.
-inline Buffer serialize(const Clock& clock,const Layout& layout,const Planes& layers,Count& count) {
+inline Buffer serialize(const Clock& clock,const Layout& layout,Planes&& layers,Count& count) {
     count.tracks=layers.tracks();
     Buffer wire(kMagic,kMagic+4);
     const auto timing=clock.bytes();
+    wire.reserve(layers.count+wire.size()+timing.size());
     constexpr std::array<U8,4> tag{'H','C','0','1'};
     EnclosureSpec root;
     root.has_extent=true;root.extent=timing.size();root.bit_width=8;
@@ -74,9 +75,10 @@ inline Buffer serialize(const Clock& clock,const Layout& layout,const Planes& la
     return wire;
 }
 
-inline Buffer tokenize(const Clock& clock,const Layout& layout,const Planes& events,Count& count,
+template<class Input>
+inline Buffer tokenize(const Clock& clock,const Layout& layout,Input&& events,Count& count,
                        U* moving_rows=nullptr) {
-    return serialize(clock,layout,layout.transform<false>(events,moving_rows),count);
+    return serialize(clock,layout,layout.transform<false>(std::forward<Input>(events),moving_rows),count);
 }
 
 template<class Emit>
@@ -148,7 +150,7 @@ inline Field detokenize(const Forest& f,U through=UINT64_MAX,bool key_only=false
         });
         if (!rest.empty()) throw invalid_argument("unclaimed excess");
     }
-    field.changes=plan.transform<true>(coded);
+    field.changes=plan.transform<true>(std::move(coded));
     return field;
 }
 class Displays {

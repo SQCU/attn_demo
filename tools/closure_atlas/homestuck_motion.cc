@@ -143,12 +143,27 @@ U persist(const fs::path& path,const IDs& ids) {
     if constexpr (std::endian::native==std::endian::big) {
         little=ids;little_endian(little);ptr=little.data();
     }
-    Buffer z(ZSTD_compressBound(n));
-    auto size=ZSTD_compress(z.data(),z.size(),ptr,n,3);
-    if (ZSTD_isError(size)) throw invalid_argument(ZSTD_getErrorName(size));
+    // A pledged length retains the same frame header and permits a bounded
+    // output buffer even for the longest observations in the collection.
+    std::unique_ptr<ZSTD_CCtx,decltype(&ZSTD_freeCCtx)> ctx(ZSTD_createCCtx(),ZSTD_freeCCtx);
+    if (!ctx) throw std::bad_alloc();
+    auto zcheck=[](size_t rc) {
+        if (ZSTD_isError(rc)) throw invalid_argument(ZSTD_getErrorName(rc));
+        return rc;
+    };
+    zcheck(ZSTD_CCtx_setParameter(ctx.get(),ZSTD_c_compressionLevel,3));
+    zcheck(ZSTD_CCtx_setPledgedSrcSize(ctx.get(),n));
+    Buffer z(std::min<U64>(ZSTD_CStreamOutSize(),ZSTD_compressBound(n)));
     std::ofstream f(path,std::ios::binary);
     f.exceptions(std::ios::failbit|std::ios::badbit);
-    f.write(reinterpret_cast<const char*>(z.data()),size);
+    ZSTD_inBuffer in={ptr,size_t(n),0};
+    size_t left=1,size=0;
+    while (left) {
+        ZSTD_outBuffer out={z.data(),z.size(),0};
+        left=zcheck(ZSTD_compressStream2(ctx.get(),&out,&in,ZSTD_e_end));
+        f.write(reinterpret_cast<const char*>(z.data()),out.pos);
+        size+=out.pos;
+    }
     f.close();
     return size;
 }
@@ -297,7 +312,7 @@ int replay(const Vocab& v,const fs::path& path,std::string_view beam) {
     else if (beam=="ids") return present(recover(path),v,beam);
     else if (beam!="full" && beam!="key") through=std::stoull(std::string(beam));
     auto readback=[&]() {
-        if (path!="-") return detokenize_ids(recover(path,stop),v,false);
+        if (path!="-") return tape::replay(path,v,stop);
         IDTransducer tx(&v,false);
         IDs buf((ZSTD_DStreamOutSize()+1)/2);
         while (stop && std::cin) {
@@ -337,11 +352,10 @@ int main(int argc,char** argv) {
     if (std::string_view(argv[1])=="tokenize") {
         Count count;
         auto wire=tokenize_gif(read(argv[3]),count);
-        Transducer p(false);
-        p.feed(wire);
-        auto ids=encode_ids(std::move(p).finish(),v);
+        const auto bytes=wire.size();
+        auto ids=encode_ids(Transducer::take_wire(std::move(wire),false),v);
         auto stored=persist(argv[4],ids);
-        std::cerr<<wire.size()<<" CCC bytes, "<<ids.size()<<" IDs, "<<stored<<" disk bytes\n";
+        std::cerr<<bytes<<" CCC bytes, "<<ids.size()<<" IDs, "<<stored<<" disk bytes\n";
         return 0;
     }
     if (argc<7) return 2;
