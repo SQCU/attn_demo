@@ -320,6 +320,7 @@ public:
             if(fraction>=0) prompt=e.cuts.empty()?pairs:e.cuts[release_count(e.cuts.size(),fraction)-1].ids;
         }
     }
+    ActionViews* parts(){return views?&*views:nullptr;}
     void read(std::span<U16> ids,std::span<U16> scopes) {
         if(ids.empty()) return;
         if(views) {views->read(ids,scopes);return;}

@@ -39,12 +39,10 @@ struct ActionRow {
         for (U64 lo=0;lo<count;) {
             const auto n=std::min<U64>(saved.size(),count-lo);
             input.read(std::span(saved).first(n));
-            for (U64 i=0;i<n;++i) {
-                const auto scope=tx.current_scope_u16();
-                scopes(1,scope);
-                if (!cut && tx.awaiting_values()) {cut=lo+i;end=tx.wire_size();}
-                tx.push_id(saved[i]);
-            }
+            tx.push_spans(std::span(saved).first(n),[&](U64 i,U64 length,U16 scope,U64 at,bool values) {
+                scopes(length,scope);
+                if(!cut && values) {cut=lo+i;end=at;}
+            });
             lo+=n;
         }
         flush();

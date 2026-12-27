@@ -81,10 +81,9 @@ struct Count {
     archived_ids+=doc.archived_ids;
     ids+=t.size();
     IDTransducer stream(&v);
-    for (size_t i=0; i<t.size(); ++i) {
-      scope_differences+=stream.current_scope_u16()!=h[i];
-      stream.push_id(t[i]);
-    }
+    stream.push_spans(t,[&](size_t first,size_t n,U16 key,U64,bool) {
+      for(size_t i=first;i<first+n;++i) scope_differences+=key!=h[i];
+    });
     Forest output=std::move(stream).finish();
     wire_exact+=output.wire==doc.wire && output.replay_leaves()==doc.wire;
     forest_exact+=output==f;

@@ -11,6 +11,20 @@ inline void transfer(Region& r) {
     });
 }
 
+// Shift by a single action. The target belongs to this lane and its
+// following input inherits the same key. A cut only changes its weight.
+inline void targets(Region& r) {
+    r.init({TY_GI64,TY_GI16,TY_GI16,TY_GI16,TY_GI16,TY_GI32},2);
+    V cfg=r.arg(0),i=r.gid(),key=cfg.load(0),skip=cfg.load(1),n=cfg.load(2);
+    V id=r.arg(1).load(i),materialize=cfg.load(3)!=0;
+    r.when(materialize,[&]{r.arg(2).store(i,id);});
+    r.when(i.u64()<n,[&]{
+        r.arg(3).store(i,id);
+        r.when(materialize,[&]{r.arg(4).store(i,key.u16());});
+    });
+    r.arg(5).store(i,choose(i.u64()>=skip,r.u32(0x3f800000),0));
+}
+
 // A 32-lane group keeps two bins per lane. The bit planes of the
 // first significant bit give both the membership of a bin and all
 // earlier sites in the same bin. No atomics or dense site directory.

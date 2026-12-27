@@ -27,11 +27,10 @@ struct Locality {
     // These archived TEXT roots have a verified, identical direct spelling
     // in their final value section and no closing ID after it.
     const auto first=ids.size()-values;
-    for (size_t t=0;t<ids.size();++t) {
-      const auto scope=reader.current_scope_u16();
+    reader.push_spans(ids,[&](size_t lo,size_t n,U16 scope,U64,bool) {
+    for (size_t t=lo;t<lo+n;++t) {
       if (later && t>=first) value_scopes.set(scope);
       const auto keys=cursor.step(ids[t],scope,buckets);
-      reader.push_id(ids[t]);
       if (t+1==ids.size()) continue;
       for (U32 h=0;h<kEngramTotalHeads;++h) {
         const U64 key=h<12 ? keys.serial[h] : h<20 ? keys.enclosure[h-12] : keys.mixed[h-20];
@@ -43,6 +42,7 @@ struct Locality {
         if (slot.occupied && slot.key==key) { ++stat.hit; stat.right+=slot.successor==ids[t+1]; }
       }
     }
+    });
   }
   void print(std::ostream& out,const std::string& view) const {
     if (slots.empty()) return;

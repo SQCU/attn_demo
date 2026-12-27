@@ -8,6 +8,7 @@ int main() {
     using namespace cca::air;
     constexpr Module program[]={
         {"transfer",transfer},
+        {"window_targets",targets},
         {"plane_inventory",planes<false>},
         {"plane_scatter",planes<true>},
         {"transpose_incidence",incidence},

@@ -22,7 +22,7 @@ struct WindowMetric {
         auto* inputs=a.array<U16>(capacity);
         auto* targets=a.array<U16>(capacity);
         auto* keys=a.array<U16>(capacity);
-        auto* reference=a.array<U16>(capacity);
+        auto* reference=a.array<U16>(capacity+1);
         auto* weights=a.array<float>(capacity);
         U16 current=0;
         read(std::span<U16>(&current,1));
@@ -30,18 +30,30 @@ struct WindowMetric {
         for(U64 pos=0;pos<w.pairs;) {
             auto n=std::min(capacity,w.pairs-pos);
             w.copy({inputs,n},{targets,n},{keys,n},{weights,n});
-            read(std::span<U16>(reference,n));
+            reference[0]=current;
+            read(std::span<U16>(reference+1,n));
             ++reads;
+            // The cut belongs to a prefix of the source, even when it
+            // falls strictly inside a training window.
+            auto compare=[&](U64 start,U64 length) {
+                replay.push_spans({reference+start,length},
+                    [&](size_t i,size_t count,U16 key,U64,bool) {
+                        for(auto k=start+i;k<start+i+count;++k) scope+=keys[k]!=key;
+                    });
+            };
+            if(pos<boundary.ids && boundary.ids<=pos+n) {
+                auto count=boundary.ids-pos;
+                compare(0,count);
+                cut+=replay.wire_size()!=boundary.wire;
+                compare(count,n-count);
+            } else compare(0,n);
             for(U64 i=0;i<n;++i) {
-                if(inputs[i]!=current) {++x;prefix=std::min(prefix,pos+i);}
-                y+=targets[i]!=reference[i];
-                scope+=keys[i]!=replay.current_scope_u16();
+                if(inputs[i]!=reference[i]) {++x;prefix=std::min(prefix,pos+i);}
+                y+=targets[i]!=reference[i+1];
                 mask+=weights[i]!=float(pos+i+1>=boundary.ids);
                 active+=weights[i]!=0;
-                replay.push_id(current);
-                if(pos+i+1==boundary.ids) cut+=replay.wire_size()!=boundary.wire;
-                current=reference[i];
             }
+            current=reference[n];
             pos+=n;
             if(pos==w.pairs && targets[n-1]!=current) {last=1;prefix=std::min(prefix,pos);}
         }

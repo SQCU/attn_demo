@@ -101,11 +101,10 @@ struct Cost {
                 } else {
                     check(0,out.ids);
                     IDTransducer reader(&v,false);
-                    for(size_t i=0;i<out.ids.size();++i) {
-                        scope_errors+=reader.current_scope_u16()!=out.scopes[i];
-                        ++scopes_read;
-                        reader.push_id(out.ids[i]);
-                    }
+                    reader.push_spans(out.ids,[&](U first,U n,U16 key,U,bool) {
+                        for(U i=first;i<first+n;++i) scope_errors+=key!=out.scopes[i];
+                        scopes_read+=n;
+                    });
                 }
             } else pub.ids([&](auto z){check(z.rank,z.items);});
             coverage_errors+=delta(ids_read,ids);

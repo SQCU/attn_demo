@@ -89,6 +89,7 @@ struct Archive {
         dict[3]=pipeline(@"dictionary_expand");
         rank=pipeline(@"dictionary_rank");
         maps[unsigned(Kernel::Transfer)]=pipeline(@"transfer");
+        maps[unsigned(Kernel::Targets)]=pipeline(@"window_targets");
         maps[unsigned(Kernel::Inventory)]=pipeline(@"plane_inventory");
         maps[unsigned(Kernel::Scatter)]=pipeline(@"plane_scatter");
         product=pipeline(@"sparse_q32");
@@ -279,7 +280,7 @@ struct Endpoint {
                 return address(slab,b.view,b.pointer,b.allocation);
             };
             out.encode(library->maps[unsigned(l.op.kind)],{slab.translate(a->shape),
-                       port(0),port(1),port(2),port(3)},l.op.rows);
+                       port(0),port(1),port(2),port(3),port(4)},l.op.rows);
             return;
         }
         if(l.op.kind==Kernel::Support) {

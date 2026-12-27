@@ -87,4 +87,34 @@ inline void actions(Worker& w,std::span<const Slot16> src,std::span<Slot16> dst,
     transfer(w,{reinterpret_cast<const Byte*>(src.data()),src.size_bytes()},
                {reinterpret_cast<Byte*>(dst.data()),dst.size_bytes()},scopes,key,done);
 }
+// The producer's final ID is the next call's initial ID. Slices own
+// disjoint targets, shifted inputs and mask positions. A borrowed tape
+// can supply y and scopes directly, avoiding a copy of either field.
+inline void targets(Worker& w,std::span<const Slot16> src,Slot16 key,
+                    std::span<Slot16> x,std::span<Slot16> y,std::span<Slot16> scopes,
+                    std::span<float> weight,Size skip) {
+    const Size n=src.size(),m=x.size();
+    const bool write=y.data()!=src.data();
+    Vectors v{};
+    v.threads=n;
+    v.args.shape[0]=key;v.args.shape[1]=skip;v.args.shape[2]=m;v.args.shape[3]=write;
+    v.set(w,0,src.data(),n,TILE_I16,true);
+    if(write) v.set(w,1,y.data(),n,TILE_I16,false);
+    v.set(w,2,x.data(),m,TILE_I16,false);
+    if(write) v.set(w,3,scopes.data(),m,TILE_I16,false);
+    v.set(w,4,weight.data(),n,TILE_F32,false);
+    const Size bytes=write?12:8,grain=hardware().l1/bytes;
+    v.map(w,{Kernel::Targets,n,n*bytes,n},
+        {ceil_div(n,grain),0,0,1,grain*bytes},[=](Worker&,Size j) {
+            const auto lo=j*grain,hi=std::min(n,lo+grain);
+            const auto exposed=std::min(m,hi)-lo,cut=std::clamp(skip,lo,hi);
+            if(write) {
+                std::copy_n(src.data()+lo,hi-lo,y.data()+lo);
+                std::fill_n(scopes.data()+lo,exposed,key);
+            }
+            std::copy_n(src.data()+lo,exposed,x.data()+lo);
+            std::fill(weight.data()+lo,weight.data()+cut,0.f);
+            std::fill(weight.data()+cut,weight.data()+hi,1.f);
+        },[](Worker&){});
+}
 } // namespace cca::tiles

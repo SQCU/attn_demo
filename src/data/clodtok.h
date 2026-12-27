@@ -506,7 +506,8 @@ public:
   // Word-width views and contiguous batches enter through the same
   // release function. The offsets are for the raw expansion, before
   // text case and escape controls. A partial word keeps its own scope.
-  void push_scoped(std::span<const U16> ids,std::span<U16> scopes) {
+  template<class Observe>
+  void push_spans(std::span<const U16> ids,Observe observe) {
     if(ids.empty()) return;
     const clodtok::Expansion x{ids,vocab_};
     constexpr size_t W=clodtok::Expansion::width;
@@ -526,7 +527,9 @@ public:
     while(p<bytes.size()) {
       const bool start=p==next;
       const auto first=i;
-      const U16 scope=scopes.empty()?0:current_scope_u16();
+      const U16 scope=current_scope_u16();
+      const auto at=wire_size();
+      const bool values=awaiting_values();
       size_t edge=start?p+x.length(ids[i]):next;
       const bool invalid=start && i==bad;
       if(invalid) {
@@ -575,11 +578,16 @@ public:
         while(i<ids.size() && (next<p || i==first)) next+=x.length(ids[i++]);
         tokens_pushed_+=i-first;
         if(audit_) seen_.insert(seen_.end(),ids.begin()+first,ids.begin()+i);
-        if(!scopes.empty()) std::fill(scopes.begin()+first,scopes.begin()+i,scope);
+        observe(first,i-first,scope,at,values);
       }
       if(complete) completed(malformed);
       if(p<next && complete) ++bad_compounds_;
     }
+  }
+  void push_scoped(std::span<const U16> ids,std::span<U16> scopes) {
+    push_spans(ids,[=](size_t first,size_t n,U16 scope,U64,bool) {
+      if(!scopes.empty()) std::fill_n(scopes.data()+first,n,scope);
+    });
   }
   void push_id(U16 id) {push_scoped({&id,1},{});}
   void push_ids(std::span<const U16> ids) {push_scoped(ids,{});}
@@ -680,21 +688,28 @@ struct ActionViews {
         },[](Worker&){});
         team.finish();
     }
-    void read(std::span<U16> dst,std::span<U16> scopes={}) {
-        while(!dst.empty()) {
+    template<class F> void consume(Size count,F emit) {
+        Size i=0;
+        while(i<count) {
             while(group<segments.size() && part==segments[group].size()) {++group;part=0;}
             if(group==segments.size()) tiles::extent_error("end of ID window");
             const auto& entry=segments[group][part];
             const auto view=entry.ids.items.subspan(offset);
-            const auto n=std::min(dst.size(),view.size());
-            std::memcpy(dst.data(),view.data(),n*sizeof(U16));
-            if(!scopes.empty()) {
-                std::fill_n(scopes.data(),n,entry.scope);
-                scopes=scopes.subspan(n);
-            }
+            const auto n=std::min(count-i,view.size());
+            emit(i,view.first(n),entry.scope);
             if(n==view.size()) {++part;offset=0;} else offset+=n;
-            dst=dst.subspan(n);
+            i+=n;
         }
+    }
+    void read(std::span<U16> dst,std::span<U16> scopes={}) {
+        auto& team=tiles::Team::local();
+        tiles::Team::Scratch frame(team);
+        consume(dst.size(),[&](Size i,auto ids,U16 key) {
+            const Size n=ids.size();
+            tiles::actions(team.resume(),ids,dst.subspan(i,n),
+                           scopes.empty()?scopes:scopes.subspan(i,n),key,[](Worker&){});
+        });
+        team.finish();
     }
 };
 
@@ -707,15 +722,29 @@ template<class Source> struct ActionCursor {
         if(!n || n!=y.size() || n!=scopes.size() || n!=mask.size() || n>pairs-position)
             tiles::extent_error<std::invalid_argument>("mismatched window");
         auto& src=*static_cast<Source*>(this);
-        if(!position) src.read({&carry,1},{&key,1});
+        auto* parts=src.parts();
+        if(!position) {
+            if(parts) parts->consume(1,[&](size_t,auto view,U16 k){carry=view[0];key=k;});
+            else src.read({&carry,1},{&key,1});
+        }
         x.front()=carry;scopes.front()=key;
-        src.read(y.first(n-1),scopes.subspan(1));
-        src.read(y.last(1),{&key,1});
-        std::copy_n(y.data(),n-1,x.data()+1);
-        carry=y.back();
         const size_t skip=prompt>position+1?std::min<U64>(n,prompt-position-1):0;
-        std::fill_n(mask.begin(),skip,0.f);
-        std::fill(mask.begin()+skip,mask.end(),1.f);
+        if(!parts) {
+            src.read(y.first(n-1),scopes.subspan(1));
+            src.read(y.last(1),{&key,1});
+        }
+        auto& team=tiles::Team::local();
+        tiles::Team::Scratch frame(team);
+        auto publish=[&](size_t i,auto view,U16 k) {
+            const auto len=view.size(),m=std::min(len,n-i-1);
+            tiles::targets(team.resume(),view,k,x.subspan(i+1,m),y.subspan(i,len),
+                           scopes.subspan(i+1,m),mask.subspan(i,len),skip>i?skip-i:0);
+            if(i+len==n) key=k;
+        };
+        if(parts) parts->consume(n,publish);
+        else publish(0,y,key);
+        team.finish();
+        carry=y.back();
         position+=n;
     }
 };
@@ -763,6 +792,7 @@ struct WireWindow:ActionCursor<WireWindow> {
             });
         pairs=count?count-1:0;
     }
+    ActionViews* parts(){return &directory;}
     void read(std::span<U16> ids,std::span<U16> scopes){directory.read(ids,scopes);}
 };
 

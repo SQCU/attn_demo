@@ -8,7 +8,7 @@
 namespace cca::tiles {
 // The first four ordinals are also the dictionary entries in the AIR archive.
 enum class Kernel : unsigned { Match, Select, Measure, Expand, Project, Lift,
-                               Incidence, Support, Wide, Transfer, Inventory, Scatter, Periodic, Basis, Count };
+                               Incidence, Support, Wide, Transfer, Targets, Inventory, Scatter, Periodic, Basis, Count };
 enum class Engine : unsigned { Vector, Air, Ane, Count };
 struct Demand {
     Kernel kind;
@@ -23,7 +23,7 @@ struct Router {
     using Tick=uint64_t;
     static constexpr unsigned count=unsigned(Engine::Count),kinds=unsigned(Kernel::Count);
     static constexpr const char* tag[kinds]={"match","select","measure","expand",
-        "project","lift","incidence","support","wide","transfer","inventory","scatter","periodic","basis"};
+        "project","lift","incidence","support","wide","transfer","targets","inventory","scatter","periodic","basis"};
     static constexpr const char* runner[count]={"simd","air","ane"};
     static constexpr auto relaxed=std::memory_order_relaxed;
     static Tick now() {
@@ -74,7 +74,11 @@ struct Router {
         auto prior=rate.load(relaxed);
         const Tick sample=ns*parallel*256/lanes;
         // Recover from temporary contention quickly when it clears.
-        const Tick next=prior<sample && prior?(prior*7+sample+4)/8:sample;
+        // One descheduled callback can be longer than an entire slab of
+        // work. Keep a single observation from multiplying the forecast
+        // by the preemption interval, without ignoring sustained changes.
+        const auto ceiling=prior?std::max(prior*2,Tick(256)):sample;
+        const Tick next=prior<sample && prior?(prior*7+std::min(sample,ceiling)+4)/8:sample;
         rate.compare_exchange_strong(prior,next,relaxed);
     }
     void handoff(Engine e,Tick live,Tick active) {
