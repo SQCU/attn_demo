@@ -116,22 +116,36 @@ struct Mapping {
     ~Mapping(){clear();}
     void clear(){if(buffer) drop(std::exchange(buffer,nullptr));}
 };
-class Pages {
+inline Size workspace_pages() {return option("CCCTOK_PAGES",Size(1)<<18);}
+
+// Backing storage is registered only once for the whole request pool.
+// The bitmap counts cache-sized extents, not documents. A request
+// retains exclusive ownership until its last reader has published.
+class PageTable {
+    struct Grant {Size limit,previous,prior_size;};
+    Size unit,slots;
+    std::unique_ptr<std::atomic<Size>[]> occupied;
+    std::unique_ptr<Grant[]> grants;
+    std::atomic<Size> live{0},high{0};
     Byte* base;
     Size capacity;
     bool owned;
-    std::atomic<Size> next{0};
 #ifdef CCCTOK_MESH
     mesh_ctx context{};
     std::unique_ptr<uint32_t[]> mesh_pages;
 #endif
 public:
     std::atomic<Mapping*> binding{nullptr};
-    explicit Pages(std::span<Byte> borrowed={}):base(borrowed.data()),
+    explicit PageTable(Size count,std::span<Byte> borrowed={}):base(borrowed.data()),
             capacity(borrowed.size()),owned(borrowed.empty()) {
+        if(!owned) count=capacity/page_size;
+        if(!count || count>UINT32_MAX) exhausted();
+        unit=std::max<Size>(1,std::min(count,hardware().share/page_size));
+        slots=ceil_div(count,unit);
+        grants=std::make_unique<Grant[]>(slots);
+        occupied=std::make_unique<std::atomic<Size>[]>(ceil_div(slots,64));
+        if(slots%64) occupied[slots/64].store(UINT64_MAX<<(slots%64),std::memory_order_relaxed);
         if(!owned) return;
-        const Size count=option("CCCTOK_PAGES",Size(1)<<18);
-        if(count>SIZE_MAX/page_size) exhausted();
         capacity=page_size*count;
 #ifdef CCCTOK_MESH
         if(option("CCCTOK_MESH",0)) {
@@ -152,7 +166,7 @@ public:
         if(p==MAP_FAILED) exhausted();
         base=static_cast<Byte*>(p);
     }
-    ~Pages() {
+    ~PageTable() {
         delete binding.load(std::memory_order_relaxed);
         if(!owned) return;
 #ifdef CCCTOK_MESH
@@ -166,14 +180,110 @@ public:
     }
     Byte* data() const {return base;}
     Size reserved() const {return capacity;}
-    Size used() const {return next.load(std::memory_order_relaxed);}
-    void clear(Size position=0){next.store(position,std::memory_order_relaxed);}
-    Byte* take(Size n) {
-        if(n>capacity) exhausted();
-        const Size start=next.fetch_add(n,std::memory_order_relaxed);
-        if(start>capacity-n) exhausted();
-        return base+start;
+    Size peak() const {return high.load(std::memory_order_relaxed)*unit*page_size;}
+    Size used(Size mark) const {
+        return mark?grants[(mark>>32)-1].prior_size+Slot32(mark):0;
     }
+    static Size mask(Size i,Size n) {return Register::below(n)<<(i&63);}
+    void release(Size i,Size end) {
+        while(i<end) {
+            const Size k=std::min(end-i,64-i%64);
+            occupied[i/64].fetch_and(~mask(i,k),std::memory_order_release);
+            i+=k;
+        }
+    }
+    // Claim a contiguous view. A failed extension relinquishes only
+    // the words it owned. Neither readers nor issuers acquire a lock.
+    Size claim(Size pages,Size start) {
+        const Size width=ceil_div(pages,unit);
+        if(pages>capacity/page_size) exhausted();
+        if(start>=slots) start=0;
+        auto find=[&](Size i,Size limit) {
+            while(i<limit && i*unit+pages<=capacity/page_size) {
+                Size j=i;
+                while(j<i+width) {
+                    const Size k=std::min(i+width-j,64-j%64);
+                    const Size bits=mask(j,k);
+                    auto& entry=occupied[j/64];
+                    Size old=entry.load(std::memory_order_relaxed);
+                    while(!(old&bits) && !entry.compare_exchange_weak(
+                        old,old|bits,std::memory_order_acquire,std::memory_order_relaxed)) {}
+                    if(old&bits) {
+                        release(i,j);
+                        // All intervening starts would include that occupied slot.
+                        i=(j&~Size(63))+std::bit_width(old&bits);
+                        if(k==1 && (old>>((j&63)))!=0)
+                            i=std::max(i,j+std::countr_one(old>>(j&63)));
+                        break;
+                    }
+                    j+=k;
+                }
+                if(j==i+width) return i;
+            }
+            return slots;
+        };
+        Size at=find(start,slots);
+        if(at==slots) at=find(0,start);
+        if(at==slots) exhausted();
+        auto current=live.fetch_add(width,std::memory_order_relaxed)+width;
+        auto before=high.load(std::memory_order_relaxed);
+        while(before<current && !high.compare_exchange_weak(before,current,std::memory_order_relaxed)) {}
+        return at;
+    }
+    void give(Size i,Size width) {
+        live.fetch_sub(width,std::memory_order_relaxed);
+        release(i,i+width);
+    }
+    void restore(Size from,Size mark) {
+        while((from>>32)!=(mark>>32)) {
+            const Size i=(from>>32)-1;
+            auto g=grants[i];
+            from=g.previous;
+            give(i,ceil_div(g.limit,unit));
+        }
+    }
+    Size origin(Size i,Size n) const {return slots*i/n;}
+    Byte* take(std::atomic<Size>& cursor,Size bytes,Size home) {
+        const Size n=ceil_div(bytes,page_size);
+        auto p=cursor.load(std::memory_order_acquire);
+        for(;;) {
+            if(p) {
+                const Size i=(p>>32)-1,at=Slot32(p);
+                if(at+n<=grants[i].limit) {
+                    if(cursor.compare_exchange_weak(p,p+n,std::memory_order_acq_rel))
+                        return base+(i*unit+at)*page_size;
+                    continue;
+                }
+            }
+            const Size edge=(p>>32)-1;
+            const Size i=claim(n,p?edge+ceil_div(grants[edge].limit,unit):home);
+            const Size share=ceil_div(n,unit)*unit;
+            grants[i]={std::min(share,capacity/page_size-i*unit),p,used(p)};
+            if(cursor.compare_exchange_strong(p,((i+1)<<32)|n,std::memory_order_acq_rel))
+                return base+i*unit*page_size;
+            give(i,share/unit);
+        }
+    }
+};
+
+class Pages {
+    std::unique_ptr<PageTable> owner;
+    PageTable* table;
+    std::atomic<Size> cursor{0};
+    Size home=0;
+public:
+    explicit Pages(std::span<Byte> borrowed={},PageTable* shared=nullptr):
+        owner(shared?nullptr:std::make_unique<PageTable>(workspace_pages(),borrowed)),
+        table(shared?shared:owner.get()) {}
+    ~Pages(){clear();}
+    Byte* data() const {return table->data();}
+    Size reserved() const {return table->reserved();}
+    auto& binding() const {return table->binding;}
+    Size checkpoint() const {return cursor.load(std::memory_order_acquire);}
+    Size used() const {return page_size*table->used(checkpoint());}
+    void clear(Size mark=0) {table->restore(cursor.exchange(mark),mark);}
+    void prefer(Size i,Size n) {home=table->origin(i,n);}
+    Byte* take(Size n) {return table->take(cursor,n,home);}
 };
 class Arena {
     struct Page {Page* following; Size bytes;};
@@ -865,8 +975,8 @@ public:
     void finish_input(Worker& w) {
         if(auto* s=producer.exchange(nullptr,std::memory_order_acq_rel)) last_input(s,w);
     }
-    explicit Team(Size workers=hardware().workers,std::span<Byte> borrowed={}):
-        pool(new Worker[std::max<Size>(workers,1)]),n(std::max<Size>(workers,1)),storage(borrowed) {
+    explicit Team(Size workers=hardware().workers,std::span<Byte> borrowed={},PageTable* shared=nullptr):
+        pool(new Worker[std::max<Size>(workers,1)]),n(std::max<Size>(workers,1)),storage(borrowed,shared) {
         for(Size i=0;i<n;++i) {
             auto& w=pool[i];
             w.team=this;w.id=i;
@@ -926,7 +1036,7 @@ public:
         Size position;
         struct Saved {Arena output,temporary;};
         Saved* saved;
-        explicit Scratch(Team& t):team(t),position(t.used()) {
+        explicit Scratch(Team& t):team(t),position(t.storage.checkpoint()) {
             auto* p=t.storage.take(align(sizeof(Saved)*t.n,page_size));
             saved=::new(p) Saved[t.n];
             for(Size i=0;i<t.n;++i) {
@@ -1051,13 +1161,20 @@ inline void Ticket::post(bool event) const {
     if(event) team->release();
 }
 
+#if defined(__APPLE__) && defined(CCCTOK_DEVICE)
+void resident(Pages&);
+#endif
+
 // Separate source lifetimes. Size the runnable CPU lanes across the
 // entire roster independently of the AIR and ANE issue resources.
 class Requests {
     Team queue;
+    PageTable backing;
     std::unique_ptr<std::unique_ptr<Team>[]> teams;
 public:
-    explicit Requests(Size count):queue(count),teams(new std::unique_ptr<Team>[queue.size()]) {
+    explicit Requests(Size count):queue(count),
+        backing(option("CCCTOK_POOL_PAGES",workspace_pages()*std::min(queue.size(),hardware().workers))),
+        teams(new std::unique_ptr<Team>[queue.size()]) {
 #ifdef __APPLE__
         const Size workers=hardware().workers;
         const Size width=option("CCCTOK_REQUEST_WORKERS",
@@ -1065,10 +1182,18 @@ public:
 #else
         const Size width=std::max<Size>(1,hardware().workers/queue.size());
 #endif
-        for(Size i=0;i<queue.size();++i) teams[i]=std::make_unique<Team>(width);
+        for(Size i=0;i<queue.size();++i) {
+            teams[i]=std::make_unique<Team>(width,std::span<Byte>{},&backing);
+            teams[i]->pages().prefer(i,queue.size());
+        }
+#if defined(__APPLE__) && defined(CCCTOK_DEVICE)
+        resident(teams[0]->pages());
+#endif
     }
     Size capacity() const {return queue.size();}
     Size width() const {return teams[0]->size();}
+    Size reserved() const {return backing.reserved();}
+    Size peak() const {return backing.peak();}
     // Each physical page set has one outstanding admission. No cursor
     // and no host thread is held by a document between publications.
     template<class Launch,class Consume>
@@ -1104,13 +1229,10 @@ public:
     }
     template<class Launch,class Consume>
     void stream(Size n,Launch launch,Consume consume) {feed(n,launch,consume).finish();}
-    // Bind each used page set once alongside input acquisition. Neither
-    // a racing first command nor a later document imports it again.
-    template<class F> Team& prepare(Size n,F fn,void (*bind_pages)(Pages&)=nullptr) {
+    template<class F> Team& prepare(Size n,F fn) {
         auto& w=queue.begin();
         auto* cursor=w.output.make<std::atomic<Size>>(Size(0));
-        for(Size i=0;i<std::min(n,queue.size());++i) w.submit(i,[this,cursor,n,fn,i,bind_pages](Worker& lane) {
-            if(bind_pages) bind_pages(teams[i]->pages());
+        for(Size i=0;i<std::min(n,queue.size());++i) w.submit(i,[this,cursor,n,fn](Worker& lane) {
             Team::Binding active(*teams[lane.id]);
             for(Size j;(j=cursor->fetch_add(1,std::memory_order_relaxed))<n;) fn(j);
         });

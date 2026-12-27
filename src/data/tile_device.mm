@@ -48,12 +48,12 @@ struct Allocation {
     }
 };
 Allocation& mapping(id<MTLDevice> d,Pages& store) {
-    auto* p=store.binding.load(std::memory_order_acquire);
+    auto* p=store.binding().load(std::memory_order_acquire);
     if(!p) {
         auto value=std::make_unique<Allocation>();
         value->borrow(d,store.data(),store.reserved());
         auto* offered=new Mapping{value.release(),[](void* ptr){delete static_cast<Allocation*>(ptr);}};
-        if(store.binding.compare_exchange_strong(p,offered,std::memory_order_acq_rel)) p=offered;
+        if(store.binding().compare_exchange_strong(p,offered,std::memory_order_acq_rel)) p=offered;
         else delete offered;
     }
     return *static_cast<Allocation*>(p->buffer);

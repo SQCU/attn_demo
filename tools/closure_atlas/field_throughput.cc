@@ -279,6 +279,7 @@ struct Run {
         auto field=[](std::string_view name,auto value){std::cerr<<name<<'\t'<<value<<'\n';};
         field("mode",tapes=="-"?"stream":"stream_with_reference_comparison");
         field("document_count",results.size());field("distinct_list_entries",names.size());
+        field("workspace_pool_bytes",requests.reserved());field("workspace_peak_bytes",requests.peak());
         field("page_sets",requests.capacity());field("request_workers",requests.width());
         auto& air=tiles::devices().air;
         field("air_streams",air.depth);field("ane_surfaces",tiles::devices().ane.depth);
@@ -372,7 +373,7 @@ struct Run {
         requests.prepare(names.size(),[this](size_t j) {
             source[j].open(names[j]);
             source[j].prefetch();
-        },tiles::resident).notify([this](std::exception_ptr error){check(error);admit();});
+        }).notify([this](std::exception_ptr error){check(error);admit();});
     }
 };
 }
