@@ -21,6 +21,9 @@
 #include <utility>
 #include <sys/mman.h>
 #include <unistd.h>
+#if defined(__aarch64__)
+#include <arm_neon.h>
+#endif
 #ifdef __APPLE__
 #include <sys/sysctl.h>
 #endif
@@ -221,6 +224,22 @@ struct Grid {
         return std::min(size,l*group);
     }
 };
+// Presence word for one register tile of up to 64 borrowed octets.
+inline uint64_t ballot(Bytes lanes) {
+    uint64_t mask=0;
+    Size i=0;
+#if defined(__aarch64__)
+    constexpr Byte pow2[]={1,2,4,8,16,32,64,128,1,2,4,8,16,32,64,128};
+    const auto weight=vld1q_u8(pow2);
+    for(;i+16<=lanes.size();i+=16) {
+        const auto one=vbicq_u8(weight,vceqzq_u8(vld1q_u8(lanes.data()+i)));
+        mask|=uint64_t(vaddv_u8(vget_low_u8(one)))<<i;
+        mask|=uint64_t(vaddv_u8(vget_high_u8(one)))<<(8+i);
+    }
+#endif
+    for(;i<lanes.size();++i) mask|=uint64_t(lanes[i]!=0)<<i;
+    return mask;
+}
 inline void prefetch(const void* p) {
 #if defined(__aarch64__) && (defined(__clang__) || defined(__GNUC__))
     asm volatile("prfm pldl2keep, [%0]"::"r"(p));
