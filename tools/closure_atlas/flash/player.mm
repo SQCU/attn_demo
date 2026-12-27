@@ -146,6 +146,7 @@ struct Controller {
     return self;
 }
 - (void)applicationDidFinishLaunching:(NSNotification *)note {
+    if (_view) return;
     WKWebViewConfiguration *c=[WKWebViewConfiguration new];
     [c setURLSchemeHandler:self forURLScheme:@"atlas"];
     c.websiteDataStore=WKWebsiteDataStore.nonPersistentDataStore;
@@ -188,6 +189,7 @@ struct Controller {
 - (void)webView:(WKWebView *)web startURLSchemeTask:(id<WKURLSchemeTask>)task {
     [_tasks addObject:task];
     NSURL *url=task.request.URL;
+    if (_measuring) fprintf(stderr,"Read %s\n",url.absoluteString.UTF8String);
     NSString *name=url.path.lastPathComponent;
     NSString *path=[url.path substringFromIndex:1];
     dispatch_async(_io,^{ @autoreleasepool {
@@ -261,6 +263,7 @@ int main(int argc,const char **argv) {
             [NSApp setActivationPolicy:args.count?NSApplicationActivationPolicyAccessory:NSApplicationActivationPolicyRegular];
             __attribute__((objc_precise_lifetime)) Atlas *delegate=[[Atlas alloc] initWithDirectory:dir options:args];
             NSApp.delegate=delegate;
+            if (args.count) [delegate applicationDidFinishLaunching:nil];
             [NSApp run];
             (void)delegate;
         } catch (std::exception& ex) {
