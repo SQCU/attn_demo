@@ -670,7 +670,7 @@ struct Cover {
         // Propagate incoming reach across any predecessor rows before row -1.
         V prev_in=r.loop(std::array{choose(has_prev,init_base&r.u64(~uint64_t(31)),leaf_abs),zero},
             [&](auto x){return x[0]+32<leaf_abs;},[&](auto x){
-                auto pr=eval_row(x[0],r.u32(1));
+                auto pr=eval_row(x[0],r.u32(1)!=0);
                 return std::array{x[0]+32,step_in(x[1],pr[2])};
             })[1];
         // Initialize row -1 (if leaf_abs > 0) and row 0, row 1.
