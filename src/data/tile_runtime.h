@@ -1454,8 +1454,7 @@ struct Router {
             for(unsigned i=0;i<count;++i) {
                 auto& p=state[i];
                 const auto e=Engine(i);
-                if(e==Engine::Vector && (air_free || ane_free || (accel_ready && full.bytes>hardware().l1)))
-                    continue;
+                if(e==Engine::Vector && accel_ready) continue;
                 const auto& op=e==Engine::Ane?tensor:full;
                 const unsigned bin=1u<<Service::bin(op.lanes);
                 if(!p.slots || !implements(e,op)) continue;

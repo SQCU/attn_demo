@@ -211,19 +211,7 @@ struct alignas(128) Stream {
     // A calibration referencing an already resident surface has a
     // physical address. Only this surface can consume such a request.
     void resident(Launch& item) {pinned.put(item);offer();}
-    void publish_ring(Launch& first,Launch& last,bool ok,uint64_t ns) {
-        Launch* p=&first;
-        while(p!=&last) {
-            auto* next=p->next;
-            p->op.complete=ok;
-            p->publish();
-            p=next;
-        }
-        last.op.ns=ns;last.op.complete=ok;
-        last.publish();
-        if(ready->head.load(std::memory_order_acquire) || pinned.head.load(std::memory_order_acquire))
-            offer();
-    }
+    void publish_ring(Launch& first,Launch& last,bool ok,uint64_t ns);
     void complete(Launch& first,Launch& last,bool ok,uint64_t ns) {
         Launch* p=&first;
         while(p!=&last) {
@@ -297,11 +285,30 @@ struct Streams {
         wake();
     }
 };
+inline void Stream::publish_ring(Launch& first,Launch& last,bool ok,uint64_t ns) {
+    Launch* p=&first;
+    while(p!=&last) {
+        auto* next=p->next;
+        p->op.complete=ok;
+        p->publish();
+        p=next;
+    }
+    last.op.ns=ns;last.op.complete=ok;
+    last.publish();
+    if(pinned.head.load(std::memory_order_acquire)) offer();
+    else if(ready->head.load(std::memory_order_acquire)) {
+        if(!offer() && fleet) fleet->wake();
+    }
+}
 inline void Stream::drain() {
     for(;;) {
         if(can_issue && !can_issue(*this)) {
             busy.store(false,std::memory_order_seq_cst);
-            if(!can_issue(*this) || (!ready->head.load() && !pinned.head.load()) || busy.exchange(true)) return;
+            if(!can_issue(*this)) {
+                if(fleet && ready->head.load(std::memory_order_acquire)) fleet->wake();
+                return;
+            }
+            if((!ready->head.load() && !pinned.head.load()) || busy.exchange(true)) return;
             continue;
         }
         auto* x=pinned.head.load()?pinned.take():nullptr;

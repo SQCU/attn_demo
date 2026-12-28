@@ -174,16 +174,15 @@ inline void decode_frame(Region& r) {
         V lo=fx>>5,hi=(fright+31)>>5,cols=hi-lo;
         V num_tiles=(fstop-fstart)*cols;
         V pal_rgba=s32.addr(scr_off>>2);
-        V prefix=s16.addr((scr_off+1024)>>1);
-        V plen=s16.addr((scr_off+9216)>>1);
-        V suffix=s8.addr(scr_off+17408);
-        V first_tbl=s8.addr(scr_off+21504);
-        V stack=s8.addr(scr_off+25600);
-        V slots=slab.addr((scr_off+29696)>>3);
-        V tcounts=s32.addr(((scr_off+29696)>>2)+num_tiles.u64()*64);
-        V rbuf_off=r.u64(29696)+num_tiles.u64()*272;
+        V plen=s16.addr((scr_off+1024)>>1);
+        V first_tbl=s8.addr(scr_off+9216);
+        V stack=s8.addr(scr_off+13312);
+        V up=s16.addr((scr_off+17408)>>1);
+        V tail32=s8.addr(scr_off+66560);
+        V slots=slab.addr((scr_off+197632)>>3);
+        V tcounts=s32.addr(((scr_off+197632)>>2)+num_tiles.u64()*64);
+        V rbuf_off=r.u64(197632)+num_tiles.u64()*272;
         V row_buf=s8.addr(scr_off+rbuf_off);
-        V fast8=slab.addr((scr_off+rbuf_off+((fw.u64()+39)&~uint64_t(7)))>>3);
         V lengths=s8.addr(len_off);
 
         r.loop(std::array{zero32},[&](auto x){return x[0]<256;},[&](auto x){
@@ -195,7 +194,8 @@ inline void decode_frame(Region& r) {
             pal_rgba.store(k,rgba);
             plen.store(k,r.u32(1).u16());
             first_tbl.store(k,k.u8());
-            fast8.store(k.u64(),k.u64());
+            for(unsigned m=0;m<6;++m) up.store(r.u32(m*4096)+k,k.u16());
+            tail32.store(k.u64()*32,k.u8());
             return std::array{x[0]+32};
         });
         r.when(pool_off!=0,[&]{
@@ -292,8 +292,15 @@ inline void decode_frame(Region& r) {
                             V nr=r.where(more,zero32,[&]{return lengths.load(nb).u32();});
                             return std::array{nb,nr,q[2]+more.u64(),q[3],q[4],choose(more,zero32,r.u32(1))};
                         },[&]{
-                            V byte=raw.load(q[2]).u64();
-                            return std::array{q[0],q[1]-1,q[2]+1,q[3]|(byte<<q[4].u64()),q[4]+8,zero32};
+                            return r.either((q[1]>=4)&(q[4]<=32),[&]{
+                                V b0=raw.load(q[2]).u64(),b1=raw.load(q[2]+1).u64(),
+                                  b2=raw.load(q[2]+2).u64(),b3=raw.load(q[2]+3).u64();
+                                V w32=b0|(b1<<8)|(b2<<16)|(b3<<24);
+                                return std::array{q[0],q[1]-4,q[2]+4,q[3]|(w32<<q[4].u64()),q[4]+32,zero32};
+                            },[&]{
+                                V byte=raw.load(q[2]).u64();
+                                return std::array{q[0],q[1]-1,q[2]+1,q[3]|(byte<<q[4].u64()),q[4]+8,zero32};
+                            });
                         });
                     });
                 V has_sym=rf[4]>=s[5];
@@ -312,32 +319,67 @@ inline void decode_frame(Region& r) {
                                           s[6],s[7],s[8],s[9],s[10],s[11],s[12],s[13],r.u32(1)};
                     },[&]{
                         V prev=s[8],next_c=s[7];
-                        V fb=r.either(sym<clear,[&]{return std::array{sym};},[&]{
-                            V from=choose(sym==next_c,prev,sym);
-                            return std::array{first_tbl.load(from).u32()};
-                        })[0];
-                        V prev_len=r.where(prev<4096,zero32,[&]{return plen.load(prev).u32();});
-                        V sym_len=r.either(sym<clear,[&]{return std::array{r.u32(1)};},[&]{
-                            return std::array{choose(sym==next_c,prev_len+1,plen.load(sym).u32())};
-                        })[0];
-                        V can_add=(prev<4096)&(next_c<4096);
-                        V use_f8=(sym_len<=8)&(s[11]+sym_len<=fw)&(s[9]+sym_len.u64()<=extent);
-                        V f8_val=r.where(lane==0,zero64,[&]{
-                            r.when(can_add,[&]{
-                                prefix.store(next_c,prev.u16());
-                                suffix.store(next_c,fb.u8());
-                                first_tbl.store(next_c,first_tbl.load(prev));
-                                plen.store(next_c,(prev_len+1).u16());
-                                r.when(prev_len<8,[&]{
-                                    fast8.store(next_c.u64(),fast8.load(prev.u64())|(fb.u64()<<(prev_len*8).u64()));
-                                });
+                        auto meta=r.where(lane==0,std::array{zero32,zero32,zero32},[&]{
+                            V pl=r.where(prev<4096,zero32,[&]{
+                                return choose(prev<clear,r.u32(1),plen.load(prev).u32());
                             });
-                            return r.where(use_f8,zero64,[&]{return fast8.load(sym.u64());});
+                            V fbyte=r.either(sym<clear,[&]{return std::array{sym};},[&]{
+                                V from=choose(sym==next_c,prev,sym);
+                                return std::array{choose(from<clear,from,first_tbl.load(from).u32())};
+                            })[0];
+                            V sl=r.either(sym<clear,[&]{return std::array{r.u32(1)};},[&]{
+                                return std::array{choose(sym==next_c,pl+1,plen.load(sym).u32())};
+                            })[0];
+                            return std::array{fbyte,pl,sl};
                         });
-                        auto out=r.either(use_f8,[&]{
-                            V lo8=shuffle(f8_val.u32(),r.u32(0)),hi8=shuffle((f8_val>>32).u32(),r.u32(0));
-                            V b8=(choose(lane<4,lo8,hi8)>>((lane&3)*8))&255;
-                            r.when(lane<sym_len,[&]{row_buf.store(s[11]+lane,b8.u8());});
+                        V fb=shuffle(meta[0],r.u32(0));
+                        V prev_len=shuffle(meta[1],r.u32(0));
+                        V sym_len=shuffle(meta[2],r.u32(0));
+                        V can_add=(prev<4096)&(next_c<4096);
+                        r.when(can_add,[&]{
+                            V src_idx=choose(prev_len<32,min(lane,r.u32(31)),min(lane+1,r.u32(31)));
+                            V old_b=choose((prev<clear)&(src_idx==0),prev.u8(),
+                                           tail32.load(prev.u64()*32+src_idx.u64()));
+                            V put_pos=min(prev_len,r.u32(31));
+                            V new_b=choose(lane==put_pos,fb.u8(),old_b);
+                            r.when(lane<=put_pos,[&]{tail32.store(next_c.u64()*32+lane.u64(),new_b);});
+                            r.when(lane==0,[&]{
+                                V pfirst=choose(prev<clear,prev.u8(),first_tbl.load(prev));
+                                first_tbl.store(next_c,pfirst);
+                                plen.store(next_c,(prev_len+1).u16());
+                                V p0=prev.u16();
+                                V p1=up.load(p0.u32());
+                                V p2=up.load(r.u32(4096)+p1.u32());
+                                V p3=up.load(r.u32(8192)+p2.u32());
+                                V p4=up.load(r.u32(12288)+p3.u32());
+                                V p5=up.load(r.u32(16384)+p4.u32());
+                                up.store(next_c,p0);
+                                up.store(r.u32(4096)+next_c,p1);
+                                up.store(r.u32(8192)+next_c,p2);
+                                up.store(r.u32(12288)+next_c,p3);
+                                up.store(r.u32(16384)+next_c,p4);
+                                up.store(r.u32(20480)+next_c,p5);
+                            });
+                        });
+                        auto emit_phrase=[&](V dst_buf,V dst_off) {
+                            r.loop(std::array{sym_len,sym},
+                                [&](auto w){return w[0]>0;},
+                                [&](auto w){
+                                    V rem=w[0],cur=w[1];
+                                    V chunk=min(rem,r.u32(32));
+                                    r.when(lane<chunk,[&]{
+                                        V b=choose(cur<clear,cur.u8(),tail32.load(cur.u64()*32+lane.u64()));
+                                        dst_buf.store(dst_off+(rem-chunk+lane).u64(),b);
+                                    });
+                                    V n0=r.where((lane==0)&(rem>32),zero32,[&]{
+                                        return up.load(r.u32(20480)+cur).u32();
+                                    });
+                                    return std::array{rem-chunk,shuffle(n0,r.u32(0))};
+                                });
+                        };
+                        V fast_fit=(s[11]+sym_len<=fw)&(s[9]+sym_len.u64()<=extent);
+                        auto out=r.either(fast_fit,[&]{
+                            emit_phrase(row_buf,s[11]);
                             V nrx=s[11]+sym_len,nem=s[9]+sym_len.u64();
                             auto fl=r.where(nrx==fw,std::array{s[10],nrx,s[12],s[13],zero32},[&]{
                                 auto f=flush_scanline(s[10],s[12],s[13],zero32);
@@ -345,34 +387,23 @@ inline void decode_frame(Region& r) {
                             });
                             return std::array{zero32,nem,fl[0],fl[1],fl[2],fl[3],fl[4]};
                         },[&]{
-                            r.when(lane==0,[&]{
-                                auto stk=r.loop(std::array{zero32,sym},
-                                    [&](auto w){return (w[1]>=clear)&(w[0]<sym_len);},
-                                    [&](auto w){
-                                        V cur=w[1];
-                                        V sb=choose(cur==next_c,fb.u8(),suffix.load(cur));
-                                        V pb=choose(cur==next_c,prev,prefix.load(cur).u32());
-                                        stack.store(w[0],sb);
-                                        return std::array{w[0]+1,pb};
-                                    });
-                                r.when(stk[0]<sym_len,[&]{stack.store(stk[0],stk[1].u8());});
-                            });
-                            return r.loop(std::array{sym_len,s[9],s[10],s[11],s[12],s[13],zero32},
-                                [&](auto w){return (w[0]>0)&(w[1]<extent);},
+                            emit_phrase(stack,zero32);
+                            return r.loop(std::array{zero32,s[9],s[10],s[11],s[12],s[13],zero32},
+                                [&](auto w){return (w[0]<sym_len)&(w[1]<extent);},
                                 [&](auto w){
-                                    V rem=w[0],em=w[1],cl=w[2],crx=w[3],cpool=w[4],cskip=w[5],cbad=w[6];
-                                    V take=min(min(rem,fw-crx),(extent-em).u32());
+                                    V pos=w[0],em=w[1],cl=w[2],crx=w[3],cpool=w[4],cskip=w[5],cbad=w[6];
+                                    V take=min(min(sym_len-pos,fw-crx),(extent-em).u32());
                                     r.loop(std::array{zero32},[&](auto u){return u[0]<take;},[&](auto u){
                                         V k=u[0]+lane;
-                                        r.when(k<take,[&]{row_buf.store(crx+k,stack.load(rem-1-k));});
+                                        r.when(k<take,[&]{row_buf.store(crx+k,stack.load(pos+k));});
                                         return std::array{u[0]+32};
                                     });
-                                    V nrx=crx+take,nem=em+take.u64(),nrem=rem-take;
+                                    V nrx=crx+take,nem=em+take.u64(),npos=pos+take;
                                     auto fl=r.where(nrx==fw,std::array{cl,nrx,cpool,cskip,cbad},[&]{
                                         auto f=flush_scanline(cl,cpool,cskip,cbad);
                                         return std::array{f[0],zero32,f[1],f[2],f[3]};
                                     });
-                                    return std::array{nrem,nem,fl[0],fl[1],fl[2],fl[3],fl[4]};
+                                    return std::array{npos,nem,fl[0],fl[1],fl[2],fl[3],fl[4]};
                                 });
                         });
                         V nepoch=s[6]+1;

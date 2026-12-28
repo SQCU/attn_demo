@@ -442,9 +442,9 @@ inline void decode_frame(const Pages& slab,BufferView view,BufferView src_port) 
     U16 prefix[4096],plen[4096];
     U8 suffix[4096],first_tbl[4096],stack[4096];
     U64 fast8[4096];
-    auto* slots=reinterpret_cast<U64*>(scr+29696);
-    auto* tcounts=reinterpret_cast<U32*>(scr+29696+Size(num_tiles)*256);
-    const Size rbuf_off=align(Size(29696)+Size(num_tiles)*272,Size(8));
+    auto* slots=reinterpret_cast<U64*>(scr+197632);
+    auto* tcounts=reinterpret_cast<U32*>(scr+197632+Size(num_tiles)*256);
+    const Size rbuf_off=align(Size(197632)+Size(num_tiles)*272,Size(8));
     auto* row_buf=reinterpret_cast<U8*>(scr+rbuf_off);
     const U8* lengths=reinterpret_cast<const U8*>(base+len_off);
     const bool count_only=(t.pool==0);
@@ -1456,8 +1456,8 @@ struct Graph {
             const U32 lo=f.x/side,hi=U32(ceil_div(f.right,side));
             const U32 cols=f.start<f.stop?(hi-lo):0;
             const U32 ntiles=(f.stop-f.start)*cols;
-            const Size rbuf_off=align(Size(29696)+Size(ntiles)*272,Size(8));
-            total_scr+=align(ntiles?rbuf_off+align(Size(f.width)+32,Size(8))+4096*sizeof(U64):Size(8),Size(8));
+            const Size rbuf_off=align(Size(197632)+Size(ntiles)*272,Size(8));
+            total_scr+=align(ntiles?rbuf_off+align(Size(f.width)+32,Size(8)):Size(8),Size(8));
             if(ntiles) total_pool_u64+=ceil_div(4+Size(ntiles)*128+Size(f.bottom-f.y)*Size(f.right-f.x),2);
             total_ntiles+=ntiles;
             total_pixels+=extent;
@@ -1480,8 +1480,8 @@ struct Graph {
                 pool=all_pool+pool_pos;
                 pool_pos+=ceil_div(4+Size(ntiles)*128+Size(f.bottom-f.y)*Size(f.right-f.x),2);
             }
-            const Size rbuf_off=align(Size(29696)+Size(ntiles)*272,Size(8));
-            const Size sb=align(ntiles?rbuf_off+align(Size(f.width)+32,Size(8))+4096*sizeof(U64):Size(8),Size(8));
+            const Size rbuf_off=align(Size(197632)+Size(ntiles)*272,Size(8));
+            const Size sb=align(ntiles?rbuf_off+align(Size(f.width)+32,Size(8)):Size(8),Size(8));
             auto* scr=all_scr+scr_pos;
             scr_pos+=sb;
             const Size pal_off=f.colors.count?Size(f.colors.base-ex.release.source.data()):0;

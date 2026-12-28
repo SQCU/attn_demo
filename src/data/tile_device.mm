@@ -461,7 +461,8 @@ struct Endpoint {
 };
 
 // Multi-slot hardware command-buffer ring per MTL4CommandQueue: eliminates
-// userspace MTL4CommitFeedbackHandler round-trip stalls between GPU batches.
+// userspace MTL4CommitFeedbackHandler round-trip stalls while coalescing
+// concurrent arrivals into batched multi-dispatch command buffers.
 struct RingEndpoint : Endpoint {
     static constexpr unsigned kRing=8;
     struct Slot {
@@ -474,11 +475,31 @@ struct RingEndpoint : Endpoint {
         Size cost_lanes=0;
         Kernel kind=Kernel::Count;
     } ring[kRing];
+    unsigned depth=2;
     unsigned head=0;
 
-    void open_ring(Archive& a,Queue queue,Stream& stream) {
+    bool has_free_slot() const {
+        for(unsigned s=0;s<depth;++s)
+            if(!ring[(head+s)%depth].in_use.load(std::memory_order_acquire)) return true;
+        return false;
+    }
+    unsigned acquire_slot() {
+        for(unsigned s=0;s<depth;++s) {
+            const unsigned idx=(head+s)%depth;
+            bool expected=false;
+            if(!ring[idx].in_use.load(std::memory_order_relaxed) &&
+               ring[idx].in_use.compare_exchange_strong(expected,true,std::memory_order_acq_rel)) {
+                head=(idx+1)%depth;
+                return idx;
+            }
+        }
+        return depth;
+    }
+
+    void open_ring(Archive& a,Queue queue,Stream& stream,unsigned ring_depth) {
         library=&a;pipe=&stream;
-        for(unsigned s=0;s<kRing;++s) {
+        depth=std::clamp(ring_depth,1u,kRing);
+        for(unsigned s=0;s<depth;++s) {
             auto* sl=&ring[s];
             sl->cmd.open(a.device,queue);
             auto* self=this;
@@ -504,21 +525,25 @@ struct RingEndpoint : Endpoint {
         }
         stream.state=this;
         stream.can_issue=[](Stream& s) {
-            auto& t=*static_cast<RingEndpoint*>(s.state);
-            return !t.ring[t.head%kRing].in_use.load(std::memory_order_acquire);
+            return static_cast<RingEndpoint*>(s.state)->has_free_slot();
         };
         stream.issue=[](Stream& s,Launch& l)->bool {
             auto& t=*static_cast<RingEndpoint*>(s.state);
+            const unsigned idx=t.acquire_slot();
+            if(idx>=t.depth) {
+                // Return the detached list to ready and let completion wake a free stream.
+                Launch* p=&l;
+                while(p) {auto* nxt=p->next;s.ready->put(*p);p=nxt;}
+                return true;
+            }
             t.current=t.last=&l;
-            t.submit_slot();
+            t.submit_slot(idx);
             return true;
         };
     }
-    void submit_slot() {
+    void submit_slot(unsigned idx) {
         @autoreleasepool {
-            auto& sl=ring[head%kRing];
-            sl.in_use.store(true,std::memory_order_relaxed);
-            ++head;
+            auto& sl=ring[idx];
             try {
                 auto& first_map=mapping(library->device,current->slab());
                 mixed=false;
@@ -531,7 +556,7 @@ struct RingEndpoint : Endpoint {
                     std::atomic_ref<Size>(pipe->operations).fetch_add(1,std::memory_order_relaxed);
                     ++encoded;
                     auto* next=last->next;
-                    if(!next && pipe->batch && encoded<128 && pipe->ready->head.load(std::memory_order_acquire))
+                    if(!next && pipe->batch && encoded<256 && pipe->ready->head.load(std::memory_order_acquire))
                         next=last->next=pipe->ready->take();
                     if(!next) break;
                     mixed|=next->op.kind!=current->op.kind;
@@ -798,7 +823,8 @@ struct Machine {
             const auto hw=st_tile::HwProfile::probe();
             const Size lanes=std::max<Size>(1,hw.num_anes);
             const Size programs=option("CCCTOK_ANE_PROGRAMS",2*lanes),depth=Program::slots*programs;
-            const Size slots=option("CCCTOK_AIR_STREAMS",8);
+            const Size slots=option("CCCTOK_AIR_STREAMS",4);
+            const unsigned ring_depth=unsigned(option("CCCTOK_AIR_RING",2));
             // Right-size spatial and prefix IOSurfaces to SLC/SRAM-resident
             // tiles (16,384 sites = 2 MiB; 16,384 columns = 1 MiB) decoupled
             // from CCCTOK_AIR_STRIP_BYTES so ANE stays continuously active.
@@ -813,11 +839,11 @@ struct Machine {
             product.ane.open(engines.get()+slots,depth,false);
             product.prefix.open(engines.get()+slots+depth,Program::slots,false,columns);
             product.spatial=spatial;
-            product.pool.configure(slots*RingEndpoint::kRing,depth,Program::slots,columns);
+            product.pool.configure(option("CCCTOK_AIR_SLOTS",32),depth,Program::slots,columns);
             for(Size i=0;i<slots+total;++i) engines[i].pool=&product.pool;
             auto d=archive.device;
             for(Size i=0;i<slots;++i)
-                dispatch[i].open_ring(archive,[d newMTL4CommandQueue],engines[i]);
+                dispatch[i].open_ring(archive,[d newMTL4CommandQueue],engines[i],ring_depth);
             models.reset(new Program[programs+1]);
             surfaces.reset(new Transform[total]);
             for(Size i=0;i<programs;++i) load_basis(models[i].model,spatial,i,Kernel::Lift);
