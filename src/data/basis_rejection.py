@@ -7,11 +7,7 @@ import triton
 import triton.language as tl
 from triton.language.extra.cuda import libdevice
 
-from .ragged_search_triton import find_ragged_segment
-
-from .basis_refinement_graph import (
-    log_epsilon_rate_curve,
-)
+from .basis_refinement_graph import log_epsilon_rate_curve
 from .basis_rows import (
     PackedBasisCriticalEpsilonField,
     PackedBasisRefinementTopology,
@@ -23,23 +19,22 @@ from .document_lowering import (
     SelectedTaskBasisDocumentLayout,
     TaskBasisGeometryLayout,
 )
-from .product_refinement import close_product_refinement_nodes, reindex_product_refinement
+from .product_refinement import (
+    _ragged_lexicographic_order,
+    close_product_refinement_nodes,
+    reindex_product_refinement,
+)
+from .ragged_search_triton import find_ragged_segment
 from .source_sampling import (
     exclusive_prefix_offsets,
     mix_uint64,
     mix_uint64_tl,
-    right_closed_counter_uniforms_tl,
     packed_owner_ids,
     right_closed_counter_uniforms,
+    right_closed_counter_uniforms_tl,
     unsigned_remainder,
 )
-from .task_basis_types import (
-    Selection,
-    UniformPDF,
-    UniformBudget,
-    budget_interval,
-)
-
+from .task_basis_types import Selection, UniformBudget, UniformPDF, budget_interval
 
 _EPSILON_ZTC_ATOM_BLOCK = 256
 _RAGGED_RACE_BLOCK = 256
@@ -47,17 +42,6 @@ _SWAP_BLOCK = 256
 
 
 class PackedCompactCoefficientRowBlocks(NamedTuple):
-    """Power-of-two row segments, including algebraic strided repeats.
-
-    Descriptor ``g`` denotes the canonical document-local rows
-
-    ``complete_row_origins[g] + i * repeat_strides[g] + j``
-
-    where ``0 <= i < repeat_counts[g]`` and
-    ``0 <= j < row_counts[g]``. The refinement stage and compact PDF weight
-    are constant across the descriptor.
-    """
-
     document_offsets: torch.Tensor
     document_row_counts: torch.Tensor
     document_maximum_refinement_stages: torch.Tensor
@@ -70,14 +54,10 @@ class PackedCompactCoefficientRowBlocks(NamedTuple):
 
 
 class BlockPDF(NamedTuple):
-    """One constant nonnegative row weight per compact interval."""
-
     block_weights: torch.Tensor
 
 
 class RacePrefix(NamedTuple):
-    """Bounded weighted-race prefix in canonical complete-row identity."""
-
     document_offsets: torch.Tensor
     document_ids: torch.Tensor
     complete_row_positions: torch.Tensor
@@ -85,21 +65,6 @@ class RacePrefix(NamedTuple):
 
 
 class PackedEdgeRowSegments(NamedTuple):
-    """Canonical coefficient-row segments owned by present graph edges.
-
-    Segment ``s`` gathers edge ``edge_positions[s]`` and writes its scalar PDF
-    weight to
-
-    ``document_row_offsets[edge_document_ids[edge_positions[s]]]``
-    ``+ row_origins[s] + i * repeat_strides[s] + j``
-
-    for ``0 <= i < repeat_counts[s]`` and
-    ``0 <= j < row_counts[s]``. Multiple segments may name one edge; the
-    segments partition the non-root coefficient rows. Root rows are the
-    zero-weight complement. ``row_count`` is the construction-owned host
-    cardinality used to allocate that final dense PDF without a device read.
-    """
-
     row_count: int
     document_row_offsets: torch.Tensor
     edge_document_ids: torch.Tensor
@@ -111,8 +76,6 @@ class PackedEdgeRowSegments(NamedTuple):
 
 
 class EdgeDomain(NamedTuple):
-    """Target-free graph, geometry, and row lowering for edge inference."""
-
     topology: PackedBasisRefinementTopology
     geometry: TaskBasisGeometryLayout
     row_segments: PackedEdgeRowSegments
@@ -120,96 +83,37 @@ class EdgeDomain(NamedTuple):
     address_column_counts: torch.Tensor
 
 
-def explicit_edge_domain(
-    layout: CompleteTaskBasisDocumentLayout,
-) -> EdgeDomain:
-    """Project one complete occupied topology into canonical row segments."""
-
-    prepared = layout.prepared
-    index = layout.topology.index
-    child_nodes = index.child_positions
-    edge_row_counts = (
-        index.node_coefficient_offsets.index_select(0, child_nodes + 1)
-        - index.node_coefficient_offsets.index_select(0, child_nodes)
-    )
-    edge_positions = torch.arange(
-        child_nodes.shape[0],
-        dtype=torch.int64,
-        device=child_nodes.device,
-    )
-    segment_edges = edge_positions.repeat_interleave(edge_row_counts)
-    segment_offsets = exclusive_prefix_offsets(edge_row_counts)
-    segment_positions = torch.arange(
-        segment_edges.shape[0],
-        dtype=torch.int64,
-        device=child_nodes.device,
-    )
-    serialized_rows = (
-        index.node_coefficient_offsets.index_select(
-            0, child_nodes.index_select(0, segment_edges)
-        )
-        + segment_positions
-        - segment_offsets.index_select(0, segment_edges)
-    )
-    source_rows = prepared.serialized_input_row_positions.index_select(
-        0, serialized_rows
-    )
-    edge_roots = index.node_root_span_positions.index_select(0, child_nodes)
-    edge_documents = index.root_spans.document_ids.index_select(0, edge_roots)
-    starts = torch.ones(
-        source_rows.shape[0], dtype=torch.bool, device=source_rows.device
-    )
-    starts[1:] = (
-        segment_edges[1:].ne(segment_edges[:-1])
-        | source_rows[1:].ne(source_rows[:-1] + 1)
-    )
-    boundaries = torch.nonzero(torch.cat((
-        starts,
-        starts.new_ones(1),
-    ))).flatten()
-    run_starts = boundaries[:-1]
-    run_limits = boundaries[1:]
-    run_edges = segment_edges.index_select(0, run_starts)
-    run_documents = edge_documents.index_select(0, run_edges)
-    run_origins = source_rows.index_select(0, run_starts)
-    run_counts = run_limits - run_starts
-    return EdgeDomain(
-        topology=layout.topology,
-        geometry=prepared.geometry,
-        row_segments=PackedEdgeRowSegments(
-            row_count=prepared.rows.addresses.shape[0],
-            document_row_offsets=prepared.rows.document_offsets,
-            edge_document_ids=edge_documents,
-            edge_positions=run_edges,
-            row_origins=(
-                run_origins
-                - prepared.rows.document_offsets.index_select(
-                    0, run_documents
-                )
-            ),
-            row_counts=run_counts,
-            repeat_counts=run_counts.new_ones(run_counts.shape[0]),
-            repeat_strides=run_counts,
-        ),
-        runtime_scalar_counts=prepared.runtime_scalar_counts,
-        address_column_counts=prepared.address_column_counts,
-    )
-
-
 class LogEpsilonMeasure(NamedTuple):
-    """One ragged probability measure over log-epsilon for each document.
-
-    ``document_offsets`` partitions the logical prefix of the aligned
-    ``log_epsilon`` and ``probability_mass`` storage; any trailing rows are
-    construction-owned physical slack. Each document's masses are the
-    pushforward of its configured coefficient-row budget distribution through
-    the shared intrinsic rate-coordinate law. This measure produces a PDF; it
-    is not a third operand of ``Selection``.
-    """
-
     document_offsets: torch.Tensor
     log_epsilon: torch.Tensor
     probability_mass: torch.Tensor
+
+
+def explicit_edge_domain(layout: CompleteTaskBasisDocumentLayout) -> EdgeDomain:
+    """Project one complete occupied topology into canonical row segments."""
+    prepared, index = layout.prepared, layout.topology.index
+    child_nodes = index.child_positions
+    edge_row_counts = index.node_coefficient_offsets.index_select(0, child_nodes + 1) - index.node_coefficient_offsets.index_select(0, child_nodes)
+    edge_pos = torch.arange(child_nodes.shape[0], dtype=torch.int64, device=child_nodes.device)
+    seg_edges = edge_pos.repeat_interleave(edge_row_counts)
+    seg_offs = exclusive_prefix_offsets(edge_row_counts)
+    seg_pos = torch.arange(seg_edges.shape[0], dtype=torch.int64, device=child_nodes.device)
+    serialized = index.node_coefficient_offsets.index_select(0, child_nodes.index_select(0, seg_edges)) + seg_pos - seg_offs.index_select(0, seg_edges)
+    src_rows = prepared.serialized_input_row_positions.index_select(0, serialized)
+    edge_docs = index.root_spans.document_ids.index_select(0, index.node_root_span_positions.index_select(0, child_nodes))
+    starts = torch.ones(src_rows.shape[0], dtype=torch.bool, device=src_rows.device)
+    starts[1:] = seg_edges[1:].ne(seg_edges[:-1]) | src_rows[1:].ne(src_rows[:-1] + 1)
+    bounds = torch.cat((starts, starts.new_ones(1))).nonzero().flatten()
+    run_starts, run_counts = bounds[:-1], bounds[1:] - bounds[:-1]
+    run_edges = seg_edges.index_select(0, run_starts)
+    run_origins = src_rows.index_select(0, run_starts) - prepared.rows.document_offsets.index_select(0, edge_docs.index_select(0, run_edges))
+    return EdgeDomain(
+        layout.topology, prepared.geometry,
+        PackedEdgeRowSegments(prepared.rows.addresses.shape[0], prepared.rows.document_offsets,
+                              edge_docs, run_edges, run_origins, run_counts,
+                              run_counts.new_ones(run_counts.shape[0]), run_counts),
+        prepared.runtime_scalar_counts, prepared.address_column_counts,
+    )
 
 
 def log_epsilon_measure(
@@ -217,474 +121,110 @@ def log_epsilon_measure(
     critical_epsilon: PackedBasisCriticalEpsilonField,
     configured_budget: int | UniformBudget,
 ) -> LogEpsilonMeasure:
-    """Push one configured scalar-budget law through the intrinsic rate curve.
-
-    A fixed integer is a point mass.  An inclusive-uniform integer law is
-    integrated exactly by intersecting its support with the constant intervals
-    of the shared intrinsic budget-to-log-epsilon step function.  The result is
-    therefore ragged in documents and in their intrinsic curve coordinates.
-    Zero-mass intervals remain in the construction-owned physical capacity;
-    it never expands a potentially large integer budget interval, dynamically
-    compacts measure atoms, or samples a surrogate rate coordinate.
-
-    This probability measure is preparation input to
-    ``epsilon_row_pdf``. That functional produces
-    the ordinary complete-row PDF consumed beside one realized scalar budget
-    by ``Selection``; the measure does not add a selector
-    field.
-    """
-
-    minimum, maximum, budget_cardinality = (
-        budget_interval(configured_budget)
-    )
-
+    """Push one configured scalar-budget law through the intrinsic rate curve."""
+    minimum, maximum, budget_card = budget_interval(configured_budget)
     curve = log_epsilon_rate_curve(topology, critical_epsilon)
-    device = curve.document_offsets.device
-    document_count = curve.document_offsets.shape[0] - 1
-    level_counts = curve.document_offsets.diff()
-    level_documents = packed_owner_ids(curve.document_offsets, row_count=curve.log_epsilon.shape[0])
-    level_positions = torch.arange(
-        curve.log_epsilon.shape[0],
-        dtype=torch.int64,
-        device=device,
-    )
-    last_document_levels = level_positions + 1 == (
-        curve.document_offsets.index_select(0, level_documents + 1)
-    )
-    safe_achieved = torch.cat(
-        (
-            curve.achieved_coefficient_rows,
-            curve.achieved_coefficient_rows.new_zeros(1),
-        )
-    )
-    next_achieved = safe_achieved.index_select(
-        0,
-        (level_positions + 1).clamp_max(curve.log_epsilon.shape[0]),
-    )
-    minimum_tensor = curve.document_offsets.new_tensor(minimum)
-    maximum_tensor = curve.document_offsets.new_tensor(maximum)
-    level_interval_lower = torch.maximum(
-        curve.achieved_coefficient_rows,
-        minimum_tensor,
-    )
-    level_interval_upper = torch.where(
-        last_document_levels,
-        maximum_tensor.expand_as(level_positions),
-        torch.minimum(maximum_tensor, next_achieved - 1),
-    )
-    level_budget_counts = (
-        level_interval_upper - level_interval_lower + 1
-    ).clamp_min(0)
-
-    has_levels = level_counts > 0
-    first_level_positions = torch.where(
-        has_levels,
-        curve.document_offsets[:-1],
-        curve.document_offsets.new_full(
-            (document_count,),
-            curve.log_epsilon.shape[0],
-        ),
-    )
-    first_achieved = safe_achieved.index_select(0, first_level_positions)
-    upper_budget_counts = torch.where(
-        has_levels,
-        (
-            torch.minimum(maximum_tensor, first_achieved - 1)
-            - minimum_tensor
-            + 1
-        ).clamp_min(0),
-        curve.document_offsets.new_full(
-            (document_count,),
-            budget_cardinality,
-        ),
-    )
-
-    upper_present = upper_budget_counts > 0
-    level_present = level_budget_counts > 0
-    measure_document_counts = upper_present.to(torch.int64)
-    measure_document_counts.index_add_(
-        0,
-        level_documents,
-        level_present.to(torch.int64),
-    )
-    measure_document_offsets = exclusive_prefix_offsets(
-        measure_document_counts
-    )
-    # The host already owns this structural upper bound. Present candidates
-    # form the logical prefix [0, Q), while absent candidates are bijected onto
-    # the physical slack suffix [Q, D + L). All tensors therefore retain their
-    # construction-owned shapes without a Boolean-indexed dynamic output.
-    measure_capacity = document_count + curve.log_epsilon.shape[0]
-    ordered_log_epsilon = curve.log_epsilon.new_empty((measure_capacity,))
-    ordered_budget_counts = curve.document_offsets.new_empty(
-        (measure_capacity,)
-    )
-    upper_destinations = measure_document_offsets[:-1]
-    level_present_prefix = exclusive_prefix_offsets(
-        level_present.to(torch.int64)
-    )
-    level_document_origins = level_present_prefix.index_select(
-        0,
-        curve.document_offsets[:-1],
-    )
-    level_local_positions = level_present_prefix[:-1] - (
-        level_document_origins.index_select(0, level_documents)
-    )
-    level_destinations = (
-        measure_document_offsets.index_select(0, level_documents)
-        + upper_present.to(torch.int64).index_select(0, level_documents)
-        + level_local_positions
-    )
-    candidate_present = torch.cat((upper_present, level_present))
-    candidate_present_destinations = torch.cat(
-        (upper_destinations, level_destinations)
-    )
-    candidate_absent_positions = exclusive_prefix_offsets(
-        (~candidate_present).to(torch.int64)
-    )[:-1]
-    candidate_destinations = torch.where(
-        candidate_present,
-        candidate_present_destinations,
-        measure_document_offsets[-1] + candidate_absent_positions,
-    )
-    ordered_log_epsilon.index_copy_(
-        0,
-        candidate_destinations,
-        torch.cat((curve.upper_log_epsilon, curve.log_epsilon)),
-    )
-    ordered_budget_counts.index_copy_(
-        0,
-        candidate_destinations,
-        torch.cat((upper_budget_counts, level_budget_counts)),
-    )
-    return LogEpsilonMeasure(
-        document_offsets=measure_document_offsets,
-        log_epsilon=ordered_log_epsilon,
-        probability_mass=(
-            ordered_budget_counts.to(torch.float64)
-            / float(budget_cardinality)
-        ),
-    )
+    dev = curve.document_offsets.device
+    doc_count, n_lvl = curve.document_offsets.shape[0] - 1, curve.log_epsilon.shape[0]
+    lvl_counts = curve.document_offsets.diff()
+    lvl_docs = packed_owner_ids(curve.document_offsets, row_count=n_lvl)
+    lvl_pos = torch.arange(n_lvl, dtype=torch.int64, device=dev)
+    last_lvl = lvl_pos + 1 == curve.document_offsets.index_select(0, lvl_docs + 1)
+    safe_ach = torch.cat((curve.achieved_coefficient_rows, curve.achieved_coefficient_rows.new_zeros(1)))
+    next_ach = safe_ach.index_select(0, (lvl_pos + 1).clamp_max(n_lvl))
+    min_t, max_t = curve.document_offsets.new_tensor(minimum), curve.document_offsets.new_tensor(maximum)
+    lvl_lo = torch.maximum(curve.achieved_coefficient_rows, min_t)
+    lvl_hi = torch.where(last_lvl, max_t.expand_as(lvl_pos), torch.minimum(max_t, next_ach - 1))
+    lvl_budgets = (lvl_hi - lvl_lo + 1).clamp_min(0)
+    has_lvl = lvl_counts > 0
+    first_pos = torch.where(has_lvl, curve.document_offsets[:-1], curve.document_offsets.new_full((doc_count,), n_lvl))
+    upper_budgets = torch.where(has_lvl, (torch.minimum(max_t, safe_ach.index_select(0, first_pos) - 1) - min_t + 1).clamp_min(0),
+                                curve.document_offsets.new_full((doc_count,), budget_card))
+    up_pres, lvl_pres = upper_budgets > 0, lvl_budgets > 0
+    m_counts = up_pres.to(torch.int64).index_add_(0, lvl_docs, lvl_pres.to(torch.int64))
+    m_offs = exclusive_prefix_offsets(m_counts)
+    cap = doc_count + n_lvl
+    out_log_eps, out_cnt = curve.log_epsilon.new_empty((cap,)), curve.document_offsets.new_empty((cap,))
+    lvl_pref = exclusive_prefix_offsets(lvl_pres.to(torch.int64))
+    lvl_local = lvl_pref[:-1] - lvl_pref.index_select(0, curve.document_offsets[:-1]).index_select(0, lvl_docs)
+    lvl_dst = m_offs.index_select(0, lvl_docs) + up_pres.to(torch.int64).index_select(0, lvl_docs) + lvl_local
+    cand_pres = torch.cat((up_pres, lvl_pres))
+    cand_dst = torch.where(cand_pres, torch.cat((m_offs[:-1], lvl_dst)), m_offs[-1] + exclusive_prefix_offsets((~cand_pres).to(torch.int64))[:-1])
+    out_log_eps.index_copy_(0, cand_dst, torch.cat((curve.upper_log_epsilon, curve.log_epsilon)))
+    out_cnt.index_copy_(0, cand_dst, torch.cat((upper_budgets, lvl_budgets)))
+    return LogEpsilonMeasure(m_offs, out_log_eps, out_cnt.to(torch.float64) / float(budget_card))
 
 
-def edge_measure(
-    domain: EdgeDomain,
-    predicted_field: torch.Tensor,
-    configured_budget: int | UniformBudget,
-) -> LogEpsilonMeasure:
+def edge_measure(domain: EdgeDomain, predicted_field: torch.Tensor, configured_budget: int | UniformBudget) -> LogEpsilonMeasure:
     """Push the independent budget law through one predicted edge field."""
-
     index = domain.topology.index
-    critical = predicted_field.new_full(
-        (index.node_stages.shape[0],),
-        torch.inf,
-        dtype=torch.float64,
-    )
-    critical.index_copy_(
-        0,
-        index.child_positions,
-        predicted_field[:, 0].to(torch.float64),
-    )
-    return log_epsilon_measure(
-        domain.topology,
-        PackedBasisCriticalEpsilonField(critical),
-        configured_budget,
-    )
+    critical = predicted_field.new_full((index.node_stages.shape[0],), torch.inf, dtype=torch.float64)
+    critical.index_copy_(0, index.child_positions, predicted_field[:, 0].to(torch.float64))
+    return log_epsilon_measure(domain.topology, PackedBasisCriticalEpsilonField(critical), configured_budget)
 
 
 def document_coefficient_row_budgets(
-    source_identities: torch.Tensor,
-    configured_budget: int | UniformBudget,
-    *,
-    replay_seed: int,
-    device: torch.device | str,
+    source_identities: torch.Tensor, configured_budget: int | UniformBudget,
+    *, replay_seed: int, device: torch.device | str,
 ) -> torch.Tensor:
-    """Realize one configured scalar budget for each document identity.
-
-    The returned int64 vector is the packed form of the policy's scalar budget;
-    the replay seed remains operational draw state rather than a policy field.
-    A literal integer is the point-mass distribution used by existing runs.
-    """
-
-    identities = torch.as_tensor(
-        source_identities,
-        dtype=torch.int64,
-        device=device,
-    )
-    minimum, maximum, cardinality = budget_interval(
-        configured_budget
-    )
-    match minimum == maximum:
-        case True:
-            return torch.full_like(identities, minimum)
-        case False:
-            mixed = mix_uint64(
-                mix_uint64(identities)
-                ^ identities.new_tensor(replay_seed)
-                ^ identities.new_tensor(0x425544474554)
-            )
-            return minimum + unsigned_remainder(
-                mixed,
-                torch.full_like(identities, cardinality),
-            )
+    """Realize one configured scalar budget for each document identity."""
+    identities = torch.as_tensor(source_identities, dtype=torch.int64, device=device)
+    minimum, maximum, card = budget_interval(configured_budget)
+    if minimum == maximum:
+        return torch.full_like(identities, minimum)
+    mixed = mix_uint64(mix_uint64(identities) ^ identities.new_tensor(replay_seed) ^ identities.new_tensor(0x425544474554))
+    return minimum + unsigned_remainder(mixed, torch.full_like(identities, card))
 
 
-def _compact_dyadic_permutation(
-    positions: torch.Tensor,
-    counts: torch.Tensor,
-    keys: torch.Tensor,
-) -> torch.Tensor:
-    """Directly permute counters inside aligned power-of-two domains."""
-
+def _compact_dyadic_permutation(positions: torch.Tensor, counts: torch.Tensor, keys: torch.Tensor) -> torch.Tensor:
     masks = counts - 1
-    shifts = torch.clamp(
-        torch.round(torch.log2(counts.to(torch.float64))).to(torch.int64) // 2,
-        min=1,
-    )
+    shifts = torch.clamp(torch.round(torch.log2(counts.to(torch.float64))).to(torch.int64) // 2, min=1)
     add_0 = mix_uint64(keys ^ keys.new_tensor(0x5052505F41444430))
-    multiplier = mix_uint64(keys ^ keys.new_tensor(0x5052505F4D554C54)) | 1
+    mul = mix_uint64(keys ^ keys.new_tensor(0x5052505F4D554C54)) | 1
     add_1 = mix_uint64(keys ^ keys.new_tensor(0x5052505F41444431))
-    values = torch.bitwise_and(positions + add_0, masks)
-    values = torch.bitwise_and(values ^ (values >> shifts), masks)
-    values = torch.bitwise_and(values * multiplier, masks)
-    values = torch.bitwise_and(values ^ (values >> shifts), masks)
-    values = torch.bitwise_and(values + add_1, masks)
-    return torch.bitwise_and(values ^ (values >> shifts), masks)
+    v = torch.bitwise_and(positions + add_0, masks)
+    v = torch.bitwise_and(v ^ (v >> shifts), masks)
+    v = torch.bitwise_and(v * mul, masks)
+    v = torch.bitwise_and(v ^ (v >> shifts), masks)
+    v = torch.bitwise_and(v + add_1, masks)
+    return torch.bitwise_and(v ^ (v >> shifts), masks)
 
 
-def _compact_product_permutation(
-    positions: torch.Tensor,
-    segment_widths: torch.Tensor,
-    repeat_counts: torch.Tensor,
-    keys: torch.Tensor,
-) -> tuple[torch.Tensor, torch.Tensor]:
-    """Biject counters onto arbitrary-repeat, dyadic-width coordinates.
-
-    The first dyadic permutation maps the segment coordinate. A keyed modular
-    translation then shears the arbitrary-size repeat coordinate by that
-    permuted segment coordinate. The second dyadic permutation is keyed by the
-    translated repeat coordinate. Each step is reversible while holding its
-    other coordinate fixed, so their composition is a bijection on the exact
-    Cartesian product without masking by its non-dyadic cardinality, collision
-    repair, cycle walking, or serial proposal.
-    """
-
-    repeat_positions = torch.div(
-        positions,
-        segment_widths,
-        rounding_mode="floor",
-    )
-    segment_positions = torch.remainder(positions, segment_widths)
-    permuted_segments = _compact_dyadic_permutation(
-        segment_positions,
-        segment_widths,
-        mix_uint64(keys ^ keys.new_tensor(0x50524F445F534547)),
-    )
-    repeat_translations = unsigned_remainder(
-        mix_uint64(
-            keys
-            ^ mix_uint64(permuted_segments)
-            ^ keys.new_tensor(0x50524F445F524550)
-        ),
-        repeat_counts,
-    )
-    permuted_repeats = torch.remainder(
-        repeat_positions - (repeat_counts - repeat_translations),
-        repeat_counts,
-    )
-    permuted_segments = _compact_dyadic_permutation(
-        permuted_segments,
-        segment_widths,
-        mix_uint64(
-            keys
-            ^ mix_uint64(permuted_repeats)
-            ^ keys.new_tensor(0x50524F445F534852)
-        ),
-    )
-    return permuted_repeats, permuted_segments
+def _compact_product_permutation(positions, seg_widths, repeat_counts, keys) -> tuple[torch.Tensor, torch.Tensor]:
+    rep_pos = torch.div(positions, seg_widths, rounding_mode="floor")
+    seg_pos = torch.remainder(positions, seg_widths)
+    p_seg = _compact_dyadic_permutation(seg_pos, seg_widths, mix_uint64(keys ^ keys.new_tensor(0x50524F445F534547)))
+    rep_trans = unsigned_remainder(mix_uint64(keys ^ mix_uint64(p_seg) ^ keys.new_tensor(0x50524F445F524550)), repeat_counts)
+    p_rep = torch.remainder(rep_pos - (repeat_counts - rep_trans), repeat_counts)
+    p_seg = _compact_dyadic_permutation(p_seg, seg_widths, mix_uint64(keys ^ mix_uint64(p_rep) ^ keys.new_tensor(0x50524F445F534852)))
+    return p_rep, p_seg
 
 
 @triton.jit(do_not_specialize=["position_count", "stride"])
-def _ragged_prefix_scan_step_kernel(
-    source,
-    local_positions,
-    destination,
-    position_count,
-    stride,
-    BLOCK: tl.constexpr,
-):
-    positions = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
-    live = positions < position_count
-    local = tl.load(local_positions + positions, mask=live, other=0)
-    values = tl.load(source + positions, mask=live, other=0.0)
-    has_predecessor = live & (local >= stride)
-    preceding = tl.load(
-        source + positions - stride,
-        mask=has_predecessor,
-        other=0.0,
-    )
-    tl.store(destination + positions, values + preceding, mask=live)
+def _ragged_prefix_scan_step_kernel(source, local_positions, destination, position_count, stride, BLOCK: tl.constexpr):
+    pos = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
+    live = pos < position_count
+    local = tl.load(local_positions + pos, mask=live, other=0)
+    val = tl.load(source + pos, mask=live, other=0.0)
+    prev = tl.load(source + pos - stride, mask=live & (local >= stride), other=0.0)
+    tl.store(destination + pos, val + prev, mask=live)
 
 
-def _ragged_prefix_sum(
-    values: torch.Tensor,
-    local_positions: torch.Tensor,
-) -> torch.Tensor:
-    """Inclusive scan of every explicit ragged segment on the device."""
-
-    position_count = values.shape[0]
-    if position_count == 0:
+def _ragged_prefix_sum(values: torch.Tensor, local_positions: torch.Tensor) -> torch.Tensor:
+    n = values.shape[0]
+    if n == 0:
         return values
-    source = values
-    destination = torch.empty_like(values)
-    stride = 1
-    while stride < position_count:
-        _ragged_prefix_scan_step_kernel[
-            (triton.cdiv(position_count, _RAGGED_RACE_BLOCK),)
-        ](
-            source,
-            local_positions,
-            destination,
-            position_count,
-            stride,
-            BLOCK=_RAGGED_RACE_BLOCK,
-        )
-        source, destination = destination, source
-        stride <<= 1
-    return source
-
-
-@triton.jit(do_not_specialize=["position_count", "run_span"])
-def _ragged_lexicographic_merge_step_kernel(
-    source_arrivals,
-    source_ties,
-    source_positions,
-    document_ids,
-    document_offsets,
-    destination_arrivals,
-    destination_ties,
-    destination_positions,
-    position_count,
-    run_span,
-    BLOCK: tl.constexpr,
-):
-    positions = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
-    live = positions < position_count
-    document = tl.load(document_ids + positions, mask=live, other=0)
-    document_begin = tl.load(
-        document_offsets + document, mask=live, other=0
-    )
-    document_end = tl.load(
-        document_offsets + document + 1, mask=live, other=0
-    )
-    local = positions - document_begin
-    pair_begin = document_begin + (local // run_span) * run_span
-    half_span = run_span // 2
-    middle = tl.minimum(pair_begin + half_span, document_end)
-    pair_end = tl.minimum(pair_begin + run_span, document_end)
-    source_is_left = positions < middle
-    own_begin = tl.where(source_is_left, pair_begin, middle)
-    other_begin = tl.where(source_is_left, middle, pair_begin)
-    other_end = tl.where(source_is_left, pair_end, middle)
-
-    arrival = tl.load(source_arrivals + positions, mask=live, other=0.0)
-    tie = tl.load(source_ties + positions, mask=live, other=0)
-    payload = tl.load(source_positions + positions, mask=live, other=0)
-    low = other_begin
-    high = other_end
-    searching = live & (low < high)
-    while tl.sum(searching.to(tl.int32), axis=0) > 0:
-        probe = (low + high) // 2
-        other_arrival = tl.load(
-            source_arrivals + probe, mask=searching, other=0.0
-        )
-        other_tie = tl.load(
-            source_ties + probe, mask=searching, other=0
-        )
-        other_precedes = (other_arrival < arrival) | (
-            (other_arrival == arrival)
-            & (
-                (other_tie < tie)
-                | ((other_tie == tie) & ~source_is_left)
-            )
-        )
-        low = tl.where(searching & other_precedes, probe + 1, low)
-        high = tl.where(searching & ~other_precedes, probe, high)
-        searching = live & (low < high)
-
-    destination = pair_begin + (positions - own_begin) + (low - other_begin)
-    tl.store(destination_arrivals + destination, arrival, mask=live)
-    tl.store(destination_ties + destination, tie, mask=live)
-    tl.store(destination_positions + destination, payload, mask=live)
-
-
-def _ragged_lexicographic_order(
-    arrivals: torch.Tensor,
-    ties: torch.Tensor,
-    document_ids: torch.Tensor,
-    document_offsets: torch.Tensor,
-) -> torch.Tensor:
-    """Order one ragged relation by ``(arrival, tie)`` inside documents."""
-
-    position_count = arrivals.shape[0]
-    positions = torch.arange(
-        position_count,
-        dtype=torch.int64,
-        device=arrivals.device,
-    )
-    if position_count < 2:
-        return positions
-    # Both merge buffers are private: the caller still needs its canonical
-    # complete-row positions after this ordering reduction returns.
-    source_arrivals = arrivals.clone()
-    source_ties = ties.clone()
-    source_positions = positions
-    destination_arrivals = torch.empty_like(arrivals)
-    destination_ties = torch.empty_like(ties)
-    destination_positions = torch.empty_like(positions)
-    run_span = 2
-    while run_span // 2 < position_count:
-        _ragged_lexicographic_merge_step_kernel[
-            (triton.cdiv(position_count, _RAGGED_RACE_BLOCK),)
-        ](
-            source_arrivals,
-            source_ties,
-            source_positions,
-            document_ids,
-            document_offsets,
-            destination_arrivals,
-            destination_ties,
-            destination_positions,
-            position_count,
-            run_span,
-            BLOCK=_RAGGED_RACE_BLOCK,
-        )
-        source_arrivals, destination_arrivals = (
-            destination_arrivals,
-            source_arrivals,
-        )
-        source_ties, destination_ties = destination_ties, source_ties
-        source_positions, destination_positions = (
-            destination_positions,
-            source_positions,
-        )
-        run_span <<= 1
-    return source_positions
-
-
+    src, dst, stride = values, torch.empty_like(values), 1
+    while stride < n:
+        _ragged_prefix_scan_step_kernel[(triton.cdiv(n, _RAGGED_RACE_BLOCK),)](src, local_positions, dst, n, stride, BLOCK=_RAGGED_RACE_BLOCK)
+        src, dst, stride = dst, src, stride << 1
+    return src
 
 
 @triton.jit(do_not_specialize=["position_count", "document_count"])
 def _uniform_race_prefix_kernel(
-    document_offsets,
-    cardinalities,
-    document_keys,
-    output_documents,
-    output_ranks,
-    output,
-    position_count,
-    document_count,
-    BLOCK: tl.constexpr,
+    document_offsets, cardinalities, document_keys, output_documents, output_ranks, output,
+    position_count, document_count, BLOCK: tl.constexpr,
 ):
     offsets = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
     live = offsets < position_count
@@ -693,221 +233,67 @@ def _uniform_race_prefix_kernel(
     values = rank.to(tl.uint64)
     tl.store(output_documents + offsets, document, live)
     tl.store(output_ranks + offsets, rank, live)
-    cardinality = tl.load(cardinalities + document, live, other=1).to(tl.uint64)
-    document_key = tl.load(document_keys + document, live, other=0).to(tl.uint64)
+    card = tl.load(cardinalities + document, live, other=1).to(tl.uint64)
+    doc_key = tl.load(document_keys + document, live, other=0).to(tl.uint64)
     round_salt = tl.full(values.shape, 0x535741500000, tl.uint64)
     pair_salt = tl.full(values.shape, 0x5041495253574150, tl.uint64)
-
     for round_ordinal in tl.static_range(0, 16):
-        round_key = mix_uint64_tl(
-            document_key ^ (round_salt + round_ordinal)
-        )
-        pivot = round_key % cardinality
-        partner = tl.where(
-            pivot >= values,
-            pivot - values,
-            cardinality - (values - pivot),
-        )
-        pair_key = tl.minimum(values, partner)
-        swap = (
-            mix_uint64_tl(
-                round_key ^ mix_uint64_tl(pair_key) ^ pair_salt
-            )
-            & 1
-        ) != 0
+        rk = mix_uint64_tl(doc_key ^ (round_salt + round_ordinal))
+        pivot = rk % card
+        partner = tl.where(pivot >= values, pivot - values, card - (values - pivot))
+        swap = (mix_uint64_tl(rk ^ mix_uint64_tl(tl.minimum(values, partner)) ^ pair_salt) & 1) != 0
         values = tl.where(swap & (values != partner), partner, values)
-
-    shift_salt = tl.full(values.shape, 0x53484946545F5052, tl.uint64)
-    shift = mix_uint64_tl(document_key ^ shift_salt) % cardinality
-    wrap_threshold = cardinality - shift
-    values = tl.where(
-        values >= wrap_threshold,
-        values - wrap_threshold,
-        values + shift,
-    )
-    tl.store(output + offsets, values, mask=live)
+    shift = mix_uint64_tl(doc_key ^ tl.full(values.shape, 0x53484946545F5052, tl.uint64)) % card
+    wrap = card - shift
+    tl.store(output + offsets, tl.where(values >= wrap, values - wrap, values + shift), mask=live)
 
 
-def _race_counts(
-    populations: torch.Tensor,
-    budgets: torch.Tensor,
-    floors: torch.Tensor,
-) -> torch.Tensor:
-    """Saturate ``min(population, max(budget, floor) + 1)`` exactly."""
-
+def _race_counts(populations: torch.Tensor, budgets: torch.Tensor, floors: torch.Tensor) -> torch.Tensor:
     bounded = torch.minimum(populations, torch.maximum(budgets, floors))
     return bounded + bounded.lt(populations).to(torch.int64)
 
 
-def _uniform_race_prefix(
-    document_row_counts: torch.Tensor,
-    source_identities: torch.Tensor,
-    coefficient_row_budgets: torch.Tensor,
-    mandatory_row_counts: torch.Tensor,
-    *,
-    replay_seed: int,
-) -> RacePrefix:
-    """Unrank the sufficient equal-weight prefix in each complete domain."""
-
-    device = document_row_counts.device
-    identities = source_identities.to(dtype=torch.int64, device=device)
-    budgets = coefficient_row_budgets.to(dtype=torch.int64, device=device)
-    floors = mandatory_row_counts.to(dtype=torch.int64, device=device)
-    prefix_counts = _race_counts(document_row_counts, budgets, floors)
-    prefix_offsets = exclusive_prefix_offsets(prefix_counts)
-    # One compact count observation supplies the exact output allocation. Do
-    # not expand document populations and random keys to coefficient-row size.
+def _uniform_race_prefix(doc_row_counts, source_identities, budgets, floors, *, replay_seed: int) -> RacePrefix:
+    dev = doc_row_counts.device
+    ids, bud, flr = (x.to(dtype=torch.int64, device=dev) for x in (source_identities, budgets, floors))
+    prefix_offsets = exclusive_prefix_offsets(_race_counts(doc_row_counts, bud, flr))
     count = int(prefix_offsets[-1].item())
-    prefix_documents = torch.empty(count, dtype=torch.int64, device=device)
-    race_ranks = torch.empty_like(prefix_documents)
-    positions = torch.empty_like(prefix_documents)
-    identity_keys = mix_uint64(
-        mix_uint64(identities)
-        ^ replay_seed
-        ^ 0x554E49464F524D
-    )
+    p_docs, ranks, positions = (torch.empty(count, dtype=torch.int64, device=dev) for _ in range(3))
+    keys = mix_uint64(mix_uint64(ids) ^ replay_seed ^ 0x554E49464F524D)
     if count:
         _uniform_race_prefix_kernel[(triton.cdiv(count, _SWAP_BLOCK),)](
-            prefix_offsets, document_row_counts, identity_keys,
-            prefix_documents, race_ranks, positions, count,
-            document_row_counts.shape[0], BLOCK=_SWAP_BLOCK,
+            prefix_offsets, doc_row_counts, keys, p_docs, ranks, positions, count, doc_row_counts.shape[0], BLOCK=_SWAP_BLOCK,
         )
-    return RacePrefix(prefix_offsets, prefix_documents, positions, race_ranks)
+    return RacePrefix(prefix_offsets, p_docs, positions, ranks)
 
 
-def _block_race_prefix(
-    blocks: PackedCompactCoefficientRowBlocks,
-    pdf: BlockPDF,
-    source_identities: torch.Tensor,
-    coefficient_row_budgets: torch.Tensor,
-    mandatory_row_counts: torch.Tensor,
-    *,
-    replay_seed: int,
-) -> RacePrefix:
-    """Materialize only the sufficient prefix of an implicit weighted race.
-
-    For block ``g`` this constructs ``min(n_g, E_d + 1)`` exponential order
-    statistics by one device-only segmented prefix scan of independent
-    order-statistic gaps. A separate counter stream drives a direct dyadic
-    permutation, hence every emitted block-local row is distinct without random
-    state, collision repair, cycle walking, a heap, or a per-arrival loop. One
-    ragged lexicographic merge reduction orders arrivals inside their existing
-    document segments and directly gathers the first ``E_d + 1`` ranks, where
-    ``E_d = max(mandatory_floor_d, budget_d)``.
-
-    Replay equivalence is to the repository counter-random abstraction, not
-    literal equality with the old fully materialized row-hash order. Storage
-    remains proportional to ``sum_g min(n_g, E_document(g) + 1)``; neither
-    scan nor merge enumerates a host-side set of segment lengths.
-    """
-
+def _block_race_prefix(blocks: PackedCompactCoefficientRowBlocks, pdf: BlockPDF, source_identities, budgets, floors, *, replay_seed: int) -> RacePrefix:
     weights = pdf.block_weights
-    identities = source_identities
-    budgets = coefficient_row_budgets
-    floors = mandatory_row_counts
-
-    ceilings = torch.maximum(budgets, floors)
-    block_ceilings = ceilings.index_select(0, blocks.document_ids)
-    block_populations = blocks.row_counts * blocks.repeat_counts
-    bounded_slots = torch.minimum(block_populations, block_ceilings)
-    slot_counts = torch.where(
-        weights.gt(0),
-        bounded_slots + bounded_slots.lt(block_populations).to(torch.int64),
-        torch.zeros_like(blocks.row_counts),
-    )
-    slot_offsets = exclusive_prefix_offsets(slot_counts)
-    slot_blocks = packed_owner_ids(slot_offsets)
-    slots = torch.arange(
-        slot_blocks.shape[0],
-        dtype=torch.int64,
-        device=blocks.row_counts.device,
-    )
-    local_ranks = slots - slot_offsets.index_select(0, slot_blocks)
-    documents = blocks.document_ids.index_select(0, slot_blocks)
-    counts = block_populations.index_select(0, slot_blocks)
+    block_pop = blocks.row_counts * blocks.repeat_counts
+    bounded = torch.minimum(block_pop, torch.maximum(budgets, floors).index_select(0, blocks.document_ids))
+    slot_counts = torch.where(weights.gt(0), bounded + bounded.lt(block_pop).to(torch.int64), torch.zeros_like(blocks.row_counts))
+    slot_offs = exclusive_prefix_offsets(slot_counts)
+    slot_blocks = packed_owner_ids(slot_offs)
+    local_ranks = torch.arange(slot_blocks.shape[0], dtype=torch.int64, device=blocks.row_counts.device) - slot_offs.index_select(0, slot_blocks)
+    docs, counts = blocks.document_ids.index_select(0, slot_blocks), block_pop.index_select(0, slot_blocks)
     origins = blocks.complete_row_origins.index_select(0, slot_blocks)
-    block_keys = mix_uint64(
-        mix_uint64(identities.index_select(0, documents))
-        ^ mix_uint64(origins)
-        ^ origins.new_tensor(replay_seed)
-    )
-    gap_uniforms = right_closed_counter_uniforms(
-        0,
-        replay_seed,
-        0x474150,
-        mix_uint64(
-            block_keys
-            ^ local_ranks
-            ^ local_ranks.new_tensor(0x4741505F5354524D)
-        ),
-    )
-    gaps = -torch.log(
-        gap_uniforms.clamp_min(torch.finfo(torch.float64).tiny)
-    ) / (
-        (counts - local_ranks).to(torch.float64)
-        * weights.index_select(0, slot_blocks)
-    )
+    block_keys = mix_uint64(mix_uint64(source_identities.index_select(0, docs)) ^ mix_uint64(origins) ^ origins.new_tensor(replay_seed))
+    gap_u = right_closed_counter_uniforms(0, replay_seed, 0x474150, mix_uint64(block_keys ^ local_ranks ^ local_ranks.new_tensor(0x4741505F5354524D)))
+    gaps = -torch.log(gap_u.clamp_min(torch.finfo(torch.float64).tiny)) / ((counts - local_ranks).to(torch.float64) * weights.index_select(0, slot_blocks))
     arrivals = _ragged_prefix_sum(gaps, local_ranks)
-    repeat_positions, segment_positions = _compact_product_permutation(
-        local_ranks,
-        blocks.row_counts.index_select(0, slot_blocks),
-        blocks.repeat_counts.index_select(0, slot_blocks),
+    p_rep, p_seg = _compact_product_permutation(
+        local_ranks, blocks.row_counts.index_select(0, slot_blocks), blocks.repeat_counts.index_select(0, slot_blocks),
         mix_uint64(block_keys ^ block_keys.new_tensor(0x5052505F5354524D)),
     )
-    complete_positions = (
-        origins
-        + repeat_positions
-        * blocks.repeat_strides.index_select(0, slot_blocks)
-        + segment_positions
-    )
-    candidate_document_offsets = slot_offsets.index_select(
-        0, blocks.document_offsets
-    )
-    order = _ragged_lexicographic_order(
-        arrivals,
-        complete_positions,
-        documents,
-        candidate_document_offsets,
-    )
-    positive_document_rows = torch.zeros_like(
-        blocks.document_row_counts
-    ).index_add(
-        0,
-        blocks.document_ids,
-        torch.where(
-            weights.gt(0),
-            block_populations,
-            torch.zeros_like(blocks.row_counts),
-        ),
-    )
-    prefix_counts = _race_counts(
-        positive_document_rows,
-        budgets,
-        floors,
-    )
-    prefix_offsets = exclusive_prefix_offsets(prefix_counts)
-    prefix_documents = packed_owner_ids(prefix_offsets)
-    prefix_positions = torch.arange(
-        prefix_documents.shape[0],
-        dtype=torch.int64,
-        device=prefix_documents.device,
-    )
-    race_ranks = prefix_positions - prefix_offsets.index_select(
-        0, prefix_documents
-    )
-    retained_order = order.index_select(
-        0,
-        candidate_document_offsets.index_select(0, prefix_documents)
-        + race_ranks,
-    )
-    return RacePrefix(
-        document_offsets=prefix_offsets,
-        document_ids=prefix_documents,
-        complete_row_positions=complete_positions.index_select(
-            0, retained_order
-        ),
-        race_ranks=race_ranks,
-    )
+    complete_pos = origins + p_rep * blocks.repeat_strides.index_select(0, slot_blocks) + p_seg
+    cand_doc_offs = slot_offs.index_select(0, blocks.document_offsets)
+    order = _ragged_lexicographic_order(arrivals, complete_pos, docs, cand_doc_offs)
+    pos_rows = torch.zeros_like(blocks.document_row_counts).index_add_(0, blocks.document_ids, torch.where(weights.gt(0), block_pop, torch.zeros_like(blocks.row_counts)))
+    p_offs = exclusive_prefix_offsets(_race_counts(pos_rows, budgets, floors))
+    p_docs = packed_owner_ids(p_offs)
+    ranks = torch.arange(p_docs.shape[0], dtype=torch.int64, device=p_docs.device) - p_offs.index_select(0, p_docs)
+    retained = order.index_select(0, cand_doc_offs.index_select(0, p_docs) + ranks)
+    return RacePrefix(p_offs, p_docs, complete_pos.index_select(0, retained), ranks)
 
 
 @triton.jit
@@ -916,13 +302,11 @@ def _dense_arrival_keys_kernel(pdf, offsets, identities, arrivals, positive_coun
     live = row < count
     document = find_ragged_segment(offsets, documents, row, live)
     local = row - tl.load(offsets + document, live, other=0)
-    identity = tl.load(identities + document, live, other=0).to(tl.uint64)
-    counter = mix_uint64_tl(identity) ^ local.to(tl.uint64)
+    counter = mix_uint64_tl(tl.load(identities + document, live, other=0).to(tl.uint64)) ^ local.to(tl.uint64)
     zero = tl.full((BLOCK,), 0, tl.uint64)
     uniforms = right_closed_counter_uniforms_tl(zero, seed, zero, counter)
     weight = tl.load(pdf + row, live, other=0).to(tl.float64)
-    key = libdevice.log(-libdevice.log(uniforms)) - libdevice.log(weight)
-    tl.store(arrivals + row, tl.where(weight > 0, key, float('inf')), live)
+    tl.store(arrivals + row, tl.where(weight > 0, libdevice.log(-libdevice.log(uniforms)) - libdevice.log(weight), float("inf")), live)
     tl.atomic_add(positive_counts + document, tl.full((BLOCK,), 1, tl.int64), live & (weight > 0), sem="relaxed")
 
 
@@ -942,8 +326,7 @@ def _dense_radix_histogram_kernel(arrivals, pdf, offsets, prefixes, prefix_count
     active = live & (tl.load(pdf + row, live, other=0) > 0) & (tl.load(prefix_counts + document, live, other=0) > 0)
     if SHIFT < 56:
         active = active & ((key >> (SHIFT + 8)) == (prefix >> (SHIFT + 8)))
-    digit = (key >> SHIFT) & 255
-    tl.atomic_add(histogram + document * 256 + digit, tl.full((BLOCK,), 1, tl.int64), active, sem="relaxed")
+    tl.atomic_add(histogram + document * 256 + ((key >> SHIFT) & 255), tl.full((BLOCK,), 1, tl.int64), active, sem="relaxed")
 
 
 @triton.jit
@@ -951,173 +334,79 @@ def _dense_radix_digit_kernel(histogram, prefixes, ranks, SHIFT: tl.constexpr):
     document = tl.program_id(0)
     digit = tl.arange(0, 256)
     counts = tl.load(histogram + document * 256 + digit)
-    cumulative = tl.cumsum(counts, 0)
     rank = tl.load(ranks + document)
-    selected = tl.minimum(tl.sum((rank >= cumulative).to(tl.int32), 0), 255)
-    preceding = tl.sum(tl.where(digit < selected, counts, 0), 0)
-    prefix = tl.load(prefixes + document)
-    tl.store(prefixes + document, prefix | (selected.to(tl.uint64) << SHIFT))
-    tl.store(ranks + document, rank - preceding)
+    selected = tl.minimum(tl.sum((rank >= tl.cumsum(counts, 0)).to(tl.int32), 0), 255)
+    tl.store(prefixes + document, tl.load(prefixes + document) | (selected.to(tl.uint64) << SHIFT))
+    tl.store(ranks + document, rank - tl.sum(tl.where(digit < selected, counts, 0), 0))
 
 
 @triton.jit
 def _publish_dense_prefix_kernel(arrivals, pdf, offsets, prefixes, ranks, output_offsets, positions, BLOCK: tl.constexpr):
     document = tl.program_id(0)
-    begin = tl.load(offsets + document)
-    limit = tl.load(offsets + document + 1)
-    output_begin = tl.load(output_offsets + document)
-    output_limit = tl.load(output_offsets + document + 1)
-    threshold = tl.load(prefixes + document)
-    ties_needed = tl.load(ranks + document) + 1
+    begin, limit = tl.load(offsets + document), tl.load(offsets + document + 1)
+    out_begin, out_limit = tl.load(output_offsets + document), tl.load(output_offsets + document + 1)
+    threshold, ties_needed = tl.load(prefixes + document), tl.load(ranks + document) + 1
     ties_seen = tl.full((), 0, tl.int64)
     retained = tl.full((), 0, tl.int64)
     cursor = begin
-    while (cursor < limit) & (output_begin < output_limit):
+    while (cursor < limit) & (out_begin < out_limit):
         row = cursor + tl.arange(0, BLOCK).to(tl.int64)
         live = row < limit
         key = _arrival_unsigned_key_tl(tl.load(arrivals + row, live, other=0))
         positive = live & (tl.load(pdf + row, live, other=0) > 0)
         equal = positive & (key == threshold)
-        tie_rank = tl.cumsum(equal.to(tl.int64), 0) + ties_seen
-        keep = positive & ((key < threshold) | (equal & (tie_rank <= ties_needed)))
-        position = output_begin + retained + tl.cumsum(keep.to(tl.int64), 0) - 1
-        tl.store(positions + position, row, keep)
+        keep = positive & ((key < threshold) | (equal & (tl.cumsum(equal.to(tl.int64), 0) + ties_seen <= ties_needed)))
+        tl.store(positions + out_begin + retained + tl.cumsum(keep.to(tl.int64), 0) - 1, row, keep)
         ties_seen += tl.sum(equal.to(tl.int64), 0)
         retained += tl.sum(keep.to(tl.int64), 0)
         cursor += BLOCK
 
 
-def _dense_race_prefix(
-    document_row_offsets: torch.Tensor,
-    complete_coefficient_pdf: torch.Tensor,
-    source_identities: torch.Tensor,
-    coefficient_row_budgets: torch.Tensor,
-    mandatory_row_counts: torch.Tensor,
-    *,
-    replay_seed: int,
-) -> RacePrefix:
-    """Inspect dense masses without materializing complete-row identity products."""
-
-    device = document_row_offsets.device
-    complete_coefficient_pdf = complete_coefficient_pdf.to(device=device)
-    source_identities = source_identities.to(device=device, dtype=torch.int64)
-    coefficient_row_budgets = coefficient_row_budgets.to(device=device, dtype=torch.int64)
-    mandatory_row_counts = mandatory_row_counts.to(device=device, dtype=torch.int64)
-    documents = document_row_offsets.shape[0] - 1
-    count = complete_coefficient_pdf.shape[0]
-    arrivals = torch.empty(count, dtype=torch.float64, device=device)
-    positive_counts = torch.zeros(documents, dtype=torch.int64, device=device)
+def _dense_race_prefix(doc_row_offs, pdf, source_identities, budgets, floors, *, replay_seed: int) -> RacePrefix:
+    dev = doc_row_offs.device
+    pdf = pdf.to(device=dev)
+    ids, bud, flr = (x.to(device=dev, dtype=torch.int64) for x in (source_identities, budgets, floors))
+    docs, count = doc_row_offs.shape[0] - 1, pdf.shape[0]
+    arrivals = torch.empty(count, dtype=torch.float64, device=dev)
+    pos_counts = torch.zeros(docs, dtype=torch.int64, device=dev)
     if count:
-        _dense_arrival_keys_kernel[(triton.cdiv(count, 256),)](
-            complete_coefficient_pdf, document_row_offsets, source_identities,
-            arrivals, positive_counts, count, documents, replay_seed, BLOCK=256,
-        )
-    prefix_counts = _race_counts(positive_counts, coefficient_row_budgets, mandatory_row_counts)
-    prefix_offsets = exclusive_prefix_offsets(prefix_counts)
-    prefix_documents = packed_owner_ids(prefix_offsets)
-    positions = torch.empty_like(prefix_documents)
+        _dense_arrival_keys_kernel[(triton.cdiv(count, 256),)](pdf, doc_row_offs, ids, arrivals, pos_counts, count, docs, replay_seed, BLOCK=256)
+    p_counts = _race_counts(pos_counts, bud, flr)
+    p_offs = exclusive_prefix_offsets(p_counts)
+    p_docs = packed_owner_ids(p_offs)
+    positions = torch.empty_like(p_docs)
     if positions.numel():
-        prefixes = torch.zeros(documents, dtype=torch.uint64, device=device)
-        ranks = (prefix_counts - 1).clamp_min(0)
-        histogram = torch.empty((documents, 256), dtype=torch.int64, device=device)
+        prefixes, ranks = torch.zeros(docs, dtype=torch.uint64, device=dev), (p_counts - 1).clamp_min(0)
+        hist = torch.empty((docs, 256), dtype=torch.int64, device=dev)
         for shift in range(56, -1, -8):
-            histogram.zero_()
-            _dense_radix_histogram_kernel[(triton.cdiv(count, 256),)](
-                arrivals, complete_coefficient_pdf, document_row_offsets, prefixes,
-                prefix_counts, histogram, count, documents, SHIFT=shift, BLOCK=256,
-            )
-            _dense_radix_digit_kernel[(documents,)](histogram, prefixes, ranks, SHIFT=shift)
-        _publish_dense_prefix_kernel[(documents,)](
-            arrivals, complete_coefficient_pdf, document_row_offsets, prefixes,
-            ranks, prefix_offsets, positions, BLOCK=256,
-        )
-    local_positions = positions - document_row_offsets.index_select(0, prefix_documents)
-    order = _ragged_lexicographic_order(
-        arrivals.index_select(0, positions), local_positions, prefix_documents, prefix_offsets,
-    )
-    return RacePrefix(
-        prefix_offsets, prefix_documents, local_positions.index_select(0, order),
-        torch.arange(positions.shape[0], dtype=torch.int64, device=device)
-        - prefix_offsets.index_select(0, prefix_documents),
-    )
+            hist.zero_()
+            _dense_radix_histogram_kernel[(triton.cdiv(count, 256),)](arrivals, pdf, doc_row_offs, prefixes, p_counts, hist, count, docs, SHIFT=shift, BLOCK=256)
+            _dense_radix_digit_kernel[(docs,)](hist, prefixes, ranks, SHIFT=shift)
+        _publish_dense_prefix_kernel[(docs,)](arrivals, pdf, doc_row_offs, prefixes, ranks, p_offs, positions, BLOCK=256)
+    local_pos = positions - doc_row_offs.index_select(0, p_docs)
+    order = _ragged_lexicographic_order(arrivals.index_select(0, positions), local_pos, p_docs, p_offs)
+    return RacePrefix(p_offs, p_docs, local_pos.index_select(0, order), torch.arange(positions.shape[0], dtype=torch.int64, device=dev) - p_offs.index_select(0, p_docs))
+
 
 def race_prefix(
     domain: PackedCompactCoefficientRowBlocks | PackedBasisRowLayout,
-    selection: Selection[
-        UniformPDF | BlockPDF | torch.Tensor,
-        torch.Tensor,
-    ],
-    source_identities: torch.Tensor,
-    mandatory_row_counts: torch.Tensor,
-    *,
-    replay_seed: int,
+    selection: Selection[UniformPDF | BlockPDF | torch.Tensor, torch.Tensor],
+    source_identities: torch.Tensor, mandatory_row_counts: torch.Tensor, *, replay_seed: int,
 ) -> RacePrefix:
     """Realize one bounded PDF race in canonical complete-row identity."""
-
     match domain, selection:
-        case (
-            PackedCompactCoefficientRowBlocks() as blocks,
-            Selection(UniformPDF(), budgets),
-        ):
-            return _uniform_race_prefix(
-                blocks.document_row_counts,
-                source_identities,
-                budgets,
-                mandatory_row_counts,
-                replay_seed=replay_seed,
-            )
-        case (
-            PackedBasisRowLayout() as rows,
-            Selection(UniformPDF(), budgets),
-        ):
-            return _uniform_race_prefix(
-                rows.document_offsets.diff(),
-                source_identities,
-                budgets,
-                mandatory_row_counts,
-                replay_seed=replay_seed,
-            )
-        case (
-            PackedCompactCoefficientRowBlocks() as blocks,
-            Selection(BlockPDF() as pdf, budgets),
-        ):
-            return _block_race_prefix(
-                blocks,
-                pdf,
-                source_identities,
-                budgets,
-                mandatory_row_counts,
-                replay_seed=replay_seed,
-            )
-        case (
-            PackedCompactCoefficientRowBlocks() as blocks,
-            Selection(torch.Tensor() as pdf, budgets),
-        ):
-            return _dense_race_prefix(
-                exclusive_prefix_offsets(blocks.document_row_counts),
-                pdf,
-                source_identities,
-                budgets,
-                mandatory_row_counts,
-                replay_seed=replay_seed,
-            )
-        case (
-            PackedBasisRowLayout() as rows,
-            Selection(torch.Tensor() as pdf, budgets),
-        ):
-            return _dense_race_prefix(
-                rows.document_offsets,
-                pdf,
-                source_identities,
-                budgets,
-                mandatory_row_counts,
-                replay_seed=replay_seed,
-            )
+        case PackedCompactCoefficientRowBlocks() as b, Selection(UniformPDF(), bud):
+            return _uniform_race_prefix(b.document_row_counts, source_identities, bud, mandatory_row_counts, replay_seed=replay_seed)
+        case PackedBasisRowLayout() as r, Selection(UniformPDF(), bud):
+            return _uniform_race_prefix(r.document_offsets.diff(), source_identities, bud, mandatory_row_counts, replay_seed=replay_seed)
+        case PackedCompactCoefficientRowBlocks() as b, Selection(BlockPDF() as pdf, bud):
+            return _block_race_prefix(b, pdf, source_identities, bud, mandatory_row_counts, replay_seed=replay_seed)
+        case PackedCompactCoefficientRowBlocks() as b, Selection(torch.Tensor() as pdf, bud):
+            return _dense_race_prefix(exclusive_prefix_offsets(b.document_row_counts), pdf, source_identities, bud, mandatory_row_counts, replay_seed=replay_seed)
+        case PackedBasisRowLayout() as r, Selection(torch.Tensor() as pdf, bud):
+            return _dense_race_prefix(r.document_offsets, pdf, source_identities, bud, mandatory_row_counts, replay_seed=replay_seed)
         case unsupported:
-            raise TypeError(
-                "unsupported coefficient-row race domain and PDF "
-                f"{unsupported!r}"
-            )
+            raise TypeError(f"unsupported coefficient-row race domain and PDF {unsupported!r}")
 
 
 @triton.jit
@@ -1129,475 +418,169 @@ def _segment_cost_sum_tl(left_owner, left_cost, right_owner, right_cost):
 def _activation_costs_kernel(offsets, documents, ranks, costs, floor, floor_costs, activation_costs, count, BLOCK: tl.constexpr):
     row = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
     live = row < count
-    document = tl.load(documents + row, live, other=0)
+    doc = tl.load(documents + row, live, other=0)
     rank = tl.load(ranks + row, live, other=0)
     cost = tl.load(costs + row, live, other=0).to(tl.int64)
     mandatory = tl.load(floor + row, live, other=0).to(tl.int1)
-    begin = tl.load(offsets + document, live, other=0)
-    limit = tl.load(offsets + document + 1, live, other=0)
-    _, floor_sum = tl.associative_scan(
-        (document, tl.where(live & mandatory, cost, 0)), 0, _segment_cost_sum_tl,
-    )
-    next_document = tl.load(documents + row + 1, row + 1 < count, other=-1)
-    terminal = live & ((document != next_document) | (tl.arange(0, BLOCK) == BLOCK - 1))
-    tl.atomic_add(floor_costs + document, floor_sum, terminal & (floor_sum != 0), sem="relaxed")
+    begin, limit = tl.load(offsets + doc, live, other=0), tl.load(offsets + doc + 1, live, other=0)
+    _, floor_sum = tl.associative_scan((doc, tl.where(live & mandatory, cost, 0)), 0, _segment_cost_sum_tl)
+    next_doc = tl.load(documents + row + 1, row + 1 < count, other=-1)
+    terminal = live & ((doc != next_doc) | (tl.arange(0, BLOCK) == BLOCK - 1))
+    tl.atomic_add(floor_costs + doc, floor_sum, terminal & (floor_sum != 0), sem="relaxed")
     tl.atomic_add(activation_costs + begin + rank, cost, live & ~mandatory & (rank < limit - begin), sem="relaxed")
 
 
 @triton.jit
 def _accepted_activation_prefix_kernel(offsets, cumulative, floor_costs, budgets, lengths, documents, BLOCK: tl.constexpr):
-    document = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
-    live = document < documents
-    begin = tl.load(offsets + document, live, other=0)
-    limit = tl.load(offsets + document + 1, live, other=0)
+    doc = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
+    live = doc < documents
+    begin, limit = tl.load(offsets + doc, live, other=0), tl.load(offsets + doc + 1, live, other=0)
     origin = tl.load(cumulative + begin, live, other=0)
-    allowance = tl.maximum(tl.load(budgets + document, live, other=0) - tl.load(floor_costs + document, live, other=0), 0)
+    allowance = tl.maximum(tl.load(budgets + doc, live, other=0) - tl.load(floor_costs + doc, live, other=0), 0)
     low, high = begin, limit
     searching = live & (low < high)
     while tl.sum(searching.to(tl.int32), 0) > 0:
-        middle = (low + high) // 2
-        accepted = tl.load(cumulative + middle + 1, searching, other=0) - origin <= allowance
-        low = tl.where(searching & accepted, middle + 1, low)
-        high = tl.where(searching & ~accepted, middle, high)
+        mid = (low + high) // 2
+        ok = tl.load(cumulative + mid + 1, searching, other=0) - origin <= allowance
+        low = tl.where(searching & ok, mid + 1, low)
+        high = tl.where(searching & ~ok, mid, high)
         searching = live & (low < high)
-    tl.store(lengths + document, low - begin, live)
+    tl.store(lengths + doc, low - begin, live)
 
 
 @triton.jit
 def _retained_activation_nodes_kernel(documents, ranks, floor, lengths, retained, count, BLOCK: tl.constexpr):
     row = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
     live = row < count
-    document = tl.load(documents + row, live, other=0)
-    keep = tl.load(floor + row, live, other=0).to(tl.int1) | (tl.load(ranks + row, live, other=0) < tl.load(lengths + document, live, other=0))
-    tl.store(retained + row, keep, live)
+    doc = tl.load(documents + row, live, other=0)
+    tl.store(retained + row, tl.load(floor + row, live, other=0).to(tl.int1) | (tl.load(ranks + row, live, other=0) < tl.load(lengths + doc, live, other=0)), live)
 
 
 def select_activation_rank_node_budget(
-    document_race_offsets: torch.Tensor,
-    race_slot_count: int,
-    node_document_ids: torch.Tensor,
-    node_activation_ranks: torch.Tensor,
-    node_costs: torch.Tensor,
-    minimum_retained_nodes: torch.Tensor,
-    document_budgets: torch.Tensor,
+    doc_race_offsets: torch.Tensor, race_slot_count: int, node_doc_ids: torch.Tensor,
+    node_activation_ranks: torch.Tensor, node_costs: torch.Tensor,
+    min_retained_nodes: torch.Tensor, doc_budgets: torch.Tensor,
 ) -> torch.Tensor:
-    """Apply one scalar budget cut to document-local node activations.
-
-    ``race_slot_count`` is the retained host shape of the aligned race-rank
-    tensor. ``node_activation_ranks`` gives each node's earliest document-local
-    race rank.  ``node_costs`` gives its scalar charge, while
-    ``minimum_retained_nodes`` names the already-closed unavoidable floor.
-    The reduction aggregates every non-floor charge at its activation rank,
-    admits the longest cumulative prefix beneath ``max(floor, budget)``, and
-    returns the retained-node mask.  It depends on no basis geometry or graph
-    representation; explicit and implicit topologies supply only these scalar
-    relations.
-    """
-
-    device = document_race_offsets.device
-    document_count = document_race_offsets.shape[0] - 1
-    count = node_document_ids.shape[0]
-    floor_costs = torch.zeros(document_count, dtype=torch.int64, device=device)
-    activation_costs = torch.zeros(race_slot_count, dtype=torch.int64, device=device)
+    """Apply one scalar budget cut to document-local node activations."""
+    dev, doc_count, count = doc_race_offsets.device, doc_race_offsets.shape[0] - 1, node_doc_ids.shape[0]
+    floor_costs = torch.zeros(doc_count, dtype=torch.int64, device=dev)
+    act_costs = torch.zeros(race_slot_count, dtype=torch.int64, device=dev)
     if count:
-        _activation_costs_kernel[(triton.cdiv(count, 256),)](
-            document_race_offsets, node_document_ids, node_activation_ranks,
-            node_costs, minimum_retained_nodes, floor_costs, activation_costs, count, BLOCK=256,
-        )
-    cumulative = exclusive_prefix_offsets(activation_costs)
+        _activation_costs_kernel[(triton.cdiv(count, 256),)](doc_race_offsets, node_doc_ids, node_activation_ranks, node_costs, min_retained_nodes, floor_costs, act_costs, count, BLOCK=256)
     lengths = torch.empty_like(floor_costs)
-    if document_count:
-        _accepted_activation_prefix_kernel[(triton.cdiv(document_count, 128),)](
-            document_race_offsets, cumulative, floor_costs, document_budgets, lengths, document_count, BLOCK=128,
-        )
-    retained = torch.empty(count, dtype=torch.bool, device=device)
+    if doc_count:
+        _accepted_activation_prefix_kernel[(triton.cdiv(doc_count, 128),)](doc_race_offsets, exclusive_prefix_offsets(act_costs), floor_costs, doc_budgets, lengths, doc_count, BLOCK=128)
+    retained = torch.empty(count, dtype=torch.bool, device=dev)
     if count:
-        _retained_activation_nodes_kernel[(triton.cdiv(count, 256),)](
-            node_document_ids, node_activation_ranks, minimum_retained_nodes, lengths, retained, count, BLOCK=256,
-        )
+        _retained_activation_nodes_kernel[(triton.cdiv(count, 256),)](node_doc_ids, node_activation_ranks, min_retained_nodes, lengths, retained, count, BLOCK=256)
     return retained
 
 
-def _fine_to_coarse_log_linear_coefficient_row_weights(
-    document_ids: torch.Tensor,
-    refinement_stages: torch.Tensor,
-    document_maximum_refinement_stages: torch.Tensor,
-    source_identities: torch.Tensor,
-    *,
-    replay_seed: int,
-) -> torch.Tensor:
-    """Evaluate the sole document-stage log-linear row-weight functional."""
-
-    identities = source_identities.to(
-        dtype=torch.int64, device=document_ids.device
-    )
-    maximum_stages = document_maximum_refinement_stages.to(
-        dtype=torch.int64,
-        device=document_ids.device,
-    )
-    document_count = maximum_stages.shape[0]
-    match tuple(identities.shape):
-        case (count,) if count == document_count:
-            pass
-        case unsupported:
-            raise ValueError(
-                "log-linear coefficient-row PDF requires exactly one source "
-                f"identity per document, got shape {unsupported!r} for "
-                f"{document_count} documents"
-            )
-    endpoints = right_closed_counter_uniforms(
-        0, replay_seed, 0x4C4F474C494E, identities
-    )
-    aligned_maximum = maximum_stages.index_select(0, document_ids)
-    fractions = torch.where(
-        aligned_maximum.gt(0),
-        refinement_stages.to(torch.float64)
-        / aligned_maximum.to(torch.float64).clamp_min(1),
-        torch.zeros_like(refinement_stages, dtype=torch.float64),
-    )
-    return torch.exp(
-        fractions * torch.log(endpoints).index_select(0, document_ids)
-    )
+def _log_linear_weights(doc_ids, stages, max_stages, source_identities, *, replay_seed: int) -> torch.Tensor:
+    ids = source_identities.to(dtype=torch.int64, device=doc_ids.device)
+    max_s = max_stages.to(dtype=torch.int64, device=doc_ids.device)
+    if tuple(ids.shape) != (max_s.shape[0],):
+        raise ValueError(f"log-linear coefficient-row PDF requires shape ({max_s.shape[0]},), got {tuple(ids.shape)!r}")
+    endpoints = right_closed_counter_uniforms(0, replay_seed, 0x4C4F474C494E, ids)
+    aligned_max = max_s.index_select(0, doc_ids)
+    frac = torch.where(aligned_max.gt(0), stages.to(torch.float64) / aligned_max.to(torch.float64).clamp_min(1), torch.zeros_like(stages, dtype=torch.float64))
+    return torch.exp(frac * torch.log(endpoints).index_select(0, doc_ids))
 
 
-def log_linear_row_pdf(
-    domain: PackedCompactCoefficientRowBlocks | PackedBasisRowLayout,
-    source_identities: torch.Tensor,
-    *,
-    replay_seed: int,
-) -> BlockPDF | torch.Tensor:
-    """Return the value-free exponential survival prior over graph stages.
-
-    For document ``d``, a replayable endpoint ``u_d`` is drawn from the shared
-    discrete ``U(0, 1]`` lowering using its immutable source identity and replay
-    seed. A row at literal refinement stage ``s`` in a document whose maximum
-    present stage is ``S_d`` receives
-
-    ``exp((s / S_d) * log(u_d))``.
-
-    The coarsest stage therefore has weight one, the finest stage has a
-    literally uniform retention endpoint, and intermediate weights are linear
-    in log probability. A document with only stage zero receives the uniform
-    PDF. Roots and source-mandatory nodes remain the existing selector's
-    unconditional floor; ancestry, row costs, and the scalar budget are not
-    recomputed here. The replay seed is draw state and does not add a field to
-    ``Selection``.
-    """
-
+def log_linear_row_pdf(domain: PackedCompactCoefficientRowBlocks | PackedBasisRowLayout, source_identities: torch.Tensor, *, replay_seed: int) -> BlockPDF | torch.Tensor:
+    """Return the value-free exponential survival prior over graph stages."""
     match domain:
-        case PackedCompactCoefficientRowBlocks() as blocks:
-            return BlockPDF(
-                _fine_to_coarse_log_linear_coefficient_row_weights(
-                    blocks.document_ids,
-                    blocks.refinement_stages,
-                    blocks.document_maximum_refinement_stages,
-                    source_identities,
-                    replay_seed=replay_seed,
-                )
-            )
-        case PackedBasisRowLayout() as rows:
-            return _fine_to_coarse_log_linear_coefficient_row_weights(
-                rows.document_ids,
-                rows.refinement_stages,
-                rows.document_maximum_refinement_stages,
-                source_identities,
-                replay_seed=replay_seed,
-            )
+        case PackedCompactCoefficientRowBlocks() as b:
+            return BlockPDF(_log_linear_weights(b.document_ids, b.refinement_stages, b.document_maximum_refinement_stages, source_identities, replay_seed=replay_seed))
+        case PackedBasisRowLayout() as r:
+            return _log_linear_weights(r.document_ids, r.refinement_stages, r.document_maximum_refinement_stages, source_identities, replay_seed=replay_seed)
         case unsupported:
             raise TypeError(f"unsupported coefficient-row domain {unsupported!r}")
 
 
-@triton.jit(
-    do_not_specialize=[
-        "edge_count",
-        "field_row_stride",
-        "field_column_stride",
-    ]
-)
+@triton.jit(do_not_specialize=["edge_count", "field_row_stride", "field_column_stride"])
 def _epsilon_ztc_edge_log_priority_kernel(
-    field_values,
-    field_row_stride,
-    field_column_stride,
-    edge_documents,
-    measure_document_offsets,
-    measure_log_epsilon,
-    measure_mass,
-    edge_log_priority,
-    edge_count,
-    ATOM_BLOCK: tl.constexpr,
+    field_values, field_row_stride, field_column_stride, edge_documents,
+    measure_document_offsets, measure_log_epsilon, measure_mass, edge_log_priority,
+    edge_count, ATOM_BLOCK: tl.constexpr,
 ):
-    """Integrate one document-local measure independently for every edge."""
-
     edge = tl.program_id(0)
     live = edge < edge_count
-    document = tl.load(edge_documents + edge, mask=live, other=0)
-    atom = tl.load(
-        measure_document_offsets + document,
-        mask=live,
-        other=0,
-    )
-    atom_end = tl.load(
-        measure_document_offsets + document + 1,
-        mask=live,
-        other=0,
-    )
-    field_row = field_values + edge * field_row_stride
-    critical = tl.load(field_row, mask=live, other=0.0)
-    precision = tl.load(
-        field_row + field_column_stride,
-        mask=live,
-        other=1.0,
-    )
-    running_log_max = tl.full((), -float("inf"), tl.float64)
-    running_scaled_mass = tl.full((), 0.0, tl.float64)
+    doc = tl.load(edge_documents + edge, mask=live, other=0)
+    atom = tl.load(measure_document_offsets + doc, mask=live, other=0)
+    atom_end = tl.load(measure_document_offsets + doc + 1, mask=live, other=0)
+    row = field_values + edge * field_row_stride
+    critical, precision = tl.load(row, mask=live, other=0.0), tl.load(row + field_column_stride, mask=live, other=1.0)
+    run_max, run_mass = tl.full((), -float("inf"), tl.float64), tl.full((), 0.0, tl.float64)
     while atom < atom_end:
         atoms = atom + tl.arange(0, ATOM_BLOCK)
-        atom_live = live & (atoms < atom_end)
-        log_epsilon = tl.load(
-            measure_log_epsilon + atoms,
-            mask=atom_live,
-            other=0.0,
-        )
-        mass = tl.load(measure_mass + atoms, mask=atom_live, other=0.0)
-        logits = precision * (critical - log_epsilon)
-        log_sigmoid = (
-            tl.minimum(logits, 0.0)
-            - tl.log(1.0 + tl.exp(-tl.abs(logits)))
-        )
-        positive_mass = atom_live & (mass > 0.0)
-        log_terms = tl.where(
-            positive_mass,
-            tl.log(mass) + log_sigmoid,
-            -float("inf"),
-        )
-        block_log_max = tl.max(log_terms, axis=0)
-        block_present = block_log_max > -float("inf")
-        safe_block_log_max = tl.where(block_present, block_log_max, 0.0)
-        block_scaled_mass = tl.sum(
-            tl.where(
-                positive_mass,
-                tl.exp(log_terms - safe_block_log_max),
-                0.0,
-            ),
-            axis=0,
-        )
-        running_present = running_scaled_mass > 0.0
-        combined_present = running_present | block_present
-        combined_log_max = tl.maximum(running_log_max, block_log_max)
-        safe_combined_log_max = tl.where(combined_present, combined_log_max, 0.0)
-        running_scaled_mass = (
-            tl.where(
-                running_present,
-                running_scaled_mass
-                * tl.exp(running_log_max - safe_combined_log_max),
-                0.0,
-            )
-            + tl.where(
-                block_present,
-                block_scaled_mass
-                * tl.exp(block_log_max - safe_combined_log_max),
-                0.0,
-            )
-        )
-        running_log_max = tl.where(
-            combined_present,
-            combined_log_max,
-            -float("inf"),
-        )
+        a_live = live & (atoms < atom_end)
+        mass = tl.load(measure_mass + atoms, mask=a_live, other=0.0)
+        logits = precision * (critical - tl.load(measure_log_epsilon + atoms, mask=a_live, other=0.0))
+        log_sig = tl.minimum(logits, 0.0) - tl.log(1.0 + tl.exp(-tl.abs(logits)))
+        pos = a_live & (mass > 0.0)
+        terms = tl.where(pos, tl.log(mass) + log_sig, -float("inf"))
+        blk_max = tl.max(terms, axis=0)
+        blk_ok = blk_max > -float("inf")
+        safe_bm = tl.where(blk_ok, blk_max, 0.0)
+        blk_mass = tl.sum(tl.where(pos, tl.exp(terms - safe_bm), 0.0), axis=0)
+        run_ok = run_mass > 0.0
+        comb_ok = run_ok | blk_ok
+        comb_max = tl.maximum(run_max, blk_max)
+        safe_cm = tl.where(comb_ok, comb_max, 0.0)
+        run_mass = tl.where(run_ok, run_mass * tl.exp(run_max - safe_cm), 0.0) + tl.where(blk_ok, blk_mass * tl.exp(blk_max - safe_cm), 0.0)
+        run_max = tl.where(comb_ok, comb_max, -float("inf"))
         atom += ATOM_BLOCK
-    integrated = tl.where(
-        running_scaled_mass > 0.0,
-        running_log_max + tl.log(running_scaled_mass),
-        -float("inf"),
-    )
-    tl.store(edge_log_priority + edge, integrated, mask=live)
+    tl.store(edge_log_priority + edge, tl.where(run_mass > 0.0, run_max + tl.log(run_mass), -float("inf")), mask=live)
 
 
-def _epsilon_ztc_edge_log_priority(
-    field_values: torch.Tensor,
-    edge_documents: torch.Tensor,
-    rate_measure: LogEpsilonMeasure,
-) -> torch.Tensor:
-    """Evaluate all present edges in parallel without materializing pairs."""
-
-    edge_count = field_values.shape[0]
-    edge_log_priority = field_values.new_empty((edge_count,))
-    _epsilon_ztc_edge_log_priority_kernel[(max(edge_count, 1),)](
-        field_values,
-        field_values.stride(0),
-        field_values.stride(1),
-        edge_documents,
-        rate_measure.document_offsets.to(
-            dtype=torch.int64,
-            device=field_values.device,
-        ),
-        rate_measure.log_epsilon.to(
-            dtype=torch.float64,
-            device=field_values.device,
-        ),
-        rate_measure.probability_mass.to(
-            dtype=torch.float64,
-            device=field_values.device,
-        ),
-        edge_log_priority,
-        edge_count,
-        ATOM_BLOCK=_EPSILON_ZTC_ATOM_BLOCK,
+def epsilon_row_pdf(segments: PackedEdgeRowSegments, edge_field: torch.Tensor, rate_measure: LogEpsilonMeasure) -> torch.Tensor:
+    """Integrate one epsilon-ZTC edge field into canonical row weights."""
+    fv = edge_field.to(torch.float64)
+    edge_docs = segments.edge_document_ids.to(dtype=torch.int64, device=fv.device)
+    edge_log_p = fv.new_empty((fv.shape[0],))
+    _epsilon_ztc_edge_log_priority_kernel[(max(fv.shape[0], 1),)](
+        fv, fv.stride(0), fv.stride(1), edge_docs,
+        rate_measure.document_offsets.to(dtype=torch.int64, device=fv.device),
+        rate_measure.log_epsilon.to(dtype=torch.float64, device=fv.device),
+        rate_measure.probability_mass.to(dtype=torch.float64, device=fv.device),
+        edge_log_p, fv.shape[0], ATOM_BLOCK=_EPSILON_ZTC_ATOM_BLOCK,
     )
-    return edge_log_priority
-
-
-def epsilon_row_pdf(
-    segments: PackedEdgeRowSegments,
-    edge_field: torch.Tensor,
-    rate_measure: LogEpsilonMeasure,
-) -> torch.Tensor:
-    """Integrate one epsilon-ZTC edge field into canonical row weights.
-
-    ``edge_field`` has columns ``[log_critical_epsilon,
-    positive_precision]`` and one row for every child in the complete graph's
-    present CSR edge relation.  For edge ``e`` owned by document ``d``, this
-    reduction evaluates
-
-    ``sum_z mass[d, z] * sigmoid(precision[e] * (critical[e] - z))``.
-
-    The conditional transition priority is expanded through source-authored
-    affine row segments. Every row owned by one node has the same edge
-    priority, while connector-only nodes allocate no row.
-    Roots have zero weight because the shared selector retains them
-    unconditionally.  No path product appears here: the edge field describes
-    child survival conditional on its accepted-parent prefix.
-    The compact layout selector owns the one ancestor closure and exact
-    node-cost reduction.
-
-    Document offsets bind every independent edge program directly to its
-    packed measure atoms. Fixed-capacity atom blocks perform an online
-    log-sum-exp reduction, without document-, edge-, or atom-level Python
-    control flow and without allocating an edge/atom Cartesian expansion.
-    Field evaluation, segmented integration, scatter, and gather remain
-    independent of source kind, support rank, arity, or refinement depth.
-    """
-
-    field_values = edge_field.to(torch.float64)
-    edge_documents = segments.edge_document_ids.to(
-        dtype=torch.int64, device=field_values.device,
-    )
-    edge_log_priority = _epsilon_ztc_edge_log_priority(
-        field_values,
-        edge_documents,
-        rate_measure,
-    )
-
-    document_count = rate_measure.document_offsets.shape[0] - 1
-    edge_document_log_scale = field_values.new_full(
-        (document_count,),
-        -torch.inf,
-    )
-    edge_document_log_scale.scatter_reduce_(
-        0,
-        edge_documents,
-        edge_log_priority,
-        reduce="amax",
-        include_self=True,
-    )
-    scaled_edge_log_priority = edge_log_priority - (
-        edge_document_log_scale.index_select(0, edge_documents)
-    )
-    finite_edge_priority = torch.isfinite(edge_log_priority)
-    edge_priority = torch.where(
-        finite_edge_priority,
-        torch.exp(scaled_edge_log_priority),
-        torch.zeros_like(edge_log_priority),
-    )
-    segment_populations = (
-        segments.row_counts * segments.repeat_counts
-    )
-    segment_offsets = exclusive_prefix_offsets(segment_populations)
-    segment_ids = packed_owner_ids(segment_offsets)
-    positions = torch.arange(
-        segment_ids.shape[0],
-        dtype=torch.int64,
-        device=field_values.device,
-    )
-    segment_local = positions - segment_offsets.index_select(
-        0, segment_ids
-    )
-    widths = segments.row_counts.index_select(0, segment_ids)
-    repeats = torch.div(
-        segment_local,
-        widths,
-        rounding_mode="floor",
-    )
-    local = torch.remainder(segment_local, widths)
-    segment_edges = segments.edge_positions.index_select(
-        0, segment_ids
-    )
-    documents = segments.edge_document_ids.index_select(
-        0, segment_edges
-    )
-    destinations = (
-        segments.document_row_offsets.index_select(0, documents)
-        + segments.row_origins.index_select(0, segment_ids)
-        + repeats
-        * segments.repeat_strides.index_select(0, segment_ids)
-        + local
-    )
-    row_pdf = field_values.new_zeros(segments.row_count)
-    row_pdf.index_copy_(
-        0,
-        destinations,
-        edge_priority.index_select(0, segment_edges),
-    )
+    doc_scale = fv.new_full((rate_measure.document_offsets.shape[0] - 1,), -torch.inf).scatter_reduce_(0, edge_docs, edge_log_p, reduce="amax", include_self=True)
+    edge_p = torch.where(torch.isfinite(edge_log_p), torch.exp(edge_log_p - doc_scale.index_select(0, edge_docs)), torch.zeros_like(edge_log_p))
+    seg_offs = exclusive_prefix_offsets(segments.row_counts * segments.repeat_counts)
+    seg_ids = packed_owner_ids(seg_offs)
+    seg_local = torch.arange(seg_ids.shape[0], dtype=torch.int64, device=fv.device) - seg_offs.index_select(0, seg_ids)
+    widths = segments.row_counts.index_select(0, seg_ids)
+    reps, local = torch.div(seg_local, widths, rounding_mode="floor"), torch.remainder(seg_local, widths)
+    seg_edges = segments.edge_positions.index_select(0, seg_ids)
+    docs = segments.edge_document_ids.index_select(0, seg_edges)
+    dst = segments.document_row_offsets.index_select(0, docs) + segments.row_origins.index_select(0, seg_ids) + reps * segments.repeat_strides.index_select(0, seg_ids) + local
+    row_pdf = fv.new_zeros(segments.row_count)
+    row_pdf.index_copy_(0, dst, edge_p.index_select(0, seg_edges))
     return row_pdf
 
 
-def select_nodes(
-    complete: CompleteTaskBasisDocumentLayout,
-    causal_node_positions: torch.Tensor,
-) -> SelectedTaskBasisDocumentLayout:
+def select_nodes(complete: CompleteTaskBasisDocumentLayout, causal_node_positions: torch.Tensor) -> SelectedTaskBasisDocumentLayout:
     """Close requested nodes and induce their causally ordered relation."""
-
-    causal_node_positions = close_product_refinement_nodes(complete.topology.index, causal_node_positions)
+    closed = close_product_refinement_nodes(complete.topology.index, causal_node_positions)
     topology = complete.topology._replace(
-        index=reindex_product_refinement(complete.topology.index, causal_node_positions),
-        node_mandatory=complete.topology.node_mandatory.index_select(0, causal_node_positions),
+        index=reindex_product_refinement(complete.topology.index, closed),
+        node_mandatory=complete.topology.node_mandatory.index_select(0, closed),
     )
-    coefficient_positions = complete.prepared.input_serialized_row_positions.index_select(
-        0, topology.index.coefficient_row_positions,
-    )
-    selected_layout = select_basis_row_layout_positions(
-        complete.prepared.rows,
-        coefficient_positions,
-    )
+    coeff_pos = complete.prepared.input_serialized_row_positions.index_select(0, topology.index.coefficient_row_positions)
     nodes = topology.index.coefficient_node_positions
-    selected_layout = selected_layout._replace(
-        root_span_positions=topology.index.node_root_span_positions.index_select(
-            0,
-            nodes,
-        ),
+    layout = select_basis_row_layout_positions(complete.prepared.rows, coeff_pos)._replace(
+        root_span_positions=topology.index.node_root_span_positions.index_select(0, nodes),
         refinement_stages=topology.index.node_stages.index_select(0, nodes),
         refinement_node_positions=nodes,
     )
-    return SelectedTaskBasisDocumentLayout(
-        coefficient_positions,
-        selected_layout,
-        topology,
-    )
+    return SelectedTaskBasisDocumentLayout(coeff_pos, layout, topology)
 
 
 __all__ = [
-    "BlockPDF",
-    "EdgeDomain",
-    "PackedCompactCoefficientRowBlocks",
-    "RacePrefix",
-    "LogEpsilonMeasure",
-    "PackedEdgeRowSegments",
-    "race_prefix",
-    "log_epsilon_measure",
-    "document_coefficient_row_budgets",
-    "edge_measure",
-    "epsilon_row_pdf",
-    "explicit_edge_domain",
-    "log_linear_row_pdf",
-    "select_activation_rank_node_budget",
-    "select_nodes",
+    "BlockPDF", "EdgeDomain", "LogEpsilonMeasure", "PackedCompactCoefficientRowBlocks",
+    "PackedEdgeRowSegments", "RacePrefix", "document_coefficient_row_budgets", "edge_measure",
+    "epsilon_row_pdf", "explicit_edge_domain", "log_epsilon_measure", "log_linear_row_pdf",
+    "race_prefix", "select_activation_rank_node_budget", "select_nodes",
 ]

@@ -86,11 +86,7 @@ struct Vocab {
       if (i >= 256 && len == 1) return false;
       new_off[i] = U32(new_pool.size());
       new_pool.insert(new_pool.end(), bytes.begin(), bytes.end());
-      bool all_digits = true;
-      for (U32 k = 0; k < len; ++k) {
-        if (bytes[k] < '0' || bytes[k] > '9') { all_digits = false; break; }
-      }
-      new_numeric[i] = all_digits ? 1u : 0u;
+      new_numeric[i] = std::all_of(bytes.begin(), bytes.end(), [](U8 b){return b >= '0' && b <= '9';}) ? 1u : 0u;
       new_max_len = std::max(new_max_len, len);
     }
     new_off[n] = U32(new_pool.size());
@@ -98,15 +94,8 @@ struct Vocab {
     // CCV1 stores IEEE binary64 bits. Extract sign, exponent and significand
     // once. The largest magnitude needs at most 62 bits, so adding any
     // addressable number of these integer weights fits a signed 128-bit sum.
-    auto& team=tiles::Team::local();
-    auto par=[&](size_t count,auto&& fn) {
-      if(!count) return;
-      tiles::Team::Scratch scratch(team);
-      auto& w=team.resume();
-      const auto workers=std::max<size_t>(1,team.size());
-      const tiles::Grid grid{count,0,0,std::max<size_t>(1,tiles::ceil_div(count,workers*4)),64};
-      tiles::map_tiles(w,grid,[&fn](tiles::Worker&,tiles::Size i){fn(size_t(i));},[](tiles::Worker&){});
-      team.finish();
+    auto par=[](size_t count,auto&& fn) {
+      tiles::map_scratch(count,64,[&fn](tiles::Worker&,tiles::Size i){fn(size_t(i));});
     };
     par(n,[&](size_t i) {
       const U64 bits=saved[i];
@@ -439,12 +428,8 @@ inline void cca::Vocab::compile_powers() {
     struct Symbol {U32 width=0;Path* data=nullptr;};
     std::array<Symbol,256> built{};
     std::array<tiles::Arena,256> arenas;
-    auto& team=tiles::Team::local();
-    tiles::Team::Scratch scratch(team);
-    {
-        auto& w=team.resume();
-        const tiles::Grid grid{256,0,0,1,64*16*sizeof(Path)};
-        tiles::map_tiles(w,grid,[&](tiles::Worker& lane,tiles::Size c) {
+    tiles::with_scratch([&](tiles::Team& team,tiles::Worker& w) {
+        tiles::map_tiles(w,{256,0,0,1,64*16*sizeof(Path)},[&](tiles::Worker& lane,tiles::Size c) {
             U16 id[kMaxPieceLen]={U16(c)};
             U32 width=1;
             auto p=U32(pairs[pair_key(U8(c),U8(c))]);
@@ -474,24 +459,20 @@ inline void cca::Vocab::compile_powers() {
             }
             built[c]={width,dst};
         },[](tiles::Worker&){});
-        team.finish();
-    }
-    size_t total=0;
-    for(U32 c=0;c<256;++c) if(built[c].width) {
-        repeated[c]={U32(total),built[c].width};
-        total+=64*built[c].width;
-    }
-    powers.resize(total);
-    if(total) {
-        auto& w=team.resume();
-        const tiles::Grid grid{256,0,0,std::max<tiles::Size>(1,256/std::max<tiles::Size>(1,team.size())),64};
-        tiles::map_tiles(w,grid,[&](tiles::Worker& lane,tiles::Size c) {
+        size_t total=0;
+        for(U32 c=0;c<256;++c) if(built[c].width) {
+            repeated[c]={U32(total),built[c].width};
+            total+=64*built[c].width;
+        }
+        powers.resize(total);
+        if(!total) return;
+        const tiles::Grid copy_grid{256,0,0,std::max<tiles::Size>(1,256/std::max<tiles::Size>(1,team.size())),64};
+        tiles::map_tiles(w,copy_grid,[&](tiles::Worker& lane,tiles::Size c) {
             if(!built[c].width) return;
             std::copy_n(built[c].data,64*built[c].width,powers.data()+repeated[c].offset);
             arenas[c].retire(lane.output);
         },[](tiles::Worker&){});
-        team.finish();
-    }
+    });
 }
 namespace cca::clodtok {
 
@@ -1104,9 +1085,10 @@ struct Sequence {
         return {n,1,steps,align(n,rows),32*block,columns,live,
                 internal,p,p};
     }
-    static Size units(Kind op,const Piece& p) {
-        return tiles::ceil_div(p.length(),op==Kind::Match?p.grid->grain:op==Kind::Select?64:1024);
+    static Size quantum(Kind op,const Piece& p) {
+        return op==Kind::Match?p.grid->grain:op==Kind::Select?64:1024;
     }
+    static Size units(Kind op,const Piece& p) {return tiles::ceil_div(p.length(),quantum(op,p));}
     static Batch face(Kind op,const Batch& input,Size pitch,Size& split) {
         using namespace tiles;
         Batch part{};
@@ -1115,11 +1097,11 @@ struct Sequence {
             Size room=pitch-part.columns;
             auto full=extent(op,p,units(op,*p),input.resident);
             if(full.columns>room) {
-                Size quantum=op==Kind::Match?p->grid->grain:op==Kind::Select?64:1024;
-                Size per=op==Kind::Match?ceil_div(quantum,1024):op==Kind::Measure?4:quantum/16;
+                Size q=quantum(op,*p);
+                Size per=op==Kind::Match?ceil_div(q,1024):op==Kind::Measure?4:q/16;
                 Size n=room/per;
                 if(!n) break;
-                split=n*quantum;
+                split=n*q;
                 auto head=*p;
                 head.span.hi=head.span.lo+split;
                 full=extent(op,&head,n,input.resident);
@@ -1332,12 +1314,11 @@ struct Expansion {
         d.ranks.resize(groups+1);
         d.malformed.resize(groups);
         if(!groups) {d.ranks[0]=0;d.device_ns=0;y.clear();return;}
-        auto& team=Team::local();
-        Team::Scratch scratch(team);
-        enqueue(team.resume(),d.ranks.data(),d.malformed.data(),
-            [&y](Worker&,Size n){y.resize(n);return y.data();},
-            [&d](Worker&,Bytes,uint64_t ns){d.device_ns=ns;});
-        team.finish();
+        tiles::with_scratch([&](Team&,Worker& w) {
+            enqueue(w,d.ranks.data(),d.malformed.data(),
+                [&y](Worker&,Size n){y.resize(n);return y.data();},
+                [&d](Worker&,Bytes,uint64_t ns){d.device_ns=ns;});
+        });
     }
 };
 
@@ -1495,11 +1476,9 @@ template<bool R> struct Partition {
                 auto& page=q.team->pages();
                 auto* shape=q.output.make<PathProduct>(byte_offset(page,input),lo,byte_offset(page,dest),
                                         byte_offset(page,chosen),U32(a),U32(hi-lo),U32(b),0u);
-                auto v=borrow(page,shape,1,sizeof(*shape)/8,8,TILE_I64);
-                v.rows=U32(cells);v.stride_r=0;
                 next->choices=chosen;
                 if(auto* m=x.meter(q)) {++m->unresolved;m->tree_cells+=cells;}
-                RowPool::offer(q,Kernel::Settle,word_rows<R>,v,(hi-lo)*b,
+                RowPool::offer_broadcast(q,Kernel::Settle,word_rows<R>,shape,cells,(hi-lo)*b,
                                hi-lo+cells*(sizeof(WordChoice)+sizeof(Path)),(hi-lo)*b*32+cells*b,
                     [=](Worker& lane) {
                         next->summary=cells==1?Product::forced(dest->value):Product{dest,0,a,b,0};
@@ -1574,9 +1553,7 @@ template<bool R> struct Partition {
         auto* p=q.output.make<tiles::PathProduct>(view(a),view(b),tiles::byte_offset(slab,dst),
                                                 order,U32(a.rows),U32(a.cols),U32(b.cols),0u);
         const Size touched=sizeof(Path)*(a.rows*a.cols+b.rows*b.cols+cells);
-        auto x=tiles::borrow(slab,p,1,sizeof(*p)/8,8,tiles::TILE_I64);
-        x.rows=U32(cells);x.stride_r=0;
-        tiles::RowPool::offer(q,tiles::Kernel::Compose,seam_rows,x,triples,touched,
+        tiles::RowPool::offer_broadcast(q,tiles::Kernel::Compose,seam_rows,p,cells,triples,touched,
                               triples*16+cells*b.cols,[=](Worker& w) {
             node->summary=cells==1?Product::forced(dst->value,dst->middle)
                                   :Product{dst,0,a.rows,b.cols,0};
@@ -1666,8 +1643,7 @@ template<bool R> struct Partition {
                     auto off=x->choices?byte_offset(slab,x->choices+index):0;
                     auto* rank=u.output.make<WordRank>(byte_offset(slab,target),off,U32(n),
                                       U32(port.base),port.b,U32(x->choices!=nullptr));
-                    auto v=borrow(slab,rank,1,sizeof(*rank)/8,8,TILE_I64);
-                    RowPool::offer(u,Kernel::WordRank,word_ranks,v,n,n*sizeof(Selection)*2,n*2,
+                    RowPool::offer_tiled(u,Kernel::WordRank,word_ranks,rank,1,n,n*sizeof(Selection)*2,n*2,
                          [=](Worker& t){finish(t,count);});
                 },end);
         };
@@ -1831,40 +1807,26 @@ static inline void land_put(std::vector<U8>& out, U32 c) {
   out.insert(out.end(), buf, buf + n);
 }
 
-static inline U32 land_upper_to_lower_delta(U32 c) noexcept {
-  if ((c >= 'A' && c <= 'Z') || (c >= 0xC0u && c <= 0xD6u) ||
-      (c >= 0xD8u && c <= 0xDEu) || (c >= 0x391u && c <= 0x3A1u) ||
-      (c >= 0x3A3u && c <= 0x3ABu) || (c >= 0x410u && c <= 0x42Fu)) return 32u;
-  if ((c >= 0x100u && c <= 0x12Eu && (c & 1u) == 0u) ||
-      (c >= 0x132u && c <= 0x136u && (c & 1u) == 0u) ||
-      (c >= 0x139u && c <= 0x147u && (c & 1u) == 1u) ||
-      (c >= 0x14Au && c <= 0x176u && (c & 1u) == 0u) ||
-      (c >= 0x179u && c <= 0x17Du && (c & 1u) == 1u)) return 1u;
-  if (c >= 0x400u && c <= 0x40Fu) return 80u;
+static inline U32 land_case_delta(U32 c, bool to_lower) noexcept {
+  struct Range { U32 lo, hi, delta; bool stepped; };
+  static constexpr Range kCases[] = {
+      {'A', 'Z', 32, false}, {0xC0u, 0xD6u, 32, false}, {0xD8u, 0xDEu, 32, false},
+      {0x100u, 0x12Eu, 1, true}, {0x132u, 0x136u, 1, true}, {0x139u, 0x147u, 1, true},
+      {0x14Au, 0x176u, 1, true}, {0x179u, 0x17Du, 1, true},
+      {0x391u, 0x3A1u, 32, false}, {0x3A3u, 0x3ABu, 32, false},
+      {0x400u, 0x40Fu, 80, false}, {0x410u, 0x42Fu, 32, false},
+  };
+  for (const auto& r : kCases) {
+    const U32 lo = to_lower ? r.lo : r.lo + r.delta;
+    const U32 hi = to_lower ? r.hi : r.hi + r.delta;
+    if (c >= lo && c <= hi && (!r.stepped || ((c - lo) & 1u) == 0u)) return r.delta;
+  }
   return 0u;
 }
-
-static inline bool land_is_upper(U32 c) noexcept {
-  return land_upper_to_lower_delta(c) != 0u;
-}
-
-static inline U32 land_to_lower(U32 c) noexcept {
-  return c + land_upper_to_lower_delta(c);
-}
-
-static inline U32 land_to_upper(U32 c) noexcept {
-  if (c >= 'a' && c <= 'z') return c - 32u;
-  if ((c >= 0xE0u && c <= 0xF6u) || (c >= 0xF8u && c <= 0xFEu)) return c - 32u;
-  if (c >= 0x101u && c <= 0x12Fu && (c & 1u) == 1u) return c - 1u;
-  if (c >= 0x133u && c <= 0x137u && (c & 1u) == 1u) return c - 1u;
-  if (c >= 0x13Au && c <= 0x148u && (c & 1u) == 0u) return c - 1u;
-  if (c >= 0x14Bu && c <= 0x177u && (c & 1u) == 1u) return c - 1u;
-  if (c >= 0x17Au && c <= 0x17Eu && (c & 1u) == 0u) return c - 1u;
-  if ((c >= 0x3B1u && c <= 0x3C1u) || (c >= 0x3C3u && c <= 0x3CBu)) return c - 32u;
-  if (c >= 0x450u && c <= 0x45Fu) return c - 80u;
-  if (c >= 0x430u && c <= 0x44Fu) return c - 32u;
-  return c;
-}
+static inline U32 land_upper_to_lower_delta(U32 c) noexcept { return land_case_delta(c, true); }
+static inline bool land_is_upper(U32 c) noexcept { return land_case_delta(c, true) != 0u; }
+static inline U32 land_to_lower(U32 c) noexcept { return c + land_case_delta(c, true); }
+static inline U32 land_to_upper(U32 c) noexcept { return c - land_case_delta(c, false); }
 
 static inline bool land_is_alpha(U32 c) noexcept {
   if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z')) return true;
@@ -2053,32 +2015,22 @@ struct LandUnmarker {
       const size_t j = i;
       const U32 c = land_scalar(win, i);
       last_word = (land_kind(c) == LAND_WORD);
+      U8 buf[4];
+      const U8* src = s.data() + j;
+      size_t n = i - j;
       if ((one || all) && last_word) {
-        U8 buf[4];
-        const size_t n = land_put_buf(buf, land_to_upper(c));
-        if (produced + n > count) {
-          malformed = true;
-          const size_t take = size_t(count - produced);
-          out_decoded.insert(out_decoded.end(), buf, buf + take);
-          produced = count;
-          done = true;
-          break;
-        }
-        out_decoded.insert(out_decoded.end(), buf, buf + n);
-        produced += n;
-      } else {
-        const size_t n = i - j;
-        if (produced + n > count) {
-          malformed = true;
-          const size_t take = size_t(count - produced);
-          out_decoded.insert(out_decoded.end(), s.begin() + j, s.begin() + j + take);
-          produced = count;
-          done = true;
-          break;
-        }
-        out_decoded.insert(out_decoded.end(), s.begin() + j, s.begin() + i);
-        produced += n;
+        src = buf;
+        n = land_put_buf(buf, land_to_upper(c));
       }
+      if (produced + n > count) {
+        malformed = true;
+        out_decoded.insert(out_decoded.end(), src, src + size_t(count - produced));
+        produced = count;
+        done = true;
+        break;
+      }
+      out_decoded.insert(out_decoded.end(), src, src + n);
+      produced += n;
       one = false;
     }
 
@@ -2112,7 +2064,7 @@ static inline bool land_unmark(std::span<const U8> s,std::vector<U8>& out) {
 // Every emitted role is dictionary input. Container spans overlap their
 // children and contribute nothing. Each physical role is a disclosure cut.
 static inline bool spelling_span(const Span& s) noexcept {
-  return s.kind != SPAN_STREAM && s.kind != SPAN_ENCLOSURE && s.wire_lo < s.wire_hi;
+  return is_leaf_span(s.kind) && s.wire_lo < s.wire_hi;
 }
 
 static inline bool marks_text(U8 method) noexcept { return method == 3 || method == 4; }
@@ -2182,7 +2134,7 @@ static inline auto prepare_roles(std::span<const U8> wire,const Roles& spans,
   tiles::Storage stable;
   for(size_t i=0;i<spans.size();++i) {
     const auto& s=spans[i];
-    if(s.kind==SPAN_STREAM || s.kind==SPAN_ENCLOSURE || s.wire_lo==s.wire_hi) continue;
+    if(!is_leaf_span(s.kind) || s.wire_lo==s.wire_hi) continue;
     const auto bytes=wire.subspan(s.wire_lo,s.wire_hi-s.wire_lo);
     U8* copy=nullptr;
     spelling_intervals(bytes,s.kind==SPAN_VALUES && declare(s),vocab.method,work,[&](auto b,bool marked) {
@@ -2483,14 +2435,13 @@ struct ActionViews {
         }
     }
     void read(std::span<U16> dst,std::span<U16> scopes={}) {
-        auto& team=tiles::Team::local();
-        tiles::Team::Scratch frame(team);
-        consume(dst.size(),[&](Size i,auto ids,U16 key) {
-            const Size n=ids.size();
-            tiles::actions(team.resume(),ids,dst.subspan(i,n),
-                           scopes.empty()?scopes:scopes.subspan(i,n),key,[](Worker&){});
+        tiles::with_scratch([&](tiles::Team&,Worker& w) {
+            consume(dst.size(),[&](Size i,auto ids,U16 key) {
+                const Size n=ids.size();
+                tiles::actions(w,ids,dst.subspan(i,n),
+                               scopes.empty()?scopes:scopes.subspan(i,n),key,[](Worker&){});
+            });
         });
-        team.finish();
     }
 };
 
@@ -2514,17 +2465,16 @@ template<class Source> struct ActionCursor {
             src.read(y.first(n-1),scopes.subspan(1));
             src.read(y.last(1),{&key,1});
         }
-        auto& team=tiles::Team::local();
-        tiles::Team::Scratch frame(team);
-        auto publish=[&](size_t i,auto view,U16 k) {
-            const auto len=view.size(),m=std::min(len,n-i-1);
-            tiles::targets(team.resume(),view,k,x.subspan(i+1,m),y.subspan(i,len),
-                           scopes.subspan(i+1,m),mask.subspan(i,len),skip>i?skip-i:0);
-            if(i+len==n) key=k;
-        };
-        if(parts) parts->consume(n,publish);
-        else publish(0,y,key);
-        team.finish();
+        tiles::with_scratch([&](tiles::Team&,tiles::Worker& w) {
+            auto publish=[&](size_t i,auto view,U16 k) {
+                const auto len=view.size(),m=std::min(len,n-i-1);
+                tiles::targets(w,view,k,x.subspan(i+1,m),y.subspan(i,len),
+                               scopes.subspan(i+1,m),mask.subspan(i,len),skip>i?skip-i:0);
+                if(i+len==n) key=k;
+            };
+            if(parts) parts->consume(n,publish);
+            else publish(0,y,key);
+        });
         carry=y.back();
         position+=n;
     }
@@ -2602,6 +2552,10 @@ struct EngramStepKeys {
   std::array<U32, kEngramTotalHeads>     buckets{};
 };
 
+static inline U32 engram_bucket(U64 v, U64 n) noexcept {
+  return n ? U32(std::has_single_bit(n) ? (v & (n - 1)) : (v % n)) : 0u;
+}
+
 class EngramCursor {
   struct ScopeSlot {
     U16 tag   = 0;
@@ -2646,20 +2600,14 @@ public:
         if(h<12) out.serial[h]=v;
         else if(h<20) out.enclosure[h-12]=v;
         else out.mixed[h-20]=v;
-        if(num_buckets) out.buckets[h]=U32(std::has_single_bit(num_buckets)?
-                                           v&(num_buckets-1):v%num_buckets);
+        if(num_buckets) out.buckets[h]=engram_bucket(v,num_buckets);
     });
 
     // Update rolling histories AFTER emitting step t keys.
-    id_hist_[3] = id_hist_[2];
-    id_hist_[2] = id_hist_[1];
-    id_hist_[1] = id_hist_[0];
-    id_hist_[0] = id_t;
-
-    sc_hist_[3] = sc_hist_[2];
-    sc_hist_[2] = sc_hist_[1];
-    sc_hist_[1] = sc_hist_[0];
-    sc_hist_[0] = scope_t;
+    std::shift_right(id_hist_.begin(),id_hist_.end(),1);
+    id_hist_[0]=id_t;
+    std::shift_right(sc_hist_.begin(),sc_hist_.end(),1);
+    sc_hist_[0]=scope_t;
 
     if (hit) {
       slot.prev2 = slot.prev1;
@@ -2728,7 +2676,7 @@ struct EngramMap {
             if(h<12) serial[12*i+h]=v;
             else if(h<20) enclosure[8*i+h-12]=v;
             else mixed[4*i+h-20]=v;
-            output[24*i+h]=buckets?U32(std::has_single_bit(buckets)?v&(buckets-1):v%buckets):0;
+            output[24*i+h]=engram_bucket(v,buckets);
         });
     }
     void emit(tiles::Worker& w) const {
@@ -2784,17 +2732,13 @@ static inline void engram_extract_into(EngramBatchKeys& out,
   out.mixed_keys.resize(T * kEngramMixedHeads);
   out.buckets_24head.resize(T * kEngramTotalHeads);
 
-  if(T) {
-    auto& team=tiles::Team::local();
-    tiles::Team::Scratch scratch(team);
-    auto& lane=team.resume();
+  if(T) tiles::with_scratch([&](tiles::Team&,tiles::Worker& lane) {
     const auto blocks=std::bit_ceil(tiles::ceil_div(T,32));
     EngramMap op{ids.data(),scopes.data(),T,blocks,lane.output.array<U64>(2*blocks),
                  num_buckets,out.serial_keys.data(),out.enclosure_keys.data(),
                  out.mixed_keys.data(),out.buckets_24head.data()};
     op.summarize(lane,blocks);
-    team.finish();
-  }
+  });
 }
 
 static inline EngramBatchKeys engram_extract_keys(

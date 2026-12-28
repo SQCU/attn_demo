@@ -3,7 +3,7 @@
 import triton
 import triton.language as tl
 
-from src.data.source_sampling import mix_uint64_tl
+from src.data.source_sampling import mix_uint64_tl, right_closed_counter_uniforms_tl
 from src.data.tinystories_corpus import TINYSTORIES_DRAW_STREAM_STRIDE
 
 
@@ -11,13 +11,6 @@ from src.data.tinystories_corpus import TINYSTORIES_DRAW_STREAM_STRIDE
 def _draw(identity, seed, stream):
     stride = tl.full(identity.shape, TINYSTORIES_DRAW_STREAM_STRIDE, tl.int64).to(tl.uint64)
     return mix_uint64_tl(identity ^ seed ^ (stream.to(tl.uint64) * stride))
-
-
-@triton.jit
-def _uniform(identity, seed, stream):
-    return (_draw(identity, seed, stream) >> 40).to(tl.float32) * (
-        1.0 / 16777216.0
-    )
 
 
 @triton.jit
@@ -202,9 +195,9 @@ def prepare_text_documents_out(
     live = document < documents
     active = live
     identity = tl.load(sample_ids + document, mask=active, other=0).to(tl.uint64)
-    policy_uniform = _uniform(
-        identity, sampling_seed, tl.full(identity.shape, 13, tl.int64)
-    )
+    policy_uniform = right_closed_counter_uniforms_tl(
+        identity, sampling_seed, tl.full(identity.shape, 13, tl.int64), tl.zeros(identity.shape, tl.uint64)
+    ).to(tl.float32)
     policy = tl.zeros(document.shape, tl.int64)
     selecting_policy = active & (policy + 1 < policy_count)
     while tl.sum(selecting_policy.to(tl.int32), axis=0) > 0:
@@ -252,7 +245,9 @@ def prepare_text_documents_out(
         other=0.0,
     )
     apply_chromatic = active & (chromatic_delay_count > 0) & (
-        _uniform(identity, sampling_seed, tl.full(identity.shape, 15, tl.int64))
+        right_closed_counter_uniforms_tl(
+            identity, sampling_seed, tl.full(identity.shape, 15, tl.int64), tl.zeros(identity.shape, tl.uint64)
+        ).to(tl.float32)
         < probability
     )
     delay_index = (
@@ -264,9 +259,9 @@ def prepare_text_documents_out(
         mask=apply_chromatic,
         other=0.0,
     )
-    angle = _uniform(
-        identity, sampling_seed, tl.full(identity.shape, 12, tl.int64)
-    ) * 6.283185307179586
+    angle = right_closed_counter_uniforms_tl(
+        identity, sampling_seed, tl.full(identity.shape, 12, tl.int64), tl.zeros(identity.shape, tl.uint64)
+    ).to(tl.float32) * 6.283185307179586
     shift_x = tl.where(apply_chromatic, delay * tl.cos(angle), 0.0)
     shift_y = tl.where(apply_chromatic, delay * tl.sin(angle), 0.0)
 
@@ -297,9 +292,9 @@ def prepare_text_documents_out(
     )
     available_width = tl.maximum(width - 2 * margin, 1)
     available_height = tl.maximum(height - 2 * margin, 1)
-    area_uniform = _uniform(
-        identity, sampling_seed, tl.full(identity.shape, 14, tl.int64)
-    )
+    area_uniform = right_closed_counter_uniforms_tl(
+        identity, sampling_seed, tl.full(identity.shape, 14, tl.int64), tl.zeros(identity.shape, tl.uint64)
+    ).to(tl.float32)
     area_fraction = area_low + area_uniform * (area_high - area_low)
     area_side = tl.where(div_policy == 1, tl.sqrt(area_fraction), 1.0)
     div_width = tl.maximum(

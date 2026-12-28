@@ -1,6 +1,7 @@
 """Stateless ordinal draws and rank-strided CCA3 batches. Record APIs enumerate finite sources only."""
 from __future__ import annotations
 
+from array import array
 from bisect import bisect_right
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
@@ -9,10 +10,11 @@ import hashlib
 from itertools import accumulate, count, islice
 import json
 from pathlib import Path
+import sys
 from threading import RLock
 from typing import NamedTuple
 
-import numpy as np
+import torch
 
 from ..header import clodtok
 from . import source_codecs as codecs
@@ -23,14 +25,22 @@ DEFAULT_VOCAB_DIR = REPO_ROOT / "cmux-assets/main/closure-atlas/ccc/ccctok-clodt
 MODALITY_ORDER: tuple[str, ...] = ("text", "chat", "image", "motion", "audio")
 
 
+def _u16_array(raw: bytes) -> array:
+    arr = array("H")
+    arr.frombytes(raw)
+    if sys.byteorder != "little":
+        arr.byteswap()
+    return arr
+
+
 class LiveDocument(NamedTuple):
     ordinal: int
     source: str
     modality: str
     parent_id: str
-    ids_u16: np.ndarray
-    scopes_u16: np.ndarray
-    loss_mask_u8: np.ndarray
+    ids_u16: array
+    scopes_u16: array
+    loss_mask_u8: array
     src_id: int
     raw_bytes: int
     prompt_tok_len: int
@@ -38,11 +48,11 @@ class LiveDocument(NamedTuple):
 
 
 class PackedBatch(NamedTuple):
-    input_ids: np.ndarray
-    target_ids: np.ndarray
-    scopes: np.ndarray
-    doc_ids: np.ndarray | None
-    loss_mask: np.ndarray
+    input_ids: torch.Tensor
+    target_ids: torch.Tensor
+    scopes: torch.Tensor
+    doc_ids: torch.Tensor | None
+    loss_mask: torch.Tensor
     valid_tokens: int
     raw_bytes: float
 
@@ -95,7 +105,7 @@ class LiveCorpusLoader:
 
     def extract_media_clip(self, source: str, *, n_frames: int = 8, height: int = 54, width: int = 96,
                            aud_frames: int = 8, aud_samples: int = 512, seek_s: float = 30.0,
-                           video_index: int = 0) -> tuple[np.ndarray | None, np.ndarray | None]:
+                           video_index: int = 0) -> tuple[torch.Tensor | None, torch.Tensor | None]:
         return codecs.extract_media_clip(self.cfg, self.sources[source], n_frames=n_frames, height=height, width=width,
                                          aud_frames=aud_frames, aud_samples=aud_samples, seek_s=seek_s, video_index=video_index)
 
@@ -150,10 +160,12 @@ class LiveCorpusLoader:
 
     @staticmethod
     def _live(ordinal, source, modality, parent, ids, scopes, src_id, size, prompt, is_chat):
-        mask = np.ones(len(ids) // 2, dtype=np.uint8)
-        mask[:prompt] = 0
-        return LiveDocument(ordinal, source, modality, parent, np.frombuffer(ids, np.uint16),
-                            np.frombuffer(scopes, np.uint16), mask, src_id, size, prompt, is_chat)
+        n_tok = len(ids) // 2
+        mask = array("B", b"\x01" * n_tok)
+        if prompt:
+            mask[:prompt] = array("B", b"\x00" * min(prompt, n_tok))
+        return LiveDocument(ordinal, source, modality, parent, _u16_array(ids),
+                            _u16_array(scopes), mask, src_id, size, prompt, is_chat)
 
     def draw(self, ordinal: int, **selection) -> LiveDocument:
         return self._document(ordinal, False, selection)
@@ -161,8 +173,6 @@ class LiveCorpusLoader:
     def _document(self, ordinal, window, selection):
         request = self._selection(ordinal, **selection)
         src = request[1]
-        # Originals use this loader's dictionary directly. A stored action
-        # tape can be consumed as IDs only under its declared dictionary.
         if src.kind == "gif_fields" or (
             src.kind in ("action_tapes", "field_tapes")
             and codecs.field_source(self.cfg, src, self._state).dictionary == self._book_bytes
@@ -185,8 +195,7 @@ class LiveCorpusLoader:
             raise ValueError((rank, world_size, self.prefetch))
         start = start_ordinal + rank
         indices = count(start, world_size) if stop is None else iter(range(start, stop, world_size))
-        def read(i):
-            return self.sample(i, **selection) if raw else self._document(i, window, selection)
+        read = lambda i: self.sample(i, **selection) if raw else self._document(i, window, selection)
         pool = ThreadPoolExecutor(max_workers=self.prefetch)
         try:
             pending = deque(pool.submit(read, i) for i in islice(indices, self.prefetch))
@@ -206,21 +215,29 @@ class LiveCorpusLoader:
         shape, capacity = (batch_size, seq_len), batch_size * seq_len
         doc, lo = next(docs, None), 0
         while doc is not None:
-            x, y, scopes = np.zeros((3, capacity), dtype=np.uint16)
-            domains, mask = np.zeros(capacity, np.int32), np.zeros(capacity, np.float32)
+            x, y, scopes = (array("H", [0]) * capacity for _ in range(3))
+            domains, mask = array("i", [0]) * capacity, array("f", [0.0]) * capacity
+            xm, ym, sm, mm = map(memoryview, (x, y, scopes, mask))
             pos = slot = 0
             packed, raw_bytes = False, 0.0
             while pos < capacity and doc is not None:
                 pairs = doc.pairs
                 take = min(capacity - pos, pairs - lo)
                 dst = slice(pos, pos + take)
-                domains[dst] = slot
-                doc.copy_into(x[dst], y[dst], scopes[dst], mask[dst])
+                domains[dst] = array("i", [slot]) * take
+                doc.copy_into(xm[dst], ym[dst], sm[dst], mm[dst])
                 packed |= pos % seq_len != 0
                 raw_bytes += doc.raw_bytes * take / pairs
                 pos, lo, slot = pos + take, lo + take, slot + 1
                 if lo == pairs:
                     doc, lo = next(docs, None), 0
-            yield PackedBatch(x.reshape(shape), y.reshape(shape), scopes.reshape(shape),
-                              domains.reshape(shape) if packed else None, mask.reshape(shape),
-                              np.count_nonzero(mask), raw_bytes)
+            mask_t = torch.frombuffer(mask, dtype=torch.float32).view(shape)
+            yield PackedBatch(
+                torch.frombuffer(x, dtype=torch.uint16).view(shape),
+                torch.frombuffer(y, dtype=torch.uint16).view(shape),
+                torch.frombuffer(scopes, dtype=torch.uint16).view(shape),
+                torch.frombuffer(domains, dtype=torch.int32).view(shape) if packed else None,
+                mask_t,
+                int(torch.count_nonzero(mask_t).item()),
+                raw_bytes,
+            )

@@ -324,9 +324,8 @@ template<bool Low> inline void project_row(const Pages& slab,mesh_tile view,mesh
 template<bool Low,class Done>
 inline void project_rows(Worker& w,RowProjection* rows,Size n,Size lanes,Done done) {
     if(!n) {done(w);return;}
-    auto v=borrow(w.team->pages(),rows,n,sizeof(RowProjection)/8,8,TILE_I64);
-    RowPool::offer(w,Low?Kernel::Promote:Kernel::PaintIndex,project_row<Low>,v,
-                   lanes,sizeof(RowProjection)*n+24*lanes,12*lanes,done);
+    RowPool::offer_tiled(w,Low?Kernel::Promote:Kernel::PaintIndex,project_row<Low>,rows,n,
+                         lanes,sizeof(RowProjection)*n+24*lanes,12*lanes,done);
 }
 
 struct Paint {
@@ -502,14 +501,15 @@ struct Phrases {
     // Fully parallel binary-lifting phrase expansion routed via Vectors::map
     // across Vector and AIR engines (no single-core recurrence).
     template<class Done> struct ExpandState {
+        struct PingPong {
+            U32* buf[2]{};
+            U32* at(unsigned k) const {return buf[k&1];}
+        };
+        struct PortSpec {U32* ptr;Size cnt;bool in;};
         PhraseTable* p;
-        U32* links;
+        U32 *links,*starts,*hints,*up,*col;
         IndexedWord* words;
-        U32* starts;
-        U32* hints;
-        U32 *up,*dist_a,*dist_b,*root_a,*root_b,*col;
-        U32 *same_a,*same_b,*sdist_a,*sdist_b,*edge_a,*edge_b;
-        U32 *run_a,*run_b,*hold_a,*hold_b;
+        PingPong dist,root,same,sdist,edge,run,hold;
         Size *len_sz,*run_sz,*hold_sz;
         Arena scratch;
         Size n,extent,alpha;
@@ -522,93 +522,75 @@ struct Phrases {
         }
         void allocate(Pages& slab,Size planes) {
             scratch.bind(slab);
-            up=scratch.array<U32>(planes*n);
-            dist_a=scratch.array<U32>(n);dist_b=scratch.array<U32>(n);
-            root_a=scratch.array<U32>(n);root_b=scratch.array<U32>(n);
-            col=scratch.array<U32>(n);
-            same_a=scratch.array<U32>(n);same_b=scratch.array<U32>(n);
-            sdist_a=scratch.array<U32>(n);sdist_b=scratch.array<U32>(n);
-            edge_a=scratch.array<U32>(n);edge_b=scratch.array<U32>(n);
-            run_a=scratch.array<U32>(n);run_b=scratch.array<U32>(n);
-            hold_a=scratch.array<U32>(n);hold_b=scratch.array<U32>(n);
-            len_sz=scratch.array<Size>(n+1);
-            run_sz=scratch.array<Size>(n+1);
-            hold_sz=scratch.array<Size>(n+1);
+            U32* pool=scratch.array<U32>((planes+15)*n);
+            auto take=[&](Size k=1){auto* x=pool;pool+=k*n;return x;};
+            auto pair=[&]{return PingPong{{take(),take()}};};
+            up=take(planes);col=take();
+            dist=pair();root=pair();same=pair();sdist=pair();edge=pair();run=pair();hold=pair();
+            Size* sizes=scratch.array<Size>(3*(n+1));
+            len_sz=sizes;run_sz=sizes+(n+1);hold_sz=sizes+2*(n+1);
         }
         template<class F,class Next>
         void launch(Worker& q,Slot64 mode,Size m,Slot64 extra,
-                    const std::array<std::tuple<U32*,Size,bool>,7>& bufs,
+                    std::initializer_list<PortSpec> bufs,
                     Size bytes,Size ops,F fn,Next next) {
             Vectors v{};
             v.threads=m;
             v.args.shape[0]=mode;v.args.shape[1]=m;
             v.args.shape[2]=extra;v.args.shape[3]=alpha;
-            for(unsigned i=0;i<7;++i) {
-                auto [ptr,cnt,in]=bufs[i];
+            unsigned i=0;
+            for(auto [ptr,cnt,in]:bufs) {
                 if(ptr && cnt) v.set(q,i,ptr,cnt,TILE_I32,in);
+                ++i;
             }
             v.map(q,{Kernel::Phrases,m,bytes,ops},grid_for(q,m,8),fn,next);
         }
-        void step_up(Worker& q,unsigned k) {
-            if(k>=rounds) {
-                const U32* root=(rounds&1)?root_b:root_a;
-                launch(q,2,n,0,{{{links,n,true},{const_cast<U32*>(root),n,true},{col,n,false},{},{},{},{}}},
-                       n*12,n*6,[this,root](Worker&,Size i){
-                           const U32 ref=links[i];
-                           if(ref<256) col[i]=ref;
-                           else {const U32 prev=ref-256;col[i]=prev+1==i?root[prev]:root[prev+1];}
-                       },[this](Worker& r){init_same(r);});
-                return;
-            }
-            U32* ui=up+Size(k)*n;
-            U32* uo=up+Size(k+1)*n;
-            U32* di=(k&1)?dist_b:dist_a;
-            U32* d_o=(k&1)?dist_a:dist_b;
-            U32* ri=(k&1)?root_b:root_a;
-            U32* ro=(k&1)?root_a:root_b;
-            launch(q,1,n,0,{{{ui,n,true},{uo,n,false},{di,n,true},{d_o,n,false},{ri,n,true},{ro,n,false},{}}},
+        template<class Next>
+        void jump_step(Worker& q,Slot64 mode,U32* ui,U32* uo,U32* di,U32* d_o,U32* ri,U32* ro,Next next) {
+            launch(q,mode,n,0,{{ui,n,true},{uo,n,false},{di,n,true},{d_o,n,false},{ri,n,true},{ro,n,false}},
                    n*24,n*8,[ui,uo,di,d_o,ri,ro](Worker&,Size i){
                        const U32 pr=ui[i];
                        if(pr==inf) {uo[i]=inf;d_o[i]=di[i];ro[i]=ri[i];}
                        else {uo[i]=ui[pr];d_o[i]=di[i]+di[pr];ro[i]=ri[pr];}
-                   },[this,k](Worker& r){step_up(r,k+1);});
+                   },next);
+        }
+        void step_up(Worker& q,unsigned k) {
+            if(k>=rounds) {
+                const U32* r0=root.at(rounds);
+                launch(q,2,n,0,{{links,n,true},{const_cast<U32*>(r0),n,true},{col,n,false}},
+                       n*12,n*6,[this,r0](Worker&,Size i){
+                           const U32 ref=links[i];
+                           if(ref<256) col[i]=ref;
+                           else {const U32 prev=ref-256;col[i]=prev+1==i?r0[prev]:r0[prev+1];}
+                       },[this](Worker& r){init_same(r);});
+                return;
+            }
+            jump_step(q,1,up+Size(k)*n,up+Size(k+1)*n,dist.at(k),dist.at(k+1),
+                      root.at(k),root.at(k+1),[this,k](Worker& r){step_up(r,k+1);});
         }
         void init_same(Worker& q) {
-            launch(q,3,n,0,{{{links,n,true},{col,n,true},{same_a,n,false},{sdist_a,n,false},{edge_a,n,false},{run_a,n,false},{hold_a,n,false}}},
+            launch(q,3,n,0,{{links,n,true},{col,n,true},{same.buf[0],n,false},{sdist.buf[0],n,false},
+                            {edge.buf[0],n,false},{run.buf[0],n,false},{hold.buf[0],n,false}},
                    n*28,n*10,[this](Worker&,Size i){
                        const U32 ref=links[i],c=col[i];
                        const bool lit=ref<256;
                        const U32 prev=lit?0:ref-256;
-                       const bool same=!lit && c==col[prev];
-                       same_a[i]=same?prev:inf;
-                       sdist_a[i]=1;edge_a[i]=U32(i);
-                       run_a[i]=!same && c!=alpha;
-                       hold_a[i]=c==alpha;
+                       const bool eq=!lit && c==col[prev];
+                       same.buf[0][i]=eq?prev:inf;
+                       sdist.buf[0][i]=1;edge.buf[0][i]=U32(i);
+                       run.buf[0][i]=!eq && c!=alpha;
+                       hold.buf[0][i]=c==alpha;
                    },[this](Worker& r){step_same(r,0);});
         }
         void step_same(Worker& q,unsigned k) {
             if(k>=rounds) {step_sums(q,0);return;}
-            U32* si=(k&1)?same_b:same_a;
-            U32* so=(k&1)?same_a:same_b;
-            U32* sdi=(k&1)?sdist_b:sdist_a;
-            U32* sdo=(k&1)?sdist_a:sdist_b;
-            U32* ei=(k&1)?edge_b:edge_a;
-            U32* eo=(k&1)?edge_a:edge_b;
-            launch(q,4,n,0,{{{si,n,true},{so,n,false},{sdi,n,true},{sdo,n,false},{ei,n,true},{eo,n,false},{}}},
-                   n*24,n*8,[si,so,sdi,sdo,ei,eo](Worker&,Size i){
-                       const U32 pr=si[i];
-                       if(pr==inf) {so[i]=inf;sdo[i]=sdi[i];eo[i]=ei[i];}
-                       else {so[i]=si[pr];sdo[i]=sdi[i]+sdi[pr];eo[i]=ei[pr];}
-                   },[this,k](Worker& r){step_same(r,k+1);});
+            jump_step(q,4,same.at(k),same.at(k+1),sdist.at(k),sdist.at(k+1),
+                      edge.at(k),edge.at(k+1),[this,k](Worker& r){step_same(r,k+1);});
         }
         void step_sums(Worker& q,unsigned k) {
             if(k>=rounds) {finalize(q);return;}
-            U32* uk=up+Size(k)*n;
-            U32* ri=(k&1)?run_b:run_a;
-            U32* ro=(k&1)?run_a:run_b;
-            U32* hi=(k&1)?hold_b:hold_a;
-            U32* ho=(k&1)?hold_a:hold_b;
-            launch(q,5,n,0,{{{uk,n,true},{ri,n,true},{ro,n,false},{hi,n,true},{ho,n,false},{},{}}},
+            U32 *uk=up+Size(k)*n,*ri=run.at(k),*ro=run.at(k+1),*hi=hold.at(k),*ho=hold.at(k+1);
+            launch(q,5,n,0,{{uk,n,true},{ri,n,true},{ro,n,false},{hi,n,true},{ho,n,false}},
                    n*20,n*6,[uk,ri,ro,hi,ho](Worker&,Size i){
                        const U32 pr=uk[i];
                        if(pr==inf) {ro[i]=ri[i];ho[i]=hi[i];}
@@ -616,16 +598,14 @@ struct Phrases {
                    },[this,k](Worker& r){step_sums(r,k+1);});
         }
         void finalize(Worker& q) {
-            U32* dist=(rounds&1)?dist_b:dist_a;
-            U32* sdist=(rounds&1)?sdist_b:sdist_a;
-            U32* edge=(rounds&1)?edge_b:edge_a;
-            U32* run=(rounds&1)?run_b:run_a;
-            U32* hold=(rounds&1)?hold_b:hold_a;
+            U32 *d0=dist.at(rounds),*sd=sdist.at(rounds),*ed=edge.at(rounds);
+            U32 *rn=run.at(rounds),*hl=hold.at(rounds);
             const Size up_elems=std::max<Size>(1,rounds)*n;
-            launch(q,6,n,0,{{{links,n,true},{dist,n,true},{col,n,true},{sdist,n,true},{edge,n,true},{up,up_elems,true},{reinterpret_cast<U32*>(words),n*4,false}}},
-                   n*44,n*24,[this,dist,sdist,edge](Worker&,Size i){
-                       const U32 len=dist[i]+1,c=col[i],tail=sdist[i];
-                       const U32 e=edge[i],er=links[e];
+            launch(q,6,n,0,{{links,n,true},{d0,n,true},{col,n,true},{sd,n,true},{ed,n,true},
+                            {up,up_elems,true},{reinterpret_cast<U32*>(words),n*4,false}},
+                   n*44,n*24,[this,d0,sd,ed](Worker&,Size i){
+                       const U32 len=d0[i]+1,c=col[i],tail=sd[i];
+                       const U32 e=ed[i],er=links[e];
                        const U32 parent=er<256?e:er-256;
                        const U32 term=tail|(len<<12)|(c<<24);
                        const U32 ref=links[i];
@@ -639,11 +619,11 @@ struct Phrases {
                            jump=at;
                        }
                        words[i]={0,parent,term,jump};
-                   },[this,dist,run,hold](Worker& r){
-                       map_tiles(r,grid_for(r,n,24),[this,dist,run,hold](Worker&,Size i){
-                           len_sz[i]=Size(dist[i])+1;
-                           run_sz[i]=run[i];
-                           hold_sz[i]=hold[i];
+                   },[this,d0,rn,hl](Worker& r){
+                       map_tiles(r,grid_for(r,n,24),[this,d0,rn,hl](Worker&,Size i){
+                           len_sz[i]=Size(d0[i])+1;
+                           run_sz[i]=rn[i];
+                           hold_sz[i]=hl[i];
                        },[this](Worker& t){
                            auto* left=t.output.make<Size>(Size(3));
                            auto after=[this,left](Worker& u){
@@ -677,7 +657,7 @@ struct Phrases {
                     p->used=U32(used);p->active=starts[used];p->skipped=final_skipped;
                     hints[nh]=U32(used);
                     if(!nh) {scratch.retire(t.output);done(t);return;}
-                    launch(t,7,nh,used,{{{reinterpret_cast<U32*>(words),used*4,true},{hints,nh,false},{},{},{},{},{}}},
+                    launch(t,7,nh,used,{{reinterpret_cast<U32*>(words),used*4,true},{hints,nh,false}},
                            nh*8+used*16,nh*16,[this,used](Worker&,Size h){
                                const U32 target=U32(h<<IndexedShape::shift);
                                Size lo=0,hi=used;
@@ -714,13 +694,13 @@ struct Phrases {
         st->starts=reinterpret_cast<U32*>(slab.data()+p->starts);
         st->hints=reinterpret_cast<U32*>(slab.data()+p->hints);
         st->allocate(slab,planes);
-        st->launch(w,0,n,0,{{{st->links,n,true},{st->up,n,false},{st->dist_a,n,false},{st->root_a,n,false},{},{},{}}},
+        st->launch(w,0,n,0,{{st->links,n,true},{st->up,n,false},{st->dist.buf[0],n,false},{st->root.buf[0],n,false}},
                    n*16,n*6,[st](Worker&,Size i){
                        const U32 ref=st->links[i];
                        const bool lit=ref<256;
                        st->up[i]=lit?ExpandState<Done>::inf:ref-256;
-                       st->dist_a[i]=lit?0:1;
-                       st->root_a[i]=lit?ref:0;
+                       st->dist.buf[0][i]=lit?0:1;
+                       st->root.buf[0][i]=lit?ref:0;
                    },[st](Worker& q){st->step_up(q,0);});
     }
 };
@@ -829,9 +809,8 @@ template<class Submit> inline void Frame::expand_present(Worker& w,Submit submit
     read(w,packet,submit);
 }
 template<class Submit> inline void Frame::read(Worker& w,CodeWindow* packet,Submit submit) {
-    auto view=borrow(w.team->pages(),packet,1,sizeof(CodeWindow)/8,8,TILE_I64);
     const Size n=std::min<Size>(32,packet->blocks),bytes=std::min<Size>(255*n,encoded);
-    RowPool::offer(w,Kernel::ReadCodes,Phrases::codes,view,n,bytes+sizeof(CodeWindow),bytes*14,
+    RowPool::offer_tiled(w,Kernel::ReadCodes,Phrases::codes,packet,1,n,bytes+sizeof(CodeWindow),bytes*14,
         [this,packet,submit](Worker& q){
             if(packet->blocks) read(q,packet,submit);
             else map(q,*packet,submit);
@@ -887,9 +866,7 @@ template<class Submit> inline void Frame::project(Worker& w,const PhraseTable& p
     auto* counts=grammar.array<U32>(squares);
     auto* shape=grammar.make<IndexedShape>(tape,p.hints,p.starts,
         byte_offset(slab,hits),byte_offset(slab,counts),width,height,x,y,right,bottom,columns,U32(interlaced));
-    auto plan=borrow(slab,shape,1,sizeof(*shape)/8,8,TILE_I64);
-    plan.stride_r=0;plan.rows=Slot32(squares);
-    RowPool::offer(w,Kernel::IndexShape,index_shape,plan,bound,36*bound+4*squares,44*bound,
+    RowPool::offer_broadcast(w,Kernel::IndexShape,index_shape,shape,squares,bound,36*bound+4*squares,44*bound,
       [=,this](Worker& q) {
         grammar.enter(q.output);
         auto& pages=q.team->pages();
@@ -922,9 +899,7 @@ template<class Submit> inline void Frame::project(Worker& w,const PhraseTable& p
         if(!addresses) {publish(q);return;}
         auto* batch=grammar.make<IndexedRows>(tape,palette,byte_offset(pages,groups),
                                               byte_offset(pages,index.data),transparent,colors.count);
-        auto v=borrow(pages,batch,1,sizeof(*batch)/8,8,TILE_I64);
-        v.rows=Slot32(addresses);v.stride_r=0;
-        RowPool::offer(q,Kernel::IndexRuns,index_rows,v,work,
+        RowPool::offer_broadcast(q,Kernel::IndexRuns,index_rows,batch,addresses,work,
             addresses*(sizeof(IndexedHit)+8)+occupied*sizeof(IndexedGroup)+work*sizeof(U32),work*12,
             [=](Worker& r){project_rows<false>(r,rows,occupied,addresses,publish);},payload);
       });
@@ -994,19 +969,17 @@ struct Claims {
             const Size groups=ceil_div(n,32);
             auto* offsets=a.array<Size>(groups+1);
             auto* m=a.make<CarryMap>(byte_offset(s,ordered),U64(0),byte_offset(s,offsets),U32(n),clocks);
-            auto view=borrow(s,m,1,sizeof(*m)/8,8,TILE_I64);
-            view.stride_r=0;view.rows=Slot32(groups);
             auto place=[=,&retained](Worker& u,Size gaps) {
                 retained.enter(u.output);
                 auto* claims=retained.array<Claim>(n+gaps);
                 m->output=byte_offset(u.team->pages(),claims)|1;
-                RowPool::offer(u,Kernel::Carry,project_carries,view,n,
+                RowPool::offer_broadcast(u,Kernel::Carry,project_carries,m,groups,n,
                     (2*n+gaps)*sizeof(Claim)+8*groups,8*n,[=](Worker& t){
                         out(t,{claims,n+(groups==1?offsets[0]:gaps)});
                     });
             };
             if(groups==1) {place(q,possible);return;}
-            RowPool::offer(q,Kernel::Carry,project_carries,view,n,8*n+8*groups,6*n,
+            RowPool::offer_broadcast(q,Kernel::Carry,project_carries,m,groups,n,8*n+8*groups,6*n,
                 [=](Worker& t){tiles::ranks(t,groups,offsets,place);});
         },odd && !possible?&retained:nullptr);
     }
@@ -1049,9 +1022,7 @@ struct Claims {
                 auto* m=a.make<ClaimRows>(byte_offset(s,lows),byte_offset(s,first),byte_offset(s,time),
                     byte_offset(s,claims),byte_offset(s,a.array<U64>(lines)),
                     byte_offset(s,a.array<U32>(n+lines*2)),byte_offset(s,maps));
-                auto x=borrow(s,m,1,sizeof(*m)/8,8,TILE_I64);
-                x.rows=Slot32(ticks);x.stride_r=0;
-                RowPool::offer(r,Kernel::ClaimRows,bind,x,lines,lines*(sizeof(RowProjection)+28)+48*ticks,
+                RowPool::offer_broadcast(r,Kernel::ClaimRows,bind,m,ticks,lines,lines*(sizeof(RowProjection)+28)+48*ticks,
                     12*lines,[=](Worker& u){
                         project_rows<true>(u,maps,lines,n,[=](Worker& v){ready(v,{claims,ticks});});
                     });
@@ -1112,8 +1083,7 @@ struct ComposeInterval {
         auto* pass=right.shown==right.carry?show:merge(right.carry);
         auto send=[=](Worker& q){publish(q,Interval{show,pass,true});};
         if(!n) {send(w);return;}
-        auto x=borrow(slab,maps,n,sizeof(BlendMap)/8,8,TILE_I64);
-        RowPool::offer(w,Kernel::Overlay,Patch::overlay,x,work,n*(sizeof(BlendMap)+48)+work*8,work*10,send);
+        RowPool::offer_tiled(w,Kernel::Overlay,Patch::overlay,maps,n,work,n*(sizeof(BlendMap)+48)+work*8,work*10,send);
     }
 };
 
@@ -1246,8 +1216,7 @@ struct Panel {
                        byte_offset(slab,&stripe->mask),m&-m,Slot16(events.size()),Slot16(k)};
             ++k;++stripe;steps+=events.size();runs+=events.size();
         }
-        auto x=borrow(slab,maps,n,sizeof(StripMap)/8,8,TILE_I64);
-        RowPool::offer(w,Kernel::Bind,bind_strip,x,lanes,
+        RowPool::offer_tiled(w,Kernel::Bind,bind_strip,maps,n,lanes,
             n*(sizeof(StripMap)+8)+lanes*(sizeof(Epoch)+16+sizeof(Step)+sizeof(U64)),12*lanes,done,nullptr,2*events.size());
     }
     // Each set bit names one change in one column. The physical output
@@ -1316,10 +1285,9 @@ struct Panel {
             tasks[i++]={byte_offset(slab,p->step),byte_offset(slab,p->temporal),starts,U16(events.size()),U16(work*width)};
             work+=k;
         }
-        const auto x=borrow(slab,tasks,n,3,8,TILE_I64);
         const Size bytes=n*(sizeof(Incidence)+events.size()*sizeof(Step))+work*sizeof(TimeBits);
         const auto lanes=work*events.size();
-        RowPool::offer(w,Kernel::Incidence,transpose,x,lanes,bytes,4*lanes,ready,nullptr,work*width);
+        RowPool::offer_tiled(w,Kernel::Incidence,transpose,tasks,n,lanes,bytes,4*lanes,ready,nullptr,work*width);
     }
     static Site event_site(const TimeView& a,const Byte* base,U32 pos) {
         const U32 through=pos|(pos-1);
@@ -1381,8 +1349,7 @@ struct Panel {
         }
         auto done=[=](Worker& q){send(q,Interval{visible,end,true});};
         if(!n) {done(w);return;}
-        auto x=borrow(slab,maps,n,sizeof(EndpointMap)/8,8,TILE_I64);
-        RowPool::offer(w,Kernel::Endpoint,endpoint,x,work,sizeof(EndpointMap)*n+40*work,work*20,done);
+        RowPool::offer_tiled(w,Kernel::Endpoint,endpoint,maps,n,work,sizeof(EndpointMap)*n+40*work,work*20,done);
     }
     static void emit_row(const Pages& slab,mesh_tile view,mesh_tile) {
         const auto& a=*tiles::row<TimelineMap>(slab,view,0);
@@ -1454,8 +1421,7 @@ struct Panel {
                 shown.mask,shown.starts,shown.colour,pass.mask,pass.starts,pass.colour,
                 offset(plane.rows[y]),offset(values),offset(&plane.band[y])};
         }
-        auto x=borrow(slab,maps,n,sizeof(TimelineMap)/8,8,TILE_I64);
-        RowPool::offer(w,Kernel::Timeline,emit_row,x,work,n*sizeof(TimelineMap)+work*20,work*24,done);
+        RowPool::offer_tiled(w,Kernel::Timeline,emit_row,maps,n,work,n*sizeof(TimelineMap)+work*20,work*24,done);
     }
 };
 
@@ -1540,8 +1506,7 @@ inline void low_band(const Pages& s,mesh_tile x,mesh_tile) {
 template<class Done>
 inline void low_bands(Worker& w,LowBand* rows,Size size,Size lanes,Done done) {
     if(!lanes) {done(w);return;}
-    auto x=borrow(w.team->pages(),rows,size,sizeof(LowBand)/8,8,TILE_I64);
-    RowPool::offer(w,Kernel::LowBand,low_band,x,lanes,size*sizeof(LowBand)+lanes*24,12*lanes,done);
+    RowPool::offer_tiled(w,Kernel::LowBand,low_band,rows,size,lanes,size*sizeof(LowBand)+lanes*24,12*lanes,done);
 }
 
 // A pair of 32-column rows contracts into 16 support lanes. All ranks
@@ -1718,9 +1683,8 @@ template<class Done> struct Spatial {
         }
         auto publish=[this](Worker& r){consume(r);};
         if(!ng) {publish(w);return;}
-        auto x=borrow(slab,rows,ng,sizeof(tiles::Support)/8,8,TILE_I64);
         auto bytes=ng*sizeof(tiles::Support)+slots*sizeof(SiteRun)+work*(sizeof(LiftSite)+4);
-        RowPool::offer(w,Kernel::Support,support_row,x,work,bytes,64*work,publish);
+        RowPool::offer_tiled(w,Kernel::Support,support_row,rows,ng,work,bytes,64*work,publish);
     }
 
     void consume(Worker& w) {
@@ -2226,13 +2190,12 @@ struct Projector {
                 part[nc++]={s,rank};
             }
         }
-        auto view=borrow(slab,clocks,nc,sizeof(ClockRow)/8,8,TILE_I64);
         const auto bytes=sizeof(ClockRow)*nc+sizeof(SampleRun)*parts+2*sizeof(Point)*samples;
-        RowPool::offer(w,Kernel::FoldClock,fold,view,samples,bytes,20*samples,
-            [this,&table,view,done](Worker& q){assign(q,table,view,done);},nullptr,columns);
+        RowPool::offer_tiled(w,Kernel::FoldClock,fold,clocks,nc,samples,bytes,20*samples,
+            [this,&table,done](Worker& q){assign(q,table,done);},nullptr,columns);
     }
 
-    template<class Done> void assign(Worker& w,Arena& table,mesh_tile view,Done done) {
+    template<class Done> void assign(Worker& w,Arena& table,Done done) {
         const auto& slab=w.team->pages();
         Size columns=0,units=0;
         for(Size i=0;i<nc;++i) {
@@ -2260,7 +2223,7 @@ struct Projector {
             first+=a.targets;
         }
         auto bytes=nc*sizeof(ClockRow)+nr*sizeof(Measurement)+units*sizeof(ResultCell)+np*sizeof(Point);
-        RowPool::offer(w,Kernel::Contrast,contrast,view,units,bytes,units*12,
+        RowPool::offer_tiled(w,Kernel::Contrast,contrast,clocks,nc,units,bytes,units*12,
             [this,done](Worker& q) {
                 const auto& slab=q.team->pages();
                 Size first=0;
@@ -2731,7 +2694,7 @@ struct Neighbourhood {
     Size pitch=0;
     MaskColumn* levels=nullptr;
     OctetsMap extra{};
-    void combine(Worker&,mesh_tile,Size);
+    void combine(Worker&,Size);
     void publish(Worker&);
     void summarize(Worker& w);
     void order(Worker&,Ranked*,Size);
@@ -2922,12 +2885,14 @@ inline void Neighbourhood::group(Worker& w,Ranked* items,Size live,const Size* s
         pitch+=12*ceil_div(count,16);
         result.first[j]={items[start].tick,{}};
     }
-    auto view=borrow(slab,columns,entries,sizeof(Columns)/8,8,TILE_I64);
-    RowPool::offer(w,Kernel::ChannelCount,inventory,view,live,
+    RowPool::offer_tiled(w,Kernel::ChannelCount,inventory,columns,entries,live,
                    live*(sizeof(Ranked)+sizeof(RankWord))+entries*sizeof(Columns),12*live,
-                   [this,view,live](Worker& q){combine(q,view,live);},nullptr,pitch);
+                   [this,live](Worker& q){combine(q,live);},nullptr,pitch);
 }
-inline void Neighbourhood::combine(Worker& w,mesh_tile x,Size live) {
+static inline U32 level_height(const Geometry& g,U32 d,U32 key) {
+    return pyramid_height(g.domain[g.layer(d,key?g.pivot[key-1].tick:0)].extent);
+}
+inline void Neighbourhood::combine(Worker& w,Size live) {
     ranks.enter(w.output);
     const auto& slab=w.team->pages();
     const auto& g=*owner->geometry;
@@ -2935,9 +2900,7 @@ inline void Neighbourhood::combine(Worker& w,mesh_tile x,Size live) {
     Size total=0,n=0,parts=0,air_bytes=0;
     for(Size i=0;i<result.size;++i) {
         auto& p=columns[i];
-        const auto k=result.first[i].key;
-        const auto t=k?g.pivot[k-1].tick:0;
-        const auto h=pyramid_height(g.domain[g.layer(d,t)].extent);
+        const auto h=level_height(g,d,result.first[i].key);
         Size bytes=0;
         for(U32 c=0;c<4;++c) {
             bytes+=p.digits[c]+p.more[c];
@@ -2974,7 +2937,7 @@ inline void Neighbourhood::combine(Worker& w,mesh_tile x,Size live) {
     }
     pending=2;
     auto done=[this](Worker& q){q.arrived(pending,[this](Worker& r){publish(r);});};
-    RowPool::offer(w,Kernel::ChannelPlace,weave,x,total,
+    RowPool::offer_tiled(w,Kernel::ChannelPlace,weave,columns,result.size,total,
                    live*(sizeof(Ranked)+sizeof(RankWord))+result.size*sizeof(Columns)+2*total,
                    16*live+2*total,[this,done](Worker& q){extra.run(q,done);},nullptr,pitch);
     masks.run(w,{slab.data()+start,live*sizeof(Ranked)},done);
@@ -2987,9 +2950,7 @@ inline void Neighbourhood::publish(Worker& w) {
     auto* more=extra.rows;
     for(Size i=0;i<result.size;++i) {
         auto& x=result.first[i];
-        const auto t=x.key?g.pivot[x.key-1].tick:0;
-        const auto h=pyramid_height(g.domain[g.layer(d,t)].extent);
-        x.disclose(w,level,h,columns[i],more,readers);
+        x.disclose(w,level,level_height(g,d,x.key),columns[i],more,readers);
     }
     staging.retire(w.output);
     for(auto* row:rows) row->owner->users.drop(w);
@@ -3274,9 +3235,8 @@ struct Machine {
                 columns+=3*ceil_div(a.count,16);
             }
         }
-        auto x=borrow(slab,map,ng,sizeof(LiftLayout)/8,8,TILE_I64);
         const auto bytes=ng*sizeof(LiftLayout)+n*(sizeof(SiteRun)+sizeof(LiftRun));
-        RowPool::offer(w,Kernel::Layout,layout,x,n,bytes,n*16,
+        RowPool::offer_tiled(w,Kernel::Layout,layout,map,ng,n,bytes,n*16,
             [this,&b,runs,n,sites,solo=Size(front-runs)](Worker& q) {
                 apply_lift(q,b,runs,n,sites,solo);
             },nullptr,columns);

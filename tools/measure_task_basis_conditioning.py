@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 from contextlib import nullcontext
 from collections.abc import Mapping
+import ctypes
 import hashlib
 import math
 from time import perf_counter
@@ -47,6 +48,11 @@ from src.dnn.modules.task_basis_operations import (
 )
 
 
+def _tensor_sha256(cpu: torch.Tensor) -> str:
+    nbytes = cpu.numel() * cpu.element_size()
+    return hashlib.sha256(ctypes.string_at(cpu.data_ptr(), nbytes) if nbytes else b"").hexdigest()
+
+
 class ContextSensitivityObservation:
     """Bounded activation samples plus streaming full-byte identity receipts.
 
@@ -71,7 +77,7 @@ class ContextSensitivityObservation:
         self.ordinals[stage] = ordinal + 1
         key = stage, ordinal
         cpu = value.detach().contiguous().cpu()
-        digest = hashlib.sha256(cpu.view(torch.uint8).numpy().tobytes()).hexdigest()
+        digest = _tensor_sha256(cpu)
         flat = cpu.float().flatten()
         # A fixed sampling map makes raw RMS distance a pullback pseudometric.
         generator = torch.Generator().manual_seed(73471)
@@ -233,15 +239,14 @@ def summarize(reports, output):
     import matplotlib
     matplotlib.use('Agg')
     import matplotlib.pyplot as plt
-    import numpy as np
     requested = [population for population in reports if 'requested_domain_correspondence' in population]
     if requested:
-        positions = np.arange(len(requested))
+        positions = list(range(len(requested)))
         domains = [row['requested_domain_correspondence'] for row in requested]
         fig, axes = plt.subplots(1, 2, figsize=(12, 5), sharey=True, constrained_layout=True)
-        axes[0].barh(positions - .18, [row['complete_row_count'] for row in domains], .36,
+        axes[0].barh([p - .18 for p in positions], [row['complete_row_count'] for row in domains], .36,
                      label='Complete source domain', color='#8795a3')
-        axes[0].barh(positions + .18, [row['requested_row_count'] for row in domains], .36,
+        axes[0].barh([p + .18 for p in positions], [row['requested_row_count'] for row in domains], .36,
                      label='Constructed row request', color='#267dad')
         axes[0].set_xscale('log')
         axes[0].set_xlabel('Coefficient rows (log scale)')
@@ -271,9 +276,9 @@ def summarize(reports, output):
     stages += ['decoder.refined_unembedding.output', 'reconstructed_coefficients']
     arms = list(dict.fromkeys(row['arm'] for row in stage_summary))
     index = {(row['stage'], row['arm']): row for row in stage_summary}
-    matrix = np.array([[index[stage, arm]['relative_response'] or 0. for arm in arms] for stage in stages])
+    matrix = [[index[stage, arm]['relative_response'] or 0. for arm in arms] for stage in stages]
     fig, ax = plt.subplots(figsize=(11, 12), constrained_layout=True)
-    im = ax.imshow(np.log10(np.maximum(matrix, 1e-8)), aspect='auto', vmin=-8, vmax=.31, cmap='magma')
+    im = ax.imshow([[math.log10(max(value, 1e-8)) for value in row] for row in matrix], aspect='auto', vmin=-8, vmax=.31, cmap='magma')
     for i, row in enumerate(matrix):
         for j, value in enumerate(row):
             ax.text(j, i, f'{value:.2g}', ha='center', va='center', fontsize=7,
@@ -452,10 +457,10 @@ def measure(args):
                 tokens = encoding.document.metadata_tokens.token_ids[token_offsets[document]:token_offsets[document+1]].contiguous().cpu()
                 natural_inputs.append({'document_ordinal': document,
                     'signal_scalar_count': signal.numel(),
-                    'signal_sha256': hashlib.sha256(signal.view(torch.uint8).numpy().tobytes()).hexdigest(),
+                    'signal_sha256': _tensor_sha256(signal),
                     'signal_squared_norm': float(signal.double().square().sum()),
                     'metadata_token_count': tokens.numel(),
-                    'metadata_sha256': hashlib.sha256(tokens.view(torch.uint8).numpy().tobytes()).hexdigest()})
+                    'metadata_sha256': _tensor_sha256(tokens)})
             for arm in ['reference', *args.interventions]:
                 observation.begin(arm)
                 rows = encoding.document.rows

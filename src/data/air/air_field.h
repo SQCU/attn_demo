@@ -2,6 +2,23 @@
 #include "air_dsl.h"
 
 namespace cca::air {
+template<int Phase> inline void init_phased(Region& r) {
+    if constexpr(Phase==0) r.init({TY_GI64,TY_GI64,TY_GI64},2);
+    else r.init({TY_GI64,TY_GI64,TY_GI64,TY_GI32,TY_GF16},Phase==1?4:2);
+}
+template<int Phase> inline V phased_row(Region& r,V i,unsigned stride) {
+    if constexpr(Phase==0) return packed_row(r,i,stride);
+    return r.arg(1).load(span_rank(r,i)*2)+i.u64()*stride;
+}
+inline V highest_lane(V mask) {
+    for(unsigned d=1;d<32;d*=2) mask=mask|(mask>>d);
+    return (pop(mask)-1)&31;
+}
+template<int Phase> inline V ext_arg(Region& r) {return r.arg(Phase?5:3);}
+inline V prefix16(Region& r,V plane,V index,V valid,V lane) {
+    V part=r.where(valid,r.u32(0),[&]{return plane.load(index).convert(TY_I16).u32();});
+    return part+choose(lane>=16,shuffle(part,r.u32(15)),0);
+}
 // A transfer cell is a pair of boundary states. Thirty-two lanes
 // enumerate the shared states and contract the exact lexicographic
 // order (count, -credit, left order, right order, shared state).
@@ -20,12 +37,10 @@ struct Paths {
     };
     static Cell locate(Region& r) {
         V index=r.gid()>>5,part=span_rank(r,index)*2,table=r.arg(1);
-        V shape=r.arg(2).addr(table.load(part));
-        return {index-table.load(part+1).u32(),shape};
+        return {index-table.load(part+1).u32(),r.arg(2).addr(table.load(part))};
     }
     template<int Phase=0> static Cell init(Region& r) {
-        if constexpr(Phase==0) r.init({TY_GI64,TY_GI64,TY_GI64},2);
-        else r.init({TY_GI64,TY_GI64,TY_GI64,TY_GI32,TY_GF16},Phase==1?4:2);
+        init_phased<Phase>(r);
         return locate(r);
     }
     static void compose(Region& r) {
@@ -143,18 +158,14 @@ template<int Phase> struct Clock {
     Region& r;
     V row,slab,lane,pitch,surface,column;
     Clock(Region& r):r(r) {
-        if constexpr(Phase==0) r.init({TY_GI64,TY_GI64,TY_GI64},2);
-        else r.init({TY_GI64,TY_GI64,TY_GI64,TY_GI32,TY_GF16},Phase==1?4:2);
+        init_phased<Phase>(r);
         slab=r.arg(2);lane=r.lane();
         constexpr auto stride=sizeof(tiles::ClockRow)/8;
         V i=r.gid()>>5;
-        if constexpr(Phase==0) {
-            row=packed_row(r,i,stride);
-            column=r.u64(0);
-        } else {
-            V j=span_rank(r,i)*2;
-            row=r.arg(1).load(j)+i.u64()*stride;
-            column=r.arg(1).load(j+1)+read(17);
+        row=phased_row<Phase>(r,i,stride);
+        if constexpr(Phase==0) column=r.u64(0);
+        else {
+            column=r.arg(1).load(span_rank(r,i)*2+1)+read(17);
             pitch=r.arg(3).load(0).u64();surface=r.arg(4);
         }
     }
@@ -168,14 +179,11 @@ template<int Phase> struct Clock {
                 r.when(valid,[&]{surface.store(k,x.u16().convert(TY_F16));});
                 return x;
             }
-            V prefix=r.where(valid,r.u32(0),[&]{return surface.load(k).convert(TY_I16).u32();});
-            return prefix+choose(lane>=16,shuffle(prefix,r.u32(15)),0);
+            return prefix16(r,surface,k,valid,lane);
         }
     }
     V last(V m,V value,V prior) {
-        auto b=m;
-        for(unsigned i=1;i<32;i*=2) b=b|(b>>i);
-        return choose(m!=0,shuffle(value,(pop(b)-1)&31),prior);
+        return choose(m!=0,shuffle(value,highest_lane(m)),prior);
     }
     V sum(V x){return simd_sum(x);}
 };
@@ -303,7 +311,7 @@ template<int Phase> void contrast(Region& r) {
 template<int Phase> void accumulate(Region& r) {
     Rank32<Phase> scan(r,sizeof(tiles::DisplayDelta)/8,true);
     V s=scan.slab,q=s.as(TY_GI32),desc=s.addr(scan.row);
-    V w=r.arg(Phase?5:3).addr(desc.load(0));
+    V w=ext_arg<Phase>(r).addr(desc.load(0));
     V cell=desc.load(1)>>3,mask=w.as(TY_GI64).load(2);
     V before=s.load(cell),prior=desc.load(2)>>2,dest=s.load(cell+1)>>2;
     auto delta=read_digits(r,scan,w,mask);
@@ -433,7 +441,7 @@ struct Lzw {
         V ends=prefix(a,len);
         if constexpr(Phase==1) return;
         V bytes=shuffle(ends,r.u32(31)),offset=slab.load(row+1);
-        V src=r.arg(Phase?5:3).addr(offset),link=slab.as(TY_GI32).addr(slab.load(row+2)>>2);
+        V src=ext_arg<Phase>(r).addr(offset),link=slab.as(TY_GI32).addr(slab.load(row+2)>>2);
         V form=slab.load(row+4),index=slab.load(row+5),limit=slab.load(row+6);
         V minimum=(form>>32).u32(),clear=1<<(minimum-1),cap=limit.u32();
         V carry=(limit>>32).u32(),filled=slab.load(row+7).u32(),extent=bytes*8+filled;
@@ -496,6 +504,14 @@ struct Lzw {
         V cfg=r.arg(0),mode=cfg.load(0).u32(),n=cfg.load(1),extra=cfg.load(2);
         V alpha=cfg.load(3).u32(),i=r.gid().u64()+cfg.load(4);
         V inf=r.u32(UINT32_MAX),zero=r.u32(0),one=r.u32(1);
+        auto jump=[&](unsigned ptr_out,unsigned sum_in,unsigned sum_out,unsigned root_in,unsigned root_out,bool add_root) {
+            V p=r.arg(1).load(i),active=p!=inf,q=choose(active,p,zero).u64();
+            if(ptr_out) r.arg(ptr_out).store(i,r.where(active,inf,[&]{return r.arg(1).load(q);}));
+            r.arg(sum_out).store(i,r.arg(sum_in).load(i)+r.where(active,zero,[&]{return r.arg(sum_in).load(q);}));
+            r.arg(root_out).store(i,add_root
+                ?r.arg(root_in).load(i)+r.where(active,zero,[&]{return r.arg(root_in).load(q);})
+                :r.where(active,r.arg(root_in).load(i),[&]{return r.arg(root_in).load(q);}));
+        };
         r.when(i<n,[&]{
             r.when(mode==zero,[&]{
                 V ref=r.arg(1).load(i),lit=ref<256;
@@ -503,12 +519,7 @@ struct Lzw {
                 r.arg(3).store(i,choose(lit,zero,one));
                 r.arg(4).store(i,choose(lit,ref,zero));
             });
-            r.when(mode==one,[&]{
-                V p=r.arg(1).load(i),active=p!=inf,q=choose(active,p,zero).u64();
-                r.arg(2).store(i,r.where(active,inf,[&]{return r.arg(1).load(q);}));
-                r.arg(4).store(i,r.arg(3).load(i)+r.where(active,zero,[&]{return r.arg(3).load(q);}));
-                r.arg(6).store(i,r.where(active,r.arg(5).load(i),[&]{return r.arg(5).load(q);}));
-            });
+            r.when((mode==one)|(mode==r.u32(4)),[&]{jump(2,3,4,5,6,false);});
             r.when(mode==r.u32(2),[&]{
                 V ref=r.arg(1).load(i);
                 V col=r.either(ref<256,[&]{return std::array{ref};},[&]{
@@ -528,17 +539,7 @@ struct Lzw {
                 r.arg(6).store(i,((same==0)&(col!=alpha)).u32());
                 r.arg(7).store(i,(col==alpha).u32());
             });
-            r.when(mode==r.u32(4),[&]{
-                V p=r.arg(1).load(i),active=p!=inf,q=choose(active,p,zero).u64();
-                r.arg(2).store(i,r.where(active,inf,[&]{return r.arg(1).load(q);}));
-                r.arg(4).store(i,r.arg(3).load(i)+r.where(active,zero,[&]{return r.arg(3).load(q);}));
-                r.arg(6).store(i,r.where(active,r.arg(5).load(i),[&]{return r.arg(5).load(q);}));
-            });
-            r.when(mode==r.u32(5),[&]{
-                V p=r.arg(1).load(i),active=p!=inf,q=choose(active,p,zero).u64();
-                r.arg(3).store(i,r.arg(2).load(i)+r.where(active,zero,[&]{return r.arg(2).load(q);}));
-                r.arg(5).store(i,r.arg(4).load(i)+r.where(active,zero,[&]{return r.arg(4).load(q);}));
-            });
+            r.when(mode==r.u32(5),[&]{jump(0,2,3,4,5,true);});
             r.when(mode==r.u32(6),[&]{
                 V len=r.arg(2).load(i)+one,col=r.arg(3).load(i),tail=r.arg(4).load(i);
                 V e=r.arg(5).load(i),er=r.arg(1).load(e.u64());
@@ -618,7 +619,7 @@ template<int Phase> void compact(Region& r) {
 template<int Phase> void collapse(Region& r) {
     Rank32<Phase> rank(r,sizeof(tiles::MaskColumn)/8,true);
     V pool=rank.slab.as(TY_GI8),row=rank.slab.addr(rank.row);
-    V raw=r.arg(Phase==0?3:5).addr(row.load(0));
+    V raw=ext_arg<Phase>(r).addr(row.load(0));
     V n=row.load(1),origin=row.load(2),shape=row.load(3);
     V shift=shape&255,form=(shape>>8)&255,channel=shape>>16;
     V dst=pool.addr(row.load(4)).as(TY_GI64),lane=r.lane(),bit=1<<lane;
@@ -627,10 +628,6 @@ template<int Phase> void collapse(Region& r) {
           (is(tiles::ClaimSource::Words)&((origin&63)!=0));
     V zero=r.u64(0),one=r.u64(1),src=raw.as(TY_GI64);
     V length=choose(two,n*2,n);
-    auto highest=[](V mask){
-        for(unsigned d=1;d<32;d*=2) mask=mask|(mask>>d);
-        return (pop(mask)-1)&31;
-    };
     auto state=r.loop(std::array{zero,zero,zero,zero,zero},[&](auto x){return x[0]<length;},
         [&](auto x){
             auto [base,tail,carry,size,first]=x;
@@ -659,7 +656,7 @@ template<int Phase> void collapse(Region& r) {
             });
             auto [key,bits]=pair;
             V live=bits!=0,previous=unite(choose(live,bit,0))&(bit-1);
-            V head=live&((previous==0)|(Paths::move(key,highest(previous))!=key));
+            V head=live&((previous==0)|(Paths::move(key,highest_lane(previous))!=key));
             V heads=unite(choose(head,bit,0)),id;
             if constexpr(Phase==0) id=pop(heads&(bit|(bit-1)));
             else {
@@ -667,7 +664,7 @@ template<int Phase> void collapse(Region& r) {
                 // preparation its nonemptiness and key suffice.
                 id=rank.sum_at(head.u32(),rank.origin+row.load(8)+2*(base/31));
                 if constexpr(Phase==1) {
-                    V key0=Paths::move(key,highest(heads));
+                    V key0=Paths::move(key,highest_lane(heads));
                     return std::array{base+31,key0,choose(heads!=0,one,0),size,first};
                 }
             }
@@ -676,7 +673,7 @@ template<int Phase> void collapse(Region& r) {
                 V same=(lane+d<32)&(shuffle(id,next)==id);
                 bits=bits|choose(same,Paths::move(bits,next),0);
             }
-            V last=highest(heads),end=base+31>=length;
+            V last=highest_lane(heads),end=base+31>=length;
             V put=head&(end|(lane!=last));
             V pos=size+(id-1).u64();
             r.when(put,[&]{dst.store(pos,bits);});
@@ -791,7 +788,7 @@ template<int Phase> void indexed_runs(Region& r) {
         p.store(out+2,starts<<x);
     });
     r.when(start&(bad==0),[&]{
-        V src=r.arg(Phase?5:3).addr(slab.load(row+1)+(index*3).u64());
+        V src=ext_arg<Phase>(r).addr(slab.load(row+1)+(index*3).u64());
         V colour=r.u32(0xff000000u)|(src.load(0).u32()<<16)|(src.load(1).u32()<<8)|src.load(2).u32();
         p.store(out+3+pop(starts&(bit-1)).u64(),colour);
     });
@@ -914,7 +911,7 @@ inline void incidence(Region& r) {
 // The largest intermediate is 2*255. The input has neither a dense
 // display plane nor rows for unoccupied representatives.
 template<bool Gather> void bit_columns(Region& r) {
-    r.init({TY_GI64,TY_GI64,TY_GI64,TY_GI32,TY_GF16},Gather?4:2);
+    init_phased<Gather?1:2>(r);
     V i=r.gid()>>5,part=span_rank(r,i)*2;
     V slab=r.arg(2),pitch=r.arg(3).load(0).u64(),plane=r.arg(4);
     V k=r.arg(1).load(part)+i.u64()*3,shape=slab.load(k+2);
@@ -1084,15 +1081,12 @@ template<bool Endpoint,int Phase> void display(Region& r) {
 // masks and addresses in SSA across their live instants. Each half warp
 // publishes its run, sites, next low and the bounds for the next scale.
 template<int Phase> void support(Region& r) {
-    if constexpr(Phase==0) r.init({TY_GI64,TY_GI64,TY_GI64},2);
-    else r.init({TY_GI64,TY_GI64,TY_GI64,TY_GI32,TY_GF16},Phase==1?4:2);
+    init_phased<Phase>(r);
     V slab=r.arg(2),pixels=slab.as(TY_GI32);
-    V row,pitch,column,plane;
+    V pitch,column,plane;
     constexpr unsigned words=sizeof(tiles::Support)/8;
-    if constexpr(Phase==0) row=packed_row(r,r.gid()>>4,words);
-    else {
-        V i=r.gid()>>4,p=span_rank(r,i)*2;
-        row=r.arg(1).load(p)+i.u64()*words;
+    V i=r.gid()>>4,row=phased_row<Phase>(r,i,words);
+    if constexpr(Phase!=0) {
         column=2*i.u64();
         pitch=r.arg(3).load(0).u64();plane=r.arg(4);
     }
@@ -1215,15 +1209,12 @@ template<int Phase> void support(Region& r) {
 // prefix sums give the spatial and temporal tensor offsets and byte origins.
 // Two 16-lane columns fit one 32-site ballot. No per-site index vector.
 template<int Phase> void lift_layout(Region& r) {
-    if constexpr(Phase==0) r.init({TY_GI64,TY_GI64,TY_GI64},2);
-    else r.init({TY_GI64,TY_GI64,TY_GI64,TY_GI32,TY_GF16},Phase==1?4:2);
-    V slab=r.arg(2),row,column,plane,pitch;
+    init_phased<Phase>(r);
+    V slab=r.arg(2),column,plane,pitch;
     constexpr unsigned words=sizeof(tiles::LiftLayout)/8;
-    if constexpr(Phase==0) row=packed_row(r,r.gid()>>5,words);
-    else {
-        V i=r.gid()>>5,part=span_rank(r,i)*2;
-        row=r.arg(1).load(part)+i.u64()*words;
-        column=r.arg(1).load(part+1)+(slab.load(row+7)>>32);
+    V i=r.gid()>>5,row=phased_row<Phase>(r,i,words);
+    if constexpr(Phase!=0) {
+        column=r.arg(1).load(span_rank(r,i)*2+1)+(slab.load(row+7)>>32);
         pitch=r.arg(3).load(0).u64();plane=r.arg(4);
     }
     auto get=[&](unsigned k){return slab.load(row+k);};
@@ -1246,10 +1237,8 @@ template<int Phase> void lift_layout(Region& r) {
                 r.when(valid,[&]{plane.store(index,counts[c].u16().convert(TY_F16));});
             } else {
                 V scan;
-                if constexpr(Phase==2) {
-                    V part=r.where(valid,nil,[&]{return plane.load(index).convert(TY_I16).u32();});
-                    scan=part+choose(lane>=16,shuffle(part,r.u32(15)),0);
-                } else scan=exclusive(counts[c])+counts[c];
+                if constexpr(Phase==2) scan=prefix16(r,plane,index,valid,lane);
+                else scan=exclusive(counts[c])+counts[c];
                 rank[c]=x[1+c]+scan-counts[c];
                 x[1+c]=x[1+c]+shuffle(scan,min(n-x[0]-1,r.u32(31)));
             }
@@ -1385,8 +1374,7 @@ template<Band B> void lift(Region& r) {
         if constexpr(B==Band::Isolated) {
             output=field.load((target>>3)+1);
             V prior=(starts&((bit<<1)-1))|1;
-            for(unsigned d=1;d<16;d*=2) prior=prior|(prior>>d);
-            from=half+pop(prior)-1;
+            from=half+highest_lane(prior);
         }
         for(unsigned index=0;index<3;++index) {
             V b=r.u32(index);
@@ -1583,7 +1571,7 @@ template<int Phase> void low_band(Region& r) {
 template<int Phase> void recover(Region& r) {
     Rank32<Phase> rank(r,sizeof(tiles::UndoRow)/8,true);
     V page=rank.slab,row=rank.row,live=page.load(row);
-    V w=r.arg(Phase?5:3).addr(page.load(row+4));
+    V w=ext_arg<Phase>(r).addr(page.load(row+4));
     auto input=read_digits(r,rank,w,page.load(row+1));
     if constexpr(Phase==1) return;
     V active=r.u32(0),extra=active,overflow=active;
@@ -1634,7 +1622,7 @@ template<int Phase> void redigit(Region& r) {
     V total=length[0]+length[1];
     V pos=a.sum(total)-total;
     if constexpr(Phase==1) return;
-    V bytes=r.arg(Phase?5:3).addr(s.load(k+3));
+    V bytes=ext_arg<Phase>(r).addr(s.load(k+3));
     V tail=bytes.addr(pop(live));
     for(unsigned j=0;j<2;++j) {
         r.when(zz[j]!=0,[&]{

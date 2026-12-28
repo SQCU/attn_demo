@@ -85,17 +85,8 @@ static constexpr U8 kWidthFromCode[8] = {0, 1, 2, 4, 8, 16, 32, 64};
 static inline U8 make_val_spec(U8 bit_width, bool is_signed,
                                bool observed_zero = false,
                                bool prior_xor = false) noexcept {
-  U8 code = 0;
-  switch (bit_width) {
-    case 0:  code = 0; break;
-    case 1:  code = 1; break;
-    case 2:  code = 2; break;
-    case 4:  code = 3; break;
-    case 8:  code = 4; break;
-    case 16: code = 5; break;
-    case 32: code = 6; break;
-    default: code = 7; break;
-  }
+  const U8 code = bit_width == 0 ? 0 :
+      (std::has_single_bit(bit_width) && bit_width <= 64 ? U8(std::bit_width(bit_width)) : U8(7));
   return U8(code
             | (is_signed ? kSpecSignedBit : 0u)
             | (observed_zero ? kSpecObservedZeroBit : 0u)
@@ -162,14 +153,8 @@ static inline I64 zigzag_nz_decode(U64 u) noexcept {
 
 static inline U8 min_power2_width(U64 max_code, bool nonempty) noexcept {
   if (!nonempty) return 0;
-  const unsigned bits = max_code ? unsigned(std::bit_width(max_code)) : 1u;
-  if (bits <= 1) return 1;
-  if (bits <= 2) return 2;
-  if (bits <= 4) return 4;
-  if (bits <= 8) return 8;
-  if (bits <= 16) return 16;
-  if (bits <= 32) return 32;
-  return 64;
+  const unsigned bits = std::max(1u, unsigned(std::bit_width(max_code)));
+  return U8(std::min(64u, std::bit_ceil(bits)));
 }
 
 static inline U16 load_le16(const U8* p) noexcept { U16 v; std::memcpy(&v, p, 2); return v; }
@@ -200,36 +185,34 @@ static inline void unpack_values(const U8* src,U64 n,U8 spec,I64* dst) {
   const U8 width=spec_bit_width(spec);
   const bool sign=spec_is_signed(spec),nz=sign && !spec_observed_zero(spec);
   const Size bytes=ceil_div(n*width,8),grain=hardware().l1/32;
-  auto& team=Team::local();
-  Team::Scratch frame(team);
-  auto& w=team.resume();
-  Vectors v{};
-  v.args.shape[3]=U64(sign?Zigzag:0)|(nz?OmitZero:0)|(U64(width)<<8);
-  v.threads=align(n,32);
-  v.row_threads=grain;
-  v.repeats=sign && width!=0;
-  v.args.shape[0]=n;
-  v.input(w,0,src,bytes);
-  v.set(w,2,dst,n,TILE_I64,false);
-  v.map(w,{Kernel::Unpack,n,bytes+8*n,4*n},
-        {ceil_div(n,grain),0,0,1,grain*8},[=](Worker&,Size j) {
-    const U64 stop=std::min<U64>(n,(j+1)*grain);
-    for(U64 i=j*grain;i<stop;++i) {
-      const U64 bit=i*width;
-      const auto* p=width?src+bit/8:src;
-      U64 value=0;
-      switch(width) {
-        case 64:value=load_le64(p);break;
-        case 32:value=load_le32(p);break;
-        case 16:value=load_le16(p);break;
-        case 8:value=*p;break;
-        case 0:break;
-        default:value=(*p>>(bit&7))&((1u<<width)-1);
+  tiles::with_scratch([&](tiles::Team&, tiles::Worker& w) {
+    Vectors v{};
+    v.args.shape[3]=U64(sign?Zigzag:0)|(nz?OmitZero:0)|(U64(width)<<8);
+    v.threads=align(n,32);
+    v.row_threads=grain;
+    v.repeats=sign && width!=0;
+    v.args.shape[0]=n;
+    v.input(w,0,src,bytes);
+    v.set(w,2,dst,n,TILE_I64,false);
+    v.map(w,{Kernel::Unpack,n,bytes+8*n,4*n},
+          {ceil_div(n,grain),0,0,1,grain*8},[=](Worker&,Size j) {
+      const U64 stop=std::min<U64>(n,(j+1)*grain);
+      for(U64 i=j*grain;i<stop;++i) {
+        const U64 bit=i*width;
+        const auto* p=width?src+bit/8:src;
+        U64 value=0;
+        switch(width) {
+          case 64:value=load_le64(p);break;
+          case 32:value=load_le32(p);break;
+          case 16:value=load_le16(p);break;
+          case 8:value=*p;break;
+          case 0:break;
+          default:value=(*p>>(bit&7))&((1u<<width)-1);
+        }
+        dst[i]=I64(sign?signed_unzigzag(value+nz):value);
       }
-      dst[i]=I64(sign?signed_unzigzag(value+nz):value);
-    }
-  },[](Worker&){});
-  team.finish();
+    },[](Worker&){});
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -289,6 +272,9 @@ enum SpanKind : U8 {
   SPAN_CLOSE     = 7, // bound 0x00 close marker
   SPAN_PENDING   = 8, // incomplete prefix pause (NOT a violation; does NOT increment lifted_count)
 };
+static inline bool is_leaf_span(SpanKind k) noexcept {
+  return k != SPAN_STREAM && k != SPAN_ENCLOSURE;
+}
 
 // Optional, sparse state boundaries of a supplied wire. A word query
 // needs only the label at its first consumed byte. There is no trace
@@ -305,36 +291,34 @@ struct ScopeTrace {
   void expand(std::span<U16> out) const {
     if(out.empty()) return;
     using namespace tiles;
-    auto& team=Team::local();
-    Team::Scratch keep(team);
-    auto& w=team.resume();
-    const Size grain=hardware().l1/(4*sizeof(U16));
-    constexpr Size segment=Size(1)<<30;
-    for(Size base=0;base<out.size();base+=segment) {
-      auto part=out.subspan(base,std::min(segment,out.size()-base));
-      Vectors v{};
-      v.set(w,0,changes.data(),changes.size(),TILE_I64,true);
-      v.set(w,1,part.data(),part.size(),TILE_I16,false);
-      v.args.shape[0]=changes.size();v.args.shape[1]=base;
-      v.args.shape[2]=part.size();
-      v.row_threads=grain;v.threads=align(part.size(),32);
-      v.map(w,{Kernel::ScopeRuns,part.size(),part.size_bytes()+sizeof(Point)*changes.size(),
-                part.size()*std::bit_width(changes.size())},
-            {ceil_div(part.size(),grain),0,0,1,grain*2},
-            [this,part,base,grain](Worker&,Size j) {
-              const auto end=base+std::min(part.size(),(j+1)*grain);
-              auto i=base+j*grain;
-              auto next=std::upper_bound(changes.begin(),changes.end(),i,
-                  [](U64 at,const Point& x){return at<x.offset;});
-              while(i<end) {
-                auto stop=next==changes.end()?end:std::min<U64>(end,next->offset);
-                std::fill_n(part.data()+(i-base),stop-i,(next-1)->scope);
-                if(stop==end) break;
-                i=stop;++next;
-              }
-            },[](Worker&){});
-    }
-    team.finish();
+    tiles::with_scratch([&](tiles::Team&, tiles::Worker& w) {
+      const Size grain=hardware().l1/(4*sizeof(U16));
+      constexpr Size segment=Size(1)<<30;
+      for(Size base=0;base<out.size();base+=segment) {
+        auto part=out.subspan(base,std::min(segment,out.size()-base));
+        Vectors v{};
+        v.set(w,0,changes.data(),changes.size(),TILE_I64,true);
+        v.set(w,1,part.data(),part.size(),TILE_I16,false);
+        v.args.shape[0]=changes.size();v.args.shape[1]=base;
+        v.args.shape[2]=part.size();
+        v.row_threads=grain;v.threads=align(part.size(),32);
+        v.map(w,{Kernel::ScopeRuns,part.size(),part.size_bytes()+sizeof(Point)*changes.size(),
+                  part.size()*std::bit_width(changes.size())},
+              {ceil_div(part.size(),grain),0,0,1,grain*2},
+              [this,part,base,grain](Worker&,Size j) {
+                const auto end=base+std::min(part.size(),(j+1)*grain);
+                auto i=base+j*grain;
+                auto next=std::upper_bound(changes.begin(),changes.end(),i,
+                    [](U64 at,const Point& x){return at<x.offset;});
+                while(i<end) {
+                  auto stop=next==changes.end()?end:std::min<U64>(end,next->offset);
+                  std::fill_n(part.data()+(i-base),stop-i,(next-1)->scope);
+                  if(stop==end) break;
+                  i=stop;++next;
+                }
+              },[](Worker&){});
+      }
+    });
   }
   U16 at(U64 offset) const {
     auto next=std::upper_bound(changes.begin(),changes.end(),offset,
@@ -843,18 +827,9 @@ static inline std::vector<U8> encode_close() {return {kClose};}
 static inline EnclosureSpec byte_leaf_spec(
     std::span<const U8> data, std::span<const U8> meta = {},
     std::span<const U8> prior_bytes = {}) noexcept {
-  EnclosureSpec e{};
-  e.extent       = data.size();
-  e.has_extent   = true;
-  e.is_signed    = false;
-  e.bit_width    = 8;
-  e.prior_xor    = !prior_bytes.empty();
-  e.meta         = meta;
-  e.raw_bytes    = data;
-  e.prior_bytes  = prior_bytes;
-  e.emit_support = !data.empty();
-  e.emit_values  = !data.empty();
-  return e;
+  return {.extent = data.size(), .has_extent = true, .prior_xor = !prior_bytes.empty(),
+          .bit_width = 8, .emit_support = !data.empty(), .emit_values = !data.empty(),
+          .meta = meta, .raw_bytes = data, .prior_bytes = prior_bytes};
 }
 
 static inline std::vector<U8> encode_bytes(
@@ -902,12 +877,8 @@ static inline std::vector<U8> encode_spans(
   std::vector<U8> wire(kMagic,kMagic+4);
   U8 role[4];
   store_le32(role,kind_tag);
-  EnclosureSpec root{};
-  root.has_extent=true;
-  root.extent=src.size();
-  root.bit_width=8;
-  root.emit_support=root.emit_values=false;
-  root.meta=role;
+  EnclosureSpec root{.extent = src.size(), .has_extent = true, .bit_width = 8,
+                     .emit_support = false, .emit_values = false, .meta = role};
   if(log) log->begin();
   std::vector<ScopeBindings> frames{append_enclosure(root,{},wire,true,log)};
   open.clear();
@@ -921,16 +892,12 @@ static inline std::vector<U8> encode_spans(
       frames.pop_back();
     }
     const U32 inherited=parent==kNoParent ? kind_tag : spans[parent].tag;
-    EnclosureSpec e{};
-    if (retain_tags && part.tag!=inherited) {
-      store_le32(role,part.tag);
-      e.meta=role;
-    }
-    e.has_extent=true;
-    e.extent=part.hi-part.lo;
-    e.bit_width=0xFE;
-    e.emit_support=e.emit_values=e.extent>0;
-    e.raw_bytes=src.subspan(part.lo,e.extent);
+    const U64 len=part.hi-part.lo;
+    std::span<const U8> meta{};
+    if (retain_tags && part.tag!=inherited) {store_le32(role,part.tag);meta=role;}
+    EnclosureSpec e{.extent = len, .has_extent = true, .bit_width = 0xFE,
+                    .emit_support = len>0, .emit_values = len>0,
+                    .meta = meta, .raw_bytes = src.subspan(part.lo,len)};
     const bool inner=i+1<parents.size() && parents[i+1]==i;
     auto scope=append_enclosure(e,frames.back(),wire,inner,log);
     if (inner) {open.push_back(U32(i)); frames.push_back(scope);}
@@ -1025,11 +992,9 @@ static inline void append_progressive_enclosure(std::vector<U8>& wire,U32 kind_t
   for(int p=top;p>=int(min_plane);--p) {
     auto disclose=[&](size_t lo,size_t count,bool initial) {
       if(!count) return;
-      EnclosureSpec e;
-      e.bit_width=0xfe;
-      e.emit_support=e.accum_support=initial;
-      if(initial) e.sparse_sites={sites+lo,count};
-      e.sparse_values={values+lo,count};
+      EnclosureSpec e{.bit_width = 0xfe, .accum_support = initial, .emit_support = initial,
+                      .sparse_sites = initial ? std::span<const U64>{sites+lo,count} : std::span<const U64>{},
+                      .sparse_values = {values+lo,count}};
       SectionWriter out(e,scope,wire,true,nullptr);
       out.plane=initial?U8(SectionWriter::Sign):U8(p);
       out.write();
@@ -1064,12 +1029,8 @@ static inline void append_stage_children(
     if (progressive) {
       append_progressive_enclosure(wire, kind_tag, {}, stage, min_plane);
     } else {
-      EnclosureSpec e{};
-      e.extent = stage.size();
-      e.has_extent = true;
-      e.is_signed = true;
-      e.dense_i64 = stage;
-      append_enclosure(e, parent_scope, wire);
+      append_enclosure({.extent = stage.size(), .has_extent = true, .is_signed = true,
+                        .dense_i64 = stage}, parent_scope, wire);
     }
     if(cut && release && !--release) *cut=wire.size();
   }
@@ -1155,34 +1116,20 @@ public:
 
   void write_dense_i64(std::span<const I64> data, bool is_signed = true,
                        U8 bit_width = 0xFF, std::span<const U8> meta = {}) {
-    EnclosureSpec e{};
-    e.extent       = data.size();
-    e.has_extent   = true;
-    e.is_signed    = is_signed;
-    e.bit_width    = bit_width;
-    e.meta         = meta;
-    e.dense_i64    = data;
-    e.emit_support = !data.empty();
-    e.emit_values  = !data.empty();
-    write_leaf(e);
+    write_leaf({.extent = data.size(), .has_extent = true, .is_signed = is_signed,
+                .bit_width = bit_width, .emit_support = !data.empty(),
+                .emit_values = !data.empty(), .meta = meta, .dense_i64 = data});
   }
 
   void write_sparse_i64(U64 extent, std::span<const U64> sites,
                         std::span<const I64> values, bool is_signed = true,
                         U8 bit_width = 0xFF, bool observed_zero = false,
                         std::span<const U8> meta = {}) {
-    EnclosureSpec e{};
-    e.extent        = extent;
-    e.has_extent    = true;
-    e.is_signed     = is_signed;
-    e.bit_width     = bit_width;
-    e.observed_zero = observed_zero;
-    e.meta          = meta;
-    e.sparse_sites  = sites;
-    e.sparse_values = values;
-    e.emit_support  = (extent > 0);
-    e.emit_values   = true;  // Empty sites still declare an explicit void pyramid.
-    write_leaf(e);
+    // Empty sites still declare an explicit void pyramid.
+    write_leaf({.extent = extent, .has_extent = true, .is_signed = is_signed,
+                .observed_zero = observed_zero, .bit_width = bit_width,
+                .emit_support = extent > 0, .emit_values = true, .meta = meta,
+                .sparse_sites = sites, .sparse_values = values});
   }
 
   void write_close_stream() {
@@ -1258,16 +1205,17 @@ struct Forest {
                        [](const Enclosure& e) { return e.complete && e.intact; });
   }
 
+  static bool is_byte_tree(const Enclosure& e) noexcept {
+    return (e.mark&BIT_SUPPORT) && !(e.mark&BIT_ACCUM) &&
+           spec_bit_width(e.val_spec)==8 && !spec_is_signed(e.val_spec);
+  }
+
   std::vector<U8> replay_leaves() const {
     std::vector<U8> out;
     out.reserve(wire.size());
-    for (const auto& s : spans) {
-      if (s.kind == SPAN_LITERAL || s.kind == SPAN_HEADER || s.kind == SPAN_META ||
-          s.kind == SPAN_SUPPORT || s.kind == SPAN_VALUES || s.kind == SPAN_CLOSE ||
-          s.kind == SPAN_PENDING) {
+    for (const auto& s : spans)
+      if (is_leaf_span(s.kind))
         out.insert(out.end(), wire.begin() + s.wire_lo, wire.begin() + s.wire_hi);
-      }
-    }
     return out;
   }
 
@@ -1277,32 +1225,30 @@ struct Forest {
   bool read_byte_sections(std::span<const Span> sections,std::span<U8> out,
                           std::span<const U8> prior={}) const {
     using namespace tiles;
-    auto& team=Team::local();
-    Team::Scratch lifetime(team);
-    auto& w=team.resume();
-    Size n=0;
-    for(const auto& s:sections) n+=s.kind==SPAN_SUPPORT;
-    ByteTrees trees{wire,prior,out,w.output.array<ByteRoot>(n)};
-    for(const auto& s:sections) if(s.kind==SPAN_SUPPORT) {
-      const auto& e=enclosures[s.owner];
-      if(e.extent>out.size()-trees.bytes || s.wire_hi>wire.size() ||
-         !e.extent || (e.mark&BIT_ACCUM) || spec_is_signed(e.val_spec) ||
-         spec_bit_width(e.val_spec)!=8 || s.data_hi-s.data_lo>wire.size()-s.wire_hi ||
-         (s.data_hi!=s.data_lo && !(e.mark&BIT_VALUES))) return false;
-      const auto shift=(pyramid_height(e.extent)-1)*6;
-      const auto width=s.wire_hi-s.wire_lo;
-      U64 mask=0;
-      if(!shift) {
-        if(width!=root_support_bytes(e.extent,e.mark)) return false;
-        if(!width) mask=1;
-        for(U64 k=0;k<width;++k) mask|=U64(wire[s.wire_lo+k])<<(k*8);
+    bool ok=true;
+    with_scratch([&](Team&,Worker& w) {
+      Size n=0;
+      for(const auto& s:sections) n+=s.kind==SPAN_SUPPORT;
+      ByteTrees trees{wire,prior,out,w.output.array<ByteRoot>(n)};
+      for(const auto& s:sections) if(s.kind==SPAN_SUPPORT) {
+        const auto& e=enclosures[s.owner];
+        if(e.extent>out.size()-trees.bytes || s.wire_hi>wire.size() ||
+           !e.extent || !is_byte_tree(e) || s.data_hi-s.data_lo>wire.size()-s.wire_hi ||
+           (s.data_hi!=s.data_lo && !(e.mark&BIT_VALUES))) {ok=false;return;}
+        const auto shift=(pyramid_height(e.extent)-1)*6;
+        const auto width=s.wire_hi-s.wire_lo;
+        U64 mask=0;
+        if(!shift) {
+          if(width!=root_support_bytes(e.extent,e.mark)) {ok=false;return;}
+          if(!width) mask=1;
+          for(U64 k=0;k<width;++k) mask|=U64(wire[s.wire_lo+k])<<(k*8);
+        }
+        trees.add(e.extent,s.wire_lo,shift?width/8:1,s.wire_hi,mask,shift,spec_prior_xor(e.val_spec));
       }
-      trees.add(e.extent,s.wire_lo,shift?width/8:1,s.wire_hi,mask,shift,spec_prior_xor(e.val_spec));
-    }
-    if(trees.bytes!=out.size()) return false;
-    trees.run(w);
-    team.finish();
-    return true;
+      if(trees.bytes!=out.size()) {ok=false;return;}
+      trees.run(w);
+    });
+    return ok;
   }
 
   bool restore_byte_tree_into(std::span<U8> out) const {
@@ -1336,17 +1282,15 @@ struct Forest {
     const auto count=size_t(e.data_hi-e.data_lo);
     out_sites.resize(count);out_values.resize(count);
     if(!count) return true;
-    auto& team=tiles::Team::local();
-    tiles::Team::Scratch scratch(team);
-    auto& w=team.resume();
-    auto copy=[&](const auto& src,auto& dst) {
-      const auto n=count*8;
-      tiles::transfer(w,{reinterpret_cast<const U8*>(src.data()+e.data_lo),n},
-                        {reinterpret_cast<U8*>(dst.data()),n},{},0,[](tiles::Worker&){});
-    };
-    copy(sites,out_sites);
-    copy(values,out_values);
-    team.finish();
+    tiles::with_scratch([&](tiles::Team&, tiles::Worker& w) {
+      auto copy=[&](const auto& src,auto& dst) {
+        const auto n=count*8;
+        tiles::transfer(w,{reinterpret_cast<const U8*>(src.data()+e.data_lo),n},
+                          {reinterpret_cast<U8*>(dst.data()),n},{},0,[](tiles::Worker&){});
+      };
+      copy(sites,out_sites);
+      copy(values,out_values);
+    });
     return true;
   }
   bool read_window(U32 enc_idx, U64 lo, U64 hi, std::vector<I64>& out,
@@ -1366,11 +1310,10 @@ struct Forest {
     }
     const auto at=size_t(begin-sites.begin()),count=size_t(end-begin);
     if(!count) return true;
-    auto& team=tiles::Team::local();
-    tiles::Team::Scratch scratch(team);
-    tiles::Bindings{{sites.data()+at,count},{values.data()+at,count},
-        reinterpret_cast<U8*>(out.data()),size_t(lo),out.size(),true,false}.apply(team.resume(),sorted);
-    team.finish();
+    tiles::with_scratch([&](tiles::Team&, tiles::Worker& w) {
+      tiles::Bindings{{sites.data()+at,count},{values.data()+at,count},
+          reinterpret_cast<U8*>(out.data()),size_t(lo),out.size(),true,false}.apply(w,sorted);
+    });
     return true;
   }
 
@@ -1385,56 +1328,55 @@ struct Forest {
     const U8 top=wire[root.meta_lo+4];
     if(top>63 || root.extent>limit_bytes/sizeof(I64)) return false;
     dense.assign(size_t(root.extent),0);
-    auto& team=tiles::Team::local();
-    tiles::Team::Scratch scratch(team);
-    auto& w=team.resume();
-    using Step=tiles::Refinement;
-    size_t end=root_enc_idx+1,groups=0;
-    for(;end<enclosures.size();++end) {
-      const auto& ch=enclosures[end];
-      if(ch.parent==kNoParent || ch.parent<root_enc_idx) break;
-      if(ch.parent!=root_enc_idx || !ch.complete) continue;
-      if(!bound(ch.data_lo,ch.data_hi)) return false;
-      groups+=bool(ch.mark&BIT_SUPPORT);
-    }
-    auto* runs=w.output.array<Step>(groups);
-    auto schedule=[&](Step* data) {
-      size_t count=0,n=0;
-      auto append=[&](Step step){if(data) data[count]=step;++count;};
-      int plane=top;
-      bool seen=false;
-      for(size_t i=root_enc_idx+1;i<end;++i) {
-        const auto& ch=enclosures[i];
+    bool ok=true;
+    tiles::with_scratch([&](tiles::Team&, tiles::Worker& w) {
+      using Step=tiles::Refinement;
+      size_t end=root_enc_idx+1,groups=0;
+      for(;end<enclosures.size();++end) {
+        const auto& ch=enclosures[end];
+        if(ch.parent==kNoParent || ch.parent<root_enc_idx) break;
         if(ch.parent!=root_enc_idx || !ch.complete) continue;
-        if(ch.mark&BIT_SUPPORT) {
-          if(seen && !n) --plane;
-          seen=true;
-          if(plane<0) break;
-          auto first=sites.begin()+ch.data_lo,last=sites.begin()+ch.data_hi;
-          if(first!=last && last[-1]>=root.extent) last=std::lower_bound(first,last,root.extent);
-          if(last!=first) {
-            runs[n]={ch.data_lo,ch.data_lo,U64(last-first),U64(2*plane+1)};
-            append(runs[n++]);
-          }
-        } else if(ch.mark&BIT_VALUES) {
-          if(--plane<0) break;
-          auto start=ch.data_lo;
-          for(size_t j=0;j<n && start<ch.data_hi;++j) {
-            const auto k=std::min(runs[j].count,ch.data_hi-start);
-            append({runs[j].sites,start,k,U64(2*plane)});
-            start+=k;
+        if(!bound(ch.data_lo,ch.data_hi)) {ok=false;return;}
+        groups+=bool(ch.mark&BIT_SUPPORT);
+      }
+      auto* runs=w.output.array<Step>(groups);
+      auto schedule=[&](Step* data) {
+        size_t count=0,n=0;
+        auto append=[&](Step step){if(data) data[count]=step;++count;};
+        int plane=top;
+        bool seen=false;
+        for(size_t i=root_enc_idx+1;i<end;++i) {
+          const auto& ch=enclosures[i];
+          if(ch.parent!=root_enc_idx || !ch.complete) continue;
+          if(ch.mark&BIT_SUPPORT) {
+            if(seen && !n) --plane;
+            seen=true;
+            if(plane<0) break;
+            auto first=sites.begin()+ch.data_lo,last=sites.begin()+ch.data_hi;
+            if(first!=last && last[-1]>=root.extent) last=std::lower_bound(first,last,root.extent);
+            if(last!=first) {
+              runs[n]={ch.data_lo,ch.data_lo,U64(last-first),U64(2*plane+1)};
+              append(runs[n++]);
+            }
+          } else if(ch.mark&BIT_VALUES) {
+            if(--plane<0) break;
+            auto start=ch.data_lo;
+            for(size_t j=0;j<n && start<ch.data_hi;++j) {
+              const auto k=std::min(runs[j].count,ch.data_hi-start);
+              append({runs[j].sites,start,k,U64(2*plane)});
+              start+=k;
+            }
           }
         }
-      }
-      return count;
-    };
-    auto n=schedule(nullptr);
-    if(!n) return true;
-    auto* actions=w.output.array<Step>(n);
-    schedule(actions);
-    tiles::Refinements{sites,values,{actions,n},dense}.run(w);
-    team.finish();
-    return true;
+        return count;
+      };
+      auto n=schedule(nullptr);
+      if(!n) return;
+      auto* actions=w.output.array<Step>(n);
+      schedule(actions);
+      tiles::Refinements{sites,values,{actions,n},dense}.run(w);
+    });
+    return ok;
   }
 
   // Byte leaves, nested disclosures, and lifted ranges all share the
@@ -1472,8 +1414,7 @@ struct Forest {
       if(!contributes(e)) continue;
       if(e.extent>limit_bytes-total) return false;
       total+=e.extent;
-      trees&=(e.mark&BIT_SUPPORT) && !(e.mark&BIT_ACCUM) &&
-             spec_bit_width(e.val_spec)==8 && !spec_is_signed(e.val_spec);
+      trees&=is_byte_tree(e);
     }
     if(trees) {
       const auto stop=end<enclosures.size()?enclosures[end].span_idx:spans.size();
@@ -1486,18 +1427,16 @@ struct Forest {
     }
     out.assign(size_t(total),0);
     std::atomic<bool> valid{true};
-    auto& team=tiles::Team::local();
-    tiles::Team::Scratch scratch(team);
-    auto& w=team.resume();
-    size_t off=0;
-    for(size_t i=root_enc_idx;i<end;++i) {
-      const auto& e=enclosures[i];
-      if(!contributes(e)) continue;
-      put(w,e,e.data_lo,e.data_hi,std::span(out).subspan(off,e.extent),
-          spec_prior_xor(e.val_spec),prior.subspan(std::min(off,prior.size())),&valid);
-      off+=e.extent;
-    }
-    team.finish();
+    tiles::with_scratch([&](tiles::Team&, tiles::Worker& w) {
+      size_t off=0;
+      for(size_t i=root_enc_idx;i<end;++i) {
+        const auto& e=enclosures[i];
+        if(!contributes(e)) continue;
+        put(w,e,e.data_lo,e.data_hi,std::span(out).subspan(off,e.extent),
+            spec_prior_xor(e.val_spec),prior.subspan(std::min(off,prior.size())),&valid);
+        off+=e.extent;
+      }
+    });
     return valid.load();
   }
 
@@ -1520,19 +1459,17 @@ struct Forest {
     };
     std::vector<U8> out(visit([](const Span&,U64,U64){}),0);
     if(out.empty()) return out;
-    auto& team=tiles::Team::local();
-    tiles::Team::Scratch scratch(team);
-    auto& w=team.resume();
-    visit([&](const Span& s,U64 offset,U64 n) {
-      auto target=std::span(out).subspan(offset,n);
-      if(s.kind==SPAN_LITERAL) {
-        tiles::transfer(w,std::span(wire).subspan(s.wire_lo,n),target,{},0,[](tiles::Worker&){});
-      } else if(s.kind==SPAN_VALUES) {
-        const U64 last=std::min<U64>(s.data_hi,std::min(sites.size(),values.size()));
-        if(last>s.data_lo) put(w,enclosures[s.owner],s.data_lo,last,target,false,{});
-      }
+    tiles::with_scratch([&](tiles::Team&, tiles::Worker& w) {
+      visit([&](const Span& s,U64 offset,U64 n) {
+        auto target=std::span(out).subspan(offset,n);
+        if(s.kind==SPAN_LITERAL) {
+          tiles::transfer(w,std::span(wire).subspan(s.wire_lo,n),target,{},0,[](tiles::Worker&){});
+        } else if(s.kind==SPAN_VALUES) {
+          const U64 last=std::min<U64>(s.data_hi,std::min(sites.size(),values.size()));
+          if(last>s.data_lo) put(w,enclosures[s.owner],s.data_lo,last,target,false,{});
+        }
+      });
     });
-    team.finish();
     return out;
   }
 };
@@ -1654,6 +1591,24 @@ class Transducer {
     push_span(parent_span, parent_enc == kNoParent ? 0 : parent_enc, SPAN_LITERAL, FLAG_COMPLETE, lo, hi);
   }
 
+  void reset_varint() noexcept { var_val_ = 0; var_shift_ = 0; }
+  ScopeKey frame_key(const Frame& f) const noexcept { return {f.scope_hash, sp_, f.val_spec}; }
+  void complete_or_body(Frame& f) {
+    if (f.mark & BIT_LEAF) finish_enclosure_complete();
+    else f.kind = FR_BODY;
+  }
+  void emit_values_span(Frame& f, U64 start, U64 dlo, U64 occ) {
+    push_span(f.span_idx, f.enc_idx, SPAN_VALUES, FLAG_COMPLETE | FLAG_INTACT,
+              start, wire_pos_, f.val_spec, f.mark, dlo, dlo + occ);
+    complete_or_body(f);
+  }
+  void rollback_values(U32 enc_idx, U64 dlo) {
+    out_.sites.resize(dlo);
+    out_.values.resize(dlo);
+    out_.enclosures[enc_idx].data_lo = 0;
+    out_.enclosures[enc_idx].data_hi = 0;
+  }
+
   // Q50 One-Level Unenclosure: dissolve ONLY stack_[sp_], lift [bad_lo, bad_hi)
   // under stack_[sp_ - 1], restore scope_sites_, and resume parent's FR_BODY!
   void unenclose_one_level(U64 bad_lo, U64 bad_hi) {
@@ -1676,8 +1631,7 @@ class Transducer {
     const U32 penc  = sp_ > 0 ? stack_[sp_ - 1].enc_idx  : kNoParent;
     emit_literal(pspan, penc, bad_lo, bad_hi);
     acc_len_ = 0;
-    var_val_ = 0;
-    var_shift_ = 0;
+    reset_varint();
     if (sp_ > 0) --sp_;
   }
 
@@ -1723,12 +1677,8 @@ class Transducer {
       f.start_pos = wire_pos_;
       return;
     }
-    if (f.mark & BIT_VALUES) {
-      enter_values_phase();
-      return;
-    }
-    if (f.mark & BIT_LEAF) finish_enclosure_complete();
-    else f.kind = FR_BODY;
+    if (f.mark & BIT_VALUES) { enter_values_phase(); return; }
+    complete_or_body(f);
   }
 
   void enter_values_phase() {
@@ -1751,10 +1701,7 @@ class Transducer {
     const U64 val_bytes = (occ * bw + 7) >> 3;
     if (val_bytes == 0) {
       if (bind_ && occ) unpack_values(nullptr, occ, f.val_spec, out_.values.data() + dlo);
-      push_span(f.span_idx, f.enc_idx, SPAN_VALUES, FLAG_COMPLETE | FLAG_INTACT,
-                wire_pos_, wire_pos_, f.val_spec, f.mark, dlo, dlo + occ);
-      if (f.mark & BIT_LEAF) finish_enclosure_complete();
-      else f.kind = FR_BODY;
+      emit_values_span(f, wire_pos_, dlo, occ);
       return;
     }
     cur_val_lo_ = wire_pos_;
@@ -1783,23 +1730,17 @@ class Transducer {
 
   void begin_next_phase() {
     Frame& f = stack_[sp_];
-    if (f.kind == FR_EXTENT) {
-      if (f.mark & BIT_SPEC) { f.kind = FR_SPEC; return; }
-    }
+    if (f.kind == FR_EXTENT && (f.mark & BIT_SPEC)) { f.kind = FR_SPEC; return; }
     if (f.kind == FR_EXTENT || f.kind == FR_SPEC) {
-      if (f.mark & BIT_META) { f.kind = FR_META_LEN; var_val_ = 0; var_shift_ = 0; return; }
+      if (f.mark & BIT_META) { f.kind = FR_META_LEN; reset_varint(); return; }
       if (!commit_enclosure_header()) return;
       enter_payload_after_meta();
       return;
     }
-    if (f.kind == FR_META) {
-      enter_payload_after_meta();
-      return;
-    }
+    if (f.kind == FR_META) { enter_payload_after_meta(); return; }
     if (f.kind == FR_SUPPORT) {
       if (f.mark & BIT_VALUES) { enter_values_phase(); return; }
-      if (f.mark & BIT_LEAF) finish_enclosure_complete();
-      else f.kind = FR_BODY;
+      complete_or_body(f);
     }
   }
 
@@ -1869,22 +1810,18 @@ class Transducer {
     begin_next_phase();
   }
 
-  int feed_varint_byte(U8 b, U64 max_val) noexcept {
-    return feed_varint_step(var_val_, var_shift_, b, max_val);
-  }
-
 public:
   explicit Transducer(bool bind = true,ScopeTrace* trace=nullptr) : trace_(trace),bind_(bind) {
     out_.spans.push_back({0, 0, SPAN_STREAM, FLAG_INTACT, 0, 0, 0, 0, 0, 0});
-    stack_[0] = {FR_ABSORB, 0, 0, 0, 0, kNoParent, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, false, false};
-    stack_[1] = {FR_MAGIC,  0, 0, 0, 0, kNoParent, 0, 0, 0, 4, 0, 0, 0, 0, 0, 0, 0, false, false};
+    stack_[0] = {.kind = FR_ABSORB};
+    stack_[1] = {.kind = FR_MAGIC, .rem = 4};
     sp_ = 1;
   }
 
   // Strictly pre-action enclosing closure scope hash (depends ONLY on bytes consumed so far).
   U16 current_scope_u16() const noexcept {
     const Frame& f = stack_[sp_];
-    return ScopeKey{f.scope_hash,sp_,f.val_spec}.before(f.kind);
+    return frame_key(f).before(f.kind);
   }
 
   // Bytes admissible under the already-decoded claim. Stop at each
@@ -1980,44 +1917,22 @@ private:
           // Open a nested Bricken enclosure inheriting ALL bindings from stack_[sp_]!
           const U32 eidx  = U32(out_.enclosures.size());
           const U32 espan = push_span(f.span_idx, eidx, SPAN_ENCLOSURE, FLAG_INTACT, tlo, tlo, f.val_spec, b);
-          Enclosure enc{};
-          enc.parent   = f.enc_idx;
-          enc.span_idx = espan;
-          enc.extent   = f.extent;
-          enc.meta_lo  = f.meta_lo;
-          enc.meta_hi  = f.meta_hi;
-          enc.wire_lo  = tlo;
-          enc.wire_hi  = tlo;
-          enc.mark     = b;
-          enc.val_spec = f.val_spec;
-          enc.intact   = true;
-          out_.enclosures.push_back(enc);
-
-          Frame child{};
-          child.mark       = b;
-          child.val_spec   = f.val_spec;
-          child.span_idx   = espan;
-          child.enc_idx    = eidx;
-          child.extent     = f.extent;
-          child.meta_lo    = f.meta_lo;
-          child.meta_hi    = f.meta_hi;
-          child.start_pos  = tlo;
-          child.hdr_lo     = tlo;
-          child.sites_lo   = f.sites_lo;
-          child.sites_hi   = f.sites_hi;
-          child.saved_scope_sites = scope_count_;
-          child.scope_hash = ScopeKey{f.scope_hash,sp_,f.val_spec}.child(b).hash;
-          child.has_ext    = f.has_ext;
-          child.has_spec   = f.has_spec;
+          out_.enclosures.push_back({.parent = f.enc_idx, .span_idx = espan, .extent = f.extent,
+                                     .meta_lo = f.meta_lo, .meta_hi = f.meta_hi,
+                                     .wire_lo = tlo, .wire_hi = tlo, .mark = b,
+                                     .val_spec = f.val_spec, .intact = true});
+          Frame child{.mark = b, .val_spec = f.val_spec, .span_idx = espan, .enc_idx = eidx,
+                      .extent = f.extent, .meta_lo = f.meta_lo, .meta_hi = f.meta_hi,
+                      .start_pos = tlo, .hdr_lo = tlo, .sites_lo = f.sites_lo, .sites_hi = f.sites_hi,
+                      .saved_scope_sites = scope_count_,
+                      .scope_hash = frame_key(f).child(b).hash,
+                      .has_ext = f.has_ext, .has_spec = f.has_spec};
           if (++sp_==stack_.size()) stack_.push_back(child);
           else stack_[sp_]=child;
 
-          if (b & BIT_EXTENT) {
-            stack_[sp_].kind = FR_EXTENT;
-            var_val_ = 0; var_shift_ = 0;
-          } else if (b & BIT_SPEC) {
-            stack_[sp_].kind = FR_SPEC;
-          } else {
+          if (b & BIT_EXTENT) { stack_[sp_].kind = FR_EXTENT; reset_varint(); }
+          else if (b & BIT_SPEC) stack_[sp_].kind = FR_SPEC;
+          else {
             stack_[sp_].kind = FR_EXTENT; // trigger flush_hdr + transition to META/SUPPORT/VALUES/BODY
             begin_next_phase();
           }
@@ -2027,13 +1942,13 @@ private:
         case FR_EXTENT: {
           const U8 b = *in++;
           ++wire_pos_;
-          const int rc = feed_varint_byte(b, kMaxExtent);
+          const int rc = feed_varint_step(var_val_, var_shift_, b, kMaxExtent);
           if (rc < 0) { unenclose_one_level(f.start_pos, wire_pos_); break; }
           if (rc > 0) {
             f.extent  = var_val_;
             f.has_ext = true;
             out_.enclosures[f.enc_idx].extent = var_val_;
-            var_val_ = 0; var_shift_ = 0;
+            reset_varint();
             begin_next_phase();
           }
           break;
@@ -2048,8 +1963,8 @@ private:
           }
           f.val_spec = spb;
           f.has_spec = true;
-          ScopeKey key{f.scope_hash,sp_,f.val_spec};
-          key.specify(spb);f.scope_hash=key.hash;
+          auto key = frame_key(f);
+          key.specify(spb); f.scope_hash = key.hash;
           out_.enclosures[f.enc_idx].val_spec = spb;
           out_.spans[f.span_idx].val_spec     = spb;
           begin_next_phase();
@@ -2059,24 +1974,19 @@ private:
         case FR_META_LEN: {
           const U8 b = *in++;
           ++wire_pos_;
-          const int rc = feed_varint_byte(b, kMaxExtent);
+          const int rc = feed_varint_step(var_val_, var_shift_, b, kMaxExtent);
           if (rc < 0) { unenclose_one_level(f.hdr_lo, wire_pos_); break; }
           if (rc > 0) {
             const U64 mlen = var_val_;
-            var_val_ = 0; var_shift_ = 0;
+            reset_varint();
             if (!commit_enclosure_header()) break;
             f.meta_lo = wire_pos_;
             f.meta_hi = wire_pos_ + mlen;
             out_.enclosures[f.enc_idx].meta_lo = f.meta_lo;
             out_.enclosures[f.enc_idx].meta_hi = f.meta_hi;
-            if (mlen == 0) {
-              f.kind = FR_META;
-              begin_next_phase();
-            } else {
-              f.kind      = FR_META;
-              f.rem       = mlen;
-              f.start_pos = wire_pos_;
-            }
+            f.kind = FR_META;
+            if (mlen == 0) begin_next_phase();
+            else { f.rem = mlen; f.start_pos = wire_pos_; }
           }
           break;
         }
@@ -2087,7 +1997,7 @@ private:
           if (f.rem == 0) {
             push_span(f.span_idx, f.enc_idx, SPAN_META, FLAG_COMPLETE | FLAG_INTACT,
                       f.start_pos, wire_pos_, f.val_spec, f.mark);
-            ScopeKey key{f.scope_hash,sp_,f.val_spec};
+            auto key = frame_key(f);
             key.metadata({out_.wire.data()+f.meta_lo,size_t(f.meta_hi-f.meta_lo)});
             f.scope_hash=key.hash;
             f.hdr_lo = wire_pos_;
@@ -2127,29 +2037,18 @@ private:
           const U64 dlo  = f.aux;
           const U64 occ  = out_.enclosures[f.enc_idx].data_hi - dlo;
           const U8  bw   = spec_bit_width(f.val_spec);
-
-          auto finish_vals = [&](const U8* src, U64 nbytes) {
-            const U32 tail_bits = U32((occ * bw) & 7u);
-            if (tail_bits && (src[nbytes - 1] >> tail_bits) != 0) {
-              out_.sites.resize(dlo);
-              out_.values.resize(dlo);
-              out_.enclosures[f.enc_idx].data_lo = 0;
-              out_.enclosures[f.enc_idx].data_hi = 0;
-              unenclose_one_level(cur_val_lo_, wire_pos_);
-              return;
-            }
-            if (bind_) unpack_values(src, occ, f.val_spec, out_.values.data() + dlo);
-            push_span(f.span_idx, f.enc_idx, SPAN_VALUES, FLAG_COMPLETE | FLAG_INTACT,
-                      cur_val_lo_, wire_pos_, f.val_spec, f.mark, dlo, dlo + occ);
-            if (f.mark & BIT_LEAF) finish_enclosure_complete();
-            else f.kind = FR_BODY;
-          };
-
-          in += take;
-          wire_pos_ += take;
-          f.rem -= take;
+          in += take; wire_pos_ += take; f.rem -= take;
           if (f.rem > 0) return chunk.size();
-          finish_vals(out_.wire.data()+cur_val_lo_, wire_pos_-cur_val_lo_);
+          const U32 tail_bits = U32((occ * bw) & 7u);
+          const U8* src = out_.wire.data() + cur_val_lo_;
+          const U64 nbytes = wire_pos_ - cur_val_lo_;
+          if (tail_bits && (src[nbytes - 1] >> tail_bits) != 0) {
+            rollback_values(f.enc_idx, dlo);
+            unenclose_one_level(cur_val_lo_, wire_pos_);
+            break;
+          }
+          if (bind_) unpack_values(src, occ, f.val_spec, out_.values.data() + dlo);
+          emit_values_span(f, cur_val_lo_, dlo, occ);
           break;
         }
       }
@@ -2175,24 +2074,14 @@ public:
       out_.pending      = true;
       out_.pending_kind = top.kind;
       U64 committed = 0;
-      for (const auto& s : out_.spans) {
-        if (s.kind == SPAN_LITERAL || s.kind == SPAN_HEADER || s.kind == SPAN_META ||
-            s.kind == SPAN_SUPPORT || s.kind == SPAN_VALUES || s.kind == SPAN_CLOSE ||
-            s.kind == SPAN_PENDING) {
-          committed = std::max(committed, s.wire_hi);
-        }
-      }
+      for (const auto& s : out_.spans)
+        if (is_leaf_span(s.kind)) committed = std::max(committed, s.wire_hi);
       if (committed < wire_pos_) {
         // Incomplete prefix pause -> SPAN_PENDING (does NOT increment lifted_count!).
         push_span(top.span_idx, top.enc_idx == kNoParent ? 0 : top.enc_idx,
                   SPAN_PENDING, 0, committed, wire_pos_);
       }
-      if (top.kind == FR_VALUES) {
-        out_.sites.resize(top.aux);
-        out_.values.resize(top.aux);
-        out_.enclosures[top.enc_idx].data_lo = 0;
-        out_.enclosures[top.enc_idx].data_hi = 0;
-      }
+      if (top.kind == FR_VALUES) rollback_values(top.enc_idx, top.aux);
     }
     out_.spans[0].wire_hi = wire_pos_;
     out_.spans[0].flags |= FLAG_COMPLETE;
@@ -2273,15 +2162,13 @@ static inline std::vector<U8> beam_enclosures(
   }
   std::vector<size_t> off(keep.size() + 1, 0);
   for (size_t i = 0; i < keep.size(); ++i) off[i + 1] = off[i] + size_t(keep[i].second - keep[i].first);
-  auto& team = tiles::Team::local();
-  tiles::Team::Scratch scratch(team);
-  auto& w = team.resume();
-  const tiles::Grid grid{keep.size(), 0, 0, std::max<size_t>(1, keep.size() / std::max<size_t>(1, team.size())), 64};
-  tiles::map_tiles(w, grid, [&](tiles::Worker&, size_t i) {
-    auto [lo, hi] = keep[i];
-    std::memcpy(out.data() + off[i], f.wire.data() + lo, size_t(hi - lo));
-  }, [](tiles::Worker&) {});
-  team.finish();
+  tiles::with_scratch([&](tiles::Team& team, tiles::Worker& w) {
+    const tiles::Grid grid{keep.size(), 0, 0, std::max<size_t>(1, keep.size() / std::max<size_t>(1, team.size())), 64};
+    tiles::map_tiles(w, grid, [&](tiles::Worker&, size_t i) {
+      auto [lo, hi] = keep[i];
+      std::memcpy(out.data() + off[i], f.wire.data() + lo, size_t(hi - lo));
+    }, [](tiles::Worker&) {});
+  });
   return out;
 }
 

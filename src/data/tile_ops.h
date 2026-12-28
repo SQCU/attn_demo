@@ -279,6 +279,23 @@ struct RowPool {
         Bundle item{lanes,1,Size(x.rows),bytes,ops,p,p,columns,source};
         coalesce(w,kind,item,[kind,lower](Worker& q,Bundle group){issue(q,group,kind,lower);});
     }
+    template<class T,class F,class Done>
+    static void offer_tiled(Worker& w,Kernel kind,F lower,const T* data,Size n,
+                            Size lanes,Size bytes,Size ops,Done done,
+                            const Port* source=nullptr,Size columns=0,Slot32 foreign=source_slab) {
+        static_assert(sizeof(T)%8==0);
+        auto x=borrow(w.team->pages(),data,n,sizeof(T)/8,8,TILE_I64,foreign);
+        offer(w,kind,lower,x,lanes,bytes,ops,done,source,columns);
+    }
+    template<class T,class F,class Done>
+    static void offer_broadcast(Worker& w,Kernel kind,F lower,const T* data,Size rows,
+                                Size lanes,Size bytes,Size ops,Done done,
+                                const Port* source=nullptr,Size columns=0) {
+        static_assert(sizeof(T)%8==0);
+        auto x=borrow(w.team->pages(),data,1,sizeof(T)/8,8,TILE_I64);
+        x.rows=Slot32(rows);x.stride_r=0;
+        offer(w,kind,lower,x,lanes,bytes,ops,done,source,columns);
+    }
 };
 
 // Array maps over the very same mapped slabs as the sparse field kernels.
@@ -409,9 +426,7 @@ struct Ordinals {
             const Size m=std::min(width,groups-i),length=std::min(n-i*32,m*32);
             auto* v=w.output.make<RankRun>(byte_offset(slab,data+32*i),
                 byte_offset(slab,parents+i),length,Slot64(tagged)+2*Slot64(groups==1));
-            auto x=borrow(slab,v,1,sizeof(RankRun)/8,8,TILE_I64);
-            x.rows=Slot32(m);x.stride_r=0;
-            RowPool::offer(w,Down?Kernel::Rebase:Kernel::Locate,apply<Down>,x,length,
+            RowPool::offer_broadcast(w,Down?Kernel::Rebase:Kernel::Locate,apply<Down>,v,m,length,
                            (Down || groups==1?16:8)*length+8*m,length,[done,pending](Worker& q){q.arrived(*pending,done);},
                            nullptr,ceil_div(length,16)*10);
         }
@@ -833,8 +848,8 @@ struct OctetsMap {
     }
     template<class Ready> void run(Worker& w,Ready ready) const {
         if(!count) {ready(w);return;}
-        auto x=borrow(w.team->pages(),rows,count,sizeof(OctetRow)/8,8,TILE_I64,target_slab);
-        RowPool::offer(w,Kernel::Compact,apply,x,bytes,2*bytes+count*sizeof(OctetRow),3*bytes,ready,nullptr,columns);
+        RowPool::offer_tiled(w,Kernel::Compact,apply,rows,count,bytes,
+            2*bytes+count*sizeof(OctetRow),3*bytes,ready,nullptr,columns,target_slab);
     }
 };
 struct MaskProjection {
@@ -911,7 +926,7 @@ struct MaskProjection {
             for(Size i=0;i<count;++i) first[i].input+=raw.byte_off;
         else source=w.output.make<Port>(raw,records.data());
         const Size work=lanes*8+count*sizeof(MaskColumn);
-        RowPool::offer(w,Kernel::Collapse,apply,x,lanes,work,lanes*8,done,source,columns);
+        RowPool::offer_tiled(w,Kernel::Collapse,apply,first,count,lanes,work,lanes*8,done,source,columns,target_slab);
     }
 };
 
@@ -944,9 +959,7 @@ struct Directory {
         const auto n=ceil_div(length,64);
         auto* dst=a.array<SpanIndex>(n);
         auto* m=a.make<DirectoryMap>(byte_offset(s,source),byte_offset(s,dst),count,n,sizeof(T)/8);
-        auto view=borrow(s,m,1,sizeof(*m)/8,8,TILE_I64);
-        view.stride_r=0;view.rows=Slot32(ceil_div(n,32));
-        RowPool::offer(w,Kernel::Directory,expand,view,n,count*8+n*16,4*(count+n),
+        RowPool::offer_broadcast(w,Kernel::Directory,expand,m,ceil_div(n,32),n,count*8+n*16,4*(count+n),
                         [dst,done](Worker& r){done(r,dst);},nullptr,ceil_div(n,16));
     }
 };
@@ -1033,11 +1046,8 @@ struct Records {
 
     template<bool Place,class Done>
     void stage(Worker& w,Done done) {
-        auto x=borrow(w.team->pages(),&map,1,sizeof(map)/8,8,TILE_I64);
-        x.rows=Slot32(groups);
-        x.stride_r=0;
         const Size bytes=groups*12+map.count*(map.key!=HeadKey::Present?8:24)*(1+Place);
-        RowPool::offer(w,Place?Kernel::Emit:Kernel::Mark,apply<Place>,x,
+        RowPool::offer_broadcast(w,Place?Kernel::Emit:Kernel::Mark,apply<Place>,&map,groups,
             map.count,bytes,8*map.count,done,nullptr,ceil_div(map.count,16));
     }
     template<class T,class Done>
@@ -1183,22 +1193,20 @@ struct ByteTrees {
     }
     static Size survey(Bytes words,Slot64 tail,bool nonempty,Size shift,
                        const Slot64* bases,std::vector<Slot64>& dst) {
-        auto& team=Team::local();
-        Team::Scratch lifetime(team);
-        auto& w=team.resume();
-        ByteTrees input{words,{},{},nullptr};
-        input.words=words.size()/8;
         Size count=0;
-        input.index(w,tail,nonempty,bases!=nullptr,
-            [bases,shift,&dst,&count](Worker& r,const ByteTrees& op,Size n){
-                count=n;
-                if(bases && n && !(n>>63)) {
-                    const auto before=dst.size();
-                    dst.resize(before+n);
-                    op.expand(r,bases,dst.data()+before,n,shift,[](Worker&){});
-                }
-            });
-        team.finish();
+        with_scratch([&](Team&,Worker& w) {
+            ByteTrees input{words,{},{},nullptr};
+            input.words=words.size()/8;
+            input.index(w,tail,nonempty,bases!=nullptr,
+                [bases,shift,&dst,&count](Worker& r,const ByteTrees& op,Size n){
+                    count=n;
+                    if(bases && n && !(n>>63)) {
+                        const auto before=dst.size();
+                        dst.resize(before+n);
+                        op.expand(r,bases,dst.data()+before,n,shift,[](Worker&){});
+                    }
+                });
+        });
         return count;
     }
 };

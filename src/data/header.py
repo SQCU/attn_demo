@@ -42,11 +42,11 @@ _MODULE_EXPORTS: dict[str, tuple[str, ...]] = {
         "dyadic_synthesize_hierarchy", "lower_chirplet_description_to_cca2",
         "restore_chirplet_description_from_cca2",
     ),
-    ".cca.epsilon_ztc_pass": (
-        "RMS_MODE_CAUSAL_WINDOW", "causal_window_rms",
+    ".basis_refinement_graph": (
+        "EpsilonZTCResult", "RMS_MODE_CAUSAL_WINDOW", "RMS_MODE_DOCUMENT",
+        "apply_epsilon_ztc", "causal_window_rms", "compute_critical_epsilon",
+        "compute_critical_epsilon_rows", "document_row_l2_rms",
         "verify_blackwell_nesting", "verify_blackwell_nesting_rows",
-        "apply_epsilon_ztc", "compute_critical_epsilon_rows",
-        "document_row_l2_rms",
     ),
     ".cca.live_corpus_loader": (
         "REPO_ROOT", "DEFAULT_CURRICULUM_PATH", "DEFAULT_VOCAB_DIR",

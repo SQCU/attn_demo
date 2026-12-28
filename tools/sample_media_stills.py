@@ -13,8 +13,8 @@ import re
 import subprocess
 import sys
 
-import numpy as np
 from PIL import Image
+import torch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -73,9 +73,10 @@ def main() -> None:
         ], capture_output=True, check=True)
         with Image.open(BytesIO(decoded.stdout)) as image:
             image.load()
-            probe = np.asarray(image.resize((256, 144), Image.Resampling.BOX), dtype=np.float32) / 255
-            spatial_std = float(probe.std(axis=(0, 1)).mean())
-            mean_chroma = float(np.ptp(probe, axis=2).mean())
+            resized = image.resize((256, 144), Image.Resampling.BOX)
+            probe = torch.frombuffer(bytearray(resized.tobytes()), dtype=torch.uint8).reshape(144, 256, 3).to(torch.float32) / 255.0
+            spatial_std = float(probe.std(dim=(0, 1), correction=0).mean())
+            mean_chroma = float((probe.amax(dim=2) - probe.amin(dim=2)).mean())
             width, height = image.size
         eligible = spatial_std >= args.minimum_spatial_std and mean_chroma >= args.minimum_mean_chroma
         times = re.findall(r"pts_time:([\d.eE+-]+)", decoded.stderr.decode(errors="replace"))

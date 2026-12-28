@@ -6,12 +6,13 @@ Every support axis uses the same complex Gaussian/chirp atom family.
 
 from __future__ import annotations
 
+from array import array
 import math
 import struct
+import sys
 import time
 from typing import NamedTuple
 
-import numpy as np
 import torch
 
 
@@ -164,7 +165,8 @@ def fit_parametric_chirplets(coordinates, values, chart, atom_count, *, steps,
                             initial_frequency_std=0.03):
     """Per-document gradient analysis; its returned parameters are the code."""
     device = values.device
-    torch.cuda.synchronize(device)
+    if device.type == "cuda":
+        torch.cuda.synchronize(device)
     started = time.monotonic()
     generator = torch.Generator(device=device).manual_seed(seed)
     r, c = chart.rank, chart.channels
@@ -189,7 +191,8 @@ def fit_parametric_chirplets(coordinates, values, chart, atom_count, *, steps,
     optimizer = torch.optim.Adam([raw], lr=learning_rate)
     history, checkpoints = [], [(0, normalized.detach().cpu())]
     total_steps = steps + quantized_steps
-    torch.cuda.synchronize(device)
+    if device.type == "cuda":
+        torch.cuda.synchronize(device)
     for step in range(total_steps):
         selected = torch.randint(len(values), (sample_count,), device=device, generator=generator)
         normalized = raw.sigmoid()
@@ -212,47 +215,64 @@ def fit_parametric_chirplets(coordinates, values, chart, atom_count, *, steps,
             history.append({"step": step + 1, "sampled_loss": float(loss.detach()),
                             "elapsed_seconds": time.monotonic() - started,
                             "quantized_forward": step >= steps})
-    torch.cuda.synchronize(device)
+    if device.type == "cuda":
+        torch.cuda.synchronize(device)
     final = raw.sigmoid().detach()
     checkpoints.append((total_steps, final.cpu()))
     return ChirpletParameterFit(final, tuple(history), tuple(checkpoints), time.monotonic() - started)
 
 
+_ARRAY_CODES = {8: "B", 16: "H", 32: "I"}
+
+
 def pack_chirplet_unsigned_codes(codes, bits) -> bytes:
     """Little-endian scalar bitstream using byte groups, without bit planes."""
-    values = np.asarray(codes, dtype=np.uint32).reshape(-1)
-    if bits in (8, 16, 32):
-        return values.astype(f"<u{bits // 8}", copy=False).tobytes()
+    values = torch.as_tensor(codes, dtype=torch.int64, device="cpu").reshape(-1)
+    if bits in _ARRAY_CODES:
+        arr = array(_ARRAY_CODES[bits], (values & ((1 << bits) - 1)).tolist())
+        if sys.byteorder != "little" and bits > 8:
+            arr.byteswap()
+        return arr.tobytes()
+    orig_len = values.numel()
     divisor = math.gcd(bits, 8)
     group_symbols, group_bytes = 8 // divisor, bits // divisor
-    padding = (-len(values)) % group_symbols
-    words = (np.pad(values, (0, padding)) if padding else values).reshape(-1, group_symbols)
-    packed = np.zeros((len(words), group_bytes), dtype=np.uint8)
+    if padding := (-orig_len) % group_symbols:
+        values = torch.nn.functional.pad(values, (0, padding))
+    words = values.reshape(-1, group_symbols)
+    packed = torch.zeros((words.shape[0], group_bytes), dtype=torch.uint8)
+    mask = (1 << bits) - 1
     for slot in range(group_symbols):
         byte, shift = divmod(slot * bits, 8)
-        word = (words[:, slot].astype(np.uint64) & np.uint64((1 << bits) - 1)) << shift
+        word = (words[:, slot] & mask) << shift
         for lane in range((shift + bits + 7) // 8):
-            packed[:, byte + lane] |= (word >> (8 * lane)).astype(np.uint8)
-    return packed.reshape(-1)[:(len(values) * bits + 7) // 8].tobytes()
+            packed[:, byte + lane] |= ((word >> (8 * lane)) & 0xFF).to(torch.uint8)
+    return bytes(packed.reshape(-1)[:(orig_len * bits + 7) // 8].tolist())
 
 
-def unpack_chirplet_unsigned_codes(payload, count, bits):
-    if bits in (8, 16, 32):
-        return np.frombuffer(payload, dtype=f"<u{bits // 8}", count=count)
+def unpack_chirplet_unsigned_codes(payload, count, bits) -> array:
+    if bits in _ARRAY_CODES:
+        arr = array(_ARRAY_CODES[bits])
+        arr.frombytes(memoryview(payload)[: count * (bits // 8)])
+        if sys.byteorder != "little" and bits > 8:
+            arr.byteswap()
+        return arr
     divisor = math.gcd(bits, 8)
     group_symbols, group_bytes = 8 // divisor, bits // divisor
     group_count = (count + group_symbols - 1) // group_symbols
-    raw = np.frombuffer(payload, dtype=np.uint8, count=(count * bits + 7) // 8)
-    padding = group_count * group_bytes - len(raw)
-    packed = (np.pad(raw, (0, padding)) if padding else raw).reshape(group_count, group_bytes)
-    values = np.empty((group_count, group_symbols), dtype=np.uint32)
+    raw_len = (count * bits + 7) // 8
+    raw = torch.frombuffer(bytearray(memoryview(payload)[:raw_len]), dtype=torch.uint8)
+    if padding := group_count * group_bytes - raw.numel():
+        raw = torch.nn.functional.pad(raw, (0, padding))
+    packed = raw.reshape(group_count, group_bytes).to(torch.int64)
+    values = torch.empty((group_count, group_symbols), dtype=torch.int64)
+    mask = (1 << bits) - 1
     for slot in range(group_symbols):
         byte, shift = divmod(slot * bits, 8)
-        word = np.zeros(group_count, dtype=np.uint64)
+        word = torch.zeros(group_count, dtype=torch.int64)
         for lane in range((shift + bits + 7) // 8):
-            word |= packed[:, byte + lane].astype(np.uint64) << (8 * lane)
-        values[:, slot] = (word >> shift) & np.uint64((1 << bits) - 1)
-    return values.reshape(-1)[:count]
+            word |= packed[:, byte + lane] << (8 * lane)
+        values[:, slot] = (word >> shift) & mask
+    return array("I", values.reshape(-1)[:count].tolist())
 
 
 CHIRPLET_HEADER = struct.Struct("<4sBBBBIff")
@@ -264,11 +284,12 @@ def encode_chirplet_description(normalized, chart, extents, *, bits,
     _, codes = quantize_chirplet_coordinates(normalized, bits, residual_bits)
     header = CHIRPLET_HEADER.pack(b"CHP1", chart.rank, chart.channels, bits,
                                  residual_bits, len(normalized), auxiliary_time_sigma, displayed_time)
-    header += np.asarray(extents, dtype="<u4").tobytes()
-    header += torch.stack((chart.lower, chart.upper)).cpu().numpy().astype("<f4").tobytes()
-    payloads = [pack_chirplet_unsigned_codes(codes[0].cpu().numpy(), bits)]
+    header += struct.pack(f"<{len(extents)}I", *(int(e) for e in extents))
+    bounds = torch.stack((chart.lower, chart.upper)).detach().to(device="cpu", dtype=torch.float32).reshape(-1)
+    header += struct.pack(f"<{bounds.numel()}f", *bounds.tolist())
+    payloads = [pack_chirplet_unsigned_codes(codes[0], bits)]
     if residual_bits:
-        payloads.append(pack_chirplet_unsigned_codes(codes[1].cpu().numpy(), residual_bits))
+        payloads.append(pack_chirplet_unsigned_codes(codes[1], residual_bits))
     return header + b"".join(payloads)
 
 
@@ -276,10 +297,10 @@ def decode_chirplet_description(payload, *, device) -> DecodedChirpletDescriptio
     _, rank, channels, bits, residual_bits, count, sigma, tau = CHIRPLET_HEADER.unpack_from(payload)
     field_count = sum(chirplet_field_widths(rank, channels))
     offset = CHIRPLET_HEADER.size
-    extents = tuple(np.frombuffer(payload, dtype="<u4", count=rank, offset=offset).tolist())
+    extents = struct.unpack_from(f"<{rank}I", payload, offset)
     offset += 4 * rank
-    bounds = np.frombuffer(payload, dtype="<f4", count=2 * field_count, offset=offset).copy().reshape(2, field_count)
-    chart = ChirpletParameterChart(rank, channels, *torch.tensor(bounds, device=device).unbind())
+    bounds = struct.unpack_from(f"<{2 * field_count}f", payload, offset)
+    chart = ChirpletParameterChart(rank, channels, *torch.tensor(bounds, device=device, dtype=torch.float32).reshape(2, field_count).unbind())
     offset += 8 * field_count
     scalar_count = count * field_count
     byte_count = (scalar_count * bits + 7) // 8

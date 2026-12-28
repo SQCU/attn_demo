@@ -1,16 +1,12 @@
-"""Report observed multimodal gates. Missing evidence remains pending.
-
-The report separates finite calibration, live corpus measurements and future
-model outcomes. No report status authorizes training.
-"""
+"""Report observed multimodal gates. Missing evidence remains pending."""
 from __future__ import annotations
 
 import argparse
 import datetime as dt
 import json
 import math
-import sys
 from pathlib import Path
+import sys
 from typing import Any, NamedTuple
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -21,16 +17,15 @@ if _VENV_LIB.is_dir() and str(_VENV_LIB) not in sys.path:
     sys.path.insert(0, str(_VENV_LIB))
 
 from src.artifact_publication import write_json_atomic, write_text_atomic
+from src.data.cca.beam_policy_replay import run_calibration_suite
 from src.data.header import DEFAULT_VOCAB_DIR, LiveCorpusLoader
 from src.literal_json import literal_json_loads
-from src.data.cca.beam_policy_replay import run_calibration_suite
 from tools.closure_atlas.cca_engram_credit_eval import HEAD_TAGS, SPLITS, live_identity
 
 DEFAULT_RUNS_DIR = REPO_ROOT / "reports/speedrun_m5ultra"
 DEFAULT_OUT_MD = REPO_ROOT / "reports/2026-12-26-multimodal-speedrun-e2e.md"
 DEFAULT_OUT_JSON = REPO_ROOT / "reports/2026-12-26-multimodal-speedrun-e2e.json"
 
-# Shared closed-form gate constants used by both verdict checks and report rendering.
 BINARY_3_4_MI_BITS = 1.0 + 0.75 * math.log2(0.75) + 0.25 * math.log2(0.25)
 BINARY_3_4_DBETA_BITS = (3.0 / 16.0) * (math.log(3.0) ** 2) / math.log(2.0)
 STOPGRAD_TOL = 1e-12
@@ -90,402 +85,13 @@ class RolloutPoint(NamedTuple):
     modality_counts: dict[str, int]
 
 
-# ---------------------------------------------------------------------------
-# Artifact Loaders (Schema-Resilient)
-# ---------------------------------------------------------------------------
-
-
-def _load_json(path: Path) -> dict[str, Any] | list[Any] | None:
+def _load_json(path: Path) -> dict[str, Any] | None:
     if not path.exists():
         return None
     data = literal_json_loads(path.read_text(encoding="utf-8"))
-    if not isinstance(data, (dict, list)):
-        raise ValueError(f"{path}: expected object or list")
+    if not isinstance(data, dict):
+        raise ValueError(f"{path}: expected object")
     return data
-
-
-def _find_engram_credit_json(
-    vocab: str,
-    engram_dirs: tuple[Path, ...],
-) -> tuple[Path | None, dict[str, Any] | None]:
-    fname = f"engram_credit_{vocab}.json"
-    for d in engram_dirs:
-        p = d / fname
-        if p.exists():
-            data = _load_json(p)
-            if not isinstance(data, dict):
-                raise ValueError(f"{p}: expected a credit object")
-            return p, data
-    return None, None
-
-
-def _extract_float(d: dict[str, Any], *keys: str) -> float | None:
-    for k in keys:
-        v = d.get(k)
-        if isinstance(v, (int, float)) and not isinstance(v, bool):
-            return float(v)
-    return None
-
-
-def _extract_int(d: dict[str, Any], *keys: str) -> int | None:
-    for k in keys:
-        v = d.get(k)
-        if isinstance(v, int) and not isinstance(v, bool):
-            return int(v)
-        if isinstance(v, float) and v.is_integer():
-            return int(v)
-    return None
-
-
-def _as_dict(val: Any) -> dict[str, Any]:
-    return val if isinstance(val, dict) else {}
-
-
-def _crossing_entry(item: dict[str, Any]) -> dict[str, Any]:
-    return {
-        "wall_seconds": _extract_float(
-            item, "wall_seconds", "wall_sec", "elapsed_sec", "time_sec", "seconds"
-        ),
-        "step": _extract_int(item, "step", "global_step", "iter"),
-        "bpb": _extract_float(item, "bpb", "val_bpb", "measured_bpb"),
-    }
-
-
-def _first_float(*candidates: tuple[dict[str, Any], tuple[str, ...]]) -> float | None:
-    for mapping, keys in candidates:
-        value = _extract_float(mapping, *keys)
-        if value is not None:
-            return value
-    return None
-
-
-def _first_int(*candidates: tuple[dict[str, Any], tuple[str, ...]]) -> int | None:
-    for mapping, keys in candidates:
-        value = _extract_int(mapping, *keys)
-        if value is not None:
-            return value
-    return None
-
-
-def _extract_target_bpb_crossings(*sources: Any) -> dict[str, dict[str, Any]]:
-    """Normalize flat or nested `target_bpb_crossings` into `{target_key: {wall_seconds, step, bpb}}`."""
-    raw_crossings: Any = None
-    for src in sources:
-        if not isinstance(src, dict):
-            continue
-        cand = src.get("target_bpb_crossings")
-        if cand is None:
-            cand = src.get("bpb_crossings")
-        if isinstance(cand, (dict, list)) and cand:
-            raw_crossings = cand
-            break
-
-    out: dict[str, dict[str, Any]] = {}
-    if isinstance(raw_crossings, dict):
-        for k, v in raw_crossings.items():
-            key = str(k)
-            if isinstance(v, (int, float)) and not isinstance(v, bool):
-                out[key] = {"wall_seconds": float(v), "step": None, "bpb": None}
-            elif isinstance(v, dict):
-                out[key] = _crossing_entry(v)
-            elif v is None:
-                out[key] = {"wall_seconds": None, "step": None, "bpb": None}
-    elif isinstance(raw_crossings, list):
-        for item in raw_crossings:
-            if not isinstance(item, dict):
-                continue
-            target = item.get("target_bpb", item.get("target", item.get("threshold")))
-            if target is None:
-                continue
-            key = f"{float(target):.2f}" if isinstance(target, (int, float)) and not isinstance(target, bool) else str(target)
-            out[key] = _crossing_entry(item)
-    return out
-
-
-def _phase_order(stage: str, src_file: str, step: int) -> tuple[int, int]:
-    s = f"{stage} {src_file}".lower()
-    if step == 0 or "step0" in s or "step_0" in s or "random" in s or "init" in s:
-        return (0, max(step, 0))
-    if "pretrain" in s or "stage1" in s:
-        return (1, step)
-    if "sft" in s or "stage2a" in s:
-        return (2, step)
-    if "nanochat" in s or "rlaif" in s or "stage2" in s or "post" in s or "final" in s:
-        return (3, step)
-    return (2 if step < 0 else 1, step)
-
-
-def load_speedrun_summaries(runs_dir: Path) -> tuple[SpeedrunRunRecord, ...]:
-    if not runs_dir.exists():
-        return ()
-    records: list[SpeedrunRunRecord] = []
-    for spath in sorted(runs_dir.glob("*/summary.json")):
-        raw = _load_json(spath)
-        if not isinstance(raw, dict):
-            raise ValueError(f"{spath}: expected a summary object")
-        model_cfg = _as_dict(raw.get("model_config"))
-        stage1 = _as_dict(raw.get("stage1_pretrain"))
-        stage1_val = _as_dict(stage1.get("final_val"))
-        stage2a = _as_dict(raw.get("stage2a_nanochat_sft"))
-        stage2b = _as_dict(raw.get("stage2b_bricken_rlaif"))
-        final_pretrain_val = _as_dict(raw.get("final_pretrain_val"))
-        final_chat_val = _as_dict(raw.get("final_chat_val"))
-
-        run_name = str(raw.get("run_name") or raw.get("name") or spath.parent.name)
-        vocab = str(
-            raw.get("vocab")
-            or raw.get("vocab_name")
-            or model_cfg.get("vocab")
-            or model_cfg.get("vocab_name")
-            or ("clodtok" if "clodtok" in run_name.lower() else ("mingram" if "mingram" in run_name.lower() else "unknown"))
-        )
-        if raw.get("stage") or raw.get("phase"):
-            stage = str(raw.get("stage") or raw.get("phase"))
-        elif stage2b and (_extract_int(stage2b, "steps") or 0) > 0:
-            stage = "pretrain+nanochat+rlaif"
-        elif stage2a and (_extract_int(stage2a, "steps") or 0) > 0:
-            stage = "pretrain+nanochat"
-        elif "chat" in run_name.lower() or "post" in run_name.lower():
-            stage = "nanochat"
-        else:
-            stage = "pretrain"
-
-        engram_mode = str(
-            raw.get("engram_mode")
-            or raw.get("engram")
-            or model_cfg.get("engram_mode")
-            or model_cfg.get("engram")
-            or ("dual" if "dual" in run_name.lower() or raw.get("use_dual_engram") else (
-                "serial" if "serial" in run_name.lower() else (
-                    "none" if raw.get("use_engram") is False or "no_engram" in run_name.lower() or "baseline" in run_name.lower() else "unspecified"
-                )
-            ))
-        )
-        final_bpb = _first_float(
-            (raw, ("final_val_bpb", "val_bpb", "bpb", "eval_bpb", "final_bpb")),
-            (final_pretrain_val, ("bpb", "val_bpb")),
-            (stage1_val, ("bpb", "val_bpb")),
-            (final_chat_val, ("bpb", "val_bpb")),
-        )
-        best_candidates = [
-            v
-            for v in (
-                _extract_float(raw, "best_val_bpb", "min_val_bpb"),
-                _extract_float(stage1, "best_val_bpb", "min_val_bpb"),
-                _extract_float(stage1_val, "bpb", "val_bpb"),
-                final_bpb,
-            )
-            if v is not None
-        ]
-        best_bpb = min(best_candidates) if best_candidates else None
-
-        steps = _first_int(
-            (raw, ("steps", "total_steps", "num_steps", "final_step")),
-            (stage1, ("steps", "total_steps", "num_steps")),
-            (stage2a, ("steps", "total_steps", "num_steps")),
-        )
-        wall = _first_float(
-            (raw, ("wall_sec", "wall_seconds", "elapsed_sec", "train_time_sec")),
-            (stage1, ("wall_seconds", "wall_sec", "elapsed_sec")),
-            (stage2a, ("wall_seconds", "wall_sec", "elapsed_sec")),
-        )
-        tok_s = _first_float(
-            (raw, ("tok_per_sec", "tokens_per_sec", "throughput_tok_s")),
-            (stage1, ("tok_per_sec", "tokens_per_sec", "throughput_tok_s")),
-        )
-        if tok_s is None and wall is not None and wall > 0.0:
-            gtok = _first_float(
-                (stage1, ("global_tokens_processed", "total_tokens")),
-                (raw, ("global_tokens_processed", "total_tokens")),
-            )
-            if gtok is not None and gtok > 0.0:
-                tok_s = gtok / wall
-
-        per_src_raw = (
-            raw.get("per_source_bpb")
-            or raw.get("source_bpb")
-            or raw.get("val_bpb_by_source")
-            or raw.get("sources_bpb")
-            or final_pretrain_val.get("per_source")
-            or stage1_val.get("per_source")
-            or final_chat_val.get("per_source")
-            or {}
-        )
-        per_src: dict[str, float] = {}
-        if isinstance(per_src_raw, dict):
-            for k, v in per_src_raw.items():
-                if isinstance(v, (int, float)) and not isinstance(v, bool):
-                    per_src[str(k)] = float(v)
-                elif isinstance(v, dict):
-                    fv = _extract_float(v, "bpb", "val_bpb", "bits_per_raw_byte")
-                    if fv is not None:
-                        per_src[str(k)] = fv
-
-        crossings = _extract_target_bpb_crossings(raw, stage1, final_pretrain_val)
-
-        records.append(
-            SpeedrunRunRecord(
-                run_name=run_name,
-                summary_path=str(spath),
-                vocab=vocab,
-                stage=stage,
-                engram_mode=engram_mode,
-                final_val_bpb=final_bpb,
-                best_val_bpb=best_bpb,
-                tok_per_sec=tok_s,
-                wall_sec=wall,
-                steps=steps,
-                per_source_bpb=per_src,
-                target_bpb_crossings=crossings,
-                raw_summary=raw,
-            )
-        )
-    return tuple(records)
-
-
-def _summarize_rollout_item(run_name: str, src_file: str, obj: dict[str, Any]) -> RolloutPoint:
-    stage = str(obj.get("stage") or obj.get("phase") or obj.get("checkpoint") or "eval")
-    step = _extract_int(obj, "step", "global_step", "iter")
-    if step is None:
-        s_low = f"{src_file} {stage}".lower()
-        if "step0" in s_low or "step_0" in s_low or "init" in s_low or "random" in s_low:
-            step = 0
-        else:
-            step = -1
-
-    # A sample list supplies a count only, never implied success counters.
-    entries = obj.get("rollouts") or obj.get("samples") or obj.get("items")
-    entry_list = [e for e in entries if isinstance(e, dict)] if isinstance(entries, list) else []
-
-    n_top = _extract_int(obj, "total_rollouts", "n_rollouts", "num_rollouts", "count")
-    n_rollouts = n_top if n_top is not None else len(entry_list)
-
-    strict_valid = _extract_float(obj, "strict_valid_frac", "strict_valid_rate", "valid_rate")
-    valid_enc = _extract_float(obj, "valid_enclosure_frac", "valid_enclosure_rate", "enclosure_valid_frac")
-    prefix_intact = _extract_float(obj, "prefix_intact_frac", "prefix_intact_rate")
-    mean_lifted = _extract_float(obj, "mean_lifted_count", "avg_lifted_count", "lifted_count")
-    lifted_byte_frac = _extract_float(
-        obj, "premature_closure_lifted_byte_frac", "lifted_byte_frac", "lifted_frac"
-    )
-    unencl_rate = _extract_float(obj, "unenclosure_rate", "lifted_rate")
-    useful_sp = _extract_float(
-        obj,
-        "useful_sparsity_frac",
-        "useful_sparsity",
-        "mean_useful_sparsity",
-    )
-    crash_cnt = _extract_int(obj, "crash_count", "crashes")
-    escape_cnt = _extract_int(obj, "escape_token_count", "escape_tokens", "escapes")
-    exc_cnt = _extract_int(obj, "exception_count", "exceptions", "total_detokenize_exceptions")
-    mean_bytes = _extract_float(obj, "mean_bytes_recovered", "avg_bytes_recovered", "mean_outer_bytes_len")
-
-    # Entry lists may be rank-local or illustrative. Only explicit all-rank
-    # counters can establish zero crashes, exceptions or escape tokens.
-    return RolloutPoint(
-        run_name=run_name,
-        source_file=src_file,
-        stage=stage,
-        step=step,
-        n_rollouts=int(n_rollouts),
-        strict_valid_rate=strict_valid,
-        valid_enclosure_frac=valid_enc,
-        prefix_intact_frac=prefix_intact,
-        mean_lifted_count=mean_lifted,
-        premature_closure_lifted_byte_frac=lifted_byte_frac,
-        unenclosure_rate=unencl_rate,
-        useful_sparsity=useful_sp,
-        crash_count=crash_cnt,
-        escape_token_count=escape_cnt,
-        exception_count=exc_cnt,
-        mean_bytes_recovered=mean_bytes,
-        pending_frac=_extract_float(obj, "pending_frac"),
-        modality_counts={key: _extract_int(_as_dict(row), "total_rollouts", "n_rollouts") or 0
-                         for key, row in _as_dict(obj.get("by_modality")).items()},
-    )
-
-
-def load_rollout_trajectories(
-    runs_dir: Path,
-    runs: tuple[SpeedrunRunRecord, ...] = (),
-) -> tuple[RolloutPoint, ...]:
-    if not runs_dir.exists():
-        return ()
-    pts: list[RolloutPoint] = []
-    candidates = sorted(
-        list(runs_dir.glob("*/rollouts_*.json")) + list(runs_dir.glob("*/rollouts/*.json"))
-    )
-    for rpath in candidates:
-        raw = _load_json(rpath)
-        directory = rpath.parent if rpath.parent.name != "rollouts" else rpath.parent.parent
-        run_name = next((r.run_name for r in runs if Path(r.summary_path).parent == directory), directory.name)
-        if isinstance(raw, dict):
-            traj = raw.get("trajectory") or raw.get("checkpoints")
-            if isinstance(traj, list):
-                for item in traj:
-                    if isinstance(item, dict):
-                        pts.append(_summarize_rollout_item(run_name, rpath.name, item))
-            else:
-                pts.append(_summarize_rollout_item(run_name, rpath.name, raw))
-        elif isinstance(raw, list):
-            for item in raw:
-                if isinstance(item, dict):
-                    pts.append(_summarize_rollout_item(run_name, rpath.name, item))
-
-    # Fallback: read nested `rollout_trajectory` embedded in summary.json for phases not already loaded
-    seen_run_stages = {(p.run_name, p.stage) for p in pts}
-    for r in runs:
-        rt = r.raw_summary.get("rollout_trajectory")
-        if isinstance(rt, dict):
-            for phase_key, item in rt.items():
-                if not isinstance(item, dict):
-                    continue
-                phase_name = str(item.get("phase") or item.get("stage") or phase_key)
-                if (r.run_name, phase_name) in seen_run_stages:
-                    continue
-                merged = {"phase": phase_name, **item}
-                pts.append(_summarize_rollout_item(r.run_name, f"summary.json#{phase_key}", merged))
-                seen_run_stages.add((r.run_name, phase_name))
-
-    pts.sort(key=lambda p: (p.run_name, _phase_order(p.stage, p.source_file, p.step), p.stage, p.source_file))
-    return tuple(pts)
-
-
-def load_live_rlaif_receipts(runs_dir: Path, runs: tuple[SpeedrunRunRecord, ...]) -> list[dict[str, Any]]:
-    receipts: list[dict[str, Any]] = []
-    metric_keys = (
-        "max_ratio_err",
-        "worst_tito_ratio_err",
-        "max_tito_ratio_err",
-        "final_mi_bits",
-        "final_reward",
-    )
-    for r in runs:
-        for key in (
-            "stage2b_bricken_rlaif",
-            "bricken_rlaif",
-            "rlaif",
-            "replay_receipt",
-            "beam_rlaif",
-            "policy_replay",
-        ):
-            val = r.raw_summary.get(key)
-            if isinstance(val, dict):
-                steps = _extract_int(val, "steps", "total_steps")
-                has_metrics = any(k in val for k in metric_keys)
-                if steps == 0 and not has_metrics:
-                    continue
-                receipts.append({"run_name": r.run_name, "source": f"{r.summary_path}#{key}", **val})
-    if runs_dir.exists():
-        for p in sorted(runs_dir.glob("*/*rlaif*.json")) + sorted(runs_dir.glob("*/*replay*.json")):
-            data = _load_json(p)
-            if isinstance(data, dict):
-                receipts.append({"run_name": p.parent.name, "source": str(p), **data})
-    return receipts
-
-
-# ---------------------------------------------------------------------------
-# Hard Falsifier Verdict Evaluation
-# ---------------------------------------------------------------------------
 
 
 def _fmt_pct(v: float | None) -> str:
@@ -496,8 +102,103 @@ def _fmt_f(v: float | None, digits: int = 4) -> str:
     return "n/a" if v is None else f"{v:.{digits}f}"
 
 
-def _paired_population(metas: dict, vocabs: tuple[str, ...]) -> tuple[bool, str]:
-    """Compare hashes of ordered parent identities, source units, wires and prompt cuts."""
+def _phase_order(stage: str, src_file: str, step: int) -> tuple[int, int]:
+    s = f"{stage} {src_file}".lower()
+    if step == 0 or "step_0" in s or "step0" in s or "random" in s:
+        return (0, max(step, 0))
+    if "pretrain" in s or "stage1" in s:
+        return (1, step)
+    if "sft" in s or "stage2a" in s:
+        return (2, step)
+    if "nanochat" in s or "rlaif" in s or "stage2" in s:
+        return (3, step)
+    return (2 if step < 0 else 1, step)
+
+
+def load_speedrun_summaries(runs_dir: Path) -> tuple[SpeedrunRunRecord, ...]:
+    if not runs_dir.exists():
+        return ()
+    records = []
+    for spath in sorted(runs_dir.glob("*/summary.json")):
+        raw = _load_json(spath)
+        if raw is None:
+            continue
+        s1 = raw.get("stage1_pretrain") or {}
+        s2a = raw.get("stage2a_nanochat_sft") or {}
+        s2b = raw.get("stage2b_bricken_rlaif") or {}
+        stage = "pretrain+nanochat+rlaif" if s2b.get("steps", 0) > 0 else ("pretrain+nanochat" if s2a.get("steps", 0) > 0 else "pretrain")
+        crossings = {
+            str(k): {"wall_seconds": v.get("wall_sec"), "step": v.get("step"), "bpb": v.get("val_bpb")}
+            if isinstance(v, dict) else {"wall_seconds": None, "step": None, "bpb": None}
+            for k, v in (raw.get("target_bpb_crossings") or {}).items()
+        }
+        records.append(SpeedrunRunRecord(
+            run_name=raw["run_name"], summary_path=str(spath), vocab=raw["vocab_name"],
+            stage=stage, engram_mode=raw["engram_mode"],
+            final_val_bpb=raw.get("final_val_bpb"), best_val_bpb=raw.get("best_val_bpb"),
+            tok_per_sec=raw.get("tok_per_sec"), wall_sec=raw.get("wall_sec"),
+            steps=raw.get("steps", s1.get("steps")),
+            per_source_bpb={k: float(v) for k, v in (raw.get("per_source_bpb") or {}).items()},
+            target_bpb_crossings=crossings, raw_summary=raw,
+        ))
+    return tuple(records)
+
+
+def _rollout_point(run_name: str, src_file: str, obj: dict[str, Any]) -> RolloutPoint:
+    by_mod = obj.get("by_modality") or {}
+    return RolloutPoint(
+        run_name=run_name, source_file=src_file,
+        stage=str(obj.get("phase") or obj.get("stage") or "eval"),
+        step=int(obj.get("step", -1)), n_rollouts=int(obj.get("total_rollouts", obj.get("n_rollouts", 0))),
+        strict_valid_rate=obj.get("strict_valid_frac"),
+        valid_enclosure_frac=obj.get("valid_enclosure_frac"),
+        prefix_intact_frac=obj.get("prefix_intact_frac"),
+        mean_lifted_count=obj.get("mean_lifted_count"),
+        premature_closure_lifted_byte_frac=obj.get("premature_closure_lifted_byte_frac"),
+        unenclosure_rate=obj.get("unenclosure_rate"),
+        useful_sparsity=obj.get("useful_sparsity_frac"),
+        crash_count=obj.get("crash_count"), escape_token_count=obj.get("escape_token_count"),
+        exception_count=obj.get("exception_count"),
+        mean_bytes_recovered=obj.get("mean_bytes_recovered"),
+        pending_frac=obj.get("pending_frac"),
+        modality_counts={k: int(row.get("total_rollouts", 0)) for k, row in by_mod.items()},
+    )
+
+
+def load_rollout_trajectories(runs_dir: Path, runs: tuple[SpeedrunRunRecord, ...] = ()) -> tuple[RolloutPoint, ...]:
+    if not runs_dir.exists():
+        return ()
+    pts = []
+    for rpath in sorted(runs_dir.glob("*/rollouts_*.json")):
+        raw = _load_json(rpath)
+        if raw is not None:
+            run_name = next((r.run_name for r in runs if Path(r.summary_path).parent == rpath.parent), rpath.parent.name)
+            pts.append(_rollout_point(run_name, rpath.name, raw))
+    seen = {(p.run_name, p.stage) for p in pts}
+    for r in runs:
+        for phase_key, item in (r.raw_summary.get("rollout_trajectory") or {}).items():
+            if isinstance(item, dict) and (r.run_name, item.get("phase", phase_key)) not in seen:
+                pts.append(_rollout_point(r.run_name, f"summary.json#{phase_key}", {"phase": phase_key, **item}))
+                seen.add((r.run_name, item.get("phase", phase_key)))
+    pts.sort(key=lambda p: (p.run_name, _phase_order(p.stage, p.source_file, p.step), p.stage))
+    return tuple(pts)
+
+
+def load_live_rlaif_receipts(runs_dir: Path, runs: tuple[SpeedrunRunRecord, ...]) -> list[dict[str, Any]]:
+    receipts = []
+    for r in runs:
+        val = r.raw_summary.get("stage2b_bricken_rlaif")
+        if isinstance(val, dict) and (val.get("steps", 0) > 0 or "worst_tito_ratio_err" in val):
+            receipts.append({"run_name": r.run_name, "source": f"{r.summary_path}#stage2b_bricken_rlaif", **val})
+    if runs_dir.exists():
+        for p in sorted(list(runs_dir.glob("*/*rlaif*.json")) + list(runs_dir.glob("*/*replay*.json"))):
+            data = _load_json(p)
+            if data is not None:
+                receipts.append({"run_name": p.parent.name, "source": str(p), **data})
+    return receipts
+
+
+def _paired_population(metas: dict[str, dict[str, Any]], vocabs: tuple[str, ...]) -> tuple[bool, str]:
     count = 0
     for split in SPLITS:
         parts = [metas[v]["splits"][split] for v in vocabs]
@@ -520,109 +221,99 @@ def compute_verdicts(
 ) -> tuple[FalsifierVerdict, ...]:
     verdicts: list[FalsifierVerdict] = []
 
-    def record(gid, title, bound, values, detail, source):
+    def record(gid: str, title: str, bound: str, values: list[bool | None], detail: str, source: str) -> None:
         status = "FAIL" if False in values else "PENDING" if not values or None in values else "PASS"
         verdicts.append(FalsifierVerdict(gid, title, status, detail, bound, source))
 
-    # Evaluate each requested vocabulary independently. A legacy failure is
-    # still visible but a legacy success cannot certify a different population.
     loaders = {name: LiveCorpusLoader(vocab_name=name, vocab_dir=vocab_dir) for name in vocabs}
     source_names = loaders[vocabs[0]].source_names
     expected_sources = set(source_names)
     bindings = []
     for name, loader in loaders.items():
-        meta = vocab_metas.get(name, {})
-        report = engram_reports.get(name, {})
+        meta, report = vocab_metas.get(name, {}), engram_reports.get(name, {})
         current = report.get("schema_version") == 3
         source = f"engram_credit_{name}.json"
-        bound = None
+        bound: bool | None = None
         if current and meta and loader.book is not None:
             try:
-                bound = (report["artifact_sha256"] == live_identity(loader)
-                         and all(meta.get(k) == value for k, value in loader.provenance().items())
-                         and report["vocab_name"] == meta["vocab_name"] == name
-                         and report["vocab_size"] == meta["vocab_size"])
+                bound = (
+                    report["artifact_sha256"] == live_identity(loader)
+                    and all(meta.get(k) == v for k, v in loader.provenance().items())
+                    and report["vocab_name"] == meta["vocab_name"] == name
+                    and report["vocab_size"] == meta["vocab_size"]
+                )
             except FileNotFoundError:
                 bound = None
         bindings.append(bound)
-        coverage = []
+        coverage: list[bool | None] = []
         for split in SPLITS:
             part = meta.get("splits", {}).get(split)
             if not part:
                 coverage.append(None)
                 continue
+            counts, mods = part["source_tokens"], part["modality_tokens"]
             targets = part.get("source_prediction_positions", {})
-            counts = part["source_tokens"]
-            mods = part["modality_tokens"]
             required = ("chat" if split.startswith("chat_") else "text", "image", "motion", "audio")
-            coverage.append(tuple(meta["sources"]) == source_names and set(counts) == expected_sources
-                            and all(targets.get(src, 0) > 0 for src in source_names)
-                            and min(counts.values()) > 0 and sum(counts.values()) == part["num_tokens"]
-                            and all(mods.get(m, 0) > 0 for m in required)
-                            and sum(mods.values()) == part["num_tokens"]
-                            and min(part[k] for k in ("raw_bytes", "wire_bytes", "num_docs")) > 0)
+            coverage.append(
+                tuple(meta["sources"]) == source_names and set(counts) == expected_sources
+                and all(targets.get(src, 0) > 0 for src in source_names)
+                and min(counts.values()) > 0 and sum(counts.values()) == part["num_tokens"]
+                and all(mods.get(m, 0) > 0 for m in required) and sum(mods.values()) == part["num_tokens"]
+                and min(part[k] for k in ("raw_bytes", "wire_bytes", "num_docs")) > 0
+            )
         record(f"DATA/{name}", "Live inputs and coverage", "all curriculum sources and four splits, bound to bytes",
                [*coverage, bound], f"covered splits={coverage.count(True)}/4, identity={bound}", source)
 
-        def measure(gid, title, bound_text, checks, detail, *, name=name, bound=bound, source=source):
+        def measure(gid: str, title: str, bound_text: str, checks: list[bool | None], detail: str,
+                    *, name: str = name, bound: bool | None = bound, source: str = source) -> None:
             record(f"{gid}/{name}", title, bound_text, [bound, *checks], detail, source)
 
-        k = report.get("key_extraction", {})
-        rs = report.get("reuse_and_starvation", {})
+        k, rs = report.get("key_extraction", {}), report.get("reuse_and_starvation", {})
         shares = [k.get(f"{part}_zero_trigram_share") for part in ("train", "val")]
-        measure("D-M1", "Literal zero-ID trigrams", f"each split <{100 * ZERO_TRIGRAM_SHARE_LIMIT:.0f}%, positive within-document denominator",
-                [None if v is None else 0 <= v < ZERO_TRIGRAM_SHARE_LIMIT for v in shares] +
-                [all(k.get(f"{part}_trigrams", 0) > 0 for part in ("train", "val")) if current else None],
-                f"train/val={list(map(_fmt_pct, shares))}, no inference about cause")
+        measure("D-M1", "Literal zero-ID trigrams", f"each split <{100 * ZERO_TRIGRAM_SHARE_LIMIT:.0f}%, positive denominator",
+                [None if v is None else 0 <= v < ZERO_TRIGRAM_SHARE_LIMIT for v in shares]
+                + [all(k.get(f"{p}_trigrams", 0) > 0 for p in ("train", "val")) if current else None],
+                f"train/val={list(map(_fmt_pct, shares))}")
         unused = rs.get("unused_vocab_ids")
         measure("D-M2", "Train targets and held-out origins", "zero unused, explicit disjoint external origins",
                 [unused == 0 if unused is not None else None,
                  report["overlap_count"] == 0 if report.get("external_origins") else None],
                 f"unused={unused}, external origins={report.get('external_origins')}, overlap={report.get('overlap_count')}")
-        heads = report.get("credit_by_head", list(report.get("credit_hsic_by_family", {}).values()))
+        heads = report.get("credit_by_head", [])
         ret = [h["signal_retention"] for h in heads if h["signal_retention"] is not None]
         losses = [h["delta_l_hash_bits_per_raw_byte"] for h in heads]
         cal = report.get("calibration", {})
         measure("D-M3", "Cross-origin address credit and empirical bucket loss",
                 f"CE-1, 24 heads, retention ≥{100 * MIN_HEAD_RETENTION:.0f}%, loss ≤{MAX_HASH_LOSS_BPB:.2f} bpb per head",
                 [cal.get("ce1_identical_zipf", {}).get("passed"),
-                 [h["head"] for h in heads] == list(range(24)) and
-                 tuple(h["tag"] for h in heads) == HEAD_TAGS if current else None,
+                 [h["head"] for h in heads] == list(range(24)) and tuple(h["tag"] for h in heads) == HEAD_TAGS if current else None,
                  min(ret) >= MIN_HEAD_RETENTION if ret else None, True if len(ret) == 24 else None,
                  min(losses) >= 0 and max(losses) <= MAX_HASH_LOSS_BPB if losses else None],
-                f"heads={len(heads)}, min retention={_fmt_pct(min(ret, default=None))}, "
-                f"max loss={_fmt_f(max(losses, default=None))} bpb")
-        entropy = report.get("entropy_5arm_and_gain", {})
-        arms = entropy.get("arms")
-        better = None
-        if arms:
-            b = {key: row["bits_per_raw_byte"] for key, row in arms.items()}
-            better = len(b) == 5 and min(b.values()) >= 0 and b["interp_S_plus_E"] < min(b["serial_S"], b["enclosure_E"])
+                f"heads={len(heads)}, min retention={_fmt_pct(min(ret, default=None))}, max loss={_fmt_f(max(losses, default=None))} bpb")
+        arms = report.get("entropy_5arm_and_gain", {}).get("arms")
+        better = (len(arms) == 5 and min(r["bits_per_raw_byte"] for r in arms.values()) >= 0
+                  and arms["interp_S_plus_E"]["bits_per_raw_byte"] < min(arms["serial_S"]["bits_per_raw_byte"], arms["enclosure_E"]["bits_per_raw_byte"])) if arms else None
         measure("D-M4", "Five next-ID losses and legal order comparison",
                 "S+E beats S and E, D > 0 at one-sided p < 0.001 on matched legal orders",
                 [better, None], f"mixture wins={better}, admissible reference absent")
         replay = report.get("live_replay", {})
         rows = [replay[s] for s in SPLITS if s in replay]
         complete = len(rows) == len(SPLITS) and all(
-            s in meta.get("splits", {}) and
-            replay[s]["cuts"] == meta["splits"][s]["num_tokens"] and
-            replay[s]["documents"] == meta["splits"][s]["num_docs"] for s in SPLITS) if meta else None
+            s in meta.get("splits", {}) and replay[s]["cuts"] == meta["splits"][s]["num_tokens"]
+            and replay[s]["documents"] == meta["splits"][s]["num_docs"] for s in SPLITS
+        ) if meta else None
         measure("D-M5", "Pre-action ExactView of committed IDs plus scope trace",
                 "CE-4 and streaming replay, no scope mismatches, splits, merges or ID inverse errors",
                 [cal.get("ce4_cl3_endpoint_leak", {}).get("passed"), complete if current else None,
-                 *[r["divergent_continuations"] > 0 and not any(r[key] for key in
-                    ("scope_errors", "split_comparisons", "merges_by_projection", "inverse_errors")) for r in rows]],
+                 *[r["divergent_continuations"] > 0 and not any(r[key] for key in ("scope_errors", "split_comparisons", "merges_by_projection", "inverse_errors")) for r in rows]],
                 f"cuts={sum(r['cuts'] for r in rows)}, divergent neighbors={sum(r['divergent_continuations'] for r in rows)}")
         chat = [replay[s] for s in ("chat_train", "chat_val") if s in replay]
         measure("PROMPT", "Chat and coarse media ExactView",
                 "reconstructed prompts, repeated views with distinct continuations, no splits or merges",
-                [complete if current else None, report.get("gates", {}).get("repeated_prompt_views"), *[
-                    sum(r["prompt_counts"].values()) == r["documents"]
-                    and not (r["prompt_errors"] or r["prompt_splits"] or r["prompt_merges"]) for r in chat]],
-                f"cuts={sum(sum(r['prompt_counts'].values()) for r in chat)}, "
-                f"repeated views={sum(r['prompt_repeats'] for r in chat)}, "
-                f"changed continuations={sum(r['varied_suffixes'] for r in chat)}, "
-                f"reference mismatches={sum(r['prompt_errors'] for r in chat)}")
+                [complete if current else None, report.get("gates", {}).get("repeated_prompt_views"),
+                 *[sum(r["prompt_counts"].values()) == r["documents"] and not (r["prompt_errors"] or r["prompt_splits"] or r["prompt_merges"]) for r in chat]],
+                f"cuts={sum(sum(r['prompt_counts'].values()) for r in chat)}, repeated={sum(r['prompt_repeats'] for r in chat)}, "
+                f"varied={sum(r['varied_suffixes'] for r in chat)}, errors={sum(r['prompt_errors'] for r in chat)}")
         bp = report.get("bipartite_connectivity", {})
         cycles = bp.get("cycles_checked", 0)
         measure("D-M6", "Observed S3 × E3 bucket incidence", "CE-6 and nonempty cycles, exact pure cancellation",
@@ -633,49 +324,46 @@ def compute_verdicts(
             pairs = report.get("published_pairs")
             measure("TWIN", "MinGram and longest-last", "equal counts on every leaf, identical restored wire",
                     [complete if current else None, *[r["retied_leaves"] > 0 and r["parity_errors"] == 0 for r in rows]],
-                    f"leaves={sum(r['retied_leaves'] for r in rows)}, changed spellings={sum(r['changed_spellings'] for r in rows)}")
+                    f"leaves={sum(r['retied_leaves'] for r in rows)}, changed={sum(r['changed_spellings'] for r in rows)}")
             measure("PAIRS", "Published 1,024-piece dictionary", "1024² per route, 768 compounds, zero errors",
                     [report.get("gates", {}).get("published_pairs"),
-                     pairs["pairs_per_route"] == 1024**2 and not pairs["errors"]
+                     pairs["pairs_per_route"] == 1024 ** 2 and not pairs["errors"]
                      and pairs["compounds"] == dict.fromkeys(pairs["routes"], 768)
                      and (pairs["collapsed"], pairs["competing"], pairs["score_ties"], pairs["moved"]) == (782, 9823, 18, 4921)
                      and pairs["routes"] == ["flat", "one_section", "two_stages"] if pairs else None],
                     f"pairs per route={pairs['pairs_per_route'] if pairs else 'unmeasured'}")
 
     if len(vocabs) > 1:
-        paired, detail = None, "current bound receipts required"
+        paired: bool | None = None
+        detail = "current bound receipts required"
         if all(bindings):
             paired, detail = _paired_population(vocab_metas, vocabs)
         elif len(vocab_metas) == len(vocabs):
             for split in SPLITS:
-                sizes = {(m.get("splits", {}).get(split, {}).get("num_docs"),
-                          m.get("splits", {}).get(split, {}).get("raw_bytes")) for m in vocab_metas.values()}
+                sizes = {(m.get("splits", {}).get(split, {}).get("num_docs"), m.get("splits", {}).get(split, {}).get("raw_bytes"))
+                         for m in vocab_metas.values()}
                 if len(sizes) > 1:
                     paired, detail = False, f"document or byte totals differ in {split}"
                     break
         record("PAIRED", "Cross-vocabulary population", "same documents, source units, wire bytes and cuts",
                [paired], detail, "ordered live release digests")
-
-    # These obligations require source-side evidence beyond ID replay.
     record("SOURCE", "Source-level inverse, omission and protected cuts", "independent source facts and release witnesses",
            [None], "ID replay alone cannot certify source disclosure", "docs/metadata-correctness-coverage.md")
 
-    by_run = {}
-    for point in rollouts:
-        by_run.setdefault(point.run_name, []).append(point)
-    trajectory = [None for run in runs if run.run_name not in by_run]
+    by_run: dict[str, list[RolloutPoint]] = {}
+    for pt in rollouts:
+        by_run.setdefault(pt.run_name, []).append(pt)
+    trajectory: list[bool | None] = [None for r in runs if r.run_name not in by_run]
     for points in by_run.values():
         ordered = sorted(points, key=lambda p: _phase_order(p.stage, p.source_file, p.step))
         metrics = []
         for p in ordered:
-            trajectory.extend(None if count is None else count == 0
-                              for count in (p.crash_count, p.exception_count, p.escape_token_count))
-            if not p.modality_counts or p.pending_frac is None:
-                trajectory.append(None)
-            else:
-                trajectory.append(set(p.modality_counts) == {"text", "image", "audio", "motion"}
-                                  and min(p.modality_counts.values()) > 0 and 0 <= p.pending_frac <= 1
-                                  and sum(p.modality_counts.values()) == p.n_rollouts)
+            trajectory.extend(None if c is None else c == 0 for c in (p.crash_count, p.exception_count, p.escape_token_count))
+            trajectory.append(
+                set(p.modality_counts) == {"text", "image", "audio", "motion"} and min(p.modality_counts.values()) > 0
+                and 0 <= p.pending_frac <= 1 and sum(p.modality_counts.values()) == p.n_rollouts
+                if p.modality_counts and p.pending_frac is not None else None
+            )
             row = (p.valid_enclosure_frac, p.useful_sparsity, p.premature_closure_lifted_byte_frac, p.mean_lifted_count)
             if None in row or p.n_rollouts <= 0:
                 trajectory.append(None)
@@ -683,171 +371,125 @@ def compute_verdicts(
             trajectory.append(all(0 <= x <= 1 for x in row[:3]) and row[3] >= 0)
             metrics.append((row[0], row[1], -row[2], -row[3]))
         phases = [_phase_order(p.stage, p.source_file, p.step)[0] for p in ordered]
-        if any(not any(key in (p.stage + p.source_file).lower() for key in
-                       ("pretrain", "stage1", "nanochat", "sft", "stage2", "rlaif")) for p in ordered[1:]):
+        if any(not any(k in (p.stage + p.source_file).lower() for k in ("pretrain", "stage1", "nanochat", "sft", "stage2", "rlaif")) for p in ordered[1:]):
             trajectory.append(None)
-        if (not {0, 1, 3}.issubset(phases) or ordered[0].step != 0
-                or len(metrics) != len(ordered) or any(p.step <= 0 for p in ordered[1:])):
+        if not {0, 1, 3}.issubset(phases) or ordered[0].step != 0 or len(metrics) != len(ordered) or any(p.step <= 0 for p in ordered[1:]):
             trajectory.append(None)
         else:
-            trajectory.append(all(all(y >= x for x, y in zip(a, b, strict=True)) for a, b in zip(metrics, metrics[1:], strict=False))
-                              and all(y > x or x == y == limit for x, y, limit in
-                                      zip(metrics[0], metrics[-1], (1, 1, 0, 0), strict=True)) and metrics[-1] != metrics[0])
+            trajectory.append(
+                all(all(y >= x for x, y in zip(a, b, strict=True)) for a, b in zip(metrics, metrics[1:]))
+                and all(y > x or x == y == lim for x, y, lim in zip(metrics[0], metrics[-1], (1, 1, 0, 0), strict=True))
+                and metrics[-1] != metrics[0]
+            )
     record("E-AUTOREG", "On-policy unenclosure and useful sparsity",
            "step zero, pretrain, nanochat, zero crashes/exceptions/escapes, monotone improvement to limits",
            trajectory, f"{len(rollouts)} checkpoints across {len(by_run)} runs", "rollouts_*.json")
 
-    # --- Section F: Q19 MI/RLOO, Q28 Replay, Q19 FLOP Ledger ---
-    a1 = replay_cal["binary_3_4_anchor"]
-    a2 = replay_cal["xor_port_relabeling_control"]
-    q28 = replay_cal["q28_frozen_policy_replay"]
-    fl = replay_cal["q19_flop_ledger"]
-    rloo_d = replay_cal["stratified_rloo_and_dissociation"]
-
-    grad_err = _extract_float(a1, "stopgrad_autodiff_max_err")
-    # The Monte Carlo accelerator does not identify the autodiff backend.
+    a1, a2, q28 = replay_cal["binary_3_4_anchor"], replay_cal["xor_port_relabeling_control"], replay_cal["q28_frozen_policy_replay"]
+    fl, rloo_d = replay_cal["q19_flop_ledger"], replay_cal["stratified_rloo_and_dissociation"]
+    grad_err = a1.get("stopgrad_autodiff_max_err")
     grad_ran = a1.get("stopgrad_autodiff_ran") is True
     record("F-GRAD", "Stop-gradient cancellation", f"measured autodiff error <{STOPGRAD_TOL:g}",
            [0 <= grad_err < STOPGRAD_TOL if grad_ran and grad_err is not None else None],
            f"autodiff error={grad_err if grad_ran else 'unverified'}", "beam_policy_replay.py")
-    fm1_ok = (
-        a1["passed"] is True and a2["passed"] is True and rloo_d["passed"] is True
-        and abs(a1["analytic_mi_bits"] - BINARY_3_4_MI_BITS) < STOPGRAD_TOL
-        and abs(a1["analytic_dbeta_bits"] - BINARY_3_4_DBETA_BITS) < STOPGRAD_TOL
-        and abs(a1["finite_diff_dbeta_bits"] - BINARY_3_4_DBETA_BITS) < 1e-8
-        and a1["mc_samples"] > 0 and abs(a1["mc_mi_bits"] - BINARY_3_4_MI_BITS) <= .004
-        and abs(a1["mc_dbeta_bits"] - BINARY_3_4_DBETA_BITS) <= .008
-        and abs(a2["physical_mi_bits"]) < STOPGRAD_TOL and abs(a2["raw_local_id_mi_bits"] - 1) < STOPGRAD_TOL
-        and rloo_d["rloo_baselines_exact"] is True and list(rloo_d["rloo_weight_sums"]) == [.25, .75]
-        and all(abs(rloo_d[key]["mi_bits"] - mi_bits) < STOPGRAD_TOL and rloo_d[key]["error_rate"] == error
-                for key, mi_bits, error in (("copier", 1, 0), ("coin", 0, .5), ("swap", 1, 1)))
-        and abs(a1["sequence_mixture_2step_bits"] - 1) < STOPGRAD_TOL
-        and abs(a1["naive_per_token_mixture_2step_bits"] - 2) < STOPGRAD_TOL
-    )
-    verdicts.append(
-        FalsifierVerdict(
-            "F-M1",
-            "Q19 Binary(3/4,1/4) MI & d_beta I + XOR Port-Relabeling Control",
-            "PASS" if fm1_ok else "FAIL",
-            f"I={a1['analytic_mi_bits']:.6f} (MC {a1['mc_mi_bits']:.6f}), d_beta I={a1['analytic_dbeta_bits']:.6f} "
-            f"(MC {a1['mc_dbeta_bits']:.6f}), XOR phys={a2['physical_mi_bits']:.6f} vs raw={a2['raw_local_id_mi_bits']:.6f} bits",
-            f"I={BINARY_3_4_MI_BITS:.6f} bits, d_beta I={BINARY_3_4_DBETA_BITS:.6f} bits; XOR physical=0.0 vs raw=1.0 bit",
-            "src/data/cca/beam_policy_replay.py",
-        )
-    )
-
+    record("F-M1", "Q19 Binary(3/4,1/4) MI & d_beta I + XOR Port-Relabeling Control",
+           f"I={BINARY_3_4_MI_BITS:.6f}, d_beta I={BINARY_3_4_DBETA_BITS:.6f}; XOR phys=0 vs raw=1 bit",
+           [a1["passed"] is True and a2["passed"] is True and rloo_d["passed"] is True
+            and abs(a1["analytic_mi_bits"] - BINARY_3_4_MI_BITS) < STOPGRAD_TOL
+            and abs(a1["analytic_dbeta_bits"] - BINARY_3_4_DBETA_BITS) < STOPGRAD_TOL
+            and abs(a1["finite_diff_dbeta_bits"] - BINARY_3_4_DBETA_BITS) < 1e-8
+            and a1["mc_samples"] > 0 and abs(a1["mc_mi_bits"] - BINARY_3_4_MI_BITS) <= 0.004
+            and abs(a1["mc_dbeta_bits"] - BINARY_3_4_DBETA_BITS) <= 0.008
+            and abs(a2["physical_mi_bits"]) < STOPGRAD_TOL and abs(a2["raw_local_id_mi_bits"] - 1) < STOPGRAD_TOL
+            and rloo_d["rloo_baselines_exact"] is True and list(rloo_d["rloo_weight_sums"]) == [0.25, 0.75]
+            and all(abs(rloo_d[k]["mi_bits"] - mi) < STOPGRAD_TOL and rloo_d[k]["error_rate"] == er for k, mi, er in (("copier", 1, 0), ("coin", 0, 0.5), ("swap", 1, 1)))
+            and abs(a1["sequence_mixture_2step_bits"] - 1) < STOPGRAD_TOL
+            and abs(a1["naive_per_token_mixture_2step_bits"] - 2) < STOPGRAD_TOL],
+           f"I={a1['analytic_mi_bits']:.6f} (MC {a1['mc_mi_bits']:.6f}), d_beta I={a1['analytic_dbeta_bits']:.6f} "
+           f"(MC {a1['mc_dbeta_bits']:.6f}), XOR phys={a2['physical_mi_bits']:.6f} vs raw={a2['raw_local_id_mi_bits']:.6f}",
+           "src/data/cca/beam_policy_replay.py")
     record("F-M2", "Frozen replay calibration and alias inversion",
            f"max ratio error ≤{REPLAY_RATIO_TOL:g}, zero seam straddles, 6× inversion",
            [q28["passed"] is True, q28["seam_straddle_count"] == 0, 0 <= q28["max_ratio_err"] <= REPLAY_RATIO_TOL,
-            abs(q28["inversion_true_ratio"] - 2) < STOPGRAD_TOL,
-            abs(q28["inversion_retok_ratio"] - 1 / 3) < STOPGRAD_TOL,
+            abs(q28["inversion_true_ratio"] - 2) < STOPGRAD_TOL, abs(q28["inversion_retok_ratio"] - 1 / 3) < STOPGRAD_TOL,
             abs(q28["inversion_factor"] - 6) < STOPGRAD_TOL],
-           f"calibration error={q28['max_ratio_err']:.3g}, inversion={q28['inversion_factor']:.3g}",
-           "beam_policy_replay.py")
+           f"calibration error={q28['max_ratio_err']:.3g}, inversion={q28['inversion_factor']:.3g}", "beam_policy_replay.py")
     record("F-CAL", "Calibration receipt", "all calibration families passed",
            [replay_cal.get("all_passed"), True if grad_ran else None], "combined receipt status", "beam_policy_replay.py")
-    live = []
-    for receipt in live_rlaif:
-        err = _extract_float(receipt, "max_ratio_err", "worst_tito_ratio_err", "max_tito_ratio_err")
-        tol = _extract_float(receipt, "ratio_tol")
-        steps = _extract_int(receipt, "steps", "total_steps")
+    live: list[bool | None] = []
+    for rec in live_rlaif:
+        err, tol, steps = rec.get("worst_tito_ratio_err"), rec.get("ratio_tol"), rec.get("steps")
         if err is not None:
             live.append(0 <= err <= LIVE_RATIO_TOL)
-        live.append(0 <= err <= tol <= LIVE_RATIO_TOL if err is not None and tol is not None and steps and steps > 0 else None)
-    record("F-LIVE", "Live frozen-policy ratio", f"positive steps and error ≤ declared tolerance ≤{LIVE_RATIO_TOL}",
+        live.append(0 <= err <= tol <= LIVE_RATIO_TOL if None not in (err, tol, steps) and steps > 0 else None)
+    record("F-LIVE", "Live frozen-policy ratio", f"positive steps and error ≤ tolerance ≤{LIVE_RATIO_TOL}",
            live, f"live receipts={len(live_rlaif)}", "stage2b_bricken_rlaif")
-
-    beam_ledger = _as_dict(fl.get("beam_4x2"))
-    extra = _extract_int(beam_ledger, "extra_cross_score_flops")
-    total = _extract_int(beam_ledger, "total_with_cross_scores")
-    actor = _extract_int(beam_ledger, "total_fwd_flops")
+    bl = fl.get("beam_4x2") or {}
+    actor, extra, total = bl.get("total_fwd_flops"), bl.get("extra_cross_score_flops"), bl.get("total_with_cross_scores")
     record("F-CROSS", "Sibling scoring FLOPs", "full cost includes additional sibling scores",
            [extra > 0 and actor > 0 and actor + extra == total if None not in (extra, actor, total) else None],
            f"actor={actor}, additional={extra}, total={total}", "beam_policy_replay.py")
-    verdicts.append(
-        FalsifierVerdict(
-            "F-M3",
-            "Q19 Matched actor FLOPs before sibling scoring",
-            "PASS" if (fl["passed"] is True and fl["prefill_branch_delta_4x2_vs_1x8"] == PREFILL_BRANCH_DELTA
-                       and 0 <= fl["matched_trunk_rel_flop_diff"] <= MATCHED_TRUNK_REL_DIFF_TOL
-                       and fl["quadratic_variance_attn_delta"] == QUAD_VAR_ATTN_DELTA) else "FAIL",
-            f"prefill_delta(4x2 vs 1x8)=+{fl['prefill_branch_delta_4x2_vs_1x8']:,} pos, "
-            f"matched_rel_diff={fl['matched_trunk_rel_flop_diff']*100:.4f}%, "
-            f"quad_var_attn_delta=+{fl['quadratic_variance_attn_delta']:,}",
-            f"Exact +{PREFILL_BRANCH_DELTA:,} prefill delta; matched trunk FLOP parity <= {100 * MATCHED_TRUNK_REL_DIFF_TOL:.1f}%; quadratic A_W variance accounted",
-            "src/data/cca/beam_policy_replay.py",
-        )
-    )
+    record("F-M3", "Q19 Matched actor FLOPs before sibling scoring",
+           f"exact +{PREFILL_BRANCH_DELTA:,} prefill delta; matched rel diff ≤{100 * MATCHED_TRUNK_REL_DIFF_TOL:.1f}%",
+           [fl["passed"] is True and fl["prefill_branch_delta_4x2_vs_1x8"] == PREFILL_BRANCH_DELTA
+            and 0 <= fl["matched_trunk_rel_flop_diff"] <= MATCHED_TRUNK_REL_DIFF_TOL
+            and fl["quadratic_variance_attn_delta"] == QUAD_VAR_ATTN_DELTA],
+           f"prefill_delta=+{fl['prefill_branch_delta_4x2_vs_1x8']:,}, matched_diff={fl['matched_trunk_rel_flop_diff'] * 100:.4f}%, "
+           f"quad_var=+{fl['quadratic_variance_attn_delta']:,}", "src/data/cca/beam_policy_replay.py")
 
-    outcomes, modes = [], {}
+    outcomes: list[bool | None] = []
+    modes: dict[tuple[str, int], set[str]] = {}
     identities = {name: loader.provenance() for name, loader in loaders.items() if loader.book is not None and loader.book.is_file()}
-    for run in runs:
-        raw = run.raw_summary
-        provenance = _as_dict(raw.get("provenance"))
-        expected = identities.get(run.vocab)
-        bound_run = (all(provenance[k] == v for k, v in expected.items())
-                     if expected and expected.keys() <= provenance.keys() else None)
-        outcomes.append(bound_run)
-        stage = _as_dict(raw.get("stage1_pretrain"))
-        budget = _extract_int(stage, "global_tokens_processed")
+    for r in runs:
+        raw = r.raw_summary
+        prov, expected = raw.get("provenance") or {}, identities.get(r.vocab)
+        bound_run = all(prov[k] == v for k, v in expected.items()) if expected and expected.keys() <= prov.keys() else None
+        s1, s2a = raw.get("stage1_pretrain") or {}, raw.get("stage2a_nanochat_sft") or {}
+        budget = s1.get("global_tokens_processed")
         outcomes.extend([
-            raw.get("world_size") == 4 if "world_size" in raw else None,
-            0 < run.final_val_bpb < 8 if _extract_float(raw, "final_val_bpb") is not None else None,
-            set(run.per_source_bpb) == expected_sources and all(v > 0 for v in run.per_source_bpb.values()),
-            (stage.get("steps") or 0) > 0, (_as_dict(raw.get("stage2a_nanochat_sft")).get("steps") or 0) > 0,
+            bound_run, raw.get("world_size") == 4 if "world_size" in raw else None,
+            0 < r.final_val_bpb < 8 if r.final_val_bpb is not None else None,
+            set(r.per_source_bpb) == expected_sources and all(v > 0 for v in r.per_source_bpb.values()),
+            (s1.get("steps") or 0) > 0, (s2a.get("steps") or 0) > 0,
         ])
-        final = _as_dict(raw.get("final_pretrain_val"))
-        sources = _as_dict(final.get("per_source"))
-        post_sft = _as_dict(_as_dict(raw.get("stage2a_nanochat_sft")).get("pretrain_val"))
-        retention = _as_dict(post_sft.get("per_source"))
-        start = _as_dict(_as_dict(stage.get("initial_val")).get("per_source"))
-        end = _as_dict(_as_dict(stage.get("final_val")).get("per_source"))
-        size = _extract_int(_as_dict(raw.get("model_config")), "vocab_size")
-        if not size or size <= 1 or set(sources) != expected_sources:
+        sources = (raw.get("final_pretrain_val") or {}).get("per_source") or {}
+        retention = (s2a.get("pretrain_val") or {}).get("per_source") or {}
+        start = (s1.get("initial_val") or {}).get("per_source") or {}
+        end = (s1.get("final_val") or {}).get("per_source") or {}
+        vsize = (raw.get("model_config") or {}).get("vocab_size")
+        if not vsize or vsize <= 1 or set(sources) != expected_sources:
             outcomes.append(None)
         else:
-            # A uniform predictor already clears 8 bpb on the retained
-            # validation tapes. Compare on exactly the scored positions.
             for key, part in sources.items():
-                n = _extract_float(part, "tokens")
-                raw_bytes = _extract_float(part, "raw_bytes")
-                bpb = _extract_float(part, "bpb")
-                if None in (n, raw_bytes, bpb) or key not in run.per_source_bpb:
+                n, raw_b, bpb = part.get("tokens"), part.get("raw_bytes"), part.get("bpb")
+                if None in (n, raw_b, bpb) or key not in r.per_source_bpb:
                     outcomes.append(None)
                     continue
-                retained = _as_dict(retention.get(key))
-                retained_bpb = _extract_float(retained, "bpb")
+                ret_row = retention.get(key) or {}
+                ret_bpb = ret_row.get("bpb")
+                outcomes.append(ret_row.get("tokens") == n and ret_row.get("raw_bytes") == raw_b
+                                and 0 < ret_bpb * raw_b < math.log2(vsize) * n if ret_bpb is not None else None)
+                bf, af = start.get(key) or {}, end.get(key) or {}
+                first, last = bf.get("bpb"), af.get("bpb")
                 outcomes.append(
-                    retained.get("tokens") == n and retained.get("raw_bytes") == raw_bytes
-                    and 0 < retained_bpb * raw_bytes < math.log2(size) * n
-                    if retained_bpb is not None else None
+                    (bf.get("tokens"), bf.get("raw_bytes")) == (n, raw_b)
+                    and (af.get("tokens"), af.get("raw_bytes")) == (n, raw_b)
+                    and 0 < last < first if None not in (first, last) else None
                 )
-                before, after = _as_dict(start.get(key)), _as_dict(end.get(key))
-                first, last = _extract_float(before, "bpb"), _extract_float(after, "bpb")
-                support = [(_extract_float(row, "tokens"), _extract_float(row, "raw_bytes"))
-                           for row in (before, after)]
-                if first is None or last is None or any(None in pair for pair in support):
-                    outcomes.append(None)
-                else:
-                    outcomes.append(all(pair == (n, raw_bytes) for pair in support) and 0 < last < first)
-                outcomes.append(n > 0 and raw_bytes > 0 and 0 < bpb < math.log2(size) * n / raw_bytes
-                                and abs(bpb - run.per_source_bpb[key]) <= 1e-6)
+                outcomes.append(n > 0 and raw_b > 0 and 0 < bpb < math.log2(vsize) * n / raw_b
+                                and abs(bpb - r.per_source_bpb[key]) <= 1e-6)
         if bound_run and budget and budget > 0 and raw.get("vocab_name") and raw.get("engram_mode"):
-            modes.setdefault((run.vocab, budget), set()).add(run.engram_mode)
+            modes.setdefault((r.vocab, int(budget)), set()).add(r.engram_mode)
     for name in vocabs:
-        matched = any(v == name and "dual" in group and group.intersection({"serial", "none"})
-                      for (v, _), group in modes.items())
-        outcomes.append(True if matched else None)
+        outcomes.append(True if any(v == name and "dual" in g and g.intersection({"serial", "none"}) for (v, _), g in modes.items()) else None)
     record("M5-SPEEDRUN", "Four-rank BPB and ablation coverage across the curriculum",
-           "each source improves from step zero at equal counts, beats uniform after SFT, total <8, matched dual/control",
+           "each source improves from step zero, beats uniform after SFT, total <8, matched dual/control",
            outcomes, f"runs={len(runs)}, observed budget groups={len(modes)}", "summary.json")
-
     return tuple(verdicts)
 
 
-# ---------------------------------------------------------------------------
-# Markdown Renderer
-# ---------------------------------------------------------------------------
+def _table(headers: list[str], aligns: str, rows: list[list[str]]) -> list[str]:
+    return ["| " + " | ".join(headers) + " |", "|" + aligns, *("| " + " | ".join(r) + " |" for r in rows), ""]
 
 
 def render_markdown_report(
@@ -860,300 +502,130 @@ def render_markdown_report(
     live_rlaif: list[dict[str, Any]],
     verdicts: tuple[FalsifierVerdict, ...],
 ) -> str:
-    lines: list[str] = []
-    n_pass = sum(1 for v in verdicts if v.status == "PASS")
-    n_fail = sum(1 for v in verdicts if v.status == "FAIL")
-    n_pend = sum(1 for v in verdicts if v.status == "PENDING")
-
-    lines.append("# Multimodal CCA3 Speedrun, Dual-Engram Credit & Bricken-Beam RLAIF E2E Report")
-    lines.append("")
-    lines.append("This report records evidence only. Legacy receipts cannot establish current passes.")
-    lines.append(f"- **Generated (UTC)**: `{generated_utc}`")
-    lines.append(f"- **Gate Summary**: `{n_pass} PASS` | `{n_fail} FAIL` | `{n_pend} PENDING` (total `{len(verdicts)}` hard gates)")
-    lines.append(
-        f"- **Calibration Accelerator**: `{replay_cal['accelerator']['backend']}:{replay_cal['accelerator']['device']}`"
-    )
-    lines.append("")
-
-    # Section 1: Hard Falsifier Verdict Matrix
-    lines.append("## 1. Hard Falsifier Verdict Matrix")
-    lines.append("")
-    lines.append("| Gate | Requirement | Status | Measured | Pass Bound | Source |")
-    lines.append("|---|---|---|---|---|---|")
-    for v in verdicts:
-        lines.append(
-            f"| **{v.gate_id}** | {v.title} | **{v.status}** | {v.measured} | {v.bound} | `{v.evidence_source}` |"
-        )
-    lines.append("")
-
-    # Section 2: Joint Vocabulary Compression & Modality Coverage
-    lines.append("## 2. Multimodal Vocabulary Compression & Modality Coverage (`mingram` vs `clodtok`)")
-    lines.append("")
+    n_pass = sum(v.status == "PASS" for v in verdicts)
+    n_fail = sum(v.status == "FAIL" for v in verdicts)
+    n_pend = sum(v.status == "PENDING" for v in verdicts)
+    lines = [
+        "# Multimodal CCA3 Speedrun, Dual-Engram Credit & Bricken-Beam RLAIF E2E Report", "",
+        "This report records evidence only. Legacy receipts cannot establish current passes.",
+        f"- **Generated (UTC)**: `{generated_utc}`",
+        f"- **Gate Summary**: `{n_pass} PASS` | `{n_fail} FAIL` | `{n_pend} PENDING` (total `{len(verdicts)}` hard gates)",
+        f"- **Calibration Accelerator**: `{replay_cal['accelerator']['backend']}:{replay_cal['accelerator']['device']}`", "",
+        "## 1. Hard Falsifier Verdict Matrix", "",
+        *_table(["Gate", "Requirement", "Status", "Measured", "Pass Bound", "Source"],
+                "---|---|---|---|---|---|",
+                [[f"**{v.gate_id}**", v.title, f"**{v.status}**", v.measured, v.bound, f"`{v.evidence_source}`"] for v in verdicts]),
+        "## 2. Multimodal Vocabulary Compression & Modality Coverage (`mingram` vs `clodtok`)", "",
+    ]
     if not vocab_metas:
-        lines.append("> _Pending_: No live corpus measurements available.")
+        lines += ["> _Pending_: No live corpus measurements available.", ""]
     else:
-        lines.append("| Vocab | Vocab Size | Train Tokens | Val Tokens | Raw Bytes | Wire Bytes | Tokens / Raw Byte | Sources |")
-        lines.append("|---|---:|---:|---:|---:|---:|---:|---:|")
-        for vname, meta in vocab_metas.items():
-            v_sz = meta.get("vocab_size", meta.get("V", "n/a"))
-            splits = meta.get("splits") if isinstance(meta.get("splits"), dict) else {}
-            pt_tr = splits.get("pretrain_train") if isinstance(splits.get("pretrain_train"), dict) else {}
-            pt_va = splits.get("pretrain_val") if isinstance(splits.get("pretrain_val"), dict) else {}
-            tr_tok = pt_tr.get("num_tokens", meta.get("train_tokens", meta.get("n_train_tokens", "n/a")))
-            va_tok = pt_va.get("num_tokens", meta.get("val_tokens", meta.get("n_val_tokens", "n/a")))
-            if pt_tr or pt_va:
-                raw_b = int(pt_tr.get("raw_bytes", 0)) + int(pt_va.get("raw_bytes", 0))
-                wire_b = int(pt_tr.get("wire_bytes", 0)) + int(pt_va.get("wire_bytes", 0))
-            else:
-                raw_b = meta.get("total_raw_bytes", meta.get("raw_bytes", "n/a"))
-                wire_b = meta.get("total_wire_bytes", meta.get("wire_bytes", "n/a"))
-            ratio = meta.get("tokens_per_raw_byte")
-            if ratio is None and isinstance(tr_tok, (int, float)) and isinstance(va_tok, (int, float)) and isinstance(raw_b, (int, float)) and raw_b > 0:
-                ratio = (tr_tok + va_tok) / raw_b
-            srcs = meta.get("sources") or meta.get("source_names") or meta.get("modalities") or []
-            n_src = len(srcs) if isinstance(srcs, (list, dict)) else "n/a"
-            tr_s = f"{tr_tok:,}" if isinstance(tr_tok, int) else str(tr_tok)
-            va_s = f"{va_tok:,}" if isinstance(va_tok, int) else str(va_tok)
-            rb_s = f"{raw_b:,}" if isinstance(raw_b, int) else str(raw_b)
-            wb_s = f"{wire_b:,}" if isinstance(wire_b, int) else str(wire_b)
-            lines.append(
-                f"| `{vname}` | {v_sz} | {tr_s} | {va_s} | {rb_s} | {wb_s} | {_fmt_f(ratio, 4)} | {n_src} |"
-            )
-        lines.append("")
-        for vname, meta in vocab_metas.items():
-            splits = meta.get("splits") if isinstance(meta.get("splits"), dict) else {}
-            pt_tr = splits.get("pretrain_train") if isinstance(splits.get("pretrain_train"), dict) else {}
-            pt_va = splits.get("pretrain_val") if isinstance(splits.get("pretrain_val"), dict) else {}
-            src_tr = pt_tr.get("source_tokens") if isinstance(pt_tr.get("source_tokens"), dict) else None
-            src_va = pt_va.get("source_tokens") if isinstance(pt_va.get("source_tokens"), dict) else None
-            per_src = meta.get("per_source") or meta.get("source_stats")
-            if src_tr:
-                lines.append(f"### Per-Source Token Coverage (`{vname}`)")
-                lines.append("")
-                lines.append("| Source | Pretrain Train Tokens | Pretrain Val Tokens | Train Share |")
-                lines.append("|---|---:|---:|---:|")
-                tot_tr = max(1, sum(int(v) for v in src_tr.values()))
-                for sname, tk_tr in src_tr.items():
-                    tk_va = int(src_va.get(sname, 0)) if src_va else 0
-                    lines.append(f"| `{sname}` | {int(tk_tr):,} | {tk_va:,} | {100.0 * int(tk_tr) / tot_tr:.2f}% |")
-                lines.append("")
-            elif isinstance(per_src, dict) and per_src:
-                lines.append(f"### Per-Source Breakdown (`{vname}`)")
-                lines.append("")
-                lines.append("| Source | Docs | Raw Bytes | Tokens | Tokens / Raw Byte |")
-                lines.append("|---|---:|---:|---:|---:|")
-                for sname, st in per_src.items():
-                    if not isinstance(st, dict):
-                        continue
-                    nd = st.get("docs", st.get("n_docs", "n/a"))
-                    rb = st.get("raw_bytes", st.get("bytes", "n/a"))
-                    tk = st.get("tokens", st.get("n_tokens", "n/a"))
-                    rt = (float(tk) / float(rb)) if isinstance(tk, (int, float)) and isinstance(rb, (int, float)) and rb > 0 else None
-                    lines.append(f"| `{sname}` | {nd} | {rb} | {tk} | {_fmt_f(rt, 4)} |")
-                lines.append("")
-    lines.append("")
+        rows = []
+        for vn, meta in vocab_metas.items():
+            sp = meta["splits"]
+            tr, va = sp["pretrain_train"], sp["pretrain_val"]
+            rb, wb = tr["raw_bytes"] + va["raw_bytes"], tr["wire_bytes"] + va["wire_bytes"]
+            ratio = (tr["num_tokens"] + va["num_tokens"]) / rb if rb > 0 else None
+            rows.append([f"`{vn}`", str(meta["vocab_size"]), f"{tr['num_tokens']:,}", f"{va['num_tokens']:,}",
+                         f"{rb:,}", f"{wb:,}", _fmt_f(ratio), str(len(meta["sources"]))])
+        lines += _table(["Vocab", "Vocab Size", "Train Tokens", "Val Tokens", "Raw Bytes", "Wire Bytes", "Tokens / Raw Byte", "Sources"],
+                        "---|---:|---:|---:|---:|---:|---:|---:|", rows)
+        for vn, meta in vocab_metas.items():
+            src_tr, src_va = meta["splits"]["pretrain_train"]["source_tokens"], meta["splits"]["pretrain_val"]["source_tokens"]
+            tot_tr = max(1, sum(src_tr.values()))
+            lines += [f"### Per-Source Token Coverage (`{vn}`)", "",
+                      *_table(["Source", "Pretrain Train Tokens", "Pretrain Val Tokens", "Train Share"],
+                              "---|---:|---:|---:|",
+                              [[f"`{s}`", f"{t:,}", f"{src_va.get(s, 0):,}", f"{100.0 * t / tot_tr:.2f}%"] for s, t in src_tr.items()])]
 
-    # Section 3: Section D Engram Frequency, Cross-Origin Credit, 5-Arm Entropy & Bipartite Cycles
-    lines.append("## 3. Section D Engram Frequency, Cross-Origin Credit, 5-Arm Entropy & Bipartite Cycles")
-    lines.append("")
+    lines += ["## 3. Section D Engram Frequency, Cross-Origin Credit, 5-Arm Entropy & Bipartite Cycles", ""]
     if not engram_reports:
-        lines.append("> _Pending_: Run `tools/closure_atlas/cca_engram_credit_eval.py` with the original collections mounted.")
+        lines += ["> _Pending_: Run `tools/closure_atlas/cca_engram_credit_eval.py`.", ""]
     else:
-        lines.append("### 3.1 Held-out next-ID bits per raw byte")
-        lines.append("")
-        lines.append("The first ID is context. The legacy shuffled reference cannot establish order gain D.")
-        lines.append("")
-        lines.append("| Vocabulary | Unigram | S | E | S+E | S+E+M | 95% paired gain intervals vs S and E |")
-        lines.append("|---|---:|---:|---:|---:|---:|---|")
-        for vname, rep in engram_reports.items():
-            entropy = rep["entropy_5arm_and_gain"]
-            arms = entropy["arms"]
-            cells = " | ".join(f"{arms[k]['bits_per_raw_byte']:.4f}" for k in
-                               ("unigram", "serial_S", "enclosure_E", "interp_S_plus_E", "joint_S_plus_E_plus_M"))
-            intervals = ", ".join(f"{key} [{lo:.4f}, {hi:.4f}]" for key, (lo, hi) in
-                                  entropy.get("paired_gain_ci95_bpb", {}).items())
-            lines.append(f"| {vname} | {cells} | {intervals or 'unmeasured'} |")
-        lines.append("")
+        lines += ["### 3.1 Held-out next-ID bits per raw byte", "",
+                  *_table(["Vocabulary", "Unigram", "S", "E", "S+E", "S+E+M", "95% paired gain intervals vs S and E"],
+                          "---|---:|---:|---:|---:|---:|---|",
+                          [[vn, *(f"{rep['entropy_5arm_and_gain']['arms'][k]['bits_per_raw_byte']:.4f}" for k in
+                                  ("unigram", "serial_S", "enclosure_E", "interp_S_plus_E", "joint_S_plus_E_plus_M")),
+                            ", ".join(f"{k} [{lo:.4f}, {hi:.4f}]" for k, (lo, hi) in rep["entropy_5arm_and_gain"].get("paired_gain_ci95_bpb", {}).items()) or "unmeasured"]
+                           for vn, rep in engram_reports.items()]),
+                  "### 3.2 Reuse, Starvation, Zero-ID Trigrams & Cross-Origin Credit (`12S / 8E / 4M`)", "",
+                  *_table(["Vocab", "(0,0,0) Val", "Unused IDs", "N_eff Med (Mean)", "phi_<1 / phi_0", "S3 SNR", "E3 SNR", "Min Ret", "Max Hash Loss"],
+                          "---|---:|---:|---:|---:|---:|---:|---:|---:|",
+                          [[f"`{vn}`", f"{rep['key_extraction']['val_zero_trigram_share'] * 100:.4f}%",
+                            str(rep["reuse_and_starvation"]["unused_vocab_ids"]),
+                            f"{rep['reuse_and_starvation']['n_eff_median']:.2f} ({rep['reuse_and_starvation']['n_eff_mean']:.2f})",
+                            f"{rep['reuse_and_starvation']['phi_lt1'] * 100:.2f}% / {rep['reuse_and_starvation']['phi_0_iid'] * 100:.2f}%",
+                            f"{rep['summary_scalars']['s3_snr_per_example_post']:.5f}",
+                            f"{rep['summary_scalars']['e3_snr_per_example_post']:.5f}",
+                            _fmt_pct(rep["summary_scalars"]["min_signal_retention"]),
+                            f"{max(h['delta_l_hash_bits_per_raw_byte'] for h in rep['credit_by_head']):.5f}"]
+                           for vn, rep in engram_reports.items()]),
+                  "### 3.3 Bipartite (S, E) Connectivity & Pre-Gate 4-Corner Cancellation", "",
+                  *_table(["Vocab", "S", "E", "Edges", "Comp", "Val Seen", "Unseen-Conn", "Disconn", "|q_S|_1", "|q_E|_1", "Mixed >0", "Mean ||R||_2"],
+                          "---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
+                          [[f"`{vn}`", f"{bp['s_vertices']:,}", f"{bp['e_vertices']:,}", f"{bp['m_edges']:,}", f"{bp['components']:,}",
+                            f"{bp['val_seen_frac'] * 100:.2f}%", f"{bp['val_unseen_connected_frac'] * 100:.2f}%",
+                            f"{bp['val_disconnected_frac'] * 100:.2f}%", f"{bp['max_q_S_l1']:.1f}", f"{bp['max_q_E_l1']:.1f}",
+                            f"{bp['mixed_nonzero_cycle_frac'] * 100:.1f}%", f"{bp['mean_target_cycle_norm']:.4f}"]
+                           for vn, bp in ((vn, rep["bipartite_connectivity"]) for vn, rep in engram_reports.items())])]
 
-        lines.append("### 3.2 Reuse $N_{\\text{eff}}$, Starvation, Zero-ID Trigrams & Cross-Origin Credit (`12S / 8E / 4M`)")
-        lines.append("")
-        lines.append("| Vocab | `(0,0,0)` Val Share | Unused IDs | $N_{\\text{eff}}$ Med (Mean) | $\\phi_{<1}$ / $\\phi_0^{\\text{iid}}$ | $S_3$ $\\mathcal S_B/B$ | $E_3$ $\\mathcal S_B/B$ | Min $A_{\\text{post}}/A_{\\text{pre}}$ | Max $\\Delta L^*_{\\text{hash}}$ (bpb) |")
-        lines.append("|---|---:|---:|---:|---:|---:|---:|---:|---:|")
-        for vname, rep in engram_reports.items():
-            ke = rep["key_extraction"]
-            rs = rep["reuse_and_starvation"]
-            ss = rep["summary_scalars"]
-            heads = rep.get("credit_by_head", list(rep.get("credit_hsic_by_family", {}).values()))
-            loss = max(h["delta_l_hash_bits_per_raw_byte"] for h in heads)
-            if rep.get("schema_version") != 3:
-                vname += " (legacy subset)"
-            lines.append(
-                f"| `{vname}` | {ke['val_zero_trigram_share']*100:.4f}% | {rs['unused_vocab_ids']} | "
-                f"{rs['n_eff_median']:.2f} ({rs['n_eff_mean']:.2f}) | "
-                f"{rs['phi_lt1']*100:.2f}% / {rs['phi_0_iid']*100:.2f}% | "
-                f"{ss['s3_snr_per_example_post']:.5f} | {ss['e3_snr_per_example_post']:.5f} | "
-                f"{_fmt_pct(ss['min_signal_retention'])} | {loss:.5f} |"
-            )
-        lines.append("")
-
-        lines.append("### 3.3 Bipartite $(S, E)$ Connectivity & Pre-Gate 4-Corner Cancellation")
-        lines.append("")
-        lines.append("| Vocab | S vertices | E vertices | Observed edges | Comp $c$ | Val Seen | Val Unseen-Conn | Val Disconn | $\\max\\|q_S\\|_1$ | $\\max\\|q_E\\|_1$ | Mixed Nonzero | Mean Target $\\|R\\|_2$ |")
-        lines.append("|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|")
-        for vname, rep in engram_reports.items():
-            bp = rep["bipartite_connectivity"]
-            if rep.get("schema_version") != 3:
-                vname += " (legacy subset)"
-            lines.append(
-                f"| `{vname}` | {bp['s_vertices']:,} | {bp['e_vertices']:,} | {bp['m_edges']:,} | {bp['components']:,} | "
-                f"{bp['val_seen_frac']*100:.2f}% | {bp['val_unseen_connected_frac']*100:.2f}% | {bp['val_disconnected_frac']*100:.2f}% | "
-                f"{bp['max_q_S_l1']:.1f} | {bp['max_q_E_l1']:.1f} | {bp['mixed_nonzero_cycle_frac']*100:.1f}% | {bp.get('mean_target_cycle_norm', bp.get('mean_pregate_cycle_norm')):.4f} |"
-            )
-        lines.append("")
-
-    # Section 4: 4-GPU M5 Ultra Speedrun Pretrain -> Nanochat BPB & Dual-Engram Ablation
-    lines.append("## 4. Four-rank speedrun (`nanogptspeedrun -> nanochat`) & Dual-Engram Ablation")
-    lines.append("")
+    lines += ["## 4. Four-rank speedrun (`nanogptspeedrun -> nanochat`) & Dual-Engram Ablation", ""]
     if not runs:
-        lines.append("> _Pending_: No `reports/speedrun_m5ultra/*/summary.json` runs available yet.")
+        lines += ["> _Pending_: No `reports/speedrun_m5ultra/*/summary.json` runs available yet.", ""]
     else:
-        lines.append("| Run | Vocab | Stage | Engram | Steps | Final Val BPB | Best Val BPB | Tok/s | Wall (s) |")
-        lines.append("|---|---|---|---|---:|---:|---:|---:|---:|")
-        for r in runs:
-            lines.append(
-                f"| `{r.run_name}` | `{r.vocab}` | `{r.stage}` | `{r.engram_mode}` | "
-                f"{r.steps if r.steps is not None else 'n/a'} | {_fmt_f(r.final_val_bpb, 4)} | "
-                f"{_fmt_f(r.best_val_bpb, 4)} | {_fmt_f(r.tok_per_sec, 0)} | {_fmt_f(r.wall_sec, 1)} |"
-            )
-        lines.append("")
-
-        # Per-source BPB matrix across runs
-        all_srcs = sorted({s for r in runs for s in r.per_source_bpb.keys()})
+        lines += _table(["Run", "Vocab", "Stage", "Engram", "Steps", "Final Val BPB", "Best Val BPB", "Tok/s", "Wall (s)"],
+                        "---|---|---|---|---:|---:|---:|---:|---:|",
+                        [[f"`{r.run_name}`", f"`{r.vocab}`", f"`{r.stage}`", f"`{r.engram_mode}`",
+                          str(r.steps if r.steps is not None else "n/a"), _fmt_f(r.final_val_bpb),
+                          _fmt_f(r.best_val_bpb), _fmt_f(r.tok_per_sec, 0), _fmt_f(r.wall_sec, 1)] for r in runs])
+        all_srcs = sorted({s for r in runs for s in r.per_source_bpb})
         if all_srcs:
-            lines.append("### 4.1 Per-Source Validation BPB Across All Modalities")
-            lines.append("")
-            header_cols = " | ".join(f"`{s}`" for s in all_srcs)
-            lines.append(f"| Run | {header_cols} |")
-            lines.append("|---|" + "---:|" * len(all_srcs))
-            for r in runs:
-                vals = " | ".join(_fmt_f(r.per_source_bpb.get(s), 4) for s in all_srcs)
-                lines.append(f"| `{r.run_name}` | {vals} |")
-            lines.append("")
-
-        # Wall-clock target BPB finish-line crossings across runs/ablations
-        def _target_sort_key(tok: str) -> tuple[int, float, str]:
-            cleaned = tok.lower().replace("bpb", "").replace("<=", "").replace("_", "").strip()
-            try:
-                return (0, -float(cleaned), tok)
-            except ValueError:
-                return (1, 0.0, tok)
-
-        all_targets = sorted({t for r in runs for t in r.target_bpb_crossings.keys()}, key=_target_sort_key)
+            lines += ["### 4.1 Per-Source Validation BPB Across All Modalities", "",
+                      *_table(["Run", *(f"`{s}`" for s in all_srcs)], "---|" + "---:|" * len(all_srcs),
+                              [[f"`{r.run_name}`", *(_fmt_f(r.per_source_bpb.get(s)) for s in all_srcs)] for r in runs])]
+        all_targets = sorted({t for r in runs for t in r.target_bpb_crossings}, key=lambda t: (-float(t), t))
         if all_targets:
-            lines.append("### 4.2 Wall-Clock `target_bpb_crossings` (Seconds to Shared Raw-Byte BPB Finish Lines)")
-            lines.append("")
-            t_cols = " | ".join(f"`<= {t}` BPB" for t in all_targets)
-            lines.append(f"| Run | Vocab | Engram | {t_cols} |")
-            lines.append("|---|---|---|" + "---:|" * len(all_targets))
-            for r in runs:
-                cells: list[str] = []
-                for t in all_targets:
-                    entry = r.target_bpb_crossings.get(t)
-                    if isinstance(entry, dict) and entry.get("wall_seconds") is not None:
-                        ws = float(entry["wall_seconds"])
-                        st = entry.get("step")
-                        cells.append(f"{ws:.1f}s (step {st})" if st is not None else f"{ws:.1f}s")
-                    else:
-                        cells.append("—")
-                lines.append(
-                    f"| `{r.run_name}` | `{r.vocab}` | `{r.engram_mode}` | " + " | ".join(cells) + " |"
-                )
-            lines.append("")
+            lines += ["### 4.2 Wall-Clock `target_bpb_crossings`", "",
+                      *_table(["Run", "Vocab", "Engram", *(f"`<= {t}` BPB" for t in all_targets)],
+                              "---|---|---|" + "---:|" * len(all_targets),
+                              [[f"`{r.run_name}`", f"`{r.vocab}`", f"`{r.engram_mode}`",
+                                *(f"{e['wall_seconds']:.1f}s (step {e['step']})" if e and e.get("wall_seconds") is not None else "—"
+                                  for e in (r.target_bpb_crossings.get(t) for t in all_targets))] for r in runs])]
 
-    # Section 5: On-Policy Autoregressive Unenclosure & Useful-Sparsity Trajectories
-    lines.append("## 5. On-Policy Autoregressive Unenclosure & Useful-Sparsity Trajectories (`step 0 -> pretrain -> nanochat`)")
-    lines.append("")
+    lines += ["## 5. On-Policy Autoregressive Unenclosure & Useful-Sparsity Trajectories", ""]
     if not rollouts:
-        lines.append("> _Pending_: No `reports/speedrun_m5ultra/*/rollouts_*.json` trajectories available yet.")
+        lines += ["> _Pending_: No `reports/speedrun_m5ultra/*/rollouts_*.json` trajectories available yet.", ""]
     else:
-        lines.append(
-            "| Run | Stage | Step | Rollouts | Valid Enc | Prefix Intact | Strict Valid | Useful Sparsity | Lifted Bytes | Mean Lifted | Pending | Crashes | Exceptions | Escapes |"
+        lines += _table(
+            ["Run", "Stage", "Step", "Rollouts", "Valid Enc", "Prefix Intact", "Strict Valid", "Useful Sparsity", "Lifted Bytes", "Mean Lifted", "Pending", "Crashes", "Exceptions", "Escapes"],
+            "---|---|" + "---:|" * 12,
+            [[f"`{p.run_name}`", f"`{p.stage}`", str(p.step) if p.step >= 0 else "—", str(p.n_rollouts),
+              _fmt_pct(p.valid_enclosure_frac), _fmt_pct(p.prefix_intact_frac), _fmt_pct(p.strict_valid_rate),
+              _fmt_pct(p.useful_sparsity), _fmt_pct(p.premature_closure_lifted_byte_frac), _fmt_f(p.mean_lifted_count, 3),
+              _fmt_pct(p.pending_frac), str(p.crash_count), str(p.exception_count), str(p.escape_token_count)] for p in rollouts],
         )
-        lines.append("|---|---|" + "---:|" * 12)
-        for p in rollouts:
-            step_s = str(p.step) if p.step >= 0 else "—"
-            lines.append(
-                f"| `{p.run_name}` | `{p.stage}` | {step_s} | {p.n_rollouts} | "
-                f"{_fmt_pct(p.valid_enclosure_frac)} | {_fmt_pct(p.prefix_intact_frac)} | "
-                f"{_fmt_pct(p.strict_valid_rate)} | {_fmt_pct(p.useful_sparsity)} | "
-                f"{_fmt_pct(p.premature_closure_lifted_byte_frac)} | {_fmt_f(p.mean_lifted_count, 3)} | "
-                f"{_fmt_pct(p.pending_frac)} | {p.crash_count} | {p.exception_count} | {p.escape_token_count} |"
-            )
-        lines.append("")
 
-    # Section 6: Q19 Bricken-Beam MI / RLAIF, Q28 Replay & Equal-FLOP Ledger
-    a1 = replay_cal["binary_3_4_anchor"]
-    a2 = replay_cal["xor_port_relabeling_control"]
-    q28 = replay_cal["q28_frozen_policy_replay"]
-    fl = replay_cal["q19_flop_ledger"]
-    lines.append("## 6. Q19 Bricken-Beam MI, Q28 Token-in/Token-out Replay & Equal-FLOP Ledger")
-    lines.append("")
-    lines.append("| Check | Exact / Reference | Measured | Producer status |")
-    lines.append("|---|---:|---:|---|")
-    lines.append(
-        f"| Binary `(3/4,1/4)` vs `(1/4,3/4)` MI | `{BINARY_3_4_MI_BITS:.6f}` bits | "
-        f"analytic `{a1['analytic_mi_bits']:.6f}` / MC `{a1['mc_mi_bits']:.6f}` bits | {'PASS' if a1['passed'] else 'FAIL'} |"
-    )
-    lines.append(
-        r"| Frozen-decoder $\partial_\beta I\vert_{\beta=1}$ | "
-        f"`{BINARY_3_4_DBETA_BITS:.6f}` bits | "
-        f"analytic `{a1['analytic_dbeta_bits']:.6f}` / MC `{a1['mc_dbeta_bits']:.6f}` / FD `{a1['finite_diff_dbeta_bits']:.6f}` | {'PASS' if a1['passed'] else 'FAIL'} |"
-    )
-    lines.append(
-        r"| Stop-gradient MI cancellation $\max\lvert \nabla_{\mathrm{direct}} - \nabla_{\mathrm{sg}}\rvert$ | "
-        f"`< {STOPGRAD_TOL:g}` | "
-        f"{next(v.measured for v in verdicts if v.gate_id == 'F-GRAD')} | see F-GRAD |"
-    )
-    lines.append(
-        r"| XOR port-relabeling control ($a = x \oplus B$, $x=0$) | phys `0.0` vs raw `1.0` bit | "
-        f"phys `{a2['physical_mi_bits']:.6f}` vs raw `{a2['raw_local_id_mi_bits']:.6f}` bits | {'PASS' if a2['passed'] else 'FAIL'} |"
-    )
-    lines.append(
-        r"| Q28 frozen replay (`[518]` vs `[128,1]`) $\max\lvert r_{it}-1\rvert$ | "
-        f"`<= {REPLAY_RATIO_TOL:g}` | "
-        f"`{q28['max_ratio_err']:.2e}` (seam straddles: `{q28['seam_straddle_count']}`) | {'PASS' if q28['passed'] else 'FAIL'} |"
-    )
-    lines.append(
-        "| Q28 alias retokenization inversion (`2.0 -> 1/3`) | `6.00x` | "
-        f"`{q28['inversion_factor']:.2f}x` | {'PASS' if q28['passed'] else 'FAIL'} |"
-    )
-    lines.append(
-        f"| Q19 prefill-branching delta (`4x2` trunk 3072 vs `1x8` prompt 4096) | `+{PREFILL_BRANCH_DELTA:,}` pos | "
-        f"`+{fl['prefill_branch_delta_4x2_vs_1x8']:,}` pos (matched actor FLOP diff `{fl['matched_trunk_rel_flop_diff']*100:.4f}%`) | {'PASS' if fl['passed'] else 'FAIL'} |"
-    )
-    lines.append(
-        r"| Q19 quadratic length-variance $A_W$ delta (`[1024,3072]` vs `[2048,2048]`) | "
-        f"`+{QUAD_VAR_ATTN_DELTA:,}` pairs | "
-        f"`+{fl['quadratic_variance_attn_delta']:,}` pairs | {'PASS' if fl['passed'] else 'FAIL'} |"
-    )
-    lines.append("")
-
+    a1, a2, q28, fl = replay_cal["binary_3_4_anchor"], replay_cal["xor_port_relabeling_control"], replay_cal["q28_frozen_policy_replay"], replay_cal["q19_flop_ledger"]
+    lines += [
+        "## 6. Q19 Bricken-Beam MI, Q28 Token-in/Token-out Replay & Equal-FLOP Ledger", "",
+        *_table(["Check", "Reference", "Measured", "Status"], "---|---:|---:|---|", [
+            ["Binary (3/4,1/4) MI", f"`{BINARY_3_4_MI_BITS:.6f}` bits", f"analytic `{a1['analytic_mi_bits']:.6f}` / MC `{a1['mc_mi_bits']:.6f}`", "PASS" if a1["passed"] else "FAIL"],
+            ["Frozen-decoder d_beta I", f"`{BINARY_3_4_DBETA_BITS:.6f}` bits", f"analytic `{a1['analytic_dbeta_bits']:.6f}` / MC `{a1['mc_dbeta_bits']:.6f}` / FD `{a1['finite_diff_dbeta_bits']:.6f}`", "PASS" if a1["passed"] else "FAIL"],
+            ["Stop-gradient MI cancellation", f"`< {STOPGRAD_TOL:g}`", next(v.measured for v in verdicts if v.gate_id == "F-GRAD"), "see F-GRAD"],
+            ["XOR port-relabeling control", "phys `0.0` vs raw `1.0`", f"phys `{a2['physical_mi_bits']:.6f}` vs raw `{a2['raw_local_id_mi_bits']:.6f}`", "PASS" if a2["passed"] else "FAIL"],
+            ["Q28 frozen replay", f"`<= {REPLAY_RATIO_TOL:g}`", f"`{q28['max_ratio_err']:.2e}` (straddles: `{q28['seam_straddle_count']}`)", "PASS" if q28["passed"] else "FAIL"],
+            ["Q28 alias retokenization inversion", "`6.00x`", f"`{q28['inversion_factor']:.2f}x`", "PASS" if q28["passed"] else "FAIL"],
+            ["Q19 prefill-branching delta", f"`+{PREFILL_BRANCH_DELTA:,}` pos", f"`+{fl['prefill_branch_delta_4x2_vs_1x8']:,}` (diff `{fl['matched_trunk_rel_flop_diff'] * 100:.4f}%`)", "PASS" if fl["passed"] else "FAIL"],
+            ["Q19 quadratic length-variance A_W", f"`+{QUAD_VAR_ATTN_DELTA:,}` pairs", f"`+{fl['quadratic_variance_attn_delta']:,}` pairs", "PASS" if fl["passed"] else "FAIL"],
+        ]),
+    ]
     if live_rlaif:
-        lines.append("### 6.1 Live RLAIF & Policy Replay Receipts")
-        lines.append("")
-        lines.append("| Run | Source | Summary |")
-        lines.append("|---|---|---|")
-        for rec in live_rlaif:
-            compact = {k: v for k, v in rec.items() if k not in ("run_name", "source") and not isinstance(v, (list, dict))}
-            lines.append(f"| `{rec['run_name']}` | `{rec['source']}` | `{json.dumps(compact)}` |")
-        lines.append("")
-
+        lines += ["### 6.1 Live RLAIF & Policy Replay Receipts", "",
+                  *_table(["Run", "Source", "Summary"], "---|---|---|",
+                          [[f"`{r['run_name']}`", f"`{r['source']}`", f"`{json.dumps({k: v for k, v in r.items() if k not in ('run_name', 'source') and not isinstance(v, (list, dict))})}`"]
+                           for r in live_rlaif])]
     return "\n".join(lines) + "\n"
-
-
-# ---------------------------------------------------------------------------
-# CLI Entrypoint
-# ---------------------------------------------------------------------------
 
 
 def generate_e2e_report(
@@ -1165,87 +637,55 @@ def generate_e2e_report(
     out_json: Path = DEFAULT_OUT_JSON,
     vocabs: tuple[str, ...] = ("mingram", "clodtok"),
 ) -> dict[str, Any]:
+    if not vocabs or len(set(vocabs)) != len(vocabs):
+        raise ValueError("select at least one distinct vocabulary")
+    search_dirs = (engram_dir,) if engram_dir is not None else tuple(d for d in (runs_dir, vocab_dir, REPO_ROOT / "reports", Path.cwd()) if d is not None)
     vocab_metas: dict[str, dict[str, Any]] = {}
-
-    search_dirs = (engram_dir,) if engram_dir is not None else tuple(
-        d
-        for d in (
-            runs_dir,
-            vocab_dir,
-            REPO_ROOT / "reports",
-            Path.cwd(),
-        )
-        if d is not None
-    )
     engram_reports: dict[str, dict[str, Any]] = {}
     engram_paths: dict[str, str] = {}
     for v in vocabs:
-        p, rep = _find_engram_credit_json(v, search_dirs)
-        if p is not None and rep is not None:
-            engram_reports[v] = rep
-            engram_paths[v] = str(p)
-            if rep.get("schema_version") == 3 and rep.get("live_metadata"):
-                vocab_metas[v] = rep["live_metadata"]
-
+        for d in search_dirs:
+            p = d / f"engram_credit_{v}.json"
+            if p.exists():
+                rep = _load_json(p)
+                if rep is None:
+                    continue
+                engram_reports[v], engram_paths[v] = rep, str(p)
+                if rep.get("schema_version") == 3 and rep.get("live_metadata"):
+                    vocab_metas[v] = rep["live_metadata"]
+                break
     runs = load_speedrun_summaries(runs_dir)
     rollouts = load_rollout_trajectories(runs_dir, runs)
     live_rlaif = load_live_rlaif_receipts(runs_dir, runs)
-
-    replay_cal: dict[str, Any]
-    if replay_receipt_path is not None:
-        loaded = _load_json(replay_receipt_path)
-        if not isinstance(loaded, dict):
-            raise ValueError(f"missing calibration receipt {replay_receipt_path}")
-        replay_cal = loaded
-    else:
-        replay_cal = run_calibration_suite()
-    if not vocabs or len(set(vocabs)) != len(vocabs):
-        raise ValueError("select at least one distinct vocabulary")
+    replay_cal = _load_json(replay_receipt_path) if replay_receipt_path is not None else run_calibration_suite()
+    if replay_cal is None:
+        raise ValueError(f"missing calibration receipt {replay_receipt_path}")
     verdicts = compute_verdicts(vocab_metas, engram_reports, runs, rollouts, replay_cal, live_rlaif, vocabs, vocab_dir)
     generated_utc = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-
-    md_text = render_markdown_report(
-        generated_utc=generated_utc,
-        vocab_metas=vocab_metas,
-        engram_reports=engram_reports,
-        runs=runs,
-        rollouts=rollouts,
-        replay_cal=replay_cal,
-        live_rlaif=live_rlaif,
-        verdicts=verdicts,
-    )
-
+    md_text = render_markdown_report(generated_utc, vocab_metas, engram_reports, runs, rollouts, replay_cal, live_rlaif, verdicts)
     bundle = {
         "generated_utc": generated_utc,
         "inputs": {
-            "vocab_dir": str(vocab_dir),
-            "runs_dir": str(runs_dir),
-            "vocab_metas_found": list(vocab_metas.keys()),
-            "engram_credit_paths": engram_paths,
+            "vocab_dir": str(vocab_dir), "runs_dir": str(runs_dir),
+            "vocab_metas_found": list(vocab_metas), "engram_credit_paths": engram_paths,
             "calibration_source": str(replay_receipt_path) if replay_receipt_path else "run_calibration_suite",
-            "requested_vocabs": list(vocabs),
-            "speedrun_runs_found": [r.run_name for r in runs],
-            "rollout_points_found": len(rollouts),
-            "live_rlaif_receipts_found": len(live_rlaif),
+            "requested_vocabs": list(vocabs), "speedrun_runs_found": [r.run_name for r in runs],
+            "rollout_points_found": len(rollouts), "live_rlaif_receipts_found": len(live_rlaif),
         },
         "summary": {
-            "pass": sum(1 for v in verdicts if v.status == "PASS"),
-            "fail": sum(1 for v in verdicts if v.status == "FAIL"),
-            "pending": sum(1 for v in verdicts if v.status == "PENDING"),
+            "pass": sum(v.status == "PASS" for v in verdicts),
+            "fail": sum(v.status == "FAIL" for v in verdicts),
+            "pending": sum(v.status == "PENDING" for v in verdicts),
             "all_passed": all(v.status == "PASS" for v in verdicts),
             "failed": [v.gate_id for v in verdicts if v.status == "FAIL"],
             "unmeasured": [v.gate_id for v in verdicts if v.status == "PENDING"],
-
         },
         "verdicts": [v._asdict() for v in verdicts],
         "beam_policy_replay_calibration": replay_cal,
         "live_rlaif_receipts": live_rlaif,
-        "speedrun_runs": [
-            {k: val for k, val in r._asdict().items() if k != "raw_summary"} for r in runs
-        ],
+        "speedrun_runs": [{k: val for k, val in r._asdict().items() if k != "raw_summary"} for r in runs],
         "rollout_trajectory": [p._asdict() for p in rollouts],
     }
-
     write_text_atomic(out_md, md_text)
     write_json_atomic(out_json, bundle, indent=2)
     return bundle
@@ -1261,22 +701,14 @@ def _main() -> None:
     parser.add_argument("--out-json", type=Path, default=DEFAULT_OUT_JSON)
     parser.add_argument("--vocabs", type=str, default="mingram,clodtok")
     args = parser.parse_args()
-
-    vocabs = tuple(v.strip() for v in args.vocabs.split(",") if v.strip())
     bundle = generate_e2e_report(
-        vocab_dir=args.vocab_dir,
-        runs_dir=args.runs_dir,
-        engram_dir=args.engram_dir,
-        replay_receipt_path=args.replay_receipt,
-        out_md=args.out_md,
-        out_json=args.out_json,
-        vocabs=vocabs,
+        vocab_dir=args.vocab_dir, runs_dir=args.runs_dir, engram_dir=args.engram_dir,
+        replay_receipt_path=args.replay_receipt, out_md=args.out_md, out_json=args.out_json,
+        vocabs=tuple(v.strip() for v in args.vocabs.split(",") if v.strip()),
     )
     s = bundle["summary"]
-    print(
-        f"[cca_multimodal_e2e_report] wrote {args.out_md} and {args.out_json}\n"
-        f"  verdicts: {s['pass']} PASS, {s['fail']} FAIL, {s['pending']} PENDING"
-    )
+    print(f"[cca_multimodal_e2e_report] wrote {args.out_md} and {args.out_json}\n"
+          f"  verdicts: {s['pass']} PASS, {s['fail']} FAIL, {s['pending']} PENDING")
     if s["fail"] > 0:
         raise SystemExit(1)
     if s["pending"]:

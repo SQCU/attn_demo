@@ -1249,6 +1249,20 @@ void map_tiles(Worker& w,Grid g,F fn,Done done,Prefix prefix={}) {
     }
 }
 
+template<class F> inline void with_scratch(F&& fn) {
+    auto& team=Team::local();
+    Team::Scratch scratch(team);
+    fn(team,team.resume());
+    team.finish();
+}
+template<class F> inline void map_scratch(Size count,Size elem,F&& fn,Size group=0) {
+    if(!count) return;
+    with_scratch([&](Team& team,Worker& w) {
+        const Size g=group?group:std::max<Size>(1,ceil_div(count,std::max<Size>(1,team.size())*4));
+        map_tiles(w,{count,0,0,g,elem},[&fn](Worker& lane,Size i){fn(lane,i);},[](Worker&){});
+    });
+}
+
 template<class T,class Sink>
 inline void emit(Size rank,std::span<const T> x,Sink&& sink) {
     if(!x.empty()) sink(View<T>{rank,x});
@@ -1770,10 +1784,12 @@ struct Router {
         }
         for(unsigned i=0;i<count;++i) {
             char key[80];
-            std::snprintf(key,sizeof(key),"route_%s_outstanding_ns",runner[i]);
-            field(key,state[i].queued.load(relaxed));
-            std::snprintf(key,sizeof(key),"route_%s_peak_requests",runner[i]);
-            field(key,state[i].high.load(relaxed));
+            auto emit=[&](const char* name,Tick n) {
+                std::snprintf(key,sizeof(key),"route_%s_%s",runner[i],name);
+                field(key,n);
+            };
+            emit("outstanding_ns",state[i].queued.load(relaxed));
+            emit("peak_requests",state[i].high.load(relaxed));
         }
     }
 };

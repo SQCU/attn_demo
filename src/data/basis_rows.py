@@ -366,13 +366,24 @@ def live_scalar_mask(
 def live_row_energy(
     values: torch.Tensor,
     live_scalar_counts: torch.Tensor,
+    *,
+    dtype: torch.dtype = torch.float32,
 ) -> torch.Tensor:
-    """Summed squared value mass over each row's live scalar lanes."""
+    """Summed squared value mass over each row's live scalar lanes.
+
+    Masks padded lanes via ``torch.where`` before squaring so ``NaN``/``Inf``
+    beyond ``live_scalar_counts`` contribute exact ``0.0``.
+    """
 
     return (
-        values.to(torch.float32).square()
-        * live_scalar_mask(values, live_scalar_counts).to(torch.float32)
-    ).sum(1)
+        torch.where(
+            live_scalar_mask(values, live_scalar_counts),
+            values.to(dtype),
+            values.new_zeros((), dtype=dtype),
+        )
+        .square()
+        .sum(1)
+    )
 
 
 class PackedBasisGraphField(NamedTuple):

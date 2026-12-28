@@ -21,6 +21,7 @@ from .basis_rows import (
     PackedBasisGraphField,
     PackedBasisCriticalEpsilonField,
     PackedBasisRefinementTopology,
+    live_row_energy,
 )
 from .product_refinement import (
     refinement_subtree_maximum,
@@ -392,14 +393,260 @@ def realized_refinement_field(
     )
 
 
+RMS_MODE_DOCUMENT = "document_coefficient_row_l2_rms_v1"
+RMS_MODE_CAUSAL_WINDOW = "causal_window_rms"
+
+
+class EpsilonZTCResult(NamedTuple):
+    pruned_stages: tuple[torch.Tensor, ...]
+    epsilon: float
+    sigma_doc: float
+    total_nodes: int
+    kept_nodes: int
+    void_nodes: int
+    void_fraction: float
+    critical_eps: torch.Tensor
+
+
+def _f64_2d(values) -> torch.Tensor:
+    if isinstance(values, torch.Tensor):
+        dev = torch.device("cpu") if values.device.type == "mps" else values.device
+        arr = values.detach().to(device=dev, dtype=torch.float64)
+    else:
+        arr = torch.as_tensor(values, dtype=torch.float64)
+    return arr[:, None] if arr.ndim == 1 else arr
+
+
+def _i64_1d(values, device: torch.device | None = None) -> torch.Tensor:
+    raw = values.detach() if isinstance(values, torch.Tensor) else values
+    if device is None and isinstance(values, torch.Tensor) and values.device.type == "mps":
+        device = torch.device("cpu")
+    return torch.as_tensor(raw, dtype=torch.int64, device=device).reshape(-1)
+
+
+def _live_energy_f64(row_values, valid_counts=None) -> torch.Tensor:
+    v = _f64_2d(row_values)
+    if v.shape[0] == 0:
+        return v.new_empty(0)
+    if valid_counts is None:
+        return v.square().sum(1)
+    vc = _i64_1d(valid_counts, v.device)
+    if vc.numel() != v.shape[0]:
+        raise ValueError(f"valid_counts length {vc.numel()} != n_rows {v.shape[0]}")
+    return live_row_energy(v, vc, dtype=torch.float64)
+
+
+def document_row_l2_rms(row_values, valid_counts=None) -> tuple[torch.Tensor, float]:
+    """Exact ``document_coefficient_row_l2_rms_v1`` over live lanes."""
+    energy = _live_energy_f64(row_values, valid_counts)
+    if energy.numel() == 0:
+        return energy, 0.0
+    return energy.sqrt(), float(energy.mean().sqrt().item())
+
+
+def causal_window_rms(
+    row_values,
+    window_ids,
+    valid_counts=None,
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """Strictly causal per-arrival-window RMS over each window B_j independently."""
+    energy = _live_energy_f64(row_values, valid_counts)
+    if energy.numel() == 0:
+        return energy, energy
+    wids = _i64_1d(window_ids, energy.device)
+    if wids.numel() != energy.numel():
+        raise ValueError(f"window_ids length {wids.numel()} != n_rows {energy.numel()}")
+    _uniq, inv, counts = torch.unique(wids, return_inverse=True, return_counts=True)
+    win_sum = energy.new_zeros(counts.shape[0]).index_add_(0, inv, energy)
+    win_sigmas = (win_sum / counts.to(torch.float64)).sqrt()
+    return energy.sqrt(), win_sigmas.index_select(0, inv)
+
+
+def _subtree_max_parents(
+    crit: torch.Tensor,
+    parents: torch.Tensor,
+    node_win: torch.Tensor | None = None,
+) -> torch.Tensor:
+    n_nodes = parents.numel()
+    if n_nodes == 0:
+        return crit
+    valid_p = (parents >= 0) & (parents < n_nodes)
+    safe_p = torch.where(valid_p, parents, 0)
+    dist = valid_p.to(torch.int64)
+    anc = torch.where(valid_p, parents, -1)
+    for _ in range(n_nodes.bit_length() + 1):
+        live = anc >= 0
+        if not bool(live.any()):
+            break
+        idx = live.nonzero().flatten()
+        pa = anc.index_select(0, idx)
+        dist.index_add_(0, idx, dist.index_select(0, pa))
+        nxt = anc.index_select(0, pa)
+        anc.index_copy_(0, idx, torch.where(nxt == pa, -1, nxt))
+    for lvl in range(int(dist.max().item()), 0, -1):
+        idx = (dist == lvl).nonzero().flatten()
+        p_idx = safe_p.index_select(0, idx)
+        if node_win is not None:
+            cw = node_win.index_select(0, idx)
+            pw = node_win.index_select(0, p_idx)
+            adopt = (pw < 0) & (cw >= 0)
+            if bool(adopt.any()):
+                node_win.index_copy_(0, p_idx[adopt], cw[adopt])
+                pw = node_win.index_select(0, p_idx)
+            allow = (cw < 0) | (pw < 0) | (cw == pw)
+            idx, p_idx = idx[allow], p_idx[allow]
+        if idx.numel():
+            crit.scatter_reduce_(0, p_idx, crit.index_select(0, idx), reduce="amax", include_self=True)
+    return crit
+
+
+def compute_critical_epsilon_rows(
+    row_values,
+    row_node_positions,
+    parent_positions,
+    valid_counts=None,
+    *,
+    tiny: float = 1e-30,
+    rms_mode: str = RMS_MODE_DOCUMENT,
+    window_ids=None,
+    node_window_ids=None,
+) -> tuple[torch.Tensor, torch.Tensor, float | torch.Tensor]:
+    """Row-level critical epsilon field for document or causal-window RMS."""
+    node_win: torch.Tensor | None = None
+    match rms_mode:
+        case "document_coefficient_row_l2_rms_v1":
+            row_norms, sigma_out = document_row_l2_rms(row_values, valid_counts)
+            row_eps = row_norms / max(sigma_out, 1e-12)
+        case "causal_window_rms":
+            if window_ids is None:
+                raise ValueError("causal_window_rms requires explicit arrival identities")
+            wids = _i64_1d(window_ids)
+            row_norms, row_sigmas = causal_window_rms(row_values, wids, valid_counts)
+            row_eps = row_norms / row_sigmas.clamp_min(1e-12)
+            sigma_out = row_sigmas
+            wids = wids.to(row_eps.device)
+        case _:
+            raise ValueError(f"unsupported rms_mode: {rms_mode!r}")
+
+    dev = row_eps.device
+    rnodes = _i64_1d(row_node_positions, dev)
+    parents = _i64_1d(parent_positions, dev)
+    n_nodes = parents.numel()
+    row_log_eps = row_eps.clamp_min(tiny).log()
+    crit = row_eps.new_zeros(n_nodes)
+    valid_r = (rnodes >= 0) & (rnodes < n_nodes)
+    if rms_mode == RMS_MODE_CAUSAL_WINDOW:
+        if node_window_ids is not None:
+            node_win = _i64_1d(node_window_ids, dev).clone()
+        elif n_nodes > 0 and rnodes.numel() > 0:
+            node_win = parents.new_full((n_nodes,), -1)
+            node_win[rnodes[valid_r]] = wids[valid_r]
+    if rnodes.numel() and n_nodes > 0:
+        if bool(valid_r.all()):
+            crit.scatter_reduce_(0, rnodes, row_eps, reduce="amax", include_self=True)
+        else:
+            crit.scatter_reduce_(0, rnodes[valid_r], row_eps[valid_r], reduce="amax", include_self=True)
+    return _subtree_max_parents(crit, parents, node_win), row_log_eps, sigma_out
+
+
+def compute_critical_epsilon(hier) -> tuple[torch.Tensor, float]:
+    """Document-local per-row L2 RMS sigma_doc and bottom-up subtree-max A_v."""
+    c = hier.channels
+    row_parts, node_parts = [], []
+    for s_idx, st in enumerate(hier.stages):
+        lo, hi = hier.stage_node_offsets[s_idx], hier.stage_node_offsets[s_idx + 1]
+        rows = st.reshape(-1, c)
+        subbands = rows.shape[0] // max(1, hi - lo)
+        row_parts.append(rows)
+        node_parts.append(torch.arange(lo, hi, dtype=torch.int64, device=rows.device).repeat_interleave(subbands))
+    all_rows = torch.cat(row_parts, 0) if row_parts else torch.empty((0, c), dtype=torch.int64)
+    all_rnodes = torch.cat(node_parts, 0) if node_parts else torch.empty(0, dtype=torch.int64)
+    crit, _log_eps, sigma_doc = compute_critical_epsilon_rows(all_rows, all_rnodes, hier.node_parents)
+    return crit, float(sigma_doc)
+
+
+def apply_epsilon_ztc(hier, epsilon: float) -> EpsilonZTCResult:
+    """Prune non-root subtrees with subtree-max critical_eps < epsilon to exact void (0)."""
+    crit, sigma_doc = compute_critical_epsilon(hier)
+    total_nodes = crit.numel()
+    root_end = hier.stage_node_offsets[1] if len(hier.stage_node_offsets) > 1 else total_nodes
+    keep = crit >= float(epsilon)
+    keep[:root_end] = True
+    pruned = []
+    for s_idx, st in enumerate(hier.stages):
+        lo, hi = hier.stage_node_offsets[s_idx], hier.stage_node_offsets[s_idx + 1]
+        mask = keep[lo:hi].to(st.device)
+        if bool(mask.all()):
+            pruned.append(st.clone())
+        else:
+            arr = st.reshape(hi - lo, -1).clone()
+            arr[~mask] = 0
+            pruned.append(arr.reshape(-1))
+    kept = int(keep.sum().item())
+    void = total_nodes - kept
+    return EpsilonZTCResult(tuple(pruned), float(epsilon), sigma_doc, total_nodes, kept, void,
+                            void / max(1, total_nodes), crit)
+
+
+def verify_blackwell_nesting(hier, eps_coarse: float, eps_fine: float) -> bool:
+    """Verify eps_coarse >= eps_fine => K(eps_coarse) <= K(eps_fine) with identical values."""
+    if eps_coarse < eps_fine:
+        raise ValueError("Blackwell nesting requires eps_coarse >= eps_fine")
+    direct, fine = apply_epsilon_ztc(hier, eps_coarse), apply_epsilon_ztc(hier, eps_fine)
+    return all(
+        bool((sf[d := sd != 0] != 0).all()) and bool(torch.equal(sd[d], sf[d]))
+        for sd, sf in zip(direct.pruned_stages, fine.pruned_stages, strict=True)
+    )
+
+
+def verify_blackwell_nesting_rows(
+    row_values,
+    row_node_positions,
+    parent_positions,
+    eps_coarse: float,
+    eps_fine: float,
+    valid_counts=None,
+    *,
+    node_stages=None,
+    rms_mode: str = RMS_MODE_DOCUMENT,
+    window_ids=None,
+) -> bool:
+    """Verify row-level Blackwell nesting K(eps_coarse) <= K(eps_fine) for either RMS mode."""
+    if eps_coarse < eps_fine:
+        raise ValueError("Blackwell nesting requires eps_coarse >= eps_fine")
+    crit, _log_eps, _sigma = compute_critical_epsilon_rows(
+        row_values, row_node_positions, parent_positions,
+        valid_counts=valid_counts, rms_mode=rms_mode, window_ids=window_ids,
+    )
+    parents = _i64_1d(parent_positions, crit.device)
+    is_root = (_i64_1d(node_stages, crit.device) == 0) if node_stages is not None else (parents < 0)
+    keep_coarse = (crit >= float(eps_coarse)) | is_root
+    keep_fine = (crit >= float(eps_fine)) | is_root
+    if not bool(keep_fine[keep_coarse].all()):
+        return False
+    valid = (parents >= 0) & (parents < parents.numel())
+    vp = parents[valid]
+    return all(bool((keep[vp] | ~keep[valid]).all()) for keep in (keep_coarse, keep_fine))
+
+
 __all__ = [
+    "EpsilonZTCResult",
     "LogEpsilonRateCurve",
     "PackedRefinementLogEpsilonRateCoordinates",
+    "RMS_MODE_CAUSAL_WINDOW",
+    "RMS_MODE_DOCUMENT",
+    "apply_epsilon_ztc",
+    "causal_window_rms",
     "close_refinement_node_mask",
+    "compute_critical_epsilon",
+    "compute_critical_epsilon_rows",
+    "critical_epsilon_field",
+    "document_row_l2_rms",
     "intrinsic_refinement_field",
     "log_epsilon_rate_curve",
-    "refinement_log_epsilon_rate_coordinates",
     "realized_refinement_field",
-    "critical_epsilon_field",
+    "refinement_log_epsilon_rate_coordinates",
     "refinement_topology",
+    "verify_blackwell_nesting",
+    "verify_blackwell_nesting_rows",
 ]

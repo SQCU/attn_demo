@@ -7,7 +7,6 @@ import json
 from pathlib import Path
 import sys
 
-import numpy as np
 import torch
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -49,10 +48,10 @@ def main():
                 geometry = config[source]
                 extents, channels = tuple(geometry["extents"]), geometry["channels"]
                 path = args.windows / (f"audio_{ordinal}.f32" if source == "audio" else f"motion_{ordinal}.rgb24")
-                raw = np.fromfile(path, dtype="<f4" if source == "audio" else np.uint8)
-                windows = raw.reshape(2, *extents, channels) if source == "audio" else raw.reshape(1, *extents, channels)
+                raw = torch.frombuffer(bytearray(path.read_bytes()), dtype=torch.float32 if source == "audio" else torch.uint8)
+                windows = raw.reshape(2 if source == "audio" else 1, *extents, channels)
                 for part, window in enumerate(windows):
-                    values = torch.tensor(window.reshape(-1, channels), device="cuda", dtype=torch.float32)
+                    values = window.reshape(-1, channels).to(device="cuda", dtype=torch.float32)
                     if source == "motion":
                         values = values / 255
                     # A scalar gain is part of the invertible parameter chart, not a neural encoder.
