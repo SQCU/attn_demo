@@ -706,6 +706,20 @@ PYBIND11_MODULE(_enclosure, m) {
     return std::make_pair(to_bytes(out), ok);
   }, py::arg("data"));
 
+  m.def("cca_encode_varint", [](uint64_t value) {
+    uint8_t buf[10];
+    return raw_bytes(buf, size_t(cca::number(buf, value) - buf));
+  }, py::arg("value"));
+
+  m.def("cca_feed_varint_step", [](uint64_t val, unsigned shift, uint8_t byte, uint64_t max_val) {
+    const int rc = cca::feed_varint_step(val, shift, byte, max_val);
+    return py::make_tuple(rc, val, shift);
+  }, py::arg("val"), py::arg("shift"), py::arg("byte"), py::arg("max_val") = UINT64_MAX);
+
+  m.def("cca_zigzag_decode", [](uint64_t value) {
+    return cca::zigzag_std_decode(value);
+  }, py::arg("value"));
+
   m.def("cca_encode_close", []() { return to_bytes(cca::encode_close()); });
 
   m.def("cca_close_ancestors", [](const cca::Forest& forest, const std::vector<uint8_t>& keep_mask) {

@@ -9,49 +9,29 @@ _UINT64_MASK = (1 << 64) - 1
 
 
 def encode_varint(value: int) -> bytes:
-    """Encode one unsigned int64 as canonical LEB128 varint bytes."""
-
-    remaining = int(value)
-    if remaining < 0 or remaining > _UINT64_MASK:
-        raise ValueError(f"varint value out of uint64 range: {value}")
-    out = bytearray()
-    while True:
-        byte = remaining & 0x7F
-        remaining >>= 7
-        if remaining:
-            out.append(byte | 0x80)
-        else:
-            out.append(byte)
-            return bytes(out)
+    """Encode one unsigned int64 via ccctok.h::number."""
+    return _native().cca_encode_varint(value)
 
 
 def read_varint(stream, *, max_val: int = _UINT64_MASK) -> int:
-    """Decode one canonical unsigned LEB128 varint from a binary stream."""
-
+    """Decode one canonical unsigned LEB128 varint via ccctok.h::feed_varint_step."""
+    step = _native().cca_feed_varint_step
     value = 0
     shift = 0
     while True:
         raw = stream.read(1)
         if not raw:
             raise EOFError("truncated varint")
-        byte = raw[0]
-        if shift > 63 or (shift == 63 and byte > 1):
-            raise ValueError("varint exceeds uint64 range")
-        value |= (byte & 0x7F) << shift
-        if byte < 0x80:
-            if shift > 0 and byte == 0:
-                raise ValueError("non-canonical overlong varint")
-            if value > max_val:
-                raise ValueError(f"varint {value} exceeds maximum {max_val}")
+        rc, value, shift = step(value, shift, raw[0], max_val)
+        if rc == 1:
             return value
-        shift += 7
+        if rc < 0:
+            raise ValueError(f"invalid or out-of-range varint (max_val={max_val})")
 
 
 def zigzag_decode(value: int) -> int:
-    """Decode one standard unsigned zigzag value to signed int."""
-
-    u = int(value)
-    return (u >> 1) ^ -(u & 1)
+    """Decode one standard unsigned zigzag value via ccctok.h::zigzag_std_decode."""
+    return _native().cca_zigzag_decode(value)
 
 
 def _native():

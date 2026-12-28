@@ -1509,7 +1509,7 @@ struct Frame {
 
 // Feed 1 byte into LEB128 varint decoder. Returns: 0=need more, 1=done, -1=invalid.
 static inline int feed_varint_step(U64& val, unsigned& shift, U8 b, U64 max_val) noexcept {
-  if (shift >= 63 || (shift == 56 && b > 1)) return -1;
+  if (shift > 63 || (shift == 63 && b > 1)) return -1;
   val |= U64(b & 0x7Fu) << shift;
   if (b & 0x80u) {
     shift += 7;
