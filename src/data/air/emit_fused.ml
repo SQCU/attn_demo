@@ -384,7 +384,7 @@ let serialize_bc (f : fn) =
   let args_idx = fn_md + 12 in let list_idx = args_idx + npar in
   reci bw 3 (List.init npar (fun p -> args_idx + p + 1)); reci bw 3 [25; vals + 15]; reci bw 3 [fn_md; fn_md + 12; list_idx + 1; list_idx + 2];
   List.iter (fun (nm, l) -> srec bw 4 nm; reci bw 10 l)
-    [("llvm.module.flags", List.init 8 (fun i -> fn_md + i)); ("air.compile_options", [fn_md + 8]); ("air.version", [fn_md + 9]); ("air.language_version", [fn_md + 10]); ("air.kernel", [list_idx + 3])];
+    [("llvm.module.flags", List.init 8 (fun i -> fn_md + i)); ("air.compile_options", [fn_md + 8]); ("air.version", [fn_md + 9]); ("air.language_version", [fn_md + 10]); ("air.kernel", [list_idx + 2])];
   exit_blk bw; let fn_word = bw.bit lsr 5 in enter_blk bw 12 4; reci bw 1 [f.n_bb];
   let cvid = ref f_reg and res_v v = match v.kind with 0->v.idx | 1->ng+v.idx | 2->c_base+v.idx | 3->a_base+v.idx | _->f_reg+v.idx in
   Array.iter (fun ins ->
