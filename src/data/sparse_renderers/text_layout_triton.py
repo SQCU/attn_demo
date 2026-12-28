@@ -3,22 +3,14 @@
 import triton
 import triton.language as tl
 
-
-@triton.jit
-def _mix64(value):
-    additive = tl.full(value.shape, -7046029254386353131, tl.int64).to(tl.uint64)
-    multiplier_a = tl.full(value.shape, -4658895280553007687, tl.int64).to(tl.uint64)
-    multiplier_b = tl.full(value.shape, -7723592293110705685, tl.int64).to(tl.uint64)
-    value += additive
-    value = ((value ^ (value >> 30)) * multiplier_a)
-    value = ((value ^ (value >> 27)) * multiplier_b)
-    return value ^ (value >> 31)
+from src.data.source_sampling import mix_uint64_tl
+from src.data.tinystories_corpus import TINYSTORIES_DRAW_STREAM_STRIDE
 
 
 @triton.jit
 def _draw(identity, seed, stream):
-    stride = tl.full(identity.shape, -3335678366873096957, tl.int64).to(tl.uint64)
-    return _mix64(identity ^ seed ^ (stream.to(tl.uint64) * stride))
+    stride = tl.full(identity.shape, TINYSTORIES_DRAW_STREAM_STRIDE, tl.int64).to(tl.uint64)
+    return mix_uint64_tl(identity ^ seed ^ (stream.to(tl.uint64) * stride))
 
 
 @triton.jit

@@ -11,6 +11,7 @@ from typing import NamedTuple
 import torch
 import triton
 
+from ..finite_schedule import exclusive_prefix_offsets
 from ..text_scene_artifact import TextSceneArtifact
 from .text_layout_segments_triton import (
     measure_text_characters_out,
@@ -73,10 +74,7 @@ class TextAuthoringArena:
 
         glyph_capacities = record_offsets.diff().to(torch.int64).clamp_min(1)
         document_capacities = 15 + glyph_capacities * 3
-        integer_offsets = torch.cat((
-            document_capacities.new_zeros(1),
-            document_capacities.cumsum(0),
-        ))
+        integer_offsets = exclusive_prefix_offsets(document_capacities)
         integer_capacity = int(integer_offsets[-1])
         offset_capacity = integer_offsets.shape[0]
         if (

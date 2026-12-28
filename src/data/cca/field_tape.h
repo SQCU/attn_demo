@@ -140,12 +140,12 @@ struct ScopeCursor {
             if (!left) {
                 unsigned shift=0;
                 for (;;) {
-                    if (input.empty() || shift>=63) throw std::runtime_error("invalid scope length");
+                    if (input.empty()) throw std::runtime_error("invalid scope length");
                     U8 b=input[0];
                     input=input.subspan(1);
-                    left|=U64(b&127)<<shift;
-                    if (!(b&128)) break;
-                    shift+=7;
+                    const int st=feed_varint_step(left,shift,b,UINT64_MAX);
+                    if (st<0) throw std::runtime_error("invalid scope length");
+                    if (st>0) break;
                 }
                 if (!left || input.size()<2) throw std::runtime_error("invalid scope run");
                 value=input[0]|(U16(input[1])<<8);

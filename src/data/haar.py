@@ -148,12 +148,7 @@ def packed_haar_analysis_schedule(
             current_shapes.prod(1),
             torch.zeros_like(levels),
         )
-        offsets = torch.empty(
-            counts.shape[0] + 1,
-            dtype=torch.int64,
-        )
-        offsets[0] = 0
-        torch.cumsum(counts, dim=0, out=offsets[1:])
+        offsets = exclusive_prefix_offsets(counts)
         layer_shapes.append(current_shapes)
         layer_document_offsets.append(offsets)
         layer_document_value_counts.append(tuple(counts.tolist()))

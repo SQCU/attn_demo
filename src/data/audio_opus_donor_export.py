@@ -109,24 +109,6 @@ def _one_tile_schedule(
     )
 
 
-def _source_interval_at_population_ordinal(
-    valid_start_counts: tuple[int, ...],
-    population_ordinal: int,
-) -> _AudioOpusSourceInterval:
-    prior_start_count = 0
-    for media_index, valid_start_count in enumerate(valid_start_counts):
-        next_start_count = prior_start_count + valid_start_count
-        match population_ordinal < next_start_count:
-            case True:
-                return _AudioOpusSourceInterval(
-                    media_index,
-                    population_ordinal - prior_start_count,
-                )
-            case False:
-                prior_start_count = next_start_count
-    raise ValueError("source interval ordinal exceeds the valid-start population")
-
-
 def _stratified_source_intervals(
     population: AudioMediaPopulation,
     *,
@@ -142,11 +124,12 @@ def _stratified_source_intervals(
             raise ValueError(
                 "source intervals per duration must be a positive finite count"
             )
-    valid_start_counts = tuple(
-        max(media.sample_count - sample_count + 1, 0)
-        for media in population.records
+    valid_starts = torch.clamp(
+        population.media_sample_counts - sample_count + 1,
+        min=0,
     )
-    total_valid_start_count = sum(valid_start_counts)
+    cumulative = torch.cumsum(valid_starts, dim=0)
+    total_valid_start_count = int(cumulative[-1])
     match total_valid_start_count >= interval_count:
         case True:
             pass
@@ -156,16 +139,25 @@ def _stratified_source_intervals(
                 f"valid starts for {sample_count} samples: requested "
                 f"{interval_count}, available {total_valid_start_count}"
             )
+    ordinals = (
+        (2 * torch.arange(interval_count, dtype=torch.int64) + 1)
+        * total_valid_start_count
+        // (2 * interval_count)
+    )
+    media_indices = torch.searchsorted(cumulative, ordinals, right=True)
+    prior = torch.where(
+        media_indices.eq(0),
+        torch.zeros_like(ordinals),
+        cumulative[(media_indices - 1).clamp_min(0)],
+    )
+    start_samples = ordinals - prior
     return tuple(
-        _source_interval_at_population_ordinal(
-            valid_start_counts,
-            (
-                (2 * interval_ordinal + 1)
-                * total_valid_start_count
-                // (2 * interval_count)
-            ),
+        _AudioOpusSourceInterval(int(media_index), int(start_sample))
+        for media_index, start_sample in zip(
+            media_indices.tolist(),
+            start_samples.tolist(),
+            strict=True,
         )
-        for interval_ordinal in range(interval_count)
     )
 
 

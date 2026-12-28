@@ -62,13 +62,9 @@ struct Vocab {
     const auto e=children[a.child+std::popcount(a.groups&(g-1))];
     return e.bits&b?e.first+std::popcount(e.bits&(b-1)):0;
   }
-  bool load_ccv1(std::span<const U8> raw) {
-    if (raw.size() < 9 || std::memcmp(raw.data(), "CCV1", 4) != 0) return false;
-    const U8 m = raw[4];
-    if (m > 4) return false;
-    const U32 n = load_le32(raw.data() + 5);
-    if (n < 256 || n > 65536) return false;
-
+  template<class ReadEntry>
+  bool load_entries(U8 m, U32 n, ReadEntry&& read_entry) {
+    if (m > 4 || n < 256 || n > 65536) return false;
     std::vector<U8>  new_pool;
     std::vector<U32> new_off(n + 1, 0);
     std::vector<U64> saved(n);
@@ -77,30 +73,27 @@ struct Vocab {
     std::vector<U8>  new_numeric(n, 0);
     U32 new_max_len = 1;
 
-    size_t pos = 9;
     for (U32 i = 0; i < n; ++i) {
-      if (pos + 12 > raw.size()) return false;
-      const U32 len = load_le32(raw.data() + pos);
-      const U64 bits=load_le64(raw.data()+pos+4);
+      std::span<const U8> bytes;
+      U64 bits = 0;
+      if (!read_entry(i, bytes, bits)) return false;
+      const U32 len = U32(bytes.size());
       const U32 exponent=U32((bits>>52)&2047);
-      pos+=12;
-      if(pos+len>raw.size() || !len || len>kMaxPieceLen || exponent==2047) return false;
+      if(!len || len>kMaxPieceLen || exponent==2047) return false;
       saved[i]=bits;scale=std::max(scale,exponent);
       // Strictly validate byte atoms 0..255!
-      if (i < 256 && (len != 1 || raw[pos] != U8(i))) return false;
+      if (i < 256 && (len != 1 || bytes[0] != U8(i))) return false;
       if (i >= 256 && len == 1) return false;
       new_off[i] = U32(new_pool.size());
-      new_pool.insert(new_pool.end(), raw.data() + pos, raw.data() + pos + len);
+      new_pool.insert(new_pool.end(), bytes.begin(), bytes.end());
       bool all_digits = true;
       for (U32 k = 0; k < len; ++k) {
-        if (raw[pos + k] < '0' || raw[pos + k] > '9') { all_digits = false; break; }
+        if (bytes[k] < '0' || bytes[k] > '9') { all_digits = false; break; }
       }
       new_numeric[i] = all_digits ? 1u : 0u;
       new_max_len = std::max(new_max_len, len);
-      pos += len;
     }
     new_off[n] = U32(new_pool.size());
-    if (pos != raw.size()) return false;
 
     // CCV1 stores IEEE binary64 bits. Extract sign, exponent and significand
     // once. The largest magnitude needs at most 62 bits, so adding any
@@ -221,6 +214,24 @@ struct Vocab {
     }
     device=tiles::compile_table(pairs,thirds,arcs,children,off,priority,credit,pool);
     return true;
+  }
+
+  bool load_ccv1(std::span<const U8> raw) {
+    if (raw.size() < 9 || std::memcmp(raw.data(), "CCV1", 4) != 0) return false;
+    const U8 m = raw[4];
+    const U32 n = load_le32(raw.data() + 5);
+    size_t pos = 9;
+    const bool ok = load_entries(m, n, [&](U32, std::span<const U8>& bytes, U64& bits) {
+      if (pos + 12 > raw.size()) return false;
+      const U32 len = load_le32(raw.data() + pos);
+      bits = load_le64(raw.data() + pos + 4);
+      pos += 12;
+      if (len > raw.size() - pos) return false;
+      bytes = raw.subspan(pos, len);
+      pos += len;
+      return true;
+    });
+    return ok && pos == raw.size();
   }
 
   struct Power {U32 offset,width;};

@@ -27,11 +27,13 @@ struct Shape {
 constexpr U32 neutral=0xff808080;
 inline U read_int(std::span<const U8>& b) {
     U v=0;
-    for (U shift=0;shift<64&&!b.empty();shift+=7) {
+    unsigned shift=0;
+    while (!b.empty()) {
         U8 x=b.front();
         b=b.subspan(1);
-        v|=U(x&127)<<shift;
-        if (x<128) return v;
+        const int st=feed_varint_step(v,shift,x,UINT64_MAX);
+        if (st<0) throw invalid_argument("invalid source coordinate");
+        if (st>0) return v;
     }
     throw invalid_argument("incomplete source coordinate");
 }

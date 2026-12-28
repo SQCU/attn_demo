@@ -17,10 +17,14 @@ static constexpr U8 kLandEscape = 0xF9; // 249
 
 enum LandKind : U8 { LAND_WORD = 0, LAND_PUNCT = 1, LAND_OTHER = 2 };
 
+static inline unsigned land_utf8_trail(U8 b) noexcept {
+  return (b < 194u || b > 244u) ? 0u : (b < 224u ? 1u : (b < 240u ? 2u : 3u));
+}
+
 static inline U32 land_scalar(std::span<const U8> s, size_t& i) noexcept {
   const U8 b = s[i++];
   if (b < 128) return b;
-  const unsigned n = (b < 194 || b > 244) ? 0u : (b < 224 ? 1u : (b < 240 ? 2u : 3u));
+  const unsigned n = land_utf8_trail(b);
   if (!n || n > s.size() - i) return 0x110000u;
   U32 c = b & ((1u << (6u - n)) - 1u);
   for (unsigned j = 0; j < n; ++j) {
@@ -48,31 +52,25 @@ static inline void land_put(std::vector<U8>& out, U32 c) {
   out.insert(out.end(), buf, buf + n);
 }
 
+static inline U32 land_upper_to_lower_delta(U32 c) noexcept {
+  if ((c >= 'A' && c <= 'Z') || (c >= 0xC0u && c <= 0xD6u) ||
+      (c >= 0xD8u && c <= 0xDEu) || (c >= 0x391u && c <= 0x3A1u) ||
+      (c >= 0x3A3u && c <= 0x3ABu) || (c >= 0x410u && c <= 0x42Fu)) return 32u;
+  if ((c >= 0x100u && c <= 0x12Eu && (c & 1u) == 0u) ||
+      (c >= 0x132u && c <= 0x136u && (c & 1u) == 0u) ||
+      (c >= 0x139u && c <= 0x147u && (c & 1u) == 1u) ||
+      (c >= 0x14Au && c <= 0x176u && (c & 1u) == 0u) ||
+      (c >= 0x179u && c <= 0x17Du && (c & 1u) == 1u)) return 1u;
+  if (c >= 0x400u && c <= 0x40Fu) return 80u;
+  return 0u;
+}
+
 static inline bool land_is_upper(U32 c) noexcept {
-  if (c >= 'A' && c <= 'Z') return true;
-  if ((c >= 0xC0u && c <= 0xD6u) || (c >= 0xD8u && c <= 0xDEu)) return true;
-  if (c >= 0x100u && c <= 0x12Eu && (c & 1u) == 0u) return true;
-  if (c >= 0x132u && c <= 0x136u && (c & 1u) == 0u) return true;
-  if (c >= 0x139u && c <= 0x147u && (c & 1u) == 1u) return true;
-  if (c >= 0x14Au && c <= 0x176u && (c & 1u) == 0u) return true;
-  if (c >= 0x179u && c <= 0x17Du && (c & 1u) == 1u) return true;
-  if ((c >= 0x391u && c <= 0x3A1u) || (c >= 0x3A3u && c <= 0x3ABu)) return true;
-  if ((c >= 0x400u && c <= 0x40Fu) || (c >= 0x410u && c <= 0x42Fu)) return true;
-  return false;
+  return land_upper_to_lower_delta(c) != 0u;
 }
 
 static inline U32 land_to_lower(U32 c) noexcept {
-  if (c >= 'A' && c <= 'Z') return c + 32u;
-  if ((c >= 0xC0u && c <= 0xD6u) || (c >= 0xD8u && c <= 0xDEu)) return c + 32u;
-  if (c >= 0x100u && c <= 0x12Eu && (c & 1u) == 0u) return c + 1u;
-  if (c >= 0x132u && c <= 0x136u && (c & 1u) == 0u) return c + 1u;
-  if (c >= 0x139u && c <= 0x147u && (c & 1u) == 1u) return c + 1u;
-  if (c >= 0x14Au && c <= 0x176u && (c & 1u) == 0u) return c + 1u;
-  if (c >= 0x179u && c <= 0x17Du && (c & 1u) == 1u) return c + 1u;
-  if ((c >= 0x391u && c <= 0x3A1u) || (c >= 0x3A3u && c <= 0x3ABu)) return c + 32u;
-  if (c >= 0x400u && c <= 0x40Fu) return c + 80u;
-  if (c >= 0x410u && c <= 0x42Fu) return c + 32u;
-  return c;
+  return c + land_upper_to_lower_delta(c);
 }
 
 static inline U32 land_to_upper(U32 c) noexcept {
@@ -263,7 +261,7 @@ struct LandUnmarker {
         continue;
       }
       const U64 left = count - produced;
-      const size_t width = (b < 194u || b > 244u) ? 1u : (b < 224u ? 2u : (b < 240u ? 3u : 4u));
+      const size_t width = land_utf8_trail(b) + 1u;
       if (width > s.size() - i && (one || all || width <= left)) {
         const size_t rem = s.size() - i;
         std::memcpy(pending, s.data() + i, rem);

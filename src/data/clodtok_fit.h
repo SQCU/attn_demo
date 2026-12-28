@@ -104,10 +104,16 @@ struct Piece {
 using Book = std::vector<Piece>;
 
 static inline std::vector<U8> serialize(const Book& book, U8 method) {
+  if (method > 4 || book.size() < 256 || book.size() > 65536)
+    throw std::invalid_argument("invalid CCV1 book");
   std::vector<U8> out{'C','C','V','1',method,0,0,0,0};
   store_le32(out.data()+5,U32(book.size()));
   out.reserve(9+book.size()*16);
-  for (const auto& p : book) {
+  for (size_t i = 0; i < book.size(); ++i) {
+    const auto& p = book[i];
+    if (!p.length || p.length > kMaxPieceLen || !std::isfinite(p.score) ||
+        (i < 256 && (p.length != 1 || p.bytes[0] != U8(i))) || (i >= 256 && p.length == 1))
+      throw std::invalid_argument("invalid CCV1 entry");
     const size_t base = out.size();
     out.resize(base+12+p.length);
     store_le32(out.data()+base,p.length);
@@ -324,9 +330,13 @@ struct FitResult {
 };
 
 static inline void recount(Corpus& c, const FitOptions& opt, Book& book, FitResult* report,tiles::Team& team) {
-  const auto bytes = serialize(book, opt.method);
   Vocab vocab;
-  if (!vocab.load_ccv1(bytes)) throw std::logic_error("unreadable clodtok seed");
+  if (!vocab.load_entries(opt.method, U32(book.size()), [&](U32 i, std::span<const U8>& bytes, U64& bits) {
+    const auto& p = book[i];
+    bytes = {p.bytes, p.length};
+    std::memcpy(&bits, &p.score, sizeof(bits));
+    return true;
+  })) throw std::logic_error("unreadable clodtok seed");
   const size_t n = c.sources.size();
   Counts counts(book.size(),n);
   const size_t lanes=team.size();
@@ -389,7 +399,7 @@ static inline void recount(Corpus& c, const FitOptions& opt, Book& book, FitResu
     report->unique_controls += (kinds & ~values) != 0;
     report->shared_controls += (kinds & ~values) != 0 && (kinds & values);
   }
-  report->ccv = bytes;
+  report->ccv = serialize(book, opt.method);
   report->sources = c.sources;
   report->wire_by_role = c.wire_by_role;
 }

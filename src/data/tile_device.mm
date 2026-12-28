@@ -171,6 +171,16 @@ struct Endpoint {
     MTL4CommitFeedbackHandler finish;
     uint64_t since=0,issued=0;
     bool mixed=false;
+    Size batch_cost(bool lanes,Size* count=nullptr) const {
+        Size n=0,c=0;
+        for(auto* p=current;;p=p->next) {
+            ++c;
+            n+=lanes?p->op.lanes:p->cost();
+            if(p==last) break;
+        }
+        if(count) *count=c;
+        return n;
+    }
     void landed(bool ok,uint64_t ns) {
         const auto live=st_tile::now_ns()-issued;
         pipe->pool->handoff(Engine::Air,live,ns);
@@ -178,14 +188,8 @@ struct Endpoint {
         pipe->gpu_ns+=ns;
         // A mixed GPU timestamp has no per-kernel decomposition. Learn
         // rates from homogeneous commands only, charging each one once.
-        if(ok && !mixed) {
-            Size n=0;
-            for(auto* p=current;;p=p->next) {
-                n+=p->cost();
-                if(p==last) break;
-            }
-            pipe->pool->observe(Engine::Air,current->op.kind,n,ns);
-        }
+        if(ok && !mixed)
+            pipe->pool->observe(Engine::Air,current->op.kind,batch_cost(false),ns);
         if(mixed) {++pipe->mixed;pipe->mixed_ns+=ns;}
         pipe->complete(*current,*last,ok,mixed?0:ns);
     }
@@ -321,51 +325,88 @@ struct Endpoint {
                   src,lut,lut+b.arcs,lut+b.children,lut+b.off},l.op.rows*32);
         cb.after(l);
     }
-    void lower(Launch& l,Allocation& slab) {
+    void dispatch_abi(Launch& l,Allocation& slab,Command& cb,Allocation* plane,
+                      bool gather,Size pitch) {
         const auto layout=signature(l.op.kind).layout;
-        auto body=library->maps[unsigned(l.op.kind)];
+        const auto k=unsigned(l.op.kind);
         auto base=slab.memory.gpuAddress;
+        if(layout==GeometryABI::Dictionary) return dictionary(l,slab,cb,plane,gather);
+        if(layout==GeometryABI::Spatial || (plane && signature(l.op.kind).contract==Contract::Haar))
+            return planes(l,slab,cb,plane,gather);
+        if(plane) {l.shape[0]=Slot32(pitch);cb.use(*plane);}
+        const auto body=plane?(gather?library->before[k]:library->after[k]):library->maps[k];
+        const auto surf=plane?plane->memory.gpuAddress+2*l.op.origin:0;
         switch(layout) {
-        case GeometryABI::Spatial: planes(l,slab,out,nullptr,false);return;
         case GeometryABI::Arrays: {
-            auto* a=l.op.arrays;
+            const auto& a=*l.op.arrays;
             auto port=[&](unsigned i) {
-                auto& b=a->port[i];
-                return address(slab,b.view,b.pointer,b.allocation);
+                const auto& b=a.port[i];
+                return plane?address(cb,slab,b.view,b.pointer,b.allocation)
+                            :address(slab,b.view,b.pointer,b.allocation);
             };
-            out.encode(body,{slab.translate(a->shape),port(0),port(1),port(2),
-                             port(3),port(4),port(5),port(6)},l.op.rows);
+            if(plane)
+                cb.encode(body,{slab.translate(a.shape),port(0),port(1),port(2),
+                          port(3),port(4),port(5),port(6),surf},l.op.rows);
+            else
+                cb.encode(body,{slab.translate(a.shape),port(0),port(1),port(2),
+                          port(3),port(4),port(5),port(6)},l.op.rows);
             return;
         }
         case GeometryABI::BorrowedRows: {
             const auto* p=l.op.source;
-            const auto source=p?address(slab,p->view,p->pointer,p->allocation):base;
-            out.encode(body,{base+l.x.byte_off,base+l.y.byte_off,base,source},l.op.rows*32);
+            const auto source=p?(plane?address(cb,slab,p->view,p->pointer,p->allocation)
+                                      :address(slab,p->view,p->pointer,p->allocation)):base;
+            if(plane)
+                cb.encode(body,{base+l.x.byte_off,base+l.y.byte_off,base,
+                          slab.translate(l.shape),surf,source},l.op.rows*32);
+            else
+                cb.encode(body,{base+l.x.byte_off,base+l.y.byte_off,base,source},l.op.rows*32);
             return;
         }
         case GeometryABI::Paths:
-            if(l.op.kind==Kernel::Settle) return word(l,slab,out);
-            out.encode(body,{base+l.x.byte_off,base+l.y.byte_off,base},l.op.rows*32);
-            out.after(l);
+            if((!plane || gather) && l.op.kind==Kernel::Settle) return word(l,slab,cb);
+            if(plane) {
+                const bool pair=gather;
+                cb.encode(pair?library->maps[k]:body,
+                          {base+l.x.byte_off,base+l.y.byte_off,base,slab.translate(l.shape),surf},
+                          l.op.rows*32);
+                if(pair) cb.after(l);
+            } else {
+                cb.encode(body,{base+l.x.byte_off,base+l.y.byte_off,base},l.op.rows*32);
+                cb.after(l);
+            }
             return;
-        case GeometryABI::Ranks32:
-        case GeometryABI::Ranks16:
         case GeometryABI::Rows16: {
-            const Size rows=layout==GeometryABI::Rows16?l.x.rows:l.op.rows;
-            const Size lanes=layout==GeometryABI::Ranks32?32:16;
-            out.encode(body,{base+l.x.byte_off,base+l.y.byte_off,base},rows*lanes);
+            const auto a=(plane && gather)?l.op.segments:l.x;
+            const Size lanes=Size(a.rows)*16;
+            if(plane)
+                cb.encode(body,{base+a.byte_off,base+l.y.byte_off,base,
+                          slab.translate(l.shape),surf},lanes);
+            else
+                cb.encode(body,{base+l.x.byte_off,base+l.y.byte_off,base},lanes);
+            return;
+        }
+        case GeometryABI::Ranks32:
+        case GeometryABI::Ranks16: {
+            const Size lanes=l.op.rows*(layout==GeometryABI::Ranks32?32:16);
+            if(plane)
+                cb.encode(body,{base+l.x.byte_off,base+l.y.byte_off,base,
+                          slab.translate(l.shape),surf},lanes);
+            else
+                cb.encode(body,{base+l.x.byte_off,base+l.y.byte_off,base},lanes);
             return;
         }
         case GeometryABI::Probe: {
             auto* shape=l.shape;
             shape[0]=l.x.rows-1;shape[1]=Slot32(l.op.lanes/l.x.rows);
-            out.encode(body,{base+l.x.byte_off,base+l.op.origin,
-                       slab.translate(shape),base+l.y.byte_off},l.x.rows);
+            cb.encode(body,{base+l.x.byte_off,base+l.op.origin,
+                      slab.translate(shape),base+l.y.byte_off},l.x.rows);
             return;
         }
-        case GeometryABI::Dictionary: dictionary(l,slab,out);return;
+        default: return;
         }
     }
+    void lower(Launch& l,Allocation& slab) {dispatch_abi(l,slab,out,nullptr,false,0);}
     void dictionary(Launch& l,Allocation& slab,Command& cb,Allocation* plane=nullptr,
                     bool gather=true,unsigned depth=0) {
         auto& batch=*l.op.dictionary;
@@ -509,8 +550,8 @@ struct Transform:Endpoint {
         if(triangular(signature(op.kind).contract)) {
             // One feedback interval, hence one rate sample only when
             // the launch contains a homogeneous set of contractions.
-            Size n=0,lanes=0;
-            for(auto* p=current;p;p=p->next) {++n;lanes+=p->op.lanes;}
+            Size n=0;
+            const Size lanes=batch_cost(true,&n);
             pipe->pool->contracted(n,mixed);
             if(!mixed) pipe->pool->observe(Engine::Ane,op.kind,lanes,service);
         }
@@ -559,54 +600,7 @@ struct Transform:Endpoint {
         arrive(2,ok);
     }
     void project(Launch& l,Allocation& slab,Command& cb,Allocation& plane,bool gather) {
-        const auto contract=signature(l.op.kind).contract;
-        if(signature(l.op.kind).layout==GeometryABI::Dictionary) return dictionary(l,slab,cb,&plane,gather);
-        if(contract==Contract::Haar) return planes(l,slab,cb,&plane,gather);
-        const auto layout=signature(l.op.kind).layout;
-        if(layout==GeometryABI::Rows16) {
-            const auto k=unsigned(l.op.kind);
-            auto base=slab.memory.gpuAddress;
-            l.shape[0]=Slot32(pitch);
-            cb.use(plane);
-            auto a=gather?l.op.segments:l.x;
-            cb.encode(gather?library->before[k]:library->after[k],
-                      {base+a.byte_off,base+l.y.byte_off,base,slab.translate(l.shape),
-                       plane.memory.gpuAddress+2*l.op.origin},Size(a.rows)*16);
-            return;
-        }
-        if(layout==GeometryABI::BorrowedRows || layout==GeometryABI::Paths ||
-           layout==GeometryABI::Ranks32 || layout==GeometryABI::Ranks16) {
-            auto base=slab.memory.gpuAddress;
-            l.shape[0]=Slot32(pitch);
-            cb.use(plane);
-            const auto k=unsigned(l.op.kind);
-            auto body=gather?library->before[k]:library->after[k];
-            if(layout==GeometryABI::BorrowedRows) {
-                const auto* p=l.op.source;
-                const auto raw=p?address(cb,slab,p->view,p->pointer,p->allocation):base;
-                cb.encode(body,{base+l.x.byte_off,base+l.y.byte_off,base,slab.translate(l.shape),
-                          plane.memory.gpuAddress+2*l.op.origin,raw},l.op.rows*32);
-                return;
-            }
-            if(gather && l.op.kind==Kernel::Settle) return word(l,slab,cb);
-            const bool pair=layout==GeometryABI::Paths && gather;
-            const auto n=l.op.rows*(layout==GeometryABI::Ranks16?16:32);
-            cb.encode(pair?library->maps[k]:body,
-                      {base+l.x.byte_off,base+l.y.byte_off,base,slab.translate(l.shape),
-                       plane.memory.gpuAddress+2*l.op.origin},n);
-            if(pair) cb.after(l);
-            return;
-        }
-        const auto& a=*l.op.arrays;
-        auto port=[&](unsigned j){
-            const auto& p=a.port[j];
-            return address(cb,slab,p.view,p.pointer,p.allocation);
-        };
-        const auto k=unsigned(l.op.kind);
-        auto body=gather?library->before[k]:library->after[k];
-        cb.use(plane);
-        cb.encode(body,{slab.translate(a.shape),port(0),port(1),port(2),port(3),
-                  port(4),port(5),port(6),plane.memory.gpuAddress+2*l.op.origin},l.op.rows);
+        dispatch_abi(l,slab,cb,&plane,gather,pitch);
     }
     void record(Allocation& slab) {
         // One gather, one contraction and one scatter for the complete

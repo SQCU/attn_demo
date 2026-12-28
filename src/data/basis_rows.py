@@ -8,6 +8,7 @@ import torch
 
 from typing import TYPE_CHECKING
 
+from .grouped_reductions import grouped_sum
 from .product_refinement import concatenate_offsets, ProductRefinementIndex
 from .source_sampling import exclusive_prefix_offsets, packed_owner_ids
 
@@ -154,14 +155,10 @@ def coefficient_row_document_scalar_counts(
 ) -> torch.Tensor:
     """Sum explicit coefficient scalar cardinality by document ownership."""
 
-    return torch.zeros(
-        document_count,
-        dtype=torch.int64,
-        device=valid_counts.device,
-    ).index_add(
-        0,
-        document_ids,
+    return grouped_sum(
         valid_counts.to(torch.int64),
+        document_ids,
+        document_count,
     )
 
 

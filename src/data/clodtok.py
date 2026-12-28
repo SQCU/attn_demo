@@ -5,11 +5,12 @@ The optional ctok reference is isolated from the reversible CCC data path.
 """
 from __future__ import annotations
 
-import json
 import math
 from pathlib import Path
 import struct
 from typing import NamedTuple
+
+from src.artifact_publication import write_bytes_atomic, write_json_atomic
 
 from .ccctok import ROLE_NAMES, _native
 
@@ -282,7 +283,7 @@ def publish(books: dict[str, VocabArtifact], out_dir, *, config: VocabTrainConfi
     summary = {"spelling": SPELLING, "config": config._asdict()}
     for name, book in books.items():
         path = directory / f"{name}-{config.vocab_size}.ccv"
-        path.write_bytes(book.ccv1_bytes)
+        write_bytes_atomic(path, book.ccv1_bytes)
         summary[name] = {"method": book.method, "vocab_size": book.vocab_size,
                          "max_piece_len": book.max_piece_len, "stats": book.stats}
-    (directory / "vocab_training_summary.json").write_text(json.dumps(summary, indent=2) + "\n")
+    write_json_atomic(directory / "vocab_training_summary.json", summary, indent=2)

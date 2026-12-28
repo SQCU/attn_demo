@@ -19,7 +19,9 @@ from typing import NamedTuple
 
 import torch
 
-from .basis_rows import live_scalar_mask
+from .basis_rows import live_row_energy
+from .grouped_reductions import grouped_sum
+from .task_metric_relation import basis_coefficient_row_squared_error
 
 
 class RateDistortionFold(NamedTuple):
@@ -71,17 +73,10 @@ def set_reference_(
 ) -> None:
     """Bind one reference cover as the zero-reconstruction floor."""
 
-    live = live_scalar_mask(
-        reference,
-        widths,
-    ).to(torch.float32)
-    row_distortion = (
-        reference.to(torch.float32).square() * live
-    ).sum(1)
     fold.envelope.index_copy_(
         0,
         rows,
-        row_distortion,
+        live_row_energy(reference, widths),
     )
 
 
@@ -96,14 +91,11 @@ def accumulate_rate_(
 ) -> None:
     """Fold one rate/row cover through the cumulative-minimum telescope."""
 
-    live = live_scalar_mask(reference, widths).to(torch.float32)
-    row_distortion = (
-        (reference - reconstruction)
-        .to(torch.float32)
-        .square()
-        .mul(live)
-        .sum(1)
-    )
+    row_distortion = basis_coefficient_row_squared_error(
+        reference,
+        reconstruction,
+        widths,
+    ).to(torch.float32)
     prior_envelope = fold.envelope.index_select(
         0,
         rows,
@@ -138,11 +130,7 @@ def rate_distortion_pdf(
     uniform distribution; the shared selector remains the sole normalizer.
     """
 
-    mass = fold.weights.new_zeros(document_count).index_add(
-        0,
-        documents,
-        fold.weights,
-    )
+    mass = grouped_sum(fold.weights, documents, document_count)
     return torch.where(
         mass.index_select(0, documents) > 0,
         fold.weights,

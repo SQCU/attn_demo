@@ -1,16 +1,12 @@
-// Real LLVM-21 IR Closure-Stripper Pass & In-Process ORC LLJIT (_cca_llvm).
+// Real LLVM-21 IR Closure-Stripper Pass (_cca_llvm).
 //
-// Two real compiler primitives in one zero-subprocess native module:
-//   1. In-process LLVM-21 -O3 PassBuilder + ORC LLJIT for IR_for_lower CPU kernels
-//      (eliminates opt/llc/clang subprocesses from lower_cpu.py).
-//   2. Format-blind LLVM-IR Closure-Stripper Pass: instruments arbitrary upstream
-//      encoder/decoder LLVM bitcode/IR (function enter/leave call-stack enclosures
-//      + byte-cursor hooks) and JIT-executes it to yank exact contiguous causal
-//      ByteSpan DAGs [(lo, hi, parent, tag)] with zero hand-written format parsers.
+// Format-blind LLVM-IR Closure-Stripper Pass: instruments arbitrary upstream
+// encoder/decoder LLVM bitcode/IR (function enter/leave call-stack enclosures
+// + byte-cursor hooks) and JIT-executes it to yank exact contiguous causal
+// ByteSpan DAGs [(lo, hi, parent, tag)] with zero hand-written format parsers.
 #include <pybind11/pybind11.h>
 #include <pybind11/stl.h>
 
-#include <llvm/AsmParser/Parser.h>
 #include <llvm/Bitcode/BitcodeReader.h>
 #include <llvm/Bitstream/BitstreamReader.h>
 #include <llvm/ExecutionEngine/Orc/LLJIT.h>
@@ -22,7 +18,6 @@
 #include <llvm/Passes/PassBuilder.h>
 #include <llvm/Support/Endian.h>
 #include <llvm/Support/MemoryBuffer.h>
-#include <llvm/Support/SourceMgr.h>
 #include <llvm/Support/TargetSelect.h>
 
 #include <algorithm>
@@ -271,12 +266,10 @@ std::shared_ptr<JitHandle> compile_to_jit(
     std::unique_ptr<LLVMContext> ctx,
     std::unique_ptr<Module> mod,
     bool do_o3,
-    bool do_instrument,
     const std::vector<std::string>& cursor_subs,
     const std::vector<std::string>& skip_subs) {
   ensure_llvm_init();
-  std::vector<std::string> names;
-  if (do_instrument) names = instrument_module_closures(*mod, cursor_subs, skip_subs);
+  auto names = instrument_module_closures(*mod, cursor_subs, skip_subs);
   if (do_o3) run_o3(*mod);
 
   auto jit_exp = orc::LLJITBuilder().create();
@@ -393,14 +386,6 @@ PYBIND11_MODULE(_cca_llvm, m) {
       .def("symbol", &JitHandle::lookup)
       .def_readonly("func_names", &JitHandle::func_names);
 
-  m.def("jit_compile_ir", [](const std::string& ir_text, bool opt_o3) {
-    auto ctx = std::make_unique<LLVMContext>();
-    SMDiagnostic diag;
-    auto mod = parseAssemblyString(ir_text, diag, *ctx);
-    if (!mod) throw std::runtime_error("LLVM IR parse failed: " + diag.getMessage().str());
-    return compile_to_jit(std::move(ctx), std::move(mod), opt_o3, false, {}, {});
-  }, py::arg("ir_text"), py::arg("opt_o3") = true);
-
   m.def("instrument_bitcode_jit", [](py::buffer bc_buf,
                                      const std::vector<std::string>& cursor_subs,
                                      const std::vector<std::string>& skip_subs,
@@ -411,7 +396,7 @@ PYBIND11_MODULE(_cca_llvm, m) {
     auto ctx = std::make_unique<LLVMContext>();
     auto mod_exp = parseBitcodeFile(mb->getMemBufferRef(), *ctx);
     if (!mod_exp) throw std::runtime_error("parseBitcodeFile failed: " + toString(mod_exp.takeError()));
-    return compile_to_jit(std::move(ctx), std::move(*mod_exp), opt_o3, true, cursor_subs, skip_subs);
+    return compile_to_jit(std::move(ctx), std::move(*mod_exp), opt_o3, cursor_subs, skip_subs);
   }, py::arg("bc_bytes"), py::arg("cursor_subs") = std::vector<std::string>{},
      py::arg("skip_subs") = std::vector<std::string>{}, py::arg("opt_o3") = true);
 

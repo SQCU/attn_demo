@@ -19,7 +19,6 @@ Implements:
 """
 from __future__ import annotations
 
-import json
 import math
 from pathlib import Path
 from typing import Any, Callable, NamedTuple
@@ -27,6 +26,9 @@ from typing import Any, Callable, NamedTuple
 import mlx.core as mx
 import mlx.nn as nn
 import mlx.utils as mutils
+
+from src.artifact_publication import write_json_atomic
+from src.literal_json import literal_json_loads
 
 
 # ---------------------------------------------------------------------------
@@ -858,7 +860,7 @@ def save_checkpoint(
         "model_config": model.cfg._asdict(),
         "extra": extra_meta or {},
     }
-    meta_path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+    write_json_atomic(meta_path, payload, indent=2)
 
 
 def load_checkpoint(
@@ -867,7 +869,7 @@ def load_checkpoint(
 ) -> tuple[CCANanoGPT, dict[str, Any]]:
     weights_path = path.with_suffix(".safetensors")
     meta_path = path.with_suffix(".json")
-    payload = json.loads(meta_path.read_text(encoding="utf-8"))
+    payload = literal_json_loads(meta_path.read_text(encoding="utf-8"))
     cfg = CCANanoGPTConfig.from_dict(payload["model_config"])
     if model is None:
         model = CCANanoGPT(cfg)

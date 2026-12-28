@@ -1575,6 +1575,20 @@ struct Frame {
   bool      has_spec  = false;
 };
 
+// Feed 1 byte into LEB128 varint decoder. Returns: 0=need more, 1=done, -1=invalid.
+static inline int feed_varint_step(U64& val, unsigned& shift, U8 b, U64 max_val) noexcept {
+  if (shift >= 63 || (shift == 56 && b > 1)) return -1;
+  val |= U64(b & 0x7Fu) << shift;
+  if (b & 0x80u) {
+    shift += 7;
+    return 0;
+  }
+  // Reject non-canonical trailing 0 byte (overlong varint).
+  if (shift > 0 && b == 0) return -1;
+  if (val > max_val) return -1;
+  return 1;
+}
+
 class Transducer {
   ScopeTrace* trace_=nullptr;
   Forest   out_;
@@ -1847,18 +1861,8 @@ class Transducer {
     begin_next_phase();
   }
 
-  // Feed 1 byte into LEB128 varint decoder. Returns: 0=need more, 1=done, -1=invalid.
   int feed_varint_byte(U8 b, U64 max_val) noexcept {
-    if (var_shift_ >= 63 || (var_shift_ == 56 && b > 1)) return -1;
-    var_val_ |= U64(b & 0x7Fu) << var_shift_;
-    if (b & 0x80u) {
-      var_shift_ += 7;
-      return 0;
-    }
-    // Reject non-canonical trailing 0 byte (overlong varint).
-    if (var_shift_ > 0 && b == 0) return -1;
-    if (var_val_ > max_val) return -1;
-    return 1;
+    return feed_varint_step(var_val_, var_shift_, b, max_val);
   }
 
 public:
