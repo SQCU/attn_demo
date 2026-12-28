@@ -70,6 +70,13 @@ struct Stripes {
     bool resident;
 };
 
+struct PhrasesPlan {
+    Slot64 cfg[7][5];
+    Slot64 links,words,up,col;
+    Slot64 dist[2],root[2],same[2],sdist[2],edge[2],run[2],hold[2];
+    Slot32 n,rounds;
+};
+
 // The closure carries immutable operands. The two coordinate views
 // denote the actual backing memory. Readers see a result only after
 // publication of the associated command or event chain.
@@ -89,6 +96,7 @@ struct Operation {
     Size columns=0;
     const Arrays* arrays=nullptr;
     const Port* source=nullptr;
+    const PhrasesPlan* phrases=nullptr;
     BufferView segments{};
 };
 struct Launch {
