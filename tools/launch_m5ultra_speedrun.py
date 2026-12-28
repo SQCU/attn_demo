@@ -134,8 +134,8 @@ def _sync_and_build_node(
         f"cd {rdir}; "
         f"export PY={rpy}; "
         f"sh tools/build_enclosure.sh --core .native_lib; "
-        f"PYTHONPATH={rdir}/.native_lib:{rdir} $PY -c "
-        f'\'import _enclosure, mlx.core as mx; print(mx.default_device()); '
+        f"CCCTOK_METALLIB={rdir}/.native_lib/.tile_build/ccctok_fused.metallib PYTHONPATH={rdir} $PY -c "
+        f'\'from src.data.header import ccctok, clodtok; import mlx.core as mx; print(mx.default_device()); '
         f'raise SystemExit(0 if mx.default_device() == mx.gpu and mx.distributed.is_available("{backend}") else 1)\''
     )
     verify = _run_checked(_ssh_base(node.host) + [build_script], capture=True)

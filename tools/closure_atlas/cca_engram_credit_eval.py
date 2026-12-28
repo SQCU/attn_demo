@@ -148,8 +148,8 @@ def live_identity(loader: LiveCorpusLoader) -> dict[str, str]:
         raise FileNotFoundError("Engram evaluation requires a vocabulary directory")
     files = [Path(__file__), loader.book,
              data / "cca/live_corpus_loader.py", data / "cca/source_codecs.py",
-             data / "header.py", data / "ccctok.h", data / "clodtok.h", data / "enclosure_module.cc",
-             data / "ccctok.py", data / "clodtok.py", data / "clodtok_fit.h"]
+             data / "header.py", data / "cca/fused_views.py", data / "air/emit_fused.ml",
+             data / "ccctok.py", data / "clodtok.py"]
     if loader.curriculum is not None:
         files.append(loader.curriculum)
     if loader.vocab_name == "mingram":

@@ -1,7 +1,7 @@
 """Single public surface for ccctok, clodtok and continuous models.
 
 ccctok owns the CCA3 wire. clodtok owns its vocabulary and ID stream.
-Both use the same native extension (`_enclosure`). Continuous neural basis
+Both execute through the fused unified-Arena Tile-DAG (`fused_views` + `emit_fused.ml`). Continuous neural basis
 and CCA submodules are imported lazily per requested symbol so CPU/Metal hosts
 never eagerly import Triton-only kernel modules.
 """

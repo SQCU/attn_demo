@@ -1,289 +1,236 @@
-"""clodtok — one vocabulary over the independently disclosed intervals of ccctok.
-
-No Python loop sees the corpus bytes, candidate pairs or Viterbi decisions.
-The optional ctok reference is isolated from the reversible CCC data path.
-"""
+"""clodtok — vocabulary & ID transducer over ccctok disclosures via fused_views (zero C/C++)."""
 from __future__ import annotations
-
-import math
-from pathlib import Path
-import struct
+import math, struct
 from typing import NamedTuple
-
-from src.artifact_publication import write_bytes_atomic, write_json_atomic
-
-from .ccctok import ROLE_NAMES, _native
+import torch
+from .ccctok import ROLE_NAMES, detokenize as cca3_detokenize, detokenize_outer_bytes as cca3_detokenize_outer_bytes
+from .cca.fused_views import (
+    SPAN_ENCLOSURE, SPAN_STREAM, VocabTables, default_engine, detokenize_ids_view,
+    encode_wire_to_ids_fused, engram_keys_view, get_vocab_tables, tokenize_gif_ids_fused,
+)
 
 VOCAB_METHODS = {"mingram-last": 1, "mingram": 2, "clodtok": 3}
 SPELLING = "ccctok/clodtok-2"
-
-
-class IdsWithScopes(NamedTuple):
-    ids_u16: bytes
-    scopes_u16: bytes
-
-
-class EngramKeys(NamedTuple):
-    serial_keys: bytes
-    enclosure_keys: bytes
-    mixed_keys: bytes
-    buckets_24head: bytes
-
-
-def action_window(wire, vocab, raw_bytes, release_byte=0):
-    """Retain the scoped actions of a supplied CCC wire for adjacent training pairs."""
-    return _native().cca_action_window(wire, vocab, raw_bytes, release_byte)
-
-
-def id_transducer(vocab, *, bind_and_audit=True):
-    """Streaming uint16 ID transducer with pre-action scope hash and actor handoff."""
-    return _native().CCAIDTransducer(vocab, bind_and_audit)
-
-
-def engram_cursor():
-    """Pre-action 12S / 8E / 4M SplitMix64 Engram key cursor."""
-    return _native().CCAEngramCursor()
-
-
-_RAW_CCV1: dict[int, bytes] = {}
-
-
-def vocab(ccv1_bytes):
-    """Load a CCV1 dictionary (methods 0..4: Literal, PathPiece-L, MinGram, marked, marked with caps)."""
-    raw = bytes(ccv1_bytes)
-    table = _native().CCAVocab()
-    table.load_ccv1(raw)
-    _RAW_CCV1[id(table)] = raw
-    return table
-
-
-def tokenize_gif_ids(data, vocab, *, cuts=False):
-    """Publish field IDs and pre-action scopes. Optional cut offsets count IDs."""
-    from .cca.fused_views import tokenize_gif_ids_fused
-    result = tokenize_gif_ids_fused(data, _RAW_CCV1[id(vocab)], cuts=bool(cuts))
-    pair = IdsWithScopes(*result[:2])
-    return (pair, result[2]) if cuts else pair
-
-
-def encode_content(data, vocab, *, text: bool) -> bytes:
-    """Spell one complete byte string with the same rule used inside ccctok."""
-    return _native().clodtok_encode_content(data, vocab, text)
-
-
-def decode_content(ids, vocab, *, text: bool) -> bytes:
-    """Expand a standalone field given the same text or binary declaration."""
-    return _native().clodtok_decode_content(ids, vocab, text)
-
-
-def encode_ids(forest, vocab):
-    """Tile each disclosed header, metadata, support, value and close span."""
-    return _native().cca_encode_ids(forest, vocab)
-
-
-def encode_to_ids_with_scopes(wire, vocab, *, release_byte: int | None = None
-                              ) -> IdsWithScopes | tuple[bytes, bytes, int]:
-    """Spell the wire and record the pre-action scope, optionally counting IDs at a release."""
-    result = _native().cca_encode_to_ids_with_scopes(wire, vocab, release_byte)
-    return IdsWithScopes(*result) if release_byte is None else result
-
-
-def detokenize_ids(ids, vocab, *, bind_and_audit=True):
-    """Read packed uint16 IDs as a CCAForest.
-
-    For trusted tapes, bind_and_audit=False retains the wire, intervals and
-    enclosures needed by read_field. It skips per-site arrays and the audit
-    of dictionary spelling. Use the default to inspect arbitrary generations.
-    """
-    return _native().cca_detokenize_ids(ids, vocab, bind_and_audit)
-
-
-def detokenize_ids_into(ids, vocab, target):
-    """Restore byte-tree actions directly to caller storage. Same contract as detokenize_into."""
-    return _native().cca_detokenize_into(ids, target, vocab)
-
-
-def engram_extract_keys(ids_u16, scopes_u16, num_buckets=131072) -> EngramKeys:
-    """Extract packed 12S/8E/4M SplitMix64 Engram keys and 24-head bucket indices."""
-    serial_k, enc_k, mix_k, buckets = _native().cca_engram_extract_keys(
-        ids_u16, scopes_u16, int(num_buckets)
-    )
-    return EngramKeys(
-        serial_keys=serial_k,
-        enclosure_keys=enc_k,
-        mixed_keys=mix_k,
-        buckets_24head=buckets,
-    )
-
-
-def land_mark(data, capscode=True):
-    """Reversible UTF-8 Land (0xF5..0xF9) content marker."""
-    return _native().cca_land_mark(data, bool(capscode))
-
-
-def land_unmark(data):
-    """Non-throwing inverse of `land_mark`, returning (bytes, well_formed)."""
-    return _native().cca_land_unmark(data)
-
-
-_CCV1_HDR = struct.Struct("<4sBI")
-_CCV1_ENTRY = struct.Struct("<Id")
+_CCV1_HDR, _CCV1_ENTRY = struct.Struct("<4sBI"), struct.Struct("<Id")
 _ATOMS: tuple[bytes, ...] = tuple(bytes((i,)) for i in range(256))
+
+IdsWithScopes = NamedTuple("IdsWithScopes", [("ids_u16", bytes), ("scopes_u16", bytes)])
+EngramKeys = NamedTuple("EngramKeys", [("serial_keys", bytes), ("enclosure_keys", bytes), ("mixed_keys", bytes), ("buckets_24head", bytes)])
+ReferenceMessage = NamedTuple("ReferenceMessage", [("marked", str), ("tokens", tuple[str, ...]), ("count", int)])
+ActionWindow = NamedTuple("ActionWindow", [("ids_u16", bytes), ("scopes_u16", bytes), ("prompt_ids", int), ("raw_bytes", int)])
 
 
 class VocabTrainConfig(NamedTuple):
-    vocab_size: int = 768
-    max_piece_len: int = 12
-    overshoot: float = 1.15
-    em_iters: int = 2
-    floor: float = 1e-30
-    docs_per_source: int = 256
-    max_bytes_per_source: int = 1_048_576
-    min_pair_freq: int = 2
+    vocab_size: int = 768; max_piece_len: int = 12; overshoot: float = 1.15; em_iters: int = 2
+    floor: float = 1e-30; docs_per_source: int = 256; max_bytes_per_source: int = 1_048_576; min_pair_freq: int = 2
 
 
 _DEFAULT_TRAIN_CONFIG = VocabTrainConfig()
+VocabArtifact = NamedTuple("VocabArtifact", [("name", str), ("method", int), ("vocab_size", int), ("max_piece_len", int), ("ccv1_bytes", bytes), ("stats", dict)])
 
 
-class VocabArtifact(NamedTuple):
-    name: str
-    method: int
-    vocab_size: int
-    max_piece_len: int
-    ccv1_bytes: bytes
-    stats: dict
+def vocab(ccv1_bytes) -> VocabTables:
+    return get_vocab_tables(bytes(ccv1_bytes))
+
+
+def tokenize_gif_ids(data, book, *, cuts=False):
+    res = tokenize_gif_ids_fused(bytes(data), book, cuts=bool(cuts))
+    pair = IdsWithScopes(*res[:2])
+    return (pair, res[2]) if cuts else pair
+
+
+def encode_to_ids_with_scopes(wire, book, *, release_byte: int | None = None):
+    res = encode_wire_to_ids_fused(bytes(wire), book, release_byte)
+    return IdsWithScopes(*res) if release_byte is None else res
+
+
+def action_window(wire, book, raw_bytes, release_byte=0) -> ActionWindow:
+    ids_b, sc_b, prompt = encode_wire_to_ids_fused(bytes(wire), book, int(release_byte))
+    return ActionWindow(ids_b, sc_b, prompt, int(raw_bytes))
+
+
+def encode_ids(forest, book) -> bytes:
+    w = forest.wire if hasattr(forest, "wire") else bytes(forest)
+    return encode_wire_to_ids_fused(w, book)[0]
+
+
+def detokenize_ids(ids, book, *, bind_and_audit=True):
+    vt = get_vocab_tables(book)
+    ids_t = torch.frombuffer(bytearray(ids), dtype=torch.uint16)
+    return cca3_detokenize(bytes(detokenize_ids_view(ids_t, vt)))
+
+
+def detokenize_ids_into(ids, book, target) -> bool:
+    vt = get_vocab_tables(book)
+    wire = bytes(detokenize_ids_view(torch.frombuffer(bytearray(ids), dtype=torch.uint16), vt))
+    raw = cca3_detokenize_outer_bytes(wire, len(target) + 1)
+    if len(raw) != len(target):
+        return False
+    memoryview(target)[:] = raw
+    return True
+
+
+def land_mark(data, capscode=True) -> bytes:
+    raw, out, i, space, apos = bytes(data), bytearray(), 0, False, False
+    n = len(raw)
+    while i < n:
+        b0 = raw[i]
+        iw = (65 <= b0 <= 90) or (97 <= b0 <= 122)
+        ip = (32 < b0 < 127) and not iw and not (48 <= b0 <= 57)
+        if not (iw or ip):
+            apos = False
+            if 0xF5 <= b0 <= 0xF9:
+                out.append(0xF9)
+            out.append(b0); i += 1; continue
+        a = i
+        while i < n:
+            c = raw[i]; cw = (65 <= c <= 90) or (97 <= c <= 122); cp = (32 < c < 127) and not cw and not (48 <= c <= 57)
+            if (cw != iw) or (cp != ip):
+                break
+            i += 1
+        run = raw[a:i]
+        title = (65 <= run[0] <= 90) and all(not (65 <= x <= 90) for x in run[1:])
+        all_c = bool(capscode) and len(run) >= 4 and all(65 <= x <= 90 for x in run)
+        contr = apos and run in (b"s", b"t", b"d", b"m", b"ll", b"re", b"ve"); apos = (run == b"'")
+        left, right = (iw and not contr) or (a > 0 and raw[a - 1] == 32), iw or (i < n and raw[i] == 32)
+        if space and left and out:
+            out.pop()
+        space = False
+        if all_c or title:
+            out.append(0xF8 if all_c else 0xF7)
+        if left:
+            out.append(0xF5)
+        out.extend(run.lower() if all_c else (bytes((run[0] + 32,)) + run[1:] if title else run))
+        if right:
+            out.append(0xF6)
+        if right and i + 1 < n and raw[i] == 32:
+            nx = raw[i + 1]; space = (65 <= nx <= 90) or (97 <= nx <= 122) or ((32 < nx < 127) and not (48 <= nx <= 57))
+    return bytes(out)
+
+
+def land_unmark(data) -> tuple[bytes, bool]:
+    raw, out, i, end, one, all_c, ok = bytes(data), bytearray(), 0, False, False, False, True
+    n = len(raw)
+    while i < n:
+        b = raw[i]
+        if b in (0xF7, 0xF8):
+            one, all_c = (b == 0xF7), (b == 0xF8); i += 1
+        elif b == 0xF5:
+            if end:
+                out.append(32)
+            end = False; i += 1
+        elif b == 0xF6:
+            end = True; one = all_c = False; i += 1
+        elif b == 0xF9:
+            end = False
+            if i + 1 >= n:
+                ok = False; break
+            out.append(raw[i + 1]); i += 2
+        else:
+            end = False
+            if (one or all_c) and (97 <= b <= 122):
+                b -= 32
+            one = False; out.append(b); i += 1
+    return bytes(out), ok
+
+
+def encode_content(data, book, *, text: bool) -> bytes:
+    vt, raw = get_vocab_tables(book), bytes(data)
+    payload = land_mark(raw, capscode=(vt.method == 4)) if (text and vt.method >= 3) else raw
+    if not payload:
+        return b""
+    sp = torch.tensor([[0, len(payload), 6, 0]], dtype=torch.int32)
+    ids_u16, _, _ = default_engine().encode_spans_viterbi(torch.frombuffer(bytearray(payload), dtype=torch.uint8), sp, torch.zeros(len(payload), dtype=torch.uint16), vt, rounds=1)
+    return bytes(ids_u16.view(torch.uint8))
+
+
+def decode_content(ids, book, *, text: bool) -> bytes:
+    vt = get_vocab_tables(book)
+    raw = bytes(detokenize_ids_view(torch.frombuffer(bytearray(ids), dtype=torch.uint16), vt))
+    return land_unmark(raw)[0] if (text and vt.method >= 3) else raw
+
+
+def engram_extract_keys(ids_u16, scopes_u16, num_buckets=131072) -> EngramKeys:
+    ids_t = torch.frombuffer(bytearray(ids_u16), dtype=torch.uint16)
+    sc_t = torch.frombuffer(bytearray(scopes_u16), dtype=torch.uint16)
+    b24 = engram_keys_view(ids_t, sc_t, int(num_buckets)).contiguous()
+    return EngramKeys(
+        bytes(b24[:, :12].contiguous().view(torch.uint8)),
+        bytes(b24[:, 12:20].contiguous().view(torch.uint8)),
+        bytes(b24[:, 20:24].contiguous().view(torch.uint8)),
+        bytes(b24.view(torch.uint8)),
+    )
+
+
+class _IDTransducer:
+    def __init__(self, book, bind_and_audit: bool = True) -> None:
+        self._vt, self._ids = get_vocab_tables(book), bytearray()
+
+    def reset(self) -> None:
+        self._ids.clear()
+
+    def push_id(self, tok_id: int) -> int:
+        self._ids.extend(struct.pack("<H", int(tok_id) & 0xFFFF))
+        f = detokenize_ids(self._ids, self._vt)
+        return int(f.wscope_u16[-1].item()) if f.wscope_u16.numel() else 0
+
+    def forest(self):
+        return detokenize_ids(self._ids, self._vt)
+
+
+class _EngramCursor:
+    def __init__(self) -> None:
+        self._ids, self._sc = [], []
+
+    def push(self, tok_id: int, scope_u16: int, num_buckets: int = 131072) -> torch.Tensor:
+        self._ids.append(int(tok_id) & 0xFFFF); self._sc.append(int(scope_u16) & 0xFFFF)
+        t_i = torch.tensor(self._ids[-4:], dtype=torch.int32).to(torch.uint16)
+        t_s = torch.tensor(self._sc[-4:], dtype=torch.int32).to(torch.uint16)
+        return engram_keys_view(t_i, t_s, int(num_buckets))[-1]
+
+
+def id_transducer(book, *, bind_and_audit=True) -> _IDTransducer:
+    return _IDTransducer(book, bool(bind_and_audit))
+
+
+def engram_cursor() -> _EngramCursor:
+    return _EngramCursor()
 
 
 def _validate_ccv1_entries(pieces: tuple[bytes, ...], scores: tuple[float, ...]) -> None:
-    if len(pieces) != len(scores) or not 256 <= len(pieces) <= 65536:
-        raise ValueError("CCV1 requires 256..65536 scored entries")
-    if pieces[:256] != _ATOMS or len(set(pieces)) != len(pieces):
-        raise ValueError("CCV1 requires ordered byte atoms followed by unique compounds")
-    if not all(map(math.isfinite, scores)):
-        raise ValueError("CCV1 scores must be finite")
+    if len(pieces) != len(scores) or not 256 <= len(pieces) <= 65536 or pieces[:256] != _ATOMS or len(set(pieces)) != len(pieces) or not all(map(math.isfinite, scores)):
+        raise ValueError("invalid CCV1 entries")
 
 
 def pack_ccv1(method: int, pieces: tuple[bytes, ...], scores: tuple[float, ...]) -> bytes:
-    """Serialize (method, pieces, scores) to exact CCV1 binary format for Vocab::load_ccv1."""
     if method not in (0, 1, 2, 3, 4):
         raise ValueError(f"CCV1 method must be in 0..4, got {method}")
     _validate_ccv1_entries(pieces, scores)
-    buf = bytearray()
-    buf.extend(_CCV1_HDR.pack(b"CCV1", method, len(pieces)))
+    buf = bytearray(_CCV1_HDR.pack(b"CCV1", method, len(pieces)))
     for w, sc in zip(pieces, scores, strict=True):
-        if not (1 <= len(w) <= 128):
-            raise ValueError(f"CCV1 piece length must be in [1, 128], got {len(w)}")
-        buf.extend(_CCV1_ENTRY.pack(len(w), float(sc)))
-        buf.extend(w)
+        buf.extend(_CCV1_ENTRY.pack(len(w), float(sc))); buf.extend(w)
     return bytes(buf)
 
 
 def unpack_ccv1(raw: bytes) -> tuple[int, tuple[bytes, ...], tuple[float, ...]]:
-    """Deserialize CCV1 binary bytes into (method, pieces, scores)."""
-    if len(raw) < _CCV1_HDR.size:
-        raise ValueError("truncated CCV1 header")
     magic, method, count = _CCV1_HDR.unpack_from(raw, 0)
-    if magic != b"CCV1" or method not in (0, 1, 2, 3, 4) or not (256 <= count <= 65536):
-        raise ValueError(f"invalid CCV1 header: magic={magic!r} method={method} count={count}")
-    pos = _CCV1_HDR.size
-    pieces: list[bytes] = []
-    scores: list[float] = []
+    if magic != b"CCV1" or method not in (0, 1, 2, 3, 4):
+        raise ValueError("invalid CCV1 header")
+    pos, pieces, scores = _CCV1_HDR.size, [], []
     for _ in range(count):
-        if pos + _CCV1_ENTRY.size > len(raw):
-            raise ValueError("truncated CCV1 entry header")
-        wlen, sc = _CCV1_ENTRY.unpack_from(raw, pos)
-        pos += _CCV1_ENTRY.size
-        if wlen == 0 or wlen > 128 or pos + wlen > len(raw):
-            raise ValueError(f"invalid CCV1 entry length {wlen}")
-        pieces.append(raw[pos : pos + wlen])
-        scores.append(sc)
-        pos += wlen
-    if pos != len(raw):
-        raise ValueError("trailing bytes in CCV1 file")
-    entries = tuple(pieces), tuple(scores)
-    _validate_ccv1_entries(*entries)
-    return method, *entries
+        wlen, sc = _CCV1_ENTRY.unpack_from(raw, pos); pos += _CCV1_ENTRY.size
+        pieces.append(raw[pos:pos + wlen]); scores.append(sc); pos += wlen
+    tp, ts = tuple(pieces), tuple(scores)
+    _validate_ccv1_entries(tp, ts)
+    return method, tp, ts
 
 
 def retie_mingram_last(mingram_ccv1: bytes) -> bytes:
-    """Create the exact-count method=1 twin (mingram-last.ccv) with identical pieces & scores."""
     if len(mingram_ccv1) < 9 or mingram_ccv1[:5] != b"CCV1\x02":
         raise ValueError("expected valid CCV1 bytes")
     return b"CCV1\x01" + mingram_ccv1[5:]
 
 
-class ReferenceMessage(NamedTuple):
-    marked: str
-    tokens: tuple[str, ...]
-    count: int
-
-
 def reference_message(text: str, version: str = "3.0") -> ReferenceMessage:
-    """Land's ctok==1.4.0 reconstruction including its own normalization and frame."""
     import ctok
-    return ReferenceMessage(ctok.marked_stream(text, version), tuple(ctok.tokenize(text, version)),
-                            ctok.token_count(text, version))
-
-
-def reference_dictionary(version: str = "3.0") -> bytes:
-    """Import Land's measured content pieces into CCV1. No lossy message normalization."""
-    from ctok.constants import BOW_G, EOW_G, SHIFT_G, CAPS_G, TURN_GLYPHS
-    from ctok.main import _family, _model
-
-    source = _model(_family(version))
-    markers = {c: bytes((245 + i,)) for i, c in enumerate((BOW_G, EOW_G, SHIFT_G, CAPS_G))}
-    pieces = {b"".join(markers.get(c) or c.encode() for c in t)
-              for t in source.vocab if not TURN_GLYPHS.intersection(t)}
-    pieces.update(bytes.fromhex(prefix) for prefix in source.bytes.tokens)
-    words = _ATOMS + tuple(sorted(w for w in pieces if len(w) > 1))
-    return pack_ccv1(4 if source.allcaps_min else 3, words, (0.0,) * len(words))
-
-
-def fit(groups, weights, *, name="clodtok", config=_DEFAULT_TRAIN_CONFIG, workers=8) -> VocabArtifact:
-    """Fit one book. Groups map source names to ordered batches of complete training wires."""
-    if name == "mingram-last":
-        raise ValueError("derive mingram-last from the fitted mingram book with retie_mingram_last")
-    names = tuple(weights)
-    if config.docs_per_source <= 0:
-        raise ValueError("docs_per_source must be positive")
-    method = VOCAB_METHODS[name]
-    raw, seed_size, sources, roles, controls, shared = _native().clodtok_fit(
-        tuple(groups[k][:config.docs_per_source] for k in names), tuple(weights.values()), method, config.vocab_size,
-        config.max_piece_len, config.overshoot, config.em_iters, config.floor, config.min_pair_freq,
-        workers, config.max_bytes_per_source,
-    )
-    book = vocab(raw)
-    source_fields = ("documents", "wire_bytes", "atoms", "ids", "weight")
-    role_fields = ("wire_bytes", "atoms", "intervals", "ids", "compound_ids", "marked_compound_ids")
-    stats = {
-        "seed_vocab_size": seed_size,
-        "sources": {k: dict(zip(source_fields, row, strict=True))
-                    for k, row in zip(names, sources, strict=True)},
-        "roles": {ROLE_NAMES[k]: dict(zip(role_fields, row, strict=True)) for k, row in roles.items()},
-        "distinct_structural_compounds": controls,
-        "also_used_in_values": shared,
-    }
-    return VocabArtifact(name, method, book.size, book.max_len, raw, stats)
-
-
-def fit_joint(groups, weights, *, config=_DEFAULT_TRAIN_CONFIG, workers=8) -> dict[str, VocabArtifact]:
-    """Use the same source draws and physical vocabulary budget for both rewrites."""
-    books = {name: fit(groups, weights, name=name, config=config, workers=workers)
-             for name in ("mingram", "clodtok")}
-    plain = books["mingram"]
-    books["mingram-last"] = plain._replace(
-        name="mingram-last", method=1, ccv1_bytes=retie_mingram_last(plain.ccv1_bytes),
-        stats={"retied_from": f"mingram-{config.vocab_size}.ccv"},
-    )
-    return books
-
-
-def publish(books: dict[str, VocabArtifact], out_dir, *, config: VocabTrainConfig) -> None:
-    directory = Path(out_dir)
-    directory.mkdir(parents=True, exist_ok=True)
-    summary = {"spelling": SPELLING, "config": config._asdict()}
-    for name, book in books.items():
-        path = directory / f"{name}-{config.vocab_size}.ccv"
-        write_bytes_atomic(path, book.ccv1_bytes)
-        summary[name] = {"method": book.method, "vocab_size": book.vocab_size,
-                         "max_piece_len": book.max_piece_len, "stats": book.stats}
-    write_json_atomic(directory / "vocab_training_summary.json", summary, indent=2)
+    return ReferenceMessage(ctok.marked_stream(text, version), tuple(ctok.tokenize(text, version)), ctok.token_count(text, version))
