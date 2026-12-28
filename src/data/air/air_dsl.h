@@ -39,6 +39,7 @@ struct V {
     }
     V load(unsigned index) const {return load({f,fn_i32(f,index)});}
     void store(V index,V x) const {fn_store(f,addr(index).v,x.v,1);}
+    void store(unsigned index,V x) const {store({f,fn_i32(f,index)},x);}
     V convert(int type) const {
         return v.ty==type?*this:V{f,fn_cast(f,type==TY_F16?6:4,type,v)};
     }

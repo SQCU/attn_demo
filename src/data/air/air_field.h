@@ -292,7 +292,7 @@ inline void decode_frame(Region& r) {
                 V nbits=choose(has_sym,rf[3]>>s[5].u64(),rf[3]);
                 V nhave=choose(has_sym,rf[4]-s[5],rf[4]);
                 V is_clear=has_sym&(sym==clear);
-                V bad_sym=(!has_sym)|(sym==eoi)|(sym>=clear+2+s[6])|
+                V bad_sym=(rf[4]<s[5])|(sym==eoi)|(sym>=clear+2+s[6])|
                           ((sym>=clear)&((s[8]>=4096)|(sym>s[7])|(sym>=4096)));
                 return r.either(is_clear,[&]{
                     return std::array{rf[0],rf[1],rf[2],nbits,nhave,min_bits,
