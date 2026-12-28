@@ -528,9 +528,10 @@ struct Phrases {
         }
         template<class Finish>
         void run_cpu(Worker& q,Finish finish) {
-            auto jump=[&](Worker& w,U32* ui,U32* uo,U32* di,U32* d_o,U32* ri,U32* ro,auto next) {
+            const Size count=n;
+            auto jump=[count](Worker& w,U32* ui,U32* uo,U32* di,U32* d_o,U32* ri,U32* ro,auto next) {
                 auto* live=w.output.make<std::atomic<bool>>(false);
-                map_tiles(w,grid_for(w,n,24),[ui,uo,di,d_o,ri,ro,live](Worker&,Size i) {
+                map_tiles(w,grid_for(w,count,24),[ui,uo,di,d_o,ri,ro,live](Worker&,Size i) {
                     const U32 pr=ui[i];
                     if(pr==inf) {uo[i]=inf;d_o[i]=di[i];ro[i]=ri[i];}
                     else {
