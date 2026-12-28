@@ -37,7 +37,7 @@ sh "$root/src/data/build_tile_device.sh" "$build"
 
 need_core=0
 target_core="$out/_enclosure$suffix"
-if [ ! -f "$target_core" ] || [ "$build/tile_device.o" -nt "$target_core" ] || [ "$build/ccctok_air.o" -nt "$target_core" ]; then
+if [ ! -f "$target_core" ] || [ "$build/tile_device.rsp" -nt "$target_core" ]; then
     need_core=1
 else
     for f in "$root"/src/data/*.h "$root"/src/data/*.cc "$root"/src/data/cca/*.h; do
@@ -46,18 +46,9 @@ else
 fi
 pid_core=
 if [ "$need_core" -ne 0 ]; then
-    set --
-    if [ -n "${ZSTD_ROOT:-}" ]; then
-        set -- "$@" -DCCCTOK_ZSTD -I"$ZSTD_ROOT/include" "$ZSTD_ROOT/lib/libzstd.a"
-    elif command -v pkg-config >/dev/null 2>&1 && pkg-config --exists libzstd; then
-        set -- "$@" -DCCCTOK_ZSTD $(pkg-config --cflags --libs libzstd)
-    elif [ -f /opt/homebrew/opt/zstd/include/zstd.h ]; then
-        set -- "$@" -DCCCTOK_ZSTD -I/opt/homebrew/opt/zstd/include -L/opt/homebrew/opt/zstd/lib -lzstd
-    fi
     (
-        set -- "$@" "@$build/tile_device.rsp"
         ${CXX:-c++} -std=c++20 -O3 ${CCC_CPU_FLAGS:-} -fPIC -fvisibility=hidden $link \
-            -I"$binding" -I"$includes" "$root/src/data/enclosure_module.cc" "$@" -o "$build/_enclosure$suffix"
+            -I"$binding" -I"$includes" "$root/src/data/enclosure_module.cc" "@$build/tile_device.rsp" -o "$build/_enclosure$suffix"
         mv "$build/_enclosure$suffix" "$target_core"
     ) & pid_core=$!
 fi

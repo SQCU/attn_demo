@@ -152,76 +152,6 @@ cmd_report() {
     fi
 }
 
-cmd_reference_fields() {
-    # Offline reference encoders. Production ccctok never shells out.
-    # Run in the private collection root. Input ledgers are per-worker
-    # motion.tsv files. Selection uses the GIF descriptor geometry only.
-    ff=${FFMPEG:-ffmpeg}
-    motion=${MOTION:-private/hsmotion}
-    vocab=${BOOK:-private/clodtok-768.ccv}
-    out=$1
-    shift
-    mkdir -p "$out"
-    tab=$(printf '\t')
-    awk -F "$tab" '
-      FNR>1 && $2=="ok" && $5>1 {
-        group=$5<=5?$5:($5<=10?6:($5<=30?11:31))
-        printf "%d\t%.17g\t%s\n",group,$25/($3*$4*$5),substr($1,6)
-      }' "$@" | sort -t "$tab" -k1,1n -k2,2g -k3,3 > "$out/coverage.tsv"
-    awk -F "$tab" '{
-      rank[$1,count[$1]++]=$3
-    } END{
-      for (g in count) for (p=1;p<=9;p+=4) print rank[g,int((count[g]-1)*p/10)]
-      print "advimgs/ps/autoparry.gif"
-      print "advimgs/ps/brutalaffront.gif"
-    }' "$out/coverage.tsv" | sort -u > "$out/examples.lst"
-    "$motion" encode "$vocab" "$out/examples.lst" index/originals/gif.tsv "$out" 4 direct
-    printf 'path\twidth\theight\tframes\tgif\tccc\tids\tljpeg\tx264rgb\talpha\tljpeg_exact\tx264_exact\n' > "$out/reference.tsv"
-    printf 'path\tstage\twire\tids\timage_terms\tmotion_terms\tbgra_sse\twrong_channels\tvalues\n' > "$out/cuts.tsv"
-    "$ff" -version > "$out/ffmpeg.txt"
-    work=$(mktemp -d "$out/scratch.XXXXXXXX")
-    trap 'rm -rf "$work"' EXIT
-    # Force one output per original display. Hold times and loop data belong
-    # to the common side information for these reference elementary streams.
-    : > "$work/metrics.tsv"
-    while IFS="$tab" read -r file status w h n rest; do
-      if [ "$file" = path ]; then continue; fi
-      if [ "$status" != ok ]; then echo "$file failed field replay" >&2; exit 1; fi
-      tape="$out/$file.u16.zst"
-      "$motion" replay "$vocab" "$tape" full > "$work/in"
-      "$motion" cuts "$vocab" "$tape" "$work/in" "$file" >> "$out/cuts.tsv"
-      encode() {
-        "$ff" -loglevel error -nostdin -y -f rawvideo -pix_fmt bgra -s "${w}x$h" -r 25 -i "$work/in" \
-            -an -fps_mode passthrough -threads 1 "$@"
-      }
-      decode() { "$ff" -loglevel error -nostdin -y -threads 1 -f "$1" -i "$2" -fps_mode passthrough -pix_fmt "$3" -f rawvideo "$4"; }
-      size() { wc -c < "$1" | tr -d ' '; }
-      encode -c:v libx264rgb -pix_fmt bgr24 -preset medium -qp 0 -f h264 "$work/rgb"
-      decode h264 "$work/rgb" bgra "$work/rgb.bgra"
-      alpha=0
-      channels=bgr24
-      if cmp -s "$work/in" "$work/rgb.bgra"; then
-        xx=1
-      else
-        channels=bgra
-        encode -vf alphaextract -pix_fmt gray -c:v libx264 -preset medium -qp 0 -f h264 "$work/alpha"
-        alpha=$(size "$work/alpha")
-        "$ff" -loglevel error -nostdin -y -threads 1 -f h264 -i "$work/rgb" -threads 1 -f h264 -i "$work/alpha" \
-          -filter_complex '[0:v]format=bgra[c];[1:v]format=gray[a];[c][a]alphamerge' \
-          -fps_mode passthrough -pix_fmt bgra -f rawvideo "$work/bgra"
-        if cmp -s "$work/in" "$work/bgra"; then xx=1;else xx=0;fi
-      fi
-      encode -c:v ljpeg -pix_fmt "$channels" -f image2pipe "$work/ljpg"
-      decode mjpeg "$work/ljpg" bgra "$work/ljpg.bgra"
-      if cmp -s "$work/in" "$work/ljpg.bgra"; then lx=1;else lx=0;fi
-      printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$file" "$(size "$work/ljpg")" "$(size "$work/rgb")" "$alpha" "$lx" "$xx" >> "$work/metrics.tsv"
-    done < "$out/motion.tsv"
-    awk -F "$tab" 'BEGIN{OFS="\t"}
-      NR==FNR { j[$1]=$2; x[$1]=$3; a[$1]=$4; je[$1]=$5; xe[$1]=$6; next }
-      $1 in j { print $1,$3,$4,$5,$24,$14,$17,j[$1],x[$1],a[$1],je[$1],xe[$1] }
-    ' "$work/metrics.tsv" "$out/motion.tsv" >> "$out/reference.tsv"
-}
-
 cmd_measure() {
     # Run on an Apple Silicon worker from the committed checkout. No downloads.
     # The public TSV directory is the only output intended for the repository.
@@ -257,7 +187,6 @@ cmd_measure() {
     native_flags
     swiftc -O "$SCRIPT_DIR/homestuck_index.swift" -o "$native/index" & pid_idx=$!
     build_native text & pid_txt=$!
-    build_native replay $zstd & pid_rep=$!
     (
       build_native reference -fPIC -fvisibility=hidden -bundle -undefined dynamic_lookup -I"$include" -I"$bind"
       mv "$native/reference" "$native/_hs_reference$suffix"
@@ -265,7 +194,6 @@ cmd_measure() {
     build_native media $av & pid_med=$!
     wait "$pid_idx"
     wait "$pid_txt"
-    wait "$pid_rep"
     wait "$pid_ref"
     wait "$pid_med"
     "$native/index" "$pack" "$index"
@@ -285,7 +213,6 @@ cmd_measure() {
     } >"$stats/frames.tsv"
     "$native/text" "$index" "$ref" "$books" "$private/text" "$stats"
     "$native/media" "$pack" "$index" "$private/clodtok-768.ccv" "$private/media" "$stats"
-    "$native/replay" "$private" compare "$pack" "$index" "$stats/replay.tsv"
     (cmd_report --text-view "$stats")
 }
 
@@ -306,27 +233,14 @@ cmd_works() {
     fi
     mkdir -p bin index stats views private/media
     case "$mode" in
-        all|build|viewer|build_fields) sh "$REPO_ROOT/src/data/build_tile_device.sh" "$run/build/tile" ;;
+        all|build) sh "$REPO_ROOT/src/data/build_tile_device.sh" "$run/build/tile" ;;
     esac
     native_build() {
         name=$1
         shift
-        case "$name" in
-            field_*) source=$name; target=$name ;;
-            *) source=homestuck_$name; target=hs$name ;;
-        esac
         set -- "$@" "@$run/build/tile/tile_device.rsp"
         "${CXX:-c++}" -std=c++20 -O3 -mcpu="${CCC_CPU:-native}" -pthread -I"$REPO_ROOT/src/data" \
-          "$SCRIPT_DIR/$source.cc" "$@" -o "$run/bin/$target"
-    }
-    build_fields() {
-        native_flags
-        native_build field_throughput $av $zstd & rate_pid=$!
-        native_build field_traffic $av $zstd & traffic_pid=$!
-        native_build motion $av $zstd & motion_pid=$!
-        wait "$rate_pid"
-        wait "$traffic_pid"
-        wait "$motion_pid"
+          "$SCRIPT_DIR/homestuck_$name.cc" "$@" -o "$run/bin/hs$name"
     }
     build() {
         cp "$DEFAULT_BOOK" "$(dirname "$DEFAULT_BOOK")/mingram-768.ccv" private/
@@ -334,9 +248,6 @@ cmd_works() {
         cp "$SCRIPT_DIR/homestuck_works/live-fields.toml" .
         native_flags
         native_build media $av & media_pid=$!
-        native_build replay $zstd & replay_pid=$!
-        native_build motion $av $zstd & motion_pid=$!
-        # Patch a private source copy. A sparse Ruffle checkout works too.
         ref=${RUFFLE_SRC:?Point RUFFLE_SRC at the local Ruffle checkout}
         sh "$SCRIPT_DIR/flash/ruffle.sh" --verify-pin "$ref"
         stage=$run/build/collection
@@ -350,9 +261,6 @@ cmd_works() {
         cargo build --manifest-path "$stage/Cargo.toml" --release --locked --features ruffle_core --bins
         cp "$CARGO_TARGET_DIR/release/hsindex" "$CARGO_TARGET_DIR/release/hsobserve" bin/
         wait "$media_pid"
-        wait "$replay_pid"
-        wait "$motion_pid"
-        cp bin/hsreplay bin/hsmotion private/
     }
     declare_sources() {
         bin/hsindex originals index/originals

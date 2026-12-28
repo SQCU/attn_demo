@@ -72,17 +72,15 @@ def tokenize_spans(data, spans, kind_tag=0x4E415053, *, retain_tags=False):
 
 
 def tokenize_gif_field(data, *, cuts=False):
-    """Parse the displayed field and clock into sparse CCA3 bytes.
-
-    With cuts, also return (stage, end_byte) pairs for complete joint layers.
-    The original GIF transport remains a separate, byte-exact tokenize_spans observation.
-    """
-    return _native().cca_tokenize_gif_field(data, cuts)
+    """Parse the displayed field and clock into sparse CCA3 bytes."""
+    from .cca.fused_views import tokenize_gif_field_fused
+    return tokenize_gif_field_fused(data, cuts=bool(cuts))
 
 
 def read_field(wire, *, through=(1 << 64) - 1, key_only=False):
     """Read committed HC01 layers from bytes or a decoded forest. displays() yields BGRA8."""
-    return _native().cca_read_field(wire, int(through), bool(key_only))
+    from .cca.fused_views import read_hc01_field
+    return read_hc01_field(wire, through=int(through), key_only=bool(key_only))
 
 
 def detokenize(wire):

@@ -11,10 +11,6 @@
 #include <tuple>
 #include <vector>
 #include "clodtok_fit.h"
-#include "cca/field_wire.h"
-#ifdef CCCTOK_ZSTD
-#include "cca/field_tape.h"
-#endif
 
 namespace py = pybind11;
 using Unlock = py::gil_scoped_release;
@@ -434,44 +430,6 @@ PYBIND11_MODULE(_enclosure, m) {
   }, py::arg("kind_tag"), py::arg("shared_meta"), py::arg("arrivals"),
      py::arg("progressive_bitplanes") = false, py::arg("min_plane") = 0, py::arg("close_stream") = true);
 
-  using Sink=cca::field::program::Sink;
-  using ClosureTable=cca::field::program::ClosureTable;
-  auto materialize=[](const ClosureTable& p,bool actions) {
-    auto& team=cca::tiles::Team::local();
-    if(actions) {
-      auto ids=fresh_bytes<uint16_t>(p.id_count),scopes=fresh_bytes<uint16_t>(p.id_count);
-      {Unlock unlock;p.write(team,ids.second,scopes.second);}
-      return std::pair{ids.first,scopes.first};
-    }
-    auto wire=fresh_bytes<uint8_t>(p.wire_bytes);
-    {Unlock unlock;p.write(team,wire.second);}
-    return std::pair{wire.first,py::bytes("")};
-  };
-  auto publish=[materialize](py::buffer data,const cca::Vocab* v,bool cuts) -> py::object {
-    auto b=data.request();
-    auto bytes=view<uint8_t>(b);
-    const auto& p=[&]() -> const ClosureTable& {
-      Unlock unlock;
-      return cca::field::program::encode({bytes,v},{v?Sink::IDDestination:Sink::ByteDestination}).closure;
-    }();
-    auto [body,scopes]=materialize(p,v!=nullptr);
-    py::list ends;
-    if(cuts) p.cuts([&](size_t stage,size_t bytes,size_t ids) {
-      ends.append(py::make_tuple(stage,v?ids:bytes));
-    });
-    if(v) {
-      if(cuts) return py::make_tuple(body,scopes,ends);
-      return py::make_tuple(body,scopes);
-    }
-    if(cuts) return py::make_tuple(body,ends);
-    return body;
-  };
-  m.def("cca_tokenize_gif_field",[publish](py::buffer data,bool cuts) {
-    return publish(data,nullptr,cuts);
-  },py::arg("data"),py::arg("cuts")=false);
-  m.def("cca_tokenize_gif_ids",[publish](py::buffer data,const cca::Vocab& book,bool cuts) {
-    return publish(data,&book,cuts);
-  },py::arg("data"),py::arg("vocab"),py::arg("cuts")=false);
   auto window=[&]<class Cursor>(const char* name) {
     py::class_<Cursor>(m,name)
       .def_property_readonly("pairs",[](const Cursor& c){return c.pairs;})
@@ -493,87 +451,6 @@ PYBIND11_MODULE(_enclosure, m) {
     auto wire=view<uint8_t>(input);
     Unlock unlock;
     return std::make_unique<cca::WireWindow>(wire,v,size,cut);
-  });
-#ifdef CCCTOK_ZSTD
-  using Tapes=cca::tape::Source;
-  using Window=cca::tape::Window;
-  window.operator()<Window>("CCAActionWindow");
-  py::class_<Tapes>(m,"CCAFieldTapes")
-      .def(py::init<const std::string&,const std::string&,uint64_t,const std::string&,const std::string&,const std::string&>(),
-           py::arg("root"),py::arg("dictionary"),py::arg("modulus"),py::arg("originals"),
-           py::arg("catalog")="",py::arg("observation")="",py::call_guard<Unlock>())
-      .def("identity",[](const Tapes& t,bool holdout,const std::string& modality,size_t ordinal){
-        const auto& e=t.row(holdout,modality,ordinal);
-        return py::make_tuple(e.parent,e.path,e.modality,e.total);
-      })
-      .def_property_readonly("dictionary",[](const Tapes& t){return to_bytes(t.book_bytes);})
-      .def("count",[](const Tapes& t,bool holdout,const std::string& modality){
-        return t.domain(holdout,modality).size();
-      })
-      .def("window",[](const Tapes& t,bool holdout,const std::string& modality,size_t ordinal,
-                       double fraction,const cca::Vocab* book) {
-        return std::make_unique<Window>(t,t.row(holdout,modality,ordinal),fraction,book);
-      },py::arg("holdout"),py::arg("modality"),py::arg("ordinal"),py::arg("fraction"),
-        py::arg("vocab")=nullptr,py::keep_alive<0,1>(),py::call_guard<Unlock>())
-      .def("read",[materialize](const Tapes& t,bool holdout,const std::string& modality,size_t ordinal,
-                                 double fraction,bool actions,const cca::Vocab* book) -> py::tuple {
-        const auto& row=t.row(holdout,modality,ordinal);
-        uint64_t end=0,source_bytes=row.source_bytes;
-        if(t.originals) {
-          const auto& p=[&]() -> const ClosureTable& {
-            Unlock unlock;
-            return t.publish(row,{actions?Sink::IDDestination:Sink::ByteDestination},source_bytes,book);
-          }();
-          end=cca::tape::Entry::release(p,fraction,actions);
-          auto [data,scopes]=materialize(p,actions);
-          return py::make_tuple(row.parent,row.modality,source_bytes,end,data,scopes);
-        }
-        if(actions) {
-          auto input=[&] {Unlock unlock;return Window(t,row,fraction);}();
-          auto ids=fresh_bytes<uint16_t>(input.pairs+1),scopes=fresh_bytes<uint16_t>(input.pairs+1);
-          {Unlock unlock;input.read(ids.second,scopes.second);}
-          return py::make_tuple(row.parent,row.modality,source_bytes,input.prompt,ids.first,scopes.first);
-        }
-        auto f=[&]{Unlock unlock;return cca::tape::replay(t.open_tape(row),t.book);}();
-        if(fraction>=0) end=row.cuts.empty()?f.wire.size()-1:
-            row.cuts[cca::release_count(row.cuts.size(),fraction)-1].wire;
-        return py::make_tuple(row.parent,row.modality,source_bytes,end,to_bytes(f.wire),py::bytes(""));
-      },py::arg("holdout"),py::arg("modality"),py::arg("ordinal"),py::arg("fraction"),
-        py::arg("actions"),py::arg("vocab")=nullptr);
-#endif
-  using Field=cca::field::Field;
-  using Displays=cca::field::Displays;
-  py::class_<Displays>(m,"CCADisplays")
-      .def("__iter__",[](Displays& d)->Displays&{return d;},py::return_value_policy::reference_internal)
-      .def("__next__",[](Displays& d){
-        bool valid;
-        { Unlock unlock; valid=d.next(); }
-        if (!valid) throw py::stop_iteration();
-        return raw_bytes(d.pixels.data(), d.pixels.size());
-      });
-  py::class_<Field>(m,"CCAField")
-      .def_property_readonly("width",[](const Field& f){return f.clock.width;})
-      .def_property_readonly("height",[](const Field& f){return f.clock.height;})
-      .def_property_readonly("loops",[](const Field& f){return f.clock.loops;})
-      .def_property_readonly("durations",[](const Field& f){return f.clock.delay;})
-      .def_property_readonly("time_base",[](const Field& f){
-        return std::pair(f.clock.unit_num,f.clock.unit_den);
-      })
-      .def_readonly("image_terms",&Field::image)
-      .def_readonly("motion_terms",&Field::motion)
-      .def_property_readonly("changes",[](const Field& f){return f.changes.count;})
-      .def("displays",[](const Field& f){return Displays(f);},py::keep_alive<0,1>());
-  m.def("cca_read_field",[](const cca::Forest& f,uint64_t through,bool key_only){
-    Unlock unlock;
-    return cca::field::detokenize(f,through,key_only);
-  });
-  m.def("cca_read_field",[](py::buffer data,uint64_t through,bool key_only){
-    auto b=data.request();
-    auto wire=view<uint8_t>(b);
-    Unlock unlock;
-    cca::Transducer p(false);
-    p.feed(wire);
-    return cca::field::detokenize(std::move(p).finish(),through,key_only);
   });
 
   m.def("cca_tokenize_spans", [](py::buffer data_buf,

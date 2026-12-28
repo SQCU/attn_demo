@@ -35,12 +35,6 @@ def action_window(wire, vocab, raw_bytes, release_byte=0):
     return _native().cca_action_window(wire, vocab, raw_bytes, release_byte)
 
 
-def field_tapes(root, *, dictionary="clodtok-768.ccv", holdout_mod=10, originals="", catalog="",
-                observation=""):
-    """Open an original roster, a field library, or a mixed action catalog."""
-    return _native().CCAFieldTapes(str(root), dictionary, holdout_mod, str(originals), str(catalog), observation)
-
-
 def id_transducer(vocab, *, bind_and_audit=True):
     """Streaming uint16 ID transducer with pre-action scope hash and actor handoff."""
     return _native().CCAIDTransducer(vocab, bind_and_audit)
@@ -51,16 +45,22 @@ def engram_cursor():
     return _native().CCAEngramCursor()
 
 
+_RAW_CCV1: dict[int, bytes] = {}
+
+
 def vocab(ccv1_bytes):
     """Load a CCV1 dictionary (methods 0..4: Literal, PathPiece-L, MinGram, marked, marked with caps)."""
+    raw = bytes(ccv1_bytes)
     table = _native().CCAVocab()
-    table.load_ccv1(ccv1_bytes)
+    table.load_ccv1(raw)
+    _RAW_CCV1[id(table)] = raw
     return table
 
 
 def tokenize_gif_ids(data, vocab, *, cuts=False):
     """Publish field IDs and pre-action scopes. Optional cut offsets count IDs."""
-    result = _native().cca_tokenize_gif_ids(data, vocab, cuts)
+    from .cca.fused_views import tokenize_gif_ids_fused
+    result = tokenize_gif_ids_fused(data, _RAW_CCV1[id(vocab)], cuts=bool(cuts))
     pair = IdsWithScopes(*result[:2])
     return (pair, result[2]) if cuts else pair
 

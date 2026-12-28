@@ -857,32 +857,8 @@ def _sample_media(cfg, src, split, counter, is_chat, modality, state):
     raise RuntimeError(f"No {modality} observation for {src.name} {split}")
 
 
-def field_source(cfg, src, state):
-    key = ("field_tapes", src.name)
-    if key not in state:
-        with state.get("lock", nullcontext()):
-            if key not in state:
-                roster = (src.index_tsv or Path(src.archive_dir) / "index/originals/sources.tsv") if src.kind == "gif_fields" else ""
-                catalog = (src.index_tsv or Path(src.archive_dir) / "actions.tsv") if src.kind == "action_tapes" else ""
-                state[key] = clodtok.field_tapes(
-                    src.archive_dir, holdout_mod=cfg.holdout_mod, catalog=catalog, observation=src.observation,
-                    dictionary=src.subject or "clodtok-768.ccv", originals=roster)
-    return state[key]
-
-
-def field_draw(cfg, src, split, counter, is_chat, modality, state, *, actions=False, window=False, vocab=None):
-    library = field_source(cfg, src, state)
-    group = modality or (src.modalities[0] if len(src.modalities) == 1 else "")
-    domain = (split == "holdout", group)
-    index = choose(counter, library.count(*domain))
-    fraction = cfg.coarse_stage_fraction if is_chat else -1
-    return library.window(*domain, index, fraction, vocab) if window else library.read(*domain, index, fraction, actions, vocab)
-
-
 def has_split(cfg, src, split, state, modality=None) -> bool:
     match src:
-        case IndexedCorpusSource(kind="field_tapes" | "gif_fields" | "action_tapes"):
-            return bool(field_source(cfg, src, state).count(split == "holdout", modality or (src.modalities[0] if len(src.modalities) == 1 else "")))
         case IndexedCorpusSource(kind="media"):
             available = _media_inputs(cfg, src, split, state)[3]
             return bool(available) if modality is None else modality in available
@@ -917,9 +893,6 @@ def source_record(cfg, src, counter, state, split=None) -> OctetRecord:
 
 def sample_source_document(cfg, src, split, counter, is_chat, modality, state_cache) -> SampledDocument:
     match src:
-        case IndexedCorpusSource(kind="field_tapes" | "gif_fields" | "action_tapes"):
-            path, field, size, cut, wire, _ = field_draw(cfg, src, split, counter, is_chat, modality, state_cache)
-            return SampledDocument(path, src.src_id, src.name, field, wire, size, is_chat, cut)
         case IndexedCorpusSource(kind="media"):
             return _sample_media(cfg, src, split, counter, is_chat, modality, state_cache)
         case IndexedCorpusSource():

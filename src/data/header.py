@@ -29,7 +29,7 @@ _MODULE_EXPORTS: dict[str, tuple[str, ...]] = {
         "transducer", "stream_writer",
     ),
     ".clodtok": (
-        "IdsWithScopes", "EngramKeys", "field_tapes", "id_transducer",
+        "IdsWithScopes", "EngramKeys", "id_transducer",
         "engram_cursor", "vocab", "tokenize_gif_ids", "action_window",
         "encode_ids", "encode_to_ids_with_scopes", "detokenize_ids",
         "detokenize_ids_into", "engram_extract_keys", "land_mark", "land_unmark",
