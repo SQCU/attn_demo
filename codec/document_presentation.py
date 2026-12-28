@@ -19,10 +19,14 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import NamedTuple
 
-from PIL import Image, ImageDraw
+from PIL import Image
 import torch
 import torch.nn.functional as torch_functional
 
+from codec.metric_figure_rendering import (
+    write_paired_line_figure,
+    write_png_atomic,
+)
 from codec.named_tensor_arrival import (
     CudaNamedTensorArrivalPublisher,
     NamedTensorArrival,
@@ -512,19 +516,7 @@ def _write_rgb_plane(
         .numpy()
     )
     image = Image.fromarray(pixels, mode="RGB")
-    publish_file_atomic(
-        output_path,
-        lambda output: image.save(output, format="PNG"),
-    )
-
-
-def _draw_dashed_line(
-    draw: ImageDraw.ImageDraw,
-    points: tuple[tuple[float, float], ...],
-    fill: tuple[int, int, int],
-) -> None:
-    for position in range(0, len(points) - 1, 2):
-        draw.line((points[position], points[position + 1]), fill=fill, width=2)
+    write_png_atomic(output_path, image)
 
 
 def _write_rgb_histogram_figure(
@@ -534,45 +526,18 @@ def _write_rgb_histogram_figure(
     *,
     bin_count: int,
 ) -> None:
-    width, height = 640, 360
-    left, top, right, bottom = 48, 30, 620, 320
-    image = Image.new("RGB", (width, height), (14, 14, 18))
-    draw = ImageDraw.Draw(image)
-    draw.line(
-        ((left, top), (left, bottom), (right, bottom)),
-        fill=(190, 190, 190),
-    )
-    draw.text(
-        (left, 8),
-        "RGB histogram: target solid, reconstruction dashed",
-        fill=(240, 240, 240),
-    )
-    maximum = max((*target, *reconstruction, 1.0e-12))
     colors = ((255, 92, 92), (90, 230, 120), (92, 150, 255))
-    for channel, color in enumerate(colors):
-        begin = channel * bin_count
-        target_points = tuple(
-            (
-                left + index * (right - left) / max(bin_count - 1, 1),
-                bottom - float(target[begin + index]) * (bottom - top) / maximum,
-            )
-            for index in range(bin_count)
-        )
-        reconstruction_points = tuple(
-            (
-                left + index * (right - left) / max(bin_count - 1, 1),
-                bottom
-                - float(reconstruction[begin + index])
-                * (bottom - top)
-                / maximum,
-            )
-            for index in range(bin_count)
-        )
-        draw.line(target_points, fill=color, width=3)
-        _draw_dashed_line(draw, reconstruction_points, color)
-    publish_file_atomic(
+    write_paired_line_figure(
         output_path,
-        lambda output: image.save(output, format="PNG"),
+        tuple(
+            (
+                target[channel * bin_count : (channel + 1) * bin_count],
+                reconstruction[channel * bin_count : (channel + 1) * bin_count],
+                color,
+            )
+            for channel, color in enumerate(colors)
+        ),
+        heading="RGB histogram: target solid, reconstruction dashed",
     )
 
 
@@ -888,6 +853,54 @@ def consume_source_form_artifacts(
     }
 
 
+def publish_source_form_evaluation_artifacts(
+    device: torch.device,
+    selected: torch.Tensor,
+    target_fields: tuple[torch.Tensor, ...],
+    reconstruction_fields: tuple[torch.Tensor, ...],
+    selection: Selection,
+    selection_replay_seed: int,
+    representative_source_identities: tuple[int, ...],
+    source_case_identity: str,
+    source_form_functional: str,
+    presentation_functional: str,
+    presentation: (
+        SourceFormImagePresentation
+        | SourceFormVideoPresentation
+        | SourceFormAudioPresentation
+    ),
+) -> SourceFormArtifactArrival:
+    """Publish one already-selected target/reconstruction pair in its medium."""
+
+    match presentation:
+        case SourceFormImagePresentation():
+            stream = source_form_image_stream(
+                target_fields, reconstruction_fields, presentation
+            )
+        case SourceFormVideoPresentation():
+            stream = source_form_video_stream(
+                target_fields, reconstruction_fields, device, presentation
+            )
+        case SourceFormAudioPresentation():
+            stream = source_form_audio_stream(
+                target_fields, reconstruction_fields, device, presentation
+            )
+    return publish_source_form_artifacts(
+        device,
+        selected,
+        stream,
+        SourceFormArtifactIdentity(
+            source_case_identity,
+            source_form_functional,
+            presentation_functional,
+            selection,
+            selection_replay_seed,
+            representative_source_identities,
+        ),
+        presentation,
+    )
+
+
 __all__ = [
     "SourceFormArtifactArrival",
     "SourceFormArtifactIdentity",
@@ -896,6 +909,7 @@ __all__ = [
     "SourceFormVideoPresentation",
     "consume_source_form_artifacts",
     "publish_source_form_artifacts",
+    "publish_source_form_evaluation_artifacts",
     "source_form_audio_stream",
     "source_form_image_stream",
     "source_form_video_stream",

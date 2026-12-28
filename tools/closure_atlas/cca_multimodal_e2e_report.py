@@ -30,6 +30,19 @@ DEFAULT_RUNS_DIR = REPO_ROOT / "reports/speedrun_m5ultra"
 DEFAULT_OUT_MD = REPO_ROOT / "reports/2026-12-26-multimodal-speedrun-e2e.md"
 DEFAULT_OUT_JSON = REPO_ROOT / "reports/2026-12-26-multimodal-speedrun-e2e.json"
 
+# Shared closed-form gate constants used by both verdict checks and report rendering.
+BINARY_3_4_MI_BITS = 1.0 + 0.75 * math.log2(0.75) + 0.25 * math.log2(0.25)
+BINARY_3_4_DBETA_BITS = (3.0 / 16.0) * (math.log(3.0) ** 2) / math.log(2.0)
+STOPGRAD_TOL = 1e-12
+REPLAY_RATIO_TOL = 1e-7
+LIVE_RATIO_TOL = 0.02
+PREFILL_BRANCH_DELTA = 3072
+MATCHED_TRUNK_REL_DIFF_TOL = 0.01
+QUAD_VAR_ATTN_DELTA = 1024 ** 2
+ZERO_TRIGRAM_SHARE_LIMIT = 0.01
+MIN_HEAD_RETENTION = 0.85
+MAX_HASH_LOSS_BPB = 0.05
+
 
 class FalsifierVerdict(NamedTuple):
     gate_id: str
@@ -128,6 +141,32 @@ def _as_dict(val: Any) -> dict[str, Any]:
     return val if isinstance(val, dict) else {}
 
 
+def _crossing_entry(item: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "wall_seconds": _extract_float(
+            item, "wall_seconds", "wall_sec", "elapsed_sec", "time_sec", "seconds"
+        ),
+        "step": _extract_int(item, "step", "global_step", "iter"),
+        "bpb": _extract_float(item, "bpb", "val_bpb", "measured_bpb"),
+    }
+
+
+def _first_float(*candidates: tuple[dict[str, Any], tuple[str, ...]]) -> float | None:
+    for mapping, keys in candidates:
+        value = _extract_float(mapping, *keys)
+        if value is not None:
+            return value
+    return None
+
+
+def _first_int(*candidates: tuple[dict[str, Any], tuple[str, ...]]) -> int | None:
+    for mapping, keys in candidates:
+        value = _extract_int(mapping, *keys)
+        if value is not None:
+            return value
+    return None
+
+
 def _extract_target_bpb_crossings(*sources: Any) -> dict[str, dict[str, Any]]:
     """Normalize flat or nested `target_bpb_crossings` into `{target_key: {wall_seconds, step, bpb}}`."""
     raw_crossings: Any = None
@@ -148,13 +187,7 @@ def _extract_target_bpb_crossings(*sources: Any) -> dict[str, dict[str, Any]]:
             if isinstance(v, (int, float)) and not isinstance(v, bool):
                 out[key] = {"wall_seconds": float(v), "step": None, "bpb": None}
             elif isinstance(v, dict):
-                out[key] = {
-                    "wall_seconds": _extract_float(
-                        v, "wall_seconds", "wall_sec", "elapsed_sec", "time_sec", "seconds"
-                    ),
-                    "step": _extract_int(v, "step", "global_step", "iter"),
-                    "bpb": _extract_float(v, "bpb", "val_bpb", "measured_bpb"),
-                }
+                out[key] = _crossing_entry(v)
             elif v is None:
                 out[key] = {"wall_seconds": None, "step": None, "bpb": None}
     elif isinstance(raw_crossings, list):
@@ -165,13 +198,7 @@ def _extract_target_bpb_crossings(*sources: Any) -> dict[str, dict[str, Any]]:
             if target is None:
                 continue
             key = f"{float(target):.2f}" if isinstance(target, (int, float)) and not isinstance(target, bool) else str(target)
-            out[key] = {
-                "wall_seconds": _extract_float(
-                    item, "wall_seconds", "wall_sec", "elapsed_sec", "time_sec", "seconds"
-                ),
-                "step": _extract_int(item, "step", "global_step", "iter"),
-                "bpb": _extract_float(item, "bpb", "val_bpb", "measured_bpb"),
-            }
+            out[key] = _crossing_entry(item)
     return out
 
 
@@ -234,18 +261,11 @@ def load_speedrun_summaries(runs_dir: Path) -> tuple[SpeedrunRunRecord, ...]:
                 )
             ))
         )
-        final_bpb = (
-            _extract_float(raw, "final_val_bpb", "val_bpb", "bpb", "eval_bpb", "final_bpb")
-            if _extract_float(raw, "final_val_bpb", "val_bpb", "bpb", "eval_bpb", "final_bpb") is not None
-            else (
-                _extract_float(final_pretrain_val, "bpb", "val_bpb")
-                if _extract_float(final_pretrain_val, "bpb", "val_bpb") is not None
-                else (
-                    _extract_float(stage1_val, "bpb", "val_bpb")
-                    if _extract_float(stage1_val, "bpb", "val_bpb") is not None
-                    else _extract_float(final_chat_val, "bpb", "val_bpb")
-                )
-            )
+        final_bpb = _first_float(
+            (raw, ("final_val_bpb", "val_bpb", "bpb", "eval_bpb", "final_bpb")),
+            (final_pretrain_val, ("bpb", "val_bpb")),
+            (stage1_val, ("bpb", "val_bpb")),
+            (final_chat_val, ("bpb", "val_bpb")),
         )
         best_candidates = [
             v
@@ -259,25 +279,25 @@ def load_speedrun_summaries(runs_dir: Path) -> tuple[SpeedrunRunRecord, ...]:
         ]
         best_bpb = min(best_candidates) if best_candidates else None
 
-        steps = _extract_int(raw, "steps", "total_steps", "num_steps", "final_step")
-        if steps is None:
-            steps = _extract_int(stage1, "steps", "total_steps", "num_steps")
-        if steps is None:
-            steps = _extract_int(stage2a, "steps", "total_steps", "num_steps")
-
-        wall = _extract_float(raw, "wall_sec", "wall_seconds", "elapsed_sec", "train_time_sec")
-        if wall is None:
-            wall = _extract_float(stage1, "wall_seconds", "wall_sec", "elapsed_sec")
-        if wall is None:
-            wall = _extract_float(stage2a, "wall_seconds", "wall_sec", "elapsed_sec")
-
-        tok_s = _extract_float(raw, "tok_per_sec", "tokens_per_sec", "throughput_tok_s")
-        if tok_s is None:
-            tok_s = _extract_float(stage1, "tok_per_sec", "tokens_per_sec", "throughput_tok_s")
+        steps = _first_int(
+            (raw, ("steps", "total_steps", "num_steps", "final_step")),
+            (stage1, ("steps", "total_steps", "num_steps")),
+            (stage2a, ("steps", "total_steps", "num_steps")),
+        )
+        wall = _first_float(
+            (raw, ("wall_sec", "wall_seconds", "elapsed_sec", "train_time_sec")),
+            (stage1, ("wall_seconds", "wall_sec", "elapsed_sec")),
+            (stage2a, ("wall_seconds", "wall_sec", "elapsed_sec")),
+        )
+        tok_s = _first_float(
+            (raw, ("tok_per_sec", "tokens_per_sec", "throughput_tok_s")),
+            (stage1, ("tok_per_sec", "tokens_per_sec", "throughput_tok_s")),
+        )
         if tok_s is None and wall is not None and wall > 0.0:
-            gtok = _extract_float(stage1, "global_tokens_processed", "total_tokens")
-            if gtok is None:
-                gtok = _extract_float(raw, "global_tokens_processed", "total_tokens")
+            gtok = _first_float(
+                (stage1, ("global_tokens_processed", "total_tokens")),
+                (raw, ("global_tokens_processed", "total_tokens")),
+            )
             if gtok is not None and gtok > 0.0:
                 tok_s = gtok / wall
 
@@ -550,8 +570,8 @@ def compute_verdicts(
         k = report.get("key_extraction", {})
         rs = report.get("reuse_and_starvation", {})
         shares = [k.get(f"{part}_zero_trigram_share") for part in ("train", "val")]
-        measure("D-M1", "Literal zero-ID trigrams", "each split <1%, positive within-document denominator",
-                [None if v is None else 0 <= v < 0.01 for v in shares] +
+        measure("D-M1", "Literal zero-ID trigrams", f"each split <{100 * ZERO_TRIGRAM_SHARE_LIMIT:.0f}%, positive within-document denominator",
+                [None if v is None else 0 <= v < ZERO_TRIGRAM_SHARE_LIMIT for v in shares] +
                 [all(k.get(f"{part}_trigrams", 0) > 0 for part in ("train", "val")) if current else None],
                 f"train/val={list(map(_fmt_pct, shares))}, no inference about cause")
         unused = rs.get("unused_vocab_ids")
@@ -564,12 +584,12 @@ def compute_verdicts(
         losses = [h["delta_l_hash_bits_per_raw_byte"] for h in heads]
         cal = report.get("calibration", {})
         measure("D-M3", "Cross-origin address credit and empirical bucket loss",
-                "CE-1, 24 heads, retention ≥85%, loss ≤0.05 bpb per head",
+                f"CE-1, 24 heads, retention ≥{100 * MIN_HEAD_RETENTION:.0f}%, loss ≤{MAX_HASH_LOSS_BPB:.2f} bpb per head",
                 [cal.get("ce1_identical_zipf", {}).get("passed"),
                  [h["head"] for h in heads] == list(range(24)) and
                  tuple(h["tag"] for h in heads) == HEAD_TAGS if current else None,
-                 min(ret) >= 0.85 if ret else None, True if len(ret) == 24 else None,
-                 min(losses) >= 0 and max(losses) <= 0.05 if losses else None],
+                 min(ret) >= MIN_HEAD_RETENTION if ret else None, True if len(ret) == 24 else None,
+                 min(losses) >= 0 and max(losses) <= MAX_HASH_LOSS_BPB if losses else None],
                 f"heads={len(heads)}, min retention={_fmt_pct(min(ret, default=None))}, "
                 f"max loss={_fmt_f(max(losses, default=None))} bpb")
         entropy = report.get("entropy_5arm_and_gain", {})
@@ -684,26 +704,25 @@ def compute_verdicts(
     fl = replay_cal["q19_flop_ledger"]
     rloo_d = replay_cal["stratified_rloo_and_dissociation"]
 
-    mi = 1 + .75 * math.log2(.75) + .25 * math.log2(.25)
-    dbeta = 3 / 16 * math.log(3)**2 / math.log(2)
     grad_err = _extract_float(a1, "stopgrad_autodiff_max_err")
     # The Monte Carlo accelerator does not identify the autodiff backend.
     grad_ran = a1.get("stopgrad_autodiff_ran") is True
-    record("F-GRAD", "Stop-gradient cancellation", "measured autodiff error <1e-12",
-           [0 <= grad_err < 1e-12 if grad_ran and grad_err is not None else None],
+    record("F-GRAD", "Stop-gradient cancellation", f"measured autodiff error <{STOPGRAD_TOL:g}",
+           [0 <= grad_err < STOPGRAD_TOL if grad_ran and grad_err is not None else None],
            f"autodiff error={grad_err if grad_ran else 'unverified'}", "beam_policy_replay.py")
     fm1_ok = (
         a1["passed"] is True and a2["passed"] is True and rloo_d["passed"] is True
-        and abs(a1["analytic_mi_bits"] - mi) < 1e-12 and abs(a1["analytic_dbeta_bits"] - dbeta) < 1e-12
-        and abs(a1["finite_diff_dbeta_bits"] - dbeta) < 1e-8
-        and a1["mc_samples"] > 0 and abs(a1["mc_mi_bits"] - mi) <= .004
-        and abs(a1["mc_dbeta_bits"] - dbeta) <= .008
-        and abs(a2["physical_mi_bits"]) < 1e-12 and abs(a2["raw_local_id_mi_bits"] - 1) < 1e-12
+        and abs(a1["analytic_mi_bits"] - BINARY_3_4_MI_BITS) < STOPGRAD_TOL
+        and abs(a1["analytic_dbeta_bits"] - BINARY_3_4_DBETA_BITS) < STOPGRAD_TOL
+        and abs(a1["finite_diff_dbeta_bits"] - BINARY_3_4_DBETA_BITS) < 1e-8
+        and a1["mc_samples"] > 0 and abs(a1["mc_mi_bits"] - BINARY_3_4_MI_BITS) <= .004
+        and abs(a1["mc_dbeta_bits"] - BINARY_3_4_DBETA_BITS) <= .008
+        and abs(a2["physical_mi_bits"]) < STOPGRAD_TOL and abs(a2["raw_local_id_mi_bits"] - 1) < STOPGRAD_TOL
         and rloo_d["rloo_baselines_exact"] is True and list(rloo_d["rloo_weight_sums"]) == [.25, .75]
-        and all(abs(rloo_d[key]["mi_bits"] - mi_bits) < 1e-12 and rloo_d[key]["error_rate"] == error
+        and all(abs(rloo_d[key]["mi_bits"] - mi_bits) < STOPGRAD_TOL and rloo_d[key]["error_rate"] == error
                 for key, mi_bits, error in (("copier", 1, 0), ("coin", 0, .5), ("swap", 1, 1)))
-        and abs(a1["sequence_mixture_2step_bits"] - 1) < 1e-12
-        and abs(a1["naive_per_token_mixture_2step_bits"] - 2) < 1e-12
+        and abs(a1["sequence_mixture_2step_bits"] - 1) < STOPGRAD_TOL
+        and abs(a1["naive_per_token_mixture_2step_bits"] - 2) < STOPGRAD_TOL
     )
     verdicts.append(
         FalsifierVerdict(
@@ -712,17 +731,17 @@ def compute_verdicts(
             "PASS" if fm1_ok else "FAIL",
             f"I={a1['analytic_mi_bits']:.6f} (MC {a1['mc_mi_bits']:.6f}), d_beta I={a1['analytic_dbeta_bits']:.6f} "
             f"(MC {a1['mc_dbeta_bits']:.6f}), XOR phys={a2['physical_mi_bits']:.6f} vs raw={a2['raw_local_id_mi_bits']:.6f} bits",
-            "I=0.188722 bits, d_beta I=0.326486 bits; XOR physical=0.0 vs raw=1.0 bit",
+            f"I={BINARY_3_4_MI_BITS:.6f} bits, d_beta I={BINARY_3_4_DBETA_BITS:.6f} bits; XOR physical=0.0 vs raw=1.0 bit",
             "src/data/cca/beam_policy_replay.py",
         )
     )
 
     record("F-M2", "Frozen replay calibration and alias inversion",
-           "max ratio error ≤1e-7, zero seam straddles, 6× inversion",
-           [q28["passed"] is True, q28["seam_straddle_count"] == 0, 0 <= q28["max_ratio_err"] <= 1e-7,
-            abs(q28["inversion_true_ratio"] - 2) < 1e-12,
-            abs(q28["inversion_retok_ratio"] - 1 / 3) < 1e-12,
-            abs(q28["inversion_factor"] - 6) < 1e-12],
+           f"max ratio error ≤{REPLAY_RATIO_TOL:g}, zero seam straddles, 6× inversion",
+           [q28["passed"] is True, q28["seam_straddle_count"] == 0, 0 <= q28["max_ratio_err"] <= REPLAY_RATIO_TOL,
+            abs(q28["inversion_true_ratio"] - 2) < STOPGRAD_TOL,
+            abs(q28["inversion_retok_ratio"] - 1 / 3) < STOPGRAD_TOL,
+            abs(q28["inversion_factor"] - 6) < STOPGRAD_TOL],
            f"calibration error={q28['max_ratio_err']:.3g}, inversion={q28['inversion_factor']:.3g}",
            "beam_policy_replay.py")
     record("F-CAL", "Calibration receipt", "all calibration families passed",
@@ -733,9 +752,9 @@ def compute_verdicts(
         tol = _extract_float(receipt, "ratio_tol")
         steps = _extract_int(receipt, "steps", "total_steps")
         if err is not None:
-            live.append(0 <= err <= .02)
-        live.append(0 <= err <= tol <= .02 if err is not None and tol is not None and steps and steps > 0 else None)
-    record("F-LIVE", "Live frozen-policy ratio", "positive steps and error ≤ declared tolerance ≤0.02",
+            live.append(0 <= err <= LIVE_RATIO_TOL)
+        live.append(0 <= err <= tol <= LIVE_RATIO_TOL if err is not None and tol is not None and steps and steps > 0 else None)
+    record("F-LIVE", "Live frozen-policy ratio", f"positive steps and error ≤ declared tolerance ≤{LIVE_RATIO_TOL}",
            live, f"live receipts={len(live_rlaif)}", "stage2b_bricken_rlaif")
 
     beam_ledger = _as_dict(fl.get("beam_4x2"))
@@ -749,13 +768,13 @@ def compute_verdicts(
         FalsifierVerdict(
             "F-M3",
             "Q19 Matched actor FLOPs before sibling scoring",
-            "PASS" if (fl["passed"] is True and fl["prefill_branch_delta_4x2_vs_1x8"] == 3072
-                       and 0 <= fl["matched_trunk_rel_flop_diff"] <= .01
-                       and fl["quadratic_variance_attn_delta"] == 1024**2) else "FAIL",
+            "PASS" if (fl["passed"] is True and fl["prefill_branch_delta_4x2_vs_1x8"] == PREFILL_BRANCH_DELTA
+                       and 0 <= fl["matched_trunk_rel_flop_diff"] <= MATCHED_TRUNK_REL_DIFF_TOL
+                       and fl["quadratic_variance_attn_delta"] == QUAD_VAR_ATTN_DELTA) else "FAIL",
             f"prefill_delta(4x2 vs 1x8)=+{fl['prefill_branch_delta_4x2_vs_1x8']:,} pos, "
             f"matched_rel_diff={fl['matched_trunk_rel_flop_diff']*100:.4f}%, "
             f"quad_var_attn_delta=+{fl['quadratic_variance_attn_delta']:,}",
-            "Exact +3,072 prefill delta; matched trunk FLOP parity <= 1.0%; quadratic A_W variance accounted",
+            f"Exact +{PREFILL_BRANCH_DELTA:,} prefill delta; matched trunk FLOP parity <= {100 * MATCHED_TRUNK_REL_DIFF_TOL:.1f}%; quadratic A_W variance accounted",
             "src/data/cca/beam_policy_replay.py",
         )
     )
@@ -1082,15 +1101,17 @@ def render_markdown_report(
     lines.append("| Check | Exact / Reference | Measured | Producer status |")
     lines.append("|---|---:|---:|---|")
     lines.append(
-        "| Binary `(3/4,1/4)` vs `(1/4,3/4)` MI | `0.188722` bits | "
+        f"| Binary `(3/4,1/4)` vs `(1/4,3/4)` MI | `{BINARY_3_4_MI_BITS:.6f}` bits | "
         f"analytic `{a1['analytic_mi_bits']:.6f}` / MC `{a1['mc_mi_bits']:.6f}` bits | {'PASS' if a1['passed'] else 'FAIL'} |"
     )
     lines.append(
-        r"| Frozen-decoder $\partial_\beta I\vert_{\beta=1}$ | `0.326486` bits | "
+        r"| Frozen-decoder $\partial_\beta I\vert_{\beta=1}$ | "
+        f"`{BINARY_3_4_DBETA_BITS:.6f}` bits | "
         f"analytic `{a1['analytic_dbeta_bits']:.6f}` / MC `{a1['mc_dbeta_bits']:.6f}` / FD `{a1['finite_diff_dbeta_bits']:.6f}` | {'PASS' if a1['passed'] else 'FAIL'} |"
     )
     lines.append(
-        r"| Stop-gradient MI cancellation $\max\lvert \nabla_{\mathrm{direct}} - \nabla_{\mathrm{sg}}\rvert$ | `< 1e-12` | "
+        r"| Stop-gradient MI cancellation $\max\lvert \nabla_{\mathrm{direct}} - \nabla_{\mathrm{sg}}\rvert$ | "
+        f"`< {STOPGRAD_TOL:g}` | "
         f"{next(v.measured for v in verdicts if v.gate_id == 'F-GRAD')} | see F-GRAD |"
     )
     lines.append(
@@ -1098,7 +1119,8 @@ def render_markdown_report(
         f"phys `{a2['physical_mi_bits']:.6f}` vs raw `{a2['raw_local_id_mi_bits']:.6f}` bits | {'PASS' if a2['passed'] else 'FAIL'} |"
     )
     lines.append(
-        r"| Q28 frozen replay (`[518]` vs `[128,1]`) $\max\lvert r_{it}-1\rvert$ | `<= 1e-7` | "
+        r"| Q28 frozen replay (`[518]` vs `[128,1]`) $\max\lvert r_{it}-1\rvert$ | "
+        f"`<= {REPLAY_RATIO_TOL:g}` | "
         f"`{q28['max_ratio_err']:.2e}` (seam straddles: `{q28['seam_straddle_count']}`) | {'PASS' if q28['passed'] else 'FAIL'} |"
     )
     lines.append(
@@ -1106,11 +1128,12 @@ def render_markdown_report(
         f"`{q28['inversion_factor']:.2f}x` | {'PASS' if q28['passed'] else 'FAIL'} |"
     )
     lines.append(
-        "| Q19 prefill-branching delta (`4x2` trunk 3072 vs `1x8` prompt 4096) | `+3,072` pos | "
+        f"| Q19 prefill-branching delta (`4x2` trunk 3072 vs `1x8` prompt 4096) | `+{PREFILL_BRANCH_DELTA:,}` pos | "
         f"`+{fl['prefill_branch_delta_4x2_vs_1x8']:,}` pos (matched actor FLOP diff `{fl['matched_trunk_rel_flop_diff']*100:.4f}%`) | {'PASS' if fl['passed'] else 'FAIL'} |"
     )
     lines.append(
-        r"| Q19 quadratic length-variance $A_W$ delta (`[1024,3072]` vs `[2048,2048]`) | `+1,048,576` pairs | "
+        r"| Q19 quadratic length-variance $A_W$ delta (`[1024,3072]` vs `[2048,2048]`) | "
+        f"`+{QUAD_VAR_ATTN_DELTA:,}` pairs | "
         f"`+{fl['quadratic_variance_attn_delta']:,}` pairs | {'PASS' if fl['passed'] else 'FAIL'} |"
     )
     lines.append("")
@@ -1147,7 +1170,6 @@ def generate_e2e_report(
     search_dirs = (engram_dir,) if engram_dir is not None else tuple(
         d
         for d in (
-            engram_dir,
             runs_dir,
             vocab_dir,
             REPO_ROOT / "reports",

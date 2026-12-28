@@ -1,6 +1,3 @@
-// The Mesh emitter owns AIR types, SSA, metadata, bitstream and the
-// executable archive. These operations construct its instruction records
-// at build time. The executable contains just the resulting archive.
 #pragma once
 #include <array>
 #include <cstdint>
@@ -10,8 +7,13 @@
 #include <utility>
 #include <vector>
 #include "mesh.h"
+#include "tile_bits.h"
 
 namespace cca::air {
+// The Mesh emitter owns AIR types, SSA, metadata, bitstream and the
+// executable archive. These operations construct its instruction records
+// at build time. The executable contains just the resulting archive.
+
 struct V {
     air_fn_t* f;
     air_val_t v;
@@ -201,4 +203,165 @@ struct Module {
     const char* name;
     void (*lower)(Region&);
 };
+
+// The same inclusive integer sum in registers or in two adjacent
+// 16-channel columns. Each local sum must be at most 2048. Column
+// groups can share a surface with other operations and page sets.
+template<int Phase> struct Rank32 {
+    Region& r;
+    V lane,row,slab,base,plane,pitch,origin;
+    explicit Rank32(Region& r):r(r),lane(r.lane()) {
+        if constexpr(Phase) {
+            pitch=r.arg(0).load(5);plane=r.arg(8);origin=r.u64(0);
+            base=(lane&15).u64()*pitch+(lane>>4).u64();
+        }
+    }
+    Rank32(Region& r,unsigned stride,bool external=false):r(r) {
+        if constexpr(Phase==0) {
+            if(external) r.init({TY_GI64,TY_GI64,TY_GI64,TY_GI8},2);
+            else r.init({TY_GI64,TY_GI64,TY_GI64},2);
+        } else {
+            if(external) r.init({TY_GI64,TY_GI64,TY_GI64,TY_GI32,TY_GF16,TY_GI8},2);
+            else r.init({TY_GI64,TY_GI64,TY_GI64,TY_GI32,TY_GF16},2);
+        }
+        lane=r.lane();
+        V i=r.gid()>>5;
+        slab=r.arg(2);
+        if constexpr(Phase==0) {
+            if(stride) row=packed_row(r,i,stride);
+            else {
+                V p=span_rank(r,i)*2;
+                row=r.arg(1).load(p);
+                origin=r.arg(1).load(p+1);
+            }
+        } else {
+            V p=span_rank(r,i)*2;
+            row=r.arg(1).load(p)+i.u64()*stride;
+            origin=r.arg(1).load(p+1);
+            pitch=r.arg(3).load(0).u64();plane=r.arg(4);
+            base=(lane&15).u64()*pitch+(lane>>4).u64();
+        }
+    }
+    V column(V index,V channel) const {
+        return origin+index.u64()+pitch*channel.u64();
+    }
+    void send(V index,V channel,V value) const {
+        plane.store(column(index,channel),value.u16().convert(TY_F16));
+    }
+    V read(V index,V channel) const {
+        return plane.load(column(index,channel)).convert(TY_I16).u32();
+    }
+    // One column per bin per 512 sites. Every slot holds the number
+    // of hits in one 32-lane ballot. The inclusive sum is at most 512.
+    template<unsigned Bins> void ballot(V bin,V item,V count) const {
+        send(bin+(item.u64()>>9)*Bins,(item>>5)&15,count);
+    }
+    template<unsigned Bins> V included(V bin,V item) const {
+        return read(bin+(item.u64()>>9)*Bins,(item>>5)&15);
+    }
+    template<unsigned Bins> V before(V bin,V item) const {
+        return r.where((item&511)!=0,r.u32(0),[&]{return included<Bins>(bin,item-32);});
+    }
+    template<unsigned Bins> V advance(V bin,V item) const {
+        return choose((item&511)==480,included<Bins>(bin,item),0);
+    }
+    // Lane j owns (2j,2j+1). A single prefix on the population
+    // of the pair gives both byte ranks by a one-bit correction.
+    V pair_begin(V mask) {
+        V shift=lane.u64()*2;
+        if constexpr(!Phase) return pop(mask&((r.u64(1)<<shift)-1));
+        V count=pop((mask>>shift)&3).u32();
+        return (sum(count)-count).u64();
+    }
+    V sum(V x,unsigned field=0,unsigned fields=1) {
+        return sum_at(x,(r.gid()>>5).u64()*(2*fields)+2*field);
+    }
+    V sum_at(V x,V offset) {
+        if constexpr(Phase==0) return exclusive(x)+x;
+        else {
+            V j=base+offset;
+            if constexpr(Phase==1) {
+                plane.store(j,x.u16().convert(TY_F16));
+                return x;
+            } else {
+                V local=plane.load(j).convert(TY_I16).u32();
+                return local+choose(lane>=16,shuffle(local,r.u32(15)),0);
+            }
+        }
+    }
+};
+
+// Select the n-th stop bit from an occupied register.
+inline V stop_bit(V mask,V n) {
+    V pos=mask.literal(0);
+    for(unsigned shift=16;shift;shift>>=1) {
+        V left=pop(mask&((1u<<shift)-1)),take=n>=left;
+        n=choose(take,n-left,n);
+        mask=choose(take,mask>>shift,mask);
+        pos=choose(take,pos+shift,pos);
+    }
+    return pos;
+}
+// Each lane owns two ranked positions. A single pair of inclusive
+// columns locates their spill streams, including holes at either end.
+template<int Phase> std::array<V,2> read_digits(Region& r,Rank32<Phase>& scan,V w,V mask) {
+    V count=pop(mask),extra=r.where(mask!=0,r.u32(0),[&]{return w.as(TY_GI32).load(7);}),lane=scan.lane;
+    V bytes=w.addr(r.u64(tiles::word_header_bytes)),tail=bytes.addr(count);
+    std::array<V,2> digit,hit,bit;
+    V escapes=r.u32(0);
+    for(unsigned j=0;j<2;++j) {
+        V pos=lane*2+j;
+        bit[j]=r.u64(1)<<pos.u64();
+        hit[j]=(mask&bit[j])!=0;
+        V rank=pop(mask&(bit[j]-1));
+        digit[j]=r.where(hit[j],r.u32(0),[&]{return bytes.load(rank).u32();});
+        escapes=escapes|(choose(hit[j]&(digit[j]==255),r.u32(1u<<j),0));
+    }
+    V begins=scan.sum(pop(escapes))-pop(escapes);
+    if constexpr(Phase==1) return {};
+    V zero=r.u32(0);
+    // All escape origins are selected together. Each pass consumes
+    // another 32 tail bytes, independent of individual escape lengths.
+    auto origin=r.loop(std::array{zero,zero,zero,zero},[&](auto p){return p[0]<extra;},[&](auto p){
+        V pos=p[0]+lane;
+        V byte=tail.load(min(pos,extra-1)).u32();
+        V ends=unite(choose((pos<extra)&(byte<128),1<<lane,0));
+        V end=p[1]+pop(ends);
+        auto start=[&](V i,V old) {
+            V k=i-p[1]-1;
+            return choose((i>p[1])&(i<=end),p[0]+stop_bit(ends,k)+1,old);
+        };
+        return std::array{p[0]+32,end,start(begins,p[2]),start(begins+(escapes&1),p[3])};
+    });
+    std::array<V,2> value;
+    for(unsigned j=0;j<2;++j) {
+        V z=r.where((escapes&(1u<<j))!=0,digit[j],[&]{
+            auto x=r.loop(std::array{origin[2+j],zero,zero,r.u32(1)},[&](auto p){
+                return (p[3]!=0)&(p[0]<extra)&(p[2]<32);
+            },[&](auto p){
+                V b=tail.load(p[0]).u32();
+                return std::array{p[0]+1,p[1]|((b&127)<<p[2]),p[2]+7,b>>7};
+            });
+            return x[1]+255;
+        });
+        value[j]=choose(hit[j],tiles::signed_unzigzag(z+1),0);
+    }
+    return value;
+}
+inline V live_bits(Region& r,V pair) {
+    V m=pair<<((r.lane()&15)*2);
+    return unite(choose(r.lane()<16,m,0)).u64()|(unite(choose(r.lane()>=16,m,0)).u64()<<32);
+}
+template<unsigned MaxShift=28> inline V spill_count(V zz) {
+    V n=(zz>=256).u32();
+    for(unsigned k=7;k<=MaxShift;k+=7) n=n+(zz>=((uint64_t(1)<<k)+256u)).u32();
+    return n;
+}
+inline void spill(Region& r,V bytes,V at,V carry) {
+    auto state=r.loop(std::array{at,carry},[](auto x){return x[1]>=128;},[&](auto x){
+        bytes.store(x[0],(x[1]|128).u8());
+        return std::array{x[0]+1,x[1]>>7};
+    });
+    bytes.store(state[0],state[1].u8());
+}
 } // namespace cca::air

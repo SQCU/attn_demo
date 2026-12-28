@@ -66,23 +66,21 @@ from .epsilon_ztc_estimator import (
     build_epsilon_ztc_cross_attention_mask,
     epsilon_ztc_log_field_error,
 )
-from .task_basis_decoder import (
-    TaskBasisDecoderSpanOutput,
-)
-from .task_basis_encoder import (
+from .task_basis_graph_field_rvq import PackedTokenDocuments
+from .task_basis_modules import (
+    PackedTaskBasisMetadataTokens,
     PreparedEpsilonZTCEncoding,
     PreparedTaskBasisEncoding,
+    TaskBasisDecoderSpanOutput,
     TaskBasisEncoding,
 )
-from .task_basis_metadata_types import PackedTaskBasisMetadataTokens
-from .packed_token_documents import PackedTokenDocuments
 
 match TYPE_CHECKING:
     case True:
         from de_fault_transformer.factorized_projection import ConfiguredProjection
 
         from .packed_causal_transformer import PackedCausalTransformer
-        from .task_basis_tokenizer import TaskBasisSpectralTokenizer
+        from .task_basis_modules import TaskBasisSpectralTokenizer
     case False:
         pass
 
@@ -815,13 +813,16 @@ def materialize_epsilon_ztc_key_rows(
             geometry_token_ids = epsilon.geometry_token_ids
             coefficient_values = rows.values
             coefficient_key_positions = sequence.coefficient_key_positions
+            row_source = layout.rows
+            meta_source = layout
         case EpsilonZTCInferenceInput(
             EpsilonZTCInferencePlan(sequence=sequence, geometry_token_ids=geometry_token_ids),
             coefficient_key_positions,
             coefficient_rows,
         ):
             coefficient_values = coefficient_rows.values
-            layout = None
+            row_source = coefficient_rows
+            meta_source = coefficient_rows
     geometry = packed_sorted_relation_intersection(
         sequence.geometry_key_positions,
         key_physical_positions,
@@ -836,32 +837,16 @@ def materialize_epsilon_ztc_key_rows(
             geometry.source_positions,
         )
     )
-    match layout:
-        case PackedBasisLayout() as basis_layout:
-            positions = coefficient.source_positions
-            coefficient_embedding = _embed_task_basis_row_values(
-                model, coefficient_values.index_select(0, positions),
-                basis_layout.rows.valid_counts.index_select(0, positions),
-                basis_layout.projection_family_ids.index_select(0, positions),
-                basis_layout.population_sigma_positions.index_select(0, positions),
-                basis_layout.population_sigma,
-                basis_layout.rows.complete_row_positions.index_select(0, positions),
-            )
-        case None:
-            positions = coefficient.source_positions
-            coefficient_embedding = _embed_task_basis_row_values(
-                model,
-                coefficient_values.index_select(0, positions),
-                coefficient_rows.valid_counts.index_select(0, positions),
-                coefficient_rows.projection_family_ids.index_select(
-                    0, positions
-                ),
-                coefficient_rows.population_sigma_positions.index_select(
-                    0, positions
-                ),
-                coefficient_rows.population_sigma,
-                coefficient_rows.complete_row_positions.index_select(0, positions),
-            )
+    positions = coefficient.source_positions
+    coefficient_embedding = _embed_task_basis_row_values(
+        model,
+        coefficient_values.index_select(0, positions),
+        row_source.valid_counts.index_select(0, positions),
+        meta_source.projection_family_ids.index_select(0, positions),
+        meta_source.population_sigma_positions.index_select(0, positions),
+        meta_source.population_sigma,
+        row_source.complete_row_positions.index_select(0, positions),
+    )
     raw_rows = model.encoder.metadata_embedding.weight.new_empty(
         key_physical_positions.shape[0],
         model.config.hidden_dim,

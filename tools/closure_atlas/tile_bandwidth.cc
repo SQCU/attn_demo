@@ -1,9 +1,9 @@
 // Sustained register loads, stores and paired transfers on the production
 // page mapping. Each worker uses its own disjoint, pre-touched region.
 // QoS is a placement request. macOS is free to migrate any worker.
-#include "tile.h"
+#include "tile_runtime.h"
 #include <vector>
-#include "tile_cost.h"
+#include "field_counters.h"
 #include <barrier>
 #include <iomanip>
 #include <iostream>

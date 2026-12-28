@@ -1,8 +1,6 @@
 // Mesh strided page views and physical issuance for CCC closures.
 #pragma once
-#include "tile.h"
-#include "tile_views.h"
-#include "tile_router.h"
+#include "tile_runtime.h"
 #include <array>
 
 namespace cca::tiles {

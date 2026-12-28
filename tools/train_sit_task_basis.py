@@ -5,7 +5,6 @@ from __future__ import annotations
 from copy import deepcopy
 
 import math
-import time
 from pathlib import Path
 import sys
 from typing import NamedTuple
@@ -16,30 +15,23 @@ import torch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from codec.task_basis_experiment import (
-    open_task_basis_training_experiment,
-    resolve_pdf_runtime,
-)
+from codec.task_basis_experiment import open_task_basis_training_experiment
 from codec.sit_configuration_io import LoadedConfiguration
 from codec.repository_paths import repository_reference
 from codec.task_basis_checkpoint_state import (
     TaskBasisCheckpointTensorState,
     TaskBasisCheckpointSnapshot,
     publish_task_basis_checkpoint,
-    task_basis_checkpoint_publication,
 )
 from codec.task_basis_formats import (
     TASK_BASIS_CHECKPOINT_FORMAT,
     TASK_BASIS_MODEL_STATE_SCOPE,
     TASK_BASIS_TRAINING_TELEMETRY_RECORD_FORMAT,
 )
-from codec.task_basis_presentation import task_basis_selection_for_step
 from codec.task_basis_source_operations import (
-    plan_covers,
     prepare_task_basis_autoencoding_microbatch,
 )
 from src.data.header import (
-    TaskBasisDocumentLayoutTemplateCache,
     task_basis_population_normalized_document_error,
     task_basis_support_energy_span_objective,
 )
@@ -56,7 +48,7 @@ from src.dnn.modules.task_basis_operations import (
     task_basis_document_execution_workspace,
     task_basis_decoder_span_execution,
 )
-from src.dnn.modules.task_basis_decoder import TaskBasisDecoderSpanOutput
+from src.dnn.modules.task_basis_modules import TaskBasisDecoderSpanOutput
 from src.dnn.modules.epsilon_ztc_estimator import (
     ContinuousEpsilonZTCField,
     epsilon_ztc_deep_span_objective,
@@ -64,16 +56,9 @@ from src.dnn.modules.epsilon_ztc_estimator import (
     epsilon_ztc_shallow_span_objective,
 )
 from tools.task_basis_training_runtime import (
-    apply_fp32_training_optimizer_step_,
     bind_fp32_training_optimizer,
-    draw_task_basis_training_batch,
-    emit_training_telemetry,
-    finalize_fp32_training_gradients_,
-    middle_checkpoint_due,
-    prepare_training_output_paths,
-    telemetry_due,
+    run_task_basis_training_loop,
     training_batch_geometry,
-    training_telemetry_record,
 )
 
 
@@ -349,12 +334,9 @@ def train(loaded_configuration: LoadedConfiguration) -> Path:
     )
     model_values = configuration["model"]
     training = configuration["training"]
-    training_population = configuration["population"]["training"]
     device = experiment.device
     model = experiment.model
     model.train()
-    source_members = experiment.source_members
-    sources = experiment.sources
     document_execution = configuration["execution"][
         "task_basis_document_continuation"
     ]
@@ -393,235 +375,85 @@ def train(loaded_configuration: LoadedConfiguration) -> Path:
             optimizer_values,
         ),
     )
-    gradient_accumulator = training_optimizer.gradient_accumulator
     optimizer = training_optimizer.optimizer
-    maximum_seconds = float(training["maximum_training_seconds"])
-    telemetry_every_steps = int(training["telemetry_every_steps"])
-    output_paths = prepare_training_output_paths(ROOT, configuration)
-    with task_basis_checkpoint_publication(
-        output_paths.checkpoint_directory,
-        TASK_BASIS_CHECKPOINT_FORMAT,
-        TASK_BASIS_MODEL_STATE_SCOPE,
-        configuration,
-        configuration_reference,
-    ) as checkpoint_publication:
-        step = 0
-        presented = 0
-        observation_presented = 0
-        presented_documents_by_source = {
-            member.name: 0 for member in source_members
-        }
-        optimizer_updates_with_source_by_source = {
-            member.name: 0 for member in source_members
-        }
-        saved_middle = False
-        budget_snapshot = None
-        budget_progress = None
-        previous_loss = None
-        last_telemetry_step = None
-        layout_template_cache = TaskBasisDocumentLayoutTemplateCache(
-            int(
-                configuration["execution"]
-                ["task_basis_document_continuation"]
-                ["layout_template_capacity"]
-            )
-        )
-        checkpoint_progress = {
-            "step": 0,
-            "training_seconds": 0.0,
-            "presented_documents": 0,
-            "presented_documents_by_source": presented_documents_by_source,
-        }
-        publish_task_basis_checkpoint(
-            checkpoint_publication,
-            "initial",
+    budget_snapshot: TaskBasisCheckpointSnapshot | None = None
+    budget_progress: dict[str, object] | None = None
+
+    def capture_budget(checkpoint_progress, updates_by_source, presented) -> None:
+        nonlocal budget_snapshot, budget_progress
+        state = TaskBasisCheckpointTensorState(
             model.state_dict(),
             optimizer.state_dict(),
-            **checkpoint_progress,
-            optimizer_updates_with_source_by_source=dict(
-                optimizer_updates_with_source_by_source
-            ),
-            next_microbatch_ordinal=0,
         )
-        torch.cuda.synchronize(device)
-        started = time.perf_counter()
-        observation_started = started
-        elapsed = 0.0
-        with output_paths.telemetry_path.open("w") as telemetry:
-            while True:
-                match elapsed >= maximum_seconds:
-                    case True:
-                        break
-                    case False:
-                        pass
-                selection, selection_replay_seed = (
-                    task_basis_selection_for_step(
-                        training,
-                        step,
-                    )
-                )
-                training_batch = draw_task_basis_training_batch(
-                    training_population,
-                    tuple(member.name for member in source_members),
-                    presented_documents_by_source,
-                    presented,
-                    batch_geometry,
-                )
-                value_acquisition_byte_capacity = int(
-                    configuration["execution"]
-                    ["task_basis_document_continuation"]
-                    ["value_acquisition_byte_capacity"]
-                )
-                cover_plans = plan_covers(
-                    source_members,
-                    sources,
-                    model_values,
-                    device,
-                    training_batch.physical_microbatches,
-                    layout_template_cache,
-                    value_acquisition_byte_capacity,
-                )
-                document_counts_by_source = (
-                    training_batch.document_counts_by_source
-                )
-                del training_batch
-                pdf_runtime = resolve_pdf_runtime(
-                    (experiment.pdf_runtime,),
-                    selection.pdf,
-                )
-                gradient_accumulator.zero()
-                logical_update = _gradient_accumulation_update(
-                    model,
-                    device,
-                    cover_plans,
-                    batch_geometry.batch_size,
-                    selection,
-                    selection_replay_seed,
-                    pdf_runtime,
-                    value_acquisition_byte_capacity,
-                    batch_geometry.physical_row_capacity,
-                    coefficient_value_weight,
-                    realized_support_weight,
-                    intrinsic_sparsity_field_weight,
-                    epsilon_ztc_estimator_weight,
-                    metadata_rvq_weight,
-                    model_values["coefficient_support_energy"],
-                )
-                del cover_plans
-                found_inf = finalize_fp32_training_gradients_(
-                    training_optimizer
-                )
-                _update_wallclock_learning_rate(
-                    optimizer.optimizer,
-                    optimizer_values,
-                    (time.perf_counter() - started) / maximum_seconds,
-                )
-                install_task_basis_optimizer_router_loads_(
-                    model,
-                    logical_update.optimizer_router_load_counts,
-                )
-                apply_fp32_training_optimizer_step_(
-                    training_optimizer,
-                    found_inf,
-                )
-                step += 1
-                presented += batch_geometry.batch_size
-                for member in source_members:
-                    completed = document_counts_by_source[
-                        member.name
-                    ]
-                    presented_documents_by_source[member.name] += completed
-                    match completed:
-                        case 0:
-                            pass
-                        case _:
-                            optimizer_updates_with_source_by_source[
-                                member.name
-                            ] += 1
-                torch.cuda.synchronize(device)
-                elapsed = time.perf_counter() - started
-                checkpoint_progress.update(
-                    step=step,
-                    training_seconds=elapsed,
-                    presented_documents=presented,
-                )
-                if elapsed <= maximum_seconds:
-                    state = TaskBasisCheckpointTensorState(
-                        model.state_dict(), optimizer.state_dict(),
-                    )
-                    if budget_snapshot is None:
-                        budget_snapshot = TaskBasisCheckpointSnapshot(state)
-                    else:
-                        budget_snapshot.capture(state)
-                    budget_progress = deepcopy({
-                        **checkpoint_progress,
-                        "optimizer_updates_with_source_by_source": optimizer_updates_with_source_by_source,
-                        "next_microbatch_ordinal": presented,
-                    })
-                match middle_checkpoint_due(
-                    saved_middle, elapsed, maximum_seconds
-                ):
-                    case True:
-                        publish_task_basis_checkpoint(
-                            checkpoint_publication,
-                            "middle",
-                            model.state_dict(),
-                            optimizer.state_dict(),
-                            **checkpoint_progress,
-                            optimizer_updates_with_source_by_source=dict(
-                                optimizer_updates_with_source_by_source
-                            ),
-                            next_microbatch_ordinal=presented,
-                        )
-                        saved_middle = True
-                        elapsed = time.perf_counter() - started
-                    case False:
-                        pass
-                publish_telemetry = telemetry_due(
-                    step,
-                    telemetry_every_steps,
-                    elapsed >= maximum_seconds,
-                    last_telemetry_step,
-                )
-                match publish_telemetry:
-                    case True:
-                        torch.cuda.synchronize(device)
-                        observed = time.perf_counter()
-                        elapsed = observed - started
-                        record, previous_loss = training_telemetry_record(
-                            TASK_BASIS_TRAINING_TELEMETRY_RECORD_FORMAT,
-                            step=step,
-                            training_seconds=elapsed,
-                            presented_documents=presented,
-                            completed_documents=presented - observation_presented,
-                            update_seconds=observed - observation_started,
-                            loss=float(logical_update.objective),
-                            previous=previous_loss,
-                        )
-                        emit_training_telemetry(telemetry, record, echo=False)
-                        observation_started = observed
-                        observation_presented = presented
-                        last_telemetry_step = step
-                    case False:
-                        pass
-                checkpoint_progress.update(
-                    step=step,
-                    training_seconds=elapsed,
-                    presented_documents=presented,
-                )
-        checkpoint_progress["training_seconds"] = time.perf_counter() - started
+        if budget_snapshot is None:
+            budget_snapshot = TaskBasisCheckpointSnapshot(state)
+        else:
+            budget_snapshot.capture(state)
+        budget_progress = deepcopy(
+            {
+                **checkpoint_progress,
+                "optimizer_updates_with_source_by_source": updates_by_source,
+                "next_microbatch_ordinal": presented,
+            }
+        )
+
+    def publish_budget(checkpoint_publication) -> None:
         if budget_snapshot is not None:
             publish_task_basis_checkpoint(
-                checkpoint_publication, "budget", *budget_snapshot.state, **budget_progress,
+                checkpoint_publication,
+                "budget",
+                *budget_snapshot.state,
+                **budget_progress,
             )
-        return publish_task_basis_checkpoint(
-            checkpoint_publication,
-            "final",
-            model.state_dict(),
-            optimizer.state_dict(),
-            **checkpoint_progress,
-            optimizer_updates_with_source_by_source=dict(
-                optimizer_updates_with_source_by_source
-            ),
-            next_microbatch_ordinal=presented,
+
+    def before_optimizer_step(logical_update, started: float, maximum_seconds: float) -> None:
+        _update_wallclock_learning_rate(
+            optimizer.optimizer,
+            optimizer_values,
+            (time.perf_counter() - started) / maximum_seconds,
         )
+        install_task_basis_optimizer_router_loads_(
+            model,
+            logical_update.optimizer_router_load_counts,
+        )
+
+    return run_task_basis_training_loop(
+        ROOT,
+        experiment,
+        configuration_reference,
+        batch_geometry,
+        training_optimizer,
+        checkpoint_format=TASK_BASIS_CHECKPOINT_FORMAT,
+        model_state_scope=TASK_BASIS_MODEL_STATE_SCOPE,
+        telemetry_record_format=TASK_BASIS_TRAINING_TELEMETRY_RECORD_FORMAT,
+        telemetry_echo=False,
+        sync_after_step=True,
+        state_dict_fn=model.state_dict,
+        checkpoint_fields_fn=lambda _label, presented, updates_by_source: {
+            "optimizer_updates_with_source_by_source": dict(updates_by_source),
+            "next_microbatch_ordinal": presented,
+        },
+        run_covers_fn=lambda cover_plans, selection, replay_seed, pdf_runtime, byte_capacity: (
+            _gradient_accumulation_update(
+                model,
+                device,
+                cover_plans,
+                batch_geometry.batch_size,
+                selection,
+                replay_seed,
+                pdf_runtime,
+                byte_capacity,
+                batch_geometry.physical_row_capacity,
+                coefficient_value_weight,
+                realized_support_weight,
+                intrinsic_sparsity_field_weight,
+                epsilon_ztc_estimator_weight,
+                metadata_rvq_weight,
+                model_values["coefficient_support_energy"],
+            )
+        ),
+        loss_value_fn=lambda logical_update: float(logical_update.objective),
+        before_optimizer_step_fn=before_optimizer_step,
+        after_step_within_budget_fn=capture_budget,
+        before_final_checkpoint_fn=publish_budget,
+    )

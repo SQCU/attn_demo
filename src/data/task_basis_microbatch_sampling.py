@@ -7,6 +7,8 @@ import hashlib
 import math
 from typing import NamedTuple
 
+from .task_basis_types import exact_literal_int, namedtuple_from_exact_mapping
+
 
 class TaskBasisMicrobatchSelection(NamedTuple):
     """One uniformly sampled source document for gradient accumulation."""
@@ -64,6 +66,54 @@ def _source_draw_score(
     )
 
 
+class _IdentityRangeMapping(NamedTuple):
+    first_source_identity: int
+    source_identity_period: int | None
+
+
+def _source_identity_population_from_mapping(
+    sampling_seed: int,
+    member_name: str,
+    values: object,
+) -> TaskBasisSourceIdentityPopulation:
+    def _period(raw: object) -> int | None:
+        if raw is None:
+            return None
+        period = exact_literal_int(raw, "source identity period")
+        if period <= 0:
+            raise ValueError("source identity period must be positive")
+        return period
+
+    parsed = namedtuple_from_exact_mapping(
+        _IdentityRangeMapping,
+        values,
+        validators={
+            "first_source_identity": lambda v: exact_literal_int(v, "first source identity"),
+            "source_identity_period": _period,
+        },
+        scope="source identity population",
+    )
+    if parsed.source_identity_period is None:
+        return TaskBasisSourceIdentityPopulation(member_name, parsed.first_source_identity, None, 1, 0)
+    period = parsed.source_identity_period
+    permutation_key = hashlib.sha256(
+        (
+            "task_basis_finite_population_permutation_v1\0"
+            f"{sampling_seed}\0{member_name}"
+        ).encode("utf-8")
+    ).digest()
+    multiplier = int.from_bytes(permutation_key[:16], "big") % period
+    while math.gcd(multiplier, period) != 1:
+        multiplier = (multiplier + 1) % period
+    return TaskBasisSourceIdentityPopulation(
+        member_name,
+        parsed.first_source_identity,
+        period,
+        multiplier,
+        int.from_bytes(permutation_key[16:], "big") % period,
+    )
+
+
 def task_basis_microbatch_population_from_mapping(
     population: Mapping[str, object],
     member_names: tuple[str, ...],
@@ -76,73 +126,28 @@ def task_basis_microbatch_population_from_mapping(
             "case": "uniform_task_basis_source_microbatches_v1",
             "sampling_seed": int() as sampling_seed,
             "members": Mapping() as population_members,
-        }, (_first, *_rest) as declared_names:
+        }, (_first, *_rest) as declared_names if type(sampling_seed) is int:
             declared_name_set = frozenset(declared_names)
             binding = (
                 frozenset(str(name) for name in population_members),
                 frozenset(str(name) for name in presented_documents_by_source),
             )
-            match binding == (declared_name_set, declared_name_set):
-                case True:
-                    pass
-                case False:
-                    raise ValueError(
-                        "task-basis sampler operands name different source sets: "
-                        f"declared={declared_name_set!r}, operands={binding!r}"
-                    )
+            if binding != (declared_name_set, declared_name_set):
+                raise ValueError(
+                    "task-basis sampler operands name different source sets: "
+                    f"declared={declared_name_set!r}, operands={binding!r}"
+                )
         case unsupported:
-            raise TypeError(
-                f"unsupported task-basis microbatch population {unsupported!r}"
+            raise TypeError(f"unsupported task-basis microbatch population {unsupported!r}")
+    return TaskBasisMicrobatchPopulation(
+        sampling_seed,
+        tuple(
+            _source_identity_population_from_mapping(
+                sampling_seed, member_name, population_members[member_name]
             )
-
-    members = []
-    for member_name in declared_names:
-        match population_members[member_name]:
-            case {
-                "first_source_identity": int() as first,
-                "source_identity_period": None,
-            }:
-                members.append(
-                    TaskBasisSourceIdentityPopulation(
-                        member_name,
-                        first,
-                        None,
-                        1,
-                        0,
-                    )
-                )
-            case {
-                "first_source_identity": int() as first,
-                "source_identity_period": int() as period,
-            }:
-                if period <= 0:
-                    raise ValueError("source identity period must be positive")
-                permutation_key = hashlib.sha256(
-                    (
-                        "task_basis_finite_population_permutation_v1\0"
-                        f"{sampling_seed}\0{member_name}"
-                    ).encode("utf-8")
-                ).digest()
-                multiplier = (
-                    int.from_bytes(permutation_key[:16], "big") % period
-                )
-                while math.gcd(multiplier, period) != 1:
-                    multiplier = (multiplier + 1) % period
-                members.append(
-                    TaskBasisSourceIdentityPopulation(
-                        member_name,
-                        first,
-                        period,
-                        multiplier,
-                        int.from_bytes(permutation_key[16:], "big") % period,
-                    )
-                )
-            case unsupported:
-                raise TypeError(
-                    "unsupported source identity population "
-                    f"{unsupported!r}"
-                )
-    return TaskBasisMicrobatchPopulation(sampling_seed, tuple(members))
+            for member_name in declared_names
+        ),
+    )
 
 
 def _task_basis_source_identity_for_visit(

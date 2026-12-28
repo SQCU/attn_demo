@@ -25,11 +25,11 @@ from src.data.header import (
     PreparedEpsilonZTCRelation,
 )
 
-from .projected_attention_config import (
+from .sparse_packed_attention import (
     ProjectedAttentionConfig,
     configured_projected_attention,
+    partition_sparse_attention_neighbors,
 )
-from .sparse_packed_attention import partition_sparse_attention_neighbors
 
 
 class EpsilonZTCEstimatorConfig(NamedTuple):

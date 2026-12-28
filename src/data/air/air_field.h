@@ -1,7 +1,697 @@
 #pragma once
-#include "digits.h"
+#include "air_dsl.h"
 
 namespace cca::air {
+// A transfer cell is a pair of boundary states. Thirty-two lanes
+// enumerate the shared states and contract the exact lexicographic
+// order (count, -credit, left order, right order, shared state).
+// Credit is a signed 128-bit integer, least-significant limb first.
+struct Paths {
+    using Record=std::array<V,4>;
+    static V move(V x,V lane) {return shuffle64(x,lane);}
+    static Record best(Record a,Record b) {
+        auto [na,ha,la,oa]=a;
+        auto [nb,hb,lb,ob]=b;
+        V win=(na<nb)|((na==nb)&((ha>hb)|((ha==hb)&((la>lb)|((la==lb)&(oa<ob))))));
+        return {choose(win,na,nb),choose(win,ha,hb),choose(win,la,lb),choose(win,oa,ob)};
+    }
+    struct Cell {
+        V cell,shape;
+    };
+    static Cell locate(Region& r) {
+        V index=r.gid()>>5,part=span_rank(r,index)*2,table=r.arg(1);
+        V shape=r.arg(2).addr(table.load(part));
+        return {index-table.load(part+1).u32(),shape};
+    }
+    template<int Phase=0> static Cell init(Region& r) {
+        if constexpr(Phase==0) r.init({TY_GI64,TY_GI64,TY_GI64},2);
+        else r.init({TY_GI64,TY_GI64,TY_GI64,TY_GI32,TY_GF16},Phase==1?4:2);
+        return locate(r);
+    }
+    static void compose(Region& r) {
+        auto [cell,shape]=init(r);
+        V lane=r.lane(),slab=r.arg(2);
+        V inner=(shape.load(4)>>32).u32(),cols=shape.load(5).u32();
+        V row=cell/cols,col=cell%cols;
+        V left=slab.addr(shape.load(0)>>3),right=slab.addr(shape.load(1)>>3);
+        V result=slab.addr(shape.load(2)>>3);
+        V sign=r.u64(1)<<63;
+        const Record zero{r.u64(UINT64_MAX),r.u64(0),r.u64(0),r.u32(UINT32_MAX)};
+        auto out=r.loop(std::array{r.u32(0),zero[0],zero[1],zero[2],zero[3]},
+            [&](auto x){return x[0]<inner;},[&](auto x) {
+                V k=x[0]+lane;
+                auto pair=r.where(k<inner,zero,[&]{
+                    V l=(row*inner+k)*4,ri=(k*cols+col)*4;
+                    V a=left.load(l),b=right.load(ri),lo=a+b;
+                    V hi=left.load(l+1)+right.load(ri+1)+(lo<a).u64();
+                    V count=left.load(l+2)+right.load(ri+2);
+                    V i=left.load(l+3).u32()&65535,j=right.load(ri+3).u32()&65535;
+                    V valid=(i!=65535)&(j!=65535);
+                    V tie=((i*128+j)<<16)|k;
+                    return Record{choose(valid,count,zero[0]),hi^sign,lo,choose(valid,tie,zero[3])};
+                });
+                auto y=best(pair,{x[1],x[2],x[3],x[4]});
+                return std::array{x[0]+32,y[0],y[1],y[2],y[3]};
+            });
+        Record v{out[1],out[2],out[3],out[4]};
+        for(unsigned d=16;d;d>>=1) {
+            Record other;
+            for(unsigned i=0;i<4;++i) other[i]=move(v[i],lane^d);
+            v=best(v,other);
+        }
+        r.when(lane==0,[&]{
+            V valid=v[3]!=UINT32_MAX;
+            V index=cell*4,order=v[3]>>16;
+            V rank=choose((cols==1)&valid,r.u32(0),order);
+            V info=choose(valid,(v[3]<<16)|rank,65535);
+            result.store(index,choose(valid,v[2],0));
+            result.store(index+1,choose(valid,v[1]^sign,0));
+            result.store(index+2,choose(valid,v[0],0));
+            result.store(index+3,info.u64());
+            r.when(cols>1,[&]{slab.as(TY_GI32).store((shape.load(3)>>2)+cell.u64(),order);});
+        });
+    }
+    // Each cell reads the immutable pair orders and writes only its
+    // own row rank. Rank never depends on a sibling's new rank.
+    // The earliest differing boundary ends the shorter of two tokens.
+    // Their last common start identifies the longer token's preference
+    // bit. Equal start sets differ at the terminal overhang itself.
+    // The empty suffix at an incoming port has a single reachable exit.
+    static V earlier(V x,V digits,V j,V y,V others,V k) {
+        V diff=x^y,first=diff&(0-diff);
+        V start=latest(x&(first-1));
+        V shorter=choose(diff==0,j<k,(x&first)!=0);
+        V numeric=(choose(shorter,others,digits)&start)!=0;
+        return shorter==numeric;
+    }
+    template<int Phase,bool Word=false> static void ordinal(Region& r) {
+        auto [cell,shape]=init<Phase>(r);
+        V lane=r.lane(),cols=shape.load(5).u32(),slab=r.arg(2);
+        r.when(cols>1,[&]{
+            V base=cell-cell%cols,own,words,digits;
+            V order=slab.as(TY_GI32).addr(shape.load(3)>>2);
+            if constexpr(Word) {
+                words=slab.addr(shape.load(3)>>3);
+                V present=(words.load(cell*2)!=0)|(cell/cols==(shape.load(4)>>32).u32()+cell%cols);
+                own=choose(present,cell%cols,65535);
+                digits=words.load(cell*2+1);
+            } else own=order.load(cell);
+            // One tensor column per cell requiring ordinal competition.
+            // Each residue class j mod 16 has at most eight competitors.
+            V rank,column,pitch;
+            if constexpr(Phase!=0) {
+                V part=span_rank(r,r.gid()>>5);
+                column=(r.arg(1).load(2*part+1)>>32)+cell.u64();
+                pitch=r.arg(3).load(0).u64();
+            }
+            if constexpr(Phase==2) rank=r.arg(4).load(column+pitch*15).convert(TY_I16).u32();
+            else {
+                V terms=r.loop(std::array{r.u32(0),r.u32(0)},[&](auto x){return x[0]<cols;},
+                    [&](auto x){
+                        V j=x[0]+lane;
+                        V wins;
+                        if constexpr(Word) {
+                            V k=base+min(j,cols-1),m=words.load(2*k);
+                            wins=(j<cols)&(j!=own)&(m!=0)&
+                                earlier(m,words.load(2*k+1),j,words.load(2*cell),digits,own);
+                        } else {
+                            V p=r.where(j<cols,r.u32(65535),[&]{return order.load(base+j);});
+                            wins=p<own;
+                        }
+                        if constexpr(Phase==0) {
+                            V less=unite(choose(wins,1<<lane,0));
+                            return std::array{x[0]+32,x[1]+pop(less)};
+                        } else return std::array{x[0]+32,x[1]+wins.u32()};
+                    })[1];
+                if constexpr(Phase==1) {
+                    V pair=terms+shuffle(terms,lane^16);
+                    r.when(lane<16,[&]{r.arg(4).store(column+pitch*lane.u64(),pair.u16().convert(TY_F16));});
+                    return;
+                } else rank=terms;
+            }
+            r.when((lane==0)&(own!=65535),[&]{
+                V v=slab.as(TY_GI16).addr(shape.load(2)>>1);
+                v.store(cell*16+12,rank.u16());
+            });
+        });
+    }
+};
+
+// Clock and contrast both operate on disjoint 32-element segments.
+// In each operation the second half inherits the first inclusive total.
+template<int Phase> struct Clock {
+    Region& r;
+    V row,slab,lane,pitch,surface,column;
+    Clock(Region& r):r(r) {
+        if constexpr(Phase==0) r.init({TY_GI64,TY_GI64,TY_GI64},2);
+        else r.init({TY_GI64,TY_GI64,TY_GI64,TY_GI32,TY_GF16},Phase==1?4:2);
+        slab=r.arg(2);lane=r.lane();
+        constexpr auto stride=sizeof(tiles::ClockRow)/8;
+        V i=r.gid()>>5;
+        if constexpr(Phase==0) {
+            row=packed_row(r,i,stride);
+            column=r.u64(0);
+        } else {
+            V j=span_rank(r,i)*2;
+            row=r.arg(1).load(j)+i.u64()*stride;
+            column=r.arg(1).load(j+1)+read(17);
+            pitch=r.arg(3).load(0).u64();surface=r.arg(4);
+        }
+    }
+    V read(unsigned k){return slab.load(row+k);}
+    void write(unsigned k,V x){slab.store(row+k,x);}
+    V inclusive(V x,V base,V valid) {
+        if constexpr(Phase==0) return exclusive(x)+x;
+        else {
+            V k=base+(lane>>4).u64()+(lane&15).u64()*pitch;
+            if constexpr(Phase==1) {
+                r.when(valid,[&]{surface.store(k,x.u16().convert(TY_F16));});
+                return x;
+            }
+            V prefix=r.where(valid,r.u32(0),[&]{return surface.load(k).convert(TY_I16).u32();});
+            return prefix+choose(lane>=16,shuffle(prefix,r.u32(15)),0);
+        }
+    }
+    V last(V m,V value,V prior) {
+        auto b=m;
+        for(unsigned i=1;i<32;i*=2) b=b|(b>>i);
+        return choose(m!=0,shuffle(value,(pop(b)-1)&31),prior);
+    }
+    V sum(V x){return simd_sum(x);}
+};
+
+// Zero, one and 64 encode absence, a temporal operand and an already
+// projected digit row. Both ordinal components fit a 16-column sum.
+template<int Phase> void fold_clock(Region& r) {
+    Clock<Phase> c(r);
+    V slab=c.slab,src=c.read(0)>>3,n=c.read(1),bound=c.read(2);
+    V filter=c.read(3)>>3,points=(c.read(4)>>3)+2*c.read(5);
+    V z=r.u64(0),none=r.u32(tiles::no_clock),lane=c.lane,bit=1<<lane;
+    auto totals=r.loop(std::array{z,z,c.column,none,z,z,z,z,z,z,z},[&](auto x){
+        return x[0]<n;
+    },[&](auto x){
+        V span=src+2*x[0],count=slab.load(span+1),at=x[1]+lane.u64();
+        V here=(slab.load(span)>>3)+2*at,valid=at<count;
+        auto item=r.where(valid,std::array{z,z},[&]{
+            return std::array{slab.load(here),slab.load(here+1)};
+        });
+        V label=item[0],tick=label.u32(),starts=(label>>32).u32()&65535;
+        V address=item[1],mask=address.u32()&65535;
+        V present=mask!=0,temporal=present&(starts!=0);
+        V value=choose(present,choose(temporal,r.u32(1),64),0);
+        V prefix=c.inclusive(value,x[2],valid);
+        if constexpr(Phase!=1) {
+            V live=unite(choose(temporal,bit,0));
+            V prev=c.last(live&(bit-1),tick,x[3]);
+            V prior=prefix-value;
+            V before=x[4]+(prior&63).u64(),tail=x[5]+(prior>>6).u64();
+            // A pivot belongs to this point iff the preceding live point
+            // lies outside its half-open support. This includes the root.
+            auto path=r.loop(std::array{choose(temporal,tick,none),r.u32(0)},
+                [&](auto p){return p[0]!=none;},[&](auto p){
+                    V k=filter+4*p[0].u64();
+                    V fresh=(prev==none)|(prev<slab.load(k+1).u32());
+                    return std::array{choose(fresh,slab.load(k+2).u32(),none),p[1]+fresh.u32()};
+                });
+            r.when(present,[&]{
+                V j=points+2*choose(temporal,before,bound-tail-1);
+                slab.store(j,(label&0xffffffffffffull)|(path[1].u64()<<48));
+                slab.store(j+1,address);
+            });
+            V taps=r.where(temporal,r.u32(0),[&]{
+                return (slab.load(filter+4*tick.u64()+2)>>32).u32();
+            });
+            V final=shuffle(prefix,min(r.u32(31),(count-x[1]-1).u32()));
+            V channels=choose(present,(label>>48).u32(),0);
+            x[3]=c.last(live,tick,x[3]);
+            x[4]=x[4]+(final&63).u64();
+            x[5]=x[5]+(final>>6).u64();
+            x[6]=x[6]+c.sum(path[1]).u64();
+            x[7]=x[7]+c.sum(channels).u64();
+            x[8]=x[8]+c.sum(taps*channels).u64();
+            x[9]=x[9]+c.sum(choose(temporal,pop(mask)*4*(1+taps),0)).u64();
+            x[10]=x[10]+c.sum(choose(temporal,pop(starts),0)).u64();
+        }
+        V end=x[1]+32>=count;
+        x[2]=x[2]+choose(x[1]+16<count,r.u64(2),1);
+        x[0]=x[0]+end.u64();x[1]=choose(end,0,x[1]+32);
+        return x;
+    });
+    if constexpr(Phase!=1) r.when(lane==0,[&]{
+        for(unsigned k=0;k<7;++k) c.write(6+k,totals[4+k]);
+    });
+}
+
+// The first point of the support owns its entire coefficient. Its
+// end is the first point beyond that support. Their masks combine by
+// OR. A warp reserves only bytes reached by these masks.
+template<int Phase> void contrast(Region& r) {
+    Clock<Phase> c(r);
+    V slab=c.slab,lane=c.lane,z=r.u64(0),nil=r.u32(0);
+    V bound=c.read(2),filter=c.read(3)>>3,first=c.read(5),points=(c.read(4)>>3)+2*first;
+    V n=c.read(6),direct=c.read(7),measures=c.read(13)>>3,results=c.read(14)>>3;
+    auto out=r.loop(std::array{z,z,z,z},[&](auto x){return x[0]<n;},[&](auto x){
+        V i=x[0]+lane.u64(),valid=i<n;
+        V head=r.where(valid,z,[&]{return slab.load(points+2*i);});
+        V fresh=(head>>48).u32();
+        V prefix=c.inclusive(fresh,c.column+(x[0]>>4),valid);
+        if constexpr(Phase!=1) {
+            V j=x[1]+(prefix-fresh).u64();
+            auto next=r.loop(std::array{nil,head.u32(),x[2],x[3]},
+                [&](auto y){return unite((y[0]<fresh).u32())!=0;},[&](auto y){
+                    auto info=r.where(y[0]<fresh,std::array{nil,nil,nil},[&]{
+                        V t=y[1],f=filter+4*t.u64(),limit=(slab.load(f+1)>>32).u32();
+                        auto support=r.loop(std::array{i,nil},[&](auto b){
+                            V tick=slab.load(points+2*min(b[0],n-1)).u32();
+                            return (b[0]<n)&(tick<limit);
+                        },[&](auto b){
+                            V mask=slab.load(points+2*b[0]+1).u32()&65535;
+                            return std::array{b[0]+1,b[1]|mask};
+                        });
+                        V count=support[0]-i,mask=support[1],slot=j+y[0].u64();
+                        V m=measures+4*slot,a=results+2*slot;
+                        slab.store(m,(first+i)|(count<<32));
+                        slab.store(m+1,slab.load(f));
+                        slab.store(m+2,((c.row+15)<<19)|mask.u64());
+                        slab.store(m+3,a<<3);
+                        slab.store(a+1,t.u64());
+                        V size=sizeof(tiles::RankHeader)+slab.load(f+3).u32()*pop(mask);
+                        return std::array{size,count.u32(),slab.load(f+2).u32()};
+                    });
+                    V rank=exclusive(info[0]),sum=shuffle(rank+info[0],r.u32(31));
+                    r.when(y[0]<fresh,[&]{
+                        slab.store(results+2*(j+y[0].u64()),y[2]+rank.u64());
+                    });
+                    return std::array{y[0]+1,info[2],y[2]+sum.u64(),y[3]+c.sum(info[1]).u64()};
+                });
+            V total=shuffle(prefix,min(r.u32(31),(n-x[0]-1).u32()));
+            x[1]=x[1]+total.u64();x[2]=next[2];x[3]=next[3];
+        }
+        x[0]=x[0]+32;return x;
+    });
+    if constexpr(Phase!=1) {
+        r.loop(std::array{lane.u64()},[&](auto x){return x[0]<direct;},[&](auto x){
+            V i=points+2*(bound-1-x[0]),a=results+2*(out[1]+x[0]);
+            slab.store(a,slab.load(i+1)>>16);
+            slab.store(a+1,slab.load(i).u32().u64());
+            return std::array{x[0]+32};
+        });
+        r.when(lane==0,[&]{c.write(15,out[2]);c.write(16,out[3]*64);});
+    }
+}
+
+template<int Phase> void accumulate(Region& r) {
+    Rank32<Phase> scan(r,sizeof(tiles::DisplayDelta)/8,true);
+    V s=scan.slab,q=s.as(TY_GI32),desc=s.addr(scan.row);
+    V w=r.arg(Phase?5:3).addr(desc.load(0));
+    V cell=desc.load(1)>>3,mask=w.as(TY_GI64).load(2);
+    V before=s.load(cell),prior=desc.load(2)>>2,dest=s.load(cell+1)>>2;
+    auto delta=read_digits(r,scan,w,mask);
+    if constexpr(Phase==1) return;
+    std::array<V,2> value,bit;
+    V zero=r.u32(0),here=zero,lane=scan.lane;
+    for(unsigned j=0;j<2;++j) {
+        bit[j]=r.u64(1)<<(lane.u64()*2+j);
+        V old=r.where((before&bit[j])!=0,zero,[&]{
+            return q.load(prior+pop(before&(bit[j]-1)));
+        });
+        value[j]=old+delta[j];
+        here=here|choose(value[j]!=0,r.u32(1u<<j),0);
+    }
+    V active=live_bits(r,here);
+    r.when(lane==0,[&]{s.store(cell,active);});
+    for(unsigned j=0;j<2;++j) r.when(value[j]!=0,[&]{
+        q.store(dest+pop(active&(bit[j]-1)),value[j]);
+    });
+}
+
+// Components are 32-bit residues. Balanced radix-256 digits permit
+// addition with carry by reconstruction in the integer epilogue.
+// A column has four groups of three terms in [-128,127]. Its largest
+// possible prefix magnitude is 1536, including for damaged input.
+template<int Phase> void pixels(Region& r) {
+    r.array<Phase>({TY_GI64,TY_GI64,TY_GI32},2);
+    using Row=std::array<V,4>;
+    V cfg=r.arg(0),s=r.arg(1),p=s.as(TY_GI32),out=r.arg(2);
+    V width=cfg.load(0),height=cfg.load(1),depth=cfg.load(2),layers=cfg.load(3)>>3;
+    V i=cfg.load(4)+r.gid().u64(),count=width*((height+1)>>1);
+    V pos=min(i,count-1),x=pos%width,y=(pos/width)*2;
+    auto read=[&](V layer,V site) {
+        Row v;
+        V bit=r.u64(1)<<(site&63);
+        for(unsigned c=0;c<4;++c) {
+            V page=s.load((s.load(layer+2+c)>>3)+(site>>12));
+            v[c]=r.where(page!=0,r.u32(0),[&]{
+                V at=(page>>3)+4*((site>>6)&63);
+                V mask=s.load(at);
+                return r.where((mask&bit)!=0,r.u32(0),[&]{
+                    return p.load((s.load(at+1)>>2)+pop(mask&(bit-1)));
+                });
+            });
+        }
+        return tiles::opponent(v);
+    };
+    Rank32<Phase> scan(r);
+    V zero=r.u32(0);
+    std::array<V,9> result;
+    if constexpr(Phase!=2) {
+        auto root=read(layers,r.u64(0));
+        for(unsigned c=0;c<4;++c) root[c]=root[c]+((tiles::neutral_bgra>>(8*c))&255);
+        result=r.loop(std::array{r.u64(1),root[0],root[1],root[2],root[3],zero,zero,zero,zero},
+            [&](auto b){return b[0]<=depth;},[&](auto b){
+                V d=b[0],layer=layers+6*d,u=x>>(depth-d),v=y>>(depth-d);
+                V k=u>>1,t=v>>1,w=s.load(layer),prior=s.load(layer-6),pitch=w-prior;
+                V under=s.load(layer-5)*pitch+t*w,east=k<pitch,south=2*t+1<s.load(layer+1);
+                const Row vacant{zero,zero,zero,zero};
+                auto h=r.where(east,vacant,[&]{return read(layer,t*pitch+k);});
+                auto low=r.where(south,vacant,[&]{return read(layer,under+k);});
+                auto cross=r.where(east&south,vacant,[&]{return read(layer,under+prior+k);});
+                b[0]=d+1;
+                for(unsigned c=0;c<4;++c) {
+                    V a=b[c+1]+tiles::haar_side(h[c],u.u32()&1);
+                    V value=low[c]+tiles::haar_side(cross[c],u.u32()&1);
+                    b[c+1]=choose(d==depth,a,a+tiles::haar_side(value,v.u32()&1));
+                    b[c+5]=value;
+                }
+                return b;
+            });
+    }
+    V top=zero,bottom=zero;
+    auto clip=[&](V x){return choose((x>>31)!=0,0,min(x,r.u32(255)));};
+    for(unsigned c=0;c<4;++c) {
+        V a,b;
+        V column=4*r.gid().u64()+c;
+        if constexpr(!Phase) {
+            V vertical=result[5+c];
+            b=result[1+c]-tiles::half_floor(vertical);
+            a=b+vertical;
+        } else if constexpr(Phase==1) {
+            V delta=result[5+c];
+            std::array parts{result[1+c],0-tiles::half_floor(delta),delta};
+            for(unsigned j=0;j<4;++j) for(unsigned k=0;k<3;++k) {
+                V digit=(((parts[k]+0x80808080u)>>(8*j))&255)-128;
+                scan.send(column,r.u32(j*3+k),digit);
+            }
+        } else {
+            a=b=zero;
+            V prev=zero;
+            for(unsigned j=0;j<4;++j) {
+                V second=scan.read(column,r.u32(j*3+1)).u16().i32();
+                V third=scan.read(column,r.u32(j*3+2)).u16().i32();
+                b=b+((second-prev)<<(8*j));
+                a=a+((third-prev)<<(8*j));
+                prev=third;
+            }
+        }
+        if constexpr(Phase!=1) {
+            top=top|(clip(a)<<(8*c));
+            bottom=bottom|(clip(b)<<(8*c));
+        }
+    }
+    if constexpr(Phase!=1) {
+        V base=y*width+x;
+        r.when(i<count,[&]{out.store(base,top);});
+        r.when((i<count)&(y+1<height),[&]{out.store(base+width,bottom);});
+    }
+}
+
+struct Lzw {
+    // A sub-block has <=255 bytes and a phrase has <4096 positions.
+    // Two radix-64 limbs fit an exact 16-input prefix on the ANE.
+    template<int Phase> static V prefix(Rank32<Phase>& a,V x) {
+        V lo=a.sum(x&63,0,2),hi=a.sum(x>>6,1,2);
+        return lo+(hi<<6);
+    }
+    template<int Phase> static void codes(Region& r) {
+        Rank32<Phase> a(r,sizeof(tiles::CodeWindow)/8,true);
+        V slab=a.slab,row=a.row,lane=a.lane;
+        V block=slab.load(row+3),n=min(block,r.u64(32)).u32();
+        V sizes=slab.load(row);
+        V len=r.where(lane<n,r.u32(0),[&]{
+            return slab.as(TY_GI8).load(sizes+lane.u64()).u32();
+        });
+        V ends=prefix(a,len);
+        if constexpr(Phase==1) return;
+        V bytes=shuffle(ends,r.u32(31)),offset=slab.load(row+1);
+        V src=r.arg(Phase?5:3).addr(offset),link=slab.as(TY_GI32).addr(slab.load(row+2)>>2);
+        V form=slab.load(row+4),index=slab.load(row+5),limit=slab.load(row+6);
+        V minimum=(form>>32).u32(),clear=1<<(minimum-1),cap=limit.u32();
+        V carry=(limit>>32).u32(),filled=slab.load(row+7).u32(),extent=bytes*8+filled;
+        // Select a physical byte using the cumulative sub-block endpoints.
+        // All 32 lengths remain in the lanes throughout the whole packet.
+        auto octet=[&](V k) {
+            V at=min(k,bytes-1),j=r.u32(0);
+            for(unsigned step=16;step;step>>=1) {
+                V b=j+step;
+                j=choose(shuffle(ends,b-1)<=at,b,j);
+            }
+            return choose(k<bytes,src.load(at+j).u32(),0);
+        };
+        auto bits=[&](V pos) {
+            V shift=max(pos,filled)-filled,start=shift>>3;
+            V u=octet(start)|(octet(start+1)<<8)|(octet(start+2)<<16);
+            return choose(pos<filled,(carry>>(pos&31))|(u<<((filled-pos)&31)),u>>(shift&7));
+        };
+        // Inside one fixed width all candidates are independent. Commit
+        // through the first reset, end, width transition or bad reference.
+        auto result=r.loop(std::array{r.u32(0),form.u32(),index.u32(),(index>>32).u32(),r.u32(0)},
+            [&](auto s){return (s[0]+s[1]<=extent)&(s[3]<cap)&(s[4]==0);},
+            [&](auto s) {
+                V pos=s[0],width=s[1],epoch=s[2],head=s[3];
+                V step=max(tiles::width_change(width,clear),r.u32(2));
+                V bound=choose(width<12,step-epoch,32);
+                V length=min(min(min(bound,r.u32(32)),(extent-pos)/width),cap-head);
+                V symbol=bits(pos+lane*width)&((1<<width)-1);
+                V stop=((symbol>=clear)&(symbol<clear+2))|(symbol>=clear+2+epoch+lane);
+                V mask=unite(choose(stop&(lane<length),1<<lane,0));
+                V take=min(length,pop((mask&(0-mask))-1));
+                V found=mask!=0,reset=found&(shuffle(symbol,take&31)==clear);
+                r.when(lane<take,[&]{
+                    V parent=tiles::code_link(head,epoch,symbol,clear);
+                    link.store(head+lane,choose(symbol<clear,symbol,parent));
+                });
+                V next=epoch+take;
+                V grow=(width<12)&(next>=step);
+                return std::array{pos+(take+found.u32())*width,choose(reset,minimum,width+grow.u32()),
+                                  choose(reset,r.u32(0),next),head+take,(found&(reset==0)).u32()};
+            });
+        V pos=result[0],width=result[1],epoch=result[2],head=result[3];
+        V chunk=bits(pos),remaining=choose((result[4]!=0)|(head>=cap),r.u64(0),block-n.u64());
+        r.when(lane==0,[&]{
+            slab.store(row,sizes+n.u64());
+            slab.store(row+1,offset+(bytes+n).u64());
+            slab.store(row+3,remaining);
+            slab.store(row+4,width.u64()|(minimum.u64()<<32));
+            slab.store(row+5,epoch.u64()|(head.u64()<<32));
+            slab.store(row+6,cap.u64()|(chunk.u64()<<32));
+            slab.store(row+7,(extent-pos).u64());
+        });
+    }
+
+    // Fully parallel binary-lifting phrase expansion (no lane==0 recurrence).
+    // Dispatched via Vectors::map (Arrays ABI) across Vector and AIR routes.
+    // shape[0]=mode (0..7), shape[1]=count (or num_hints), shape[2]=extent (or used), shape[3]=alpha.
+    static void phrases(Region& r) {
+        r.array<0>({TY_GI64,TY_GI32,TY_GI32,TY_GI32,TY_GI32,TY_GI32,TY_GI32,TY_GI32},1);
+        V cfg=r.arg(0),mode=cfg.load(0).u32(),n=cfg.load(1),extra=cfg.load(2);
+        V alpha=cfg.load(3).u32(),i=r.gid().u64()+cfg.load(4);
+        V inf=r.u32(UINT32_MAX),zero=r.u32(0),one=r.u32(1);
+        r.when(i<n,[&]{
+            r.when(mode==zero,[&]{
+                V ref=r.arg(1).load(i),lit=ref<256;
+                r.arg(2).store(i,choose(lit,inf,ref-256));
+                r.arg(3).store(i,choose(lit,zero,one));
+                r.arg(4).store(i,choose(lit,ref,zero));
+            });
+            r.when(mode==one,[&]{
+                V p=r.arg(1).load(i),active=p!=inf,q=choose(active,p,zero).u64();
+                r.arg(2).store(i,r.where(active,inf,[&]{return r.arg(1).load(q);}));
+                r.arg(4).store(i,r.arg(3).load(i)+r.where(active,zero,[&]{return r.arg(3).load(q);}));
+                r.arg(6).store(i,r.where(active,r.arg(5).load(i),[&]{return r.arg(5).load(q);}));
+            });
+            r.when(mode==r.u32(2),[&]{
+                V ref=r.arg(1).load(i);
+                V col=r.either(ref<256,[&]{return std::array{ref};},[&]{
+                    V prev=(ref-256).u64();
+                    V at=choose(prev+1==i,prev,prev+1);
+                    return std::array{r.arg(2).load(at)};
+                })[0];
+                r.arg(3).store(i,col);
+            });
+            r.when(mode==r.u32(3),[&]{
+                V ref=r.arg(1).load(i),col=r.arg(2).load(i),nonlit=ref>=256;
+                V prev=choose(nonlit,ref-256,zero);
+                V same=nonlit&(col==r.where(nonlit,inf,[&]{return r.arg(2).load(prev.u64());}));
+                r.arg(3).store(i,choose(same,prev,inf));
+                r.arg(4).store(i,one);
+                r.arg(5).store(i,i.u32());
+                r.arg(6).store(i,((same==0)&(col!=alpha)).u32());
+                r.arg(7).store(i,(col==alpha).u32());
+            });
+            r.when(mode==r.u32(4),[&]{
+                V p=r.arg(1).load(i),active=p!=inf,q=choose(active,p,zero).u64();
+                r.arg(2).store(i,r.where(active,inf,[&]{return r.arg(1).load(q);}));
+                r.arg(4).store(i,r.arg(3).load(i)+r.where(active,zero,[&]{return r.arg(3).load(q);}));
+                r.arg(6).store(i,r.where(active,r.arg(5).load(i),[&]{return r.arg(5).load(q);}));
+            });
+            r.when(mode==r.u32(5),[&]{
+                V p=r.arg(1).load(i),active=p!=inf,q=choose(active,p,zero).u64();
+                r.arg(3).store(i,r.arg(2).load(i)+r.where(active,zero,[&]{return r.arg(2).load(q);}));
+                r.arg(5).store(i,r.arg(4).load(i)+r.where(active,zero,[&]{return r.arg(4).load(q);}));
+            });
+            r.when(mode==r.u32(6),[&]{
+                V len=r.arg(2).load(i)+one,col=r.arg(3).load(i),tail=r.arg(4).load(i);
+                V e=r.arg(5).load(i),er=r.arg(1).load(e.u64());
+                V parent=choose(er<256,e,er-256);
+                V term=tail|(len<<12)|(col<<24);
+                V ref=r.arg(1).load(i),base=choose(ref<256,i.u32(),ref-256);
+                V cur=r.where((len>32)&((len&one)==zero),base,[&]{
+                    V less=len&(len-one),goal=choose(less==zero,len>>1,less);
+                    V steps=len-goal,at=i.u32();
+                    for(unsigned b=0;b<12;++b)
+                        at=r.where((steps&(1u<<b))!=zero,at,[&]{return r.arg(6).load(n*uint64_t(b)+at.u64());});
+                    return at;
+                });
+                V w=i*4;
+                r.arg(7).store(w,zero);
+                r.arg(7).store(w+1,parent);
+                r.arg(7).store(w+2,term);
+                r.arg(7).store(w+3,cur);
+            });
+            r.when(mode==r.u32(7),[&]{
+                V target=i<<tiles::IndexedShape::shift;
+                auto b=r.loop(std::array{r.u64(0),extra},[](auto x){return x[0]<x[1];},[&](auto x){
+                    V mid=(x[0]+x[1])>>1;
+                    V take=r.arg(1).load(mid*4).u64()<=target;
+                    return std::array{choose(take,mid+1,x[0]),choose(take,x[1],mid)};
+                });
+                r.arg(2).store(i,b[0].u32());
+            });
+        });
+    }
+};
+
+// The input and compact output overlap. Both 32-lane ballots are
+// complete before either half can store. A later word only reads
+// bytes to the right of the current word's last possible destination.
+template<int Phase> void compact(Region& r) {
+    Rank32<Phase> rank(r,sizeof(tiles::OctetRow)/8);
+    V slab=rank.slab,a=rank.row;
+    V data=slab.as(TY_GI8).addr(slab.load(a)),n=slab.load(a+1),words=slab.load(a+2)>>3;
+    V lane=r.lane(),bit=1<<lane,below=bit-1,zero=r.u64(0);
+    V first=slab.load(a+4);
+    auto result=r.loop(std::array{zero,zero},[&](auto x){return x[0]<n;},[&](auto x) {
+        V i=x[0]+lane.u64(),j=x[1];
+        auto get=[&](V k){return r.where(k<n,r.u32(0).u8(),[&]{return data.load(k);});};
+        V p=get(i),q=get(i+32);
+        V word=x[0]>>6,mask,lo,hi;
+        if constexpr(Phase==2) {
+            mask=slab.load(words+word);
+            lo=mask.u32();hi=(mask>>32).u32();
+        } else {
+            lo=unite(choose(p!=0,bit,0));hi=unite(choose(q!=0,bit,0));
+            mask=lo.u64()|(hi.u64()<<32);
+            r.when(lane==0,[&]{
+                slab.store(words+word,mask);
+                if constexpr(Phase==1) rank.send(first+(word>>4),word&15,pop(mask));
+            });
+            if constexpr(Phase==1) return std::array{x[0]+64,j};
+        }
+        V total;
+        if constexpr(Phase==2) {
+            V block=x[0]>>10,k=(x[0]>>6)&15;
+            V stop=x[1]+rank.read(first+block,k).u64();
+            j=stop-pop(mask);
+            total=choose((k==15)|(x[0]+64>=n),stop,x[1]);
+        }
+        V next=j+pop(lo).u64();
+        r.when((lo&bit)!=0,[&]{data.store(j+pop(lo&below).u64(),p);});
+        r.when((hi&bit)!=0,[&]{data.store(next+pop(hi&below).u64(),q);});
+        if constexpr(Phase==0) total=next+pop(hi).u64();
+        return std::array{x[0]+64,total};
+    });
+    if constexpr(Phase!=1) r.when(lane==0,[&]{slab.store(a+3,result[1]);});
+}
+// One warp per (ordered input span, support depth). A live lane names
+// one partial word. Lane zero retains the preceding open word. Distinct
+// words are independent and an empty lane contributes no destination.
+template<int Phase> void collapse(Region& r) {
+    Rank32<Phase> rank(r,sizeof(tiles::MaskColumn)/8,true);
+    V pool=rank.slab.as(TY_GI8),row=rank.slab.addr(rank.row);
+    V raw=r.arg(Phase==0?3:5).addr(row.load(0));
+    V n=row.load(1),origin=row.load(2),shape=row.load(3);
+    V shift=shape&255,form=(shape>>8)&255,channel=shape>>16;
+    V dst=pool.addr(row.load(4)).as(TY_GI64),lane=r.lane(),bit=1<<lane;
+    auto is=[&](tiles::ClaimSource k){return form==unsigned(k);};
+    V two=is(tiles::ClaimSource::Pairs)|is(tiles::ClaimSource::Channel)|
+          (is(tiles::ClaimSource::Words)&((origin&63)!=0));
+    V zero=r.u64(0),one=r.u64(1),src=raw.as(TY_GI64);
+    V length=choose(two,n*2,n);
+    auto highest=[](V mask){
+        for(unsigned d=1;d<32;d*=2) mask=mask|(mask>>d);
+        return (pop(mask)-1)&31;
+    };
+    auto state=r.loop(std::array{zero,zero,zero,zero,zero},[&](auto x){return x[0]<length;},
+        [&](auto x){
+            auto [base,tail,carry,size,first]=x;
+            V at=base+lane.u64()-1,i=choose(two,at>>1,at);
+            auto pair=r.where((lane!=0)&(at<length),std::array{tail,choose(lane==0,carry,0)},[&] {
+                auto entry=r.either(is(tiles::ClaimSource::Channel),[&]{
+                    V p=src.load(i*3+2);
+                    V data=pool.addr(p).as(TY_GI16).load(channel).u64();
+                    return std::array{origin+src.load(i*3+1),data};
+                },[&]{
+                    return r.either(is(tiles::ClaimSource::Pairs),[&]{
+                        return std::array{src.load(2*i),src.load(2*i+1)};
+                    },[&]{
+                        V v=src.load(choose(is(tiles::ClaimSource::Measured),3*i,i));
+                        V point=is(tiles::ClaimSource::Ordinals);
+                        return std::array{choose(point,v,origin+64*i),choose(point,one,v)};
+                    });
+                });
+                auto [site,data]=entry;
+                V k=site&63,second=two&((at&1)!=0);
+                V key=(site>>6)+second.u64();
+                V bits=choose(second,choose(k!=0,data>>((64-k)&63),0),data<<k);
+                V child=key>>((shift-6)&63);
+                V parent=choose(bits!=0,one<<(child&63),0);
+                return std::array{choose(shift!=0,child>>6,key),choose(shift!=0,parent,bits)};
+            });
+            auto [key,bits]=pair;
+            V live=bits!=0,previous=unite(choose(live,bit,0))&(bit-1);
+            V head=live&((previous==0)|(Paths::move(key,highest(previous))!=key));
+            V heads=unite(choose(head,bit,0)),id;
+            if constexpr(Phase==0) id=pop(heads&(bit|(bit-1)));
+            else {
+                // The tail is itself a head in the next ballot. For rank
+                // preparation its nonemptiness and key suffice.
+                id=rank.sum_at(head.u32(),rank.origin+row.load(8)+2*(base/31));
+                if constexpr(Phase==1) {
+                    V key0=Paths::move(key,highest(heads));
+                    return std::array{base+31,key0,choose(heads!=0,one,0),size,first};
+                }
+            }
+            for(unsigned d=1;d<32;d*=2) {
+                V next=(lane+d)&31;
+                V same=(lane+d<32)&(shuffle(id,next)==id);
+                bits=bits|choose(same,Paths::move(bits,next),0);
+            }
+            V last=highest(heads),end=base+31>=length;
+            V put=head&(end|(lane!=last));
+            V pos=size+(id-1).u64();
+            r.when(put,[&]{dst.store(pos,bits);});
+            V amount=pop(unite(choose(put,bit,0))).u64();
+            V start=Paths::move(key,pop((heads&(0-heads))-1)&31);
+            V next=Paths::move(bits,last);
+            return std::array{base+31,Paths::move(key,last),choose(heads!=0,next,0),
+                              size+amount,choose((size==0)&(heads!=0),start,first)};
+        });
+    if constexpr(Phase==1) return;
+    r.when(lane==0,[&]{
+        row.store(r.u32(5),state[4]);row.store(r.u32(6),state[1]);row.store(r.u32(7),state[3]);
+    });
+}
+
 // One warp owns a source square. An exclusive sum of nonempty row
 // capacities locates each claim. At most 35 words per lane and 560
 // per half-column, including the row status and two membership masks.

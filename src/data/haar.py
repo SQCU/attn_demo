@@ -7,7 +7,7 @@ import triton
 import triton.language as tl
 
 from .sampled_fields import PackedSampledFields
-from .finite_axes import INVERSE_SQRT2, butterfly_fold, butterfly_unfold
+from .finite_schedule import INVERSE_SQRT2, butterfly_fold, butterfly_unfold
 from .source_sampling import exclusive_prefix_offsets
 
 

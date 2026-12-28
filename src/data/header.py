@@ -1,74 +1,287 @@
 """Single public surface for ccctok, clodtok and continuous models.
 
 ccctok owns the CCA3 wire. clodtok owns its vocabulary and ID stream.
-Both use the same native extension (`_enclosure`). Continuous neural basis exports are loaded
-lazily from `_basis_header` only when requested.
+Both use the same native extension (`_enclosure`). Continuous neural basis
+and CCA submodules are imported lazily per requested symbol so CPU/Metal hosts
+never eagerly import Triton-only kernel modules.
 """
 from __future__ import annotations
 
+from importlib import import_module
+from importlib.util import find_spec
+
 from . import ccctok, clodtok
 
-_BRIDGE_EXPORTS = (
-    "FieldGeometry",
-    "lower_field_to_cca2",
-    "restore_field_from_cca2",
-    "lower_product_refinement_to_cca2",
-    "restore_product_refinement_from_cca2",
-    "RefinementHierarchy",
-    "dyadic_analyze_hierarchy",
-    "dyadic_synthesize_hierarchy",
-    "lower_chirplet_description_to_cca2",
-    "restore_chirplet_description_from_cca2",
-)
+_TRITON_ONLY_MODULES = frozenset({
+    ".audio_chirplet_synthesis",
+    ".basis_rejection",
+    ".finite_product_chirplet",
+    ".finite_product_chirplet_documents",
+    ".haar",
+    ".haar_coefficient_source",
+    ".text_requested_haar",
+})
 
-_ZTC_EXPORTS = (
-    "RMS_MODE_CAUSAL_WINDOW",
-    "causal_window_rms",
-    "verify_blackwell_nesting",
-    "verify_blackwell_nesting_rows",
-    "apply_epsilon_ztc",
-    "compute_critical_epsilon_rows",
-    "document_row_l2_rms",
-)
+_MODULE_EXPORTS: dict[str, tuple[str, ...]] = {
+    ".ccctok": (
+        "tokenize", "tokenize_stages", "tokenize_bitplanes", "encode_stream",
+        "tokenize_spans", "tokenize_gif_field", "read_field", "detokenize",
+        "detokenize_into", "detokenize_outer_bytes", "beam", "close_ancestors",
+        "transducer", "stream_writer",
+    ),
+    ".clodtok": (
+        "IdsWithScopes", "EngramKeys", "field_tapes", "id_transducer",
+        "engram_cursor", "vocab", "tokenize_gif_ids", "action_window",
+        "encode_ids", "encode_to_ids_with_scopes", "detokenize_ids",
+        "detokenize_ids_into", "engram_extract_keys", "land_mark", "land_unmark",
+    ),
+    ".cca.refinement_bridge": (
+        "FieldGeometry", "lower_field_to_cca2", "restore_field_from_cca2",
+        "lower_product_refinement_to_cca2", "restore_product_refinement_from_cca2",
+        "RefinementHierarchy", "dyadic_analyze_hierarchy",
+        "dyadic_synthesize_hierarchy", "lower_chirplet_description_to_cca2",
+        "restore_chirplet_description_from_cca2",
+    ),
+    ".cca.epsilon_ztc_pass": (
+        "RMS_MODE_CAUSAL_WINDOW", "causal_window_rms",
+        "verify_blackwell_nesting", "verify_blackwell_nesting_rows",
+        "apply_epsilon_ztc", "compute_critical_epsilon_rows",
+        "document_row_l2_rms",
+    ),
+    ".cca.live_corpus_loader": (
+        "REPO_ROOT", "DEFAULT_CURRICULUM_PATH", "DEFAULT_VOCAB_DIR",
+        "MODALITY_ORDER", "LiveCorpusLoader", "LiveDocument", "PackedBatch",
+        "OctetRecord", "SampledDocument",
+    ),
+    ".audio_chirplet_synthesis": (
+        "AudioChirpletSynthesisAccumulator", "PackedAudioChirpletSynthesis",
+        "accumulate_audio_chirplet_synthesis_span_",
+        "allocate_audio_chirplet_synthesis_accumulator",
+        "finalize_audio_chirplet_synthesis_accumulator",
+    ),
+    ".basis_geometry": (
+        "SUMMARY_INTRINSIC_RVQ_TOKEN_COUNT_COLUMN",
+        "SUMMARY_REALIZED_RVQ_TOKEN_COUNT_COLUMN",
+        "basis_geometry_selected_row_positions", "basis_geometry_with_ordering",
+        "stacked_axis_records",
+    ),
+    ".basis_rejection": (
+        "EdgeDomain", "document_coefficient_row_budgets", "edge_measure",
+        "epsilon_row_pdf", "explicit_edge_domain", "log_linear_row_pdf",
+        "race_prefix", "select_nodes",
+    ),
+    ".basis_rows": (
+        "COARSEST_BASIS_ROW_PROJECTION_FAMILY_ID", "PackedBasisGraphField",
+        "PackedBasisLayout", "PackedBasisRowLayout", "PackedBasisRows",
+        "PackedCoefficientPatches", "REFINED_BASIS_ROW_PROJECTION_FAMILY_ID",
+        "TaskBasisLayoutSelection", "basis_complete_row_membership",
+        "basis_graph_field_document_relation", "basis_rows_with_values",
+        "coefficient_patch_members", "grouped_sum", "live_row_energy",
+        "live_scalar_mask", "materialize_basis_complete_row_value_overlay_",
+        "pack_coefficient_patch_values",
+        "prepare_basis_complete_row_value_overlay",
+        "prepare_coefficient_patches", "select_basis_layout_positions",
+        "select_basis_row_layout_positions", "unpack_coefficient_patch_values",
+    ),
+    ".coefficient_population_preconditioning": (
+        "CoefficientPopulationPreconditioning",
+        "PackedCoefficientPopulationSigma", "PackedCoefficientPreconditioning",
+        "PackedCoefficientRowBoundary",
+        "PackedCoefficientRowStatisticalCoordinates",
+        "bind_configured_coefficient_preconditioning",
+        "coefficient_population_sigmas", "precondition_coefficient_values",
+        "restore_coefficient_values",
+    ),
+    ".dataset_service": ("DatasetDiscoveryConfig",),
+    ".document_lowering": (
+        "CompleteTaskBasisDocumentLayout", "CompleteTaskBasisDocuments",
+        "PackedGeometryPayloadRows", "SelectedTaskBasisDocumentLayout",
+        "TaskBasisDocumentLayoutTemplateCache",
+        "TaskBasisDocumentLayoutTemplateKey", "TaskBasisGeometryLayout",
+        "coefficient_support", "complete_task_basis_documents_from_row_energy",
+        "empty_geometry_payload_rows",
+        "materialize_selected_task_basis_documents", "pack_support_geometry",
+        "packed_task_basis_geometry_layout",
+    ),
+    ".epsilon_ztc_estimator_relation": (
+        "PackedEpsilonZTCCensoredSequenceLayout", "PackedLiteralPrefixLayout",
+        "PreparedEpsilonZTCRelation", "pack_epsilon_ztc_inference_relations",
+        "prepare_epsilon_ztc_inference_relation",
+        "prepare_packed_literal_prefix_layout", "prepend_epsilon_ztc_geometry",
+    ),
+    ".finite_product_chirplet": (
+        "AffineGeneratorRun", "FiniteProductBlockRequest",
+        "FiniteProductEmission", "FiniteProductStructure",
+        "FiniteProductSynthesisState", "FiniteProductValuePlan",
+        "accumulate_finite_product_chirplet_synthesis_span_",
+        "allocate_finite_product_chirplet_synthesis_accumulator",
+        "compile_finite_product_value_plan",
+        "evaluate_finite_product_value_plan",
+    ),
+    ".finite_product_chirplet_documents": (
+        "CompactFiniteProductLayout", "FiniteProductBytePhases",
+        "FiniteProductChirpletFunctional", "FiniteProductPlan",
+        "FiniteProductSourcePlan",
+        "compile_compact_finite_product_emission_layout",
+        "compile_compact_finite_product_task_basis_document_plan",
+        "compile_finite_product_task_basis_source_blocks",
+        "compile_finite_product_task_basis_value_request",
+        "finite_product_acquisition_byte_counts", "finite_product_byte_phases",
+        "finite_product_chirplet_coefficient_row_boundary",
+        "finite_product_chirplet_functional_from_mapping",
+        "materialize_requested_finite_product_task_basis_values",
+        "project_finite_product_target_rows",
+        "select_compact_finite_product_task_basis_layout",
+        "unrank_finite_product_rows",
+    ),
+    ".finite_schedule": ("dyadic_product_schedule",),
+    ".frozen_epsilon_ztc_model_artifact": (
+        "FrozenEpsilonZTCModelArtifactCatalog",
+        "FrozenEpsilonZTCModelArtifactReference",
+        "load_verified_frozen_epsilon_ztc_checkpoint_envelope",
+        "open_frozen_epsilon_ztc_model_artifact_catalog",
+    ),
+    ".haar": (
+        "PackedHaarAnalysisSchedule", "PackedHaarTransform",
+        "packed_haar_analysis_schedule", "packed_haar_transform",
+        "packed_haar_transform_document_scalar_counts",
+        "select_packed_haar_analysis_schedule_documents",
+        "select_packed_haar_transform_values",
+    ),
+    ".haar_coefficient_source": (
+        "HaarRasterSynthesisAccumulator", "HaarSynthesisGeometry",
+        "HaarTaskBasisConfig", "HaarTaskBasisSourcePlan",
+        "HaarTaskBasisValueRequest", "PackedCompactHaarTaskBasisLayout",
+        "accumulate_haar_raster_synthesis_span_",
+        "allocate_haar_raster_synthesis_accumulator",
+        "compile_compact_haar_task_basis_layout",
+        "finalize_haar_raster_synthesis_accumulator",
+        "haar_coefficient_row_boundary", "haar_synthesis_geometry",
+        "haar_task_basis_config_from_mapping",
+        "select_compact_haar_task_basis_layout",
+    ),
+    ".immutable_artifact_identity": (
+        "FrozenEpsilonZTCModelAuthority", "canonical_json_sha256",
+    ),
+    ".model_tensor_packets": (
+        "BasisAutoembeddingTensorPacket", "BasisEncoderTensorPacket",
+        "PackedBasisCompleteRowRoute", "PackedBasisEncoderPackets",
+        "TaskBasisNormalizedSpanExecution",
+        "allocate_basis_autoembedding_packet", "pack_basis_encoder_packets",
+        "task_basis_autoembedding_packet", "task_basis_coefficient_layout",
+        "task_basis_encoder_packet",
+        "task_basis_population_normalized_document_error",
+        "task_basis_support_energy_span_objective",
+        "task_basis_task_coordinate_span_values",
+    ),
+    ".parametric_chirplet_codec": (
+        "CHIRPLET_HEADER", "chirplet_field_widths", "chirplet_parameter_chart",
+        "decode_chirplet_description", "encode_chirplet_description",
+        "evaluate_parametric_chirplets", "fit_parametric_chirplets",
+        "normalized_chirplet_coordinates", "pack_chirplet_unsigned_codes",
+        "unpack_chirplet_unsigned_codes",
+    ),
+    ".product_refinement": ("PackedCausalRootSpans",),
+    ".sampled_fields": (
+        "BytePartition", "PackedSampledFieldGeometry", "PackedSampledFields",
+        "PackedScalarLaneToRGBPresentation", "RowRoute",
+        "SampledFieldDocumentErrorEnergy", "byte_partitions",
+        "identity_scalar_lane_to_rgb_presentation",
+        "packed_sampled_field_geometry", "product_to", "row_routes",
+        "sampled_field_document_byte_counts",
+        "sampled_field_document_error_energy", "sampled_field_domains_equal",
+        "sum_byte_terms",
+    ),
+    ".source_sampling": (
+        "box_muller_normal", "coordinate_uniforms", "counter_uniforms",
+        "exclusive_prefix_offsets", "float_range", "integer_range",
+        "mix_uint64", "mixed_stream_seed", "packed_owner_ids",
+        "packed_owner_local_positions", "unsigned_remainder",
+    ),
+    ".task_basis_microbatch_sampling": (
+        "TaskBasisMicrobatchSelection", "task_basis_microbatch_source_groups",
+        "uniform_task_basis_microbatch_selections",
+    ),
+    ".task_basis_types": (
+        "CurrentEpsilonPDF", "FrozenEpsilonPDF", "LogLinearPDF", "PDF",
+        "PriorPDF", "Selection", "TaskBasisMicrobatch", "TaskBasisSource",
+        "TaskBasisSourceDocuments", "TaskBasisSourceSpan", "TaskBasisTarget",
+        "UniformBudget", "UniformPDF", "same_pdf",
+    ),
+    ".task_metric_relation": (
+        "PackedTaskMetricCoordinateRows",
+        "TaskBasisCoefficientMetricAccumulator",
+        "TaskBasisCoefficientMetricBaseline",
+        "TaskBasisCoefficientMetricSummary", "TaskMetricRelation",
+        "TaskMetricTable", "accumulate_rate_",
+        "accumulate_task_basis_coefficient_metric_baseline_",
+        "accumulate_task_basis_coefficient_metric_cover_",
+        "allocate_task_basis_coefficient_metric_accumulator",
+        "allocate_task_basis_coefficient_metric_baseline",
+        "basis_coefficient_metric_cover", "basis_coefficient_row_squared_error",
+        "concatenate_packed_task_metric_coordinate_rows",
+        "finalize_task_basis_coefficient_metric_accumulator",
+        "open_rate_distortion_fold", "packed_task_metric_coordinate_rows",
+        "rate_distortion_pdf", "set_reference_",
+        "task_basis_coordinate_metric_relation",
+        "task_metric_coordinate_column", "task_metric_table",
+    ),
+    ".text_requested_haar": (
+        "TextHaarTransform", "materialize_requested_text_haar_values",
+    ),
+}
 
-_CORPUS_EXPORTS = (
-    "REPO_ROOT", "DEFAULT_CURRICULUM_PATH", "DEFAULT_VOCAB_DIR", "MODALITY_ORDER",
-    "LiveCorpusLoader", "LiveDocument", "PackedBatch", "OctetRecord", "SampledDocument",
-)
-
-_BYTE_EXPORTS = (
-    "tokenize", "tokenize_stages", "tokenize_bitplanes", "encode_stream",
-    "tokenize_spans", "tokenize_gif_field", "read_field", "detokenize", "detokenize_into", "detokenize_outer_bytes", "beam",
-    "close_ancestors", "transducer", "stream_writer",
-)
-_ID_EXPORTS = (
-    "IdsWithScopes", "EngramKeys", "field_tapes", "id_transducer", "engram_cursor", "vocab",
-    "tokenize_gif_ids", "action_window", "encode_ids", "encode_to_ids_with_scopes", "detokenize_ids", "detokenize_ids_into", "engram_extract_keys",
-    "land_mark", "land_unmark",
-)
-_PUBLIC_CCA = (
-    "ccctok", "clodtok", *_BYTE_EXPORTS, *_ID_EXPORTS, *_BRIDGE_EXPORTS,
-    *_ZTC_EXPORTS, *_CORPUS_EXPORTS,
-)
+_EXPORT_MODULES: dict[str, str] = {
+    name: module_name
+    for module_name, names in _MODULE_EXPORTS.items()
+    for name in names
+}
 
 
-def __getattr__(name):
-    if name.startswith("_") and name != "__all__":
+def lower_task_basis_source_rows(planned, source_row_positions):
+    """Realize exactly a document-grouped request and its occupied ancestors."""
+
+    from .haar_coefficient_source import (
+        HaarTaskBasisSourcePlan,
+        _lower_requested_haar_rows,
+    )
+    from .finite_product_chirplet_documents import (
+        FiniteProductSourcePlan,
+        _lower_requested_finite_product_rows,
+    )
+
+    match planned:
+        case HaarTaskBasisSourcePlan() as plan:
+            return _lower_requested_haar_rows(
+                plan.coefficient_layout, plan.descriptor_width, source_row_positions,
+            )
+        case FiniteProductSourcePlan() as plan:
+            return _lower_requested_finite_product_rows(
+                *plan.task_basis, source_row_positions,
+            )
+        case unsupported:
+            raise TypeError(f"unsupported coefficient domain {unsupported!r}")
+
+
+_with_triton = find_spec("triton") is not None
+__all__ = [
+    "ccctok",
+    "clodtok",
+    *(
+        name
+        for name, module_name in _EXPORT_MODULES.items()
+        if _with_triton or module_name not in _TRITON_ONLY_MODULES
+    ),
+    *(("lower_task_basis_source_rows",) if _with_triton else ()),
+]
+
+
+def __getattr__(name: str):
+    if name.startswith("_"):
         raise AttributeError(name)
-    if name in _BYTE_EXPORTS:
-        module = ccctok
-    elif name in _ID_EXPORTS:
-        module = clodtok
-    elif name in _CORPUS_EXPORTS:
-        from .cca import live_corpus_loader as module
-    elif name in _BRIDGE_EXPORTS:
-        from .cca import refinement_bridge as module
-    elif name in _ZTC_EXPORTS:
-        from .cca import epsilon_ztc_pass as module
-    else:
-        from . import _basis_header as module
-    if name == "__all__":
-        return list(dict.fromkeys([*_PUBLIC_CCA, *module.__all__]))
-    value = getattr(module, name)
+    module_name = _EXPORT_MODULES.get(name)
+    if module_name is None:
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    value = getattr(import_module(module_name, __package__), name)
     globals()[name] = value
     return value

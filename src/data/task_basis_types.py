@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING, Generic, NamedTuple, TypeAlias, TypeVar
 
 import torch
+
+from codec.literal_numeric import literal_integer, literal_real
 
 if TYPE_CHECKING:
     from de_fault_transformer.integer_metadata_rvq import (
@@ -26,6 +29,85 @@ if TYPE_CHECKING:
 
 
 _MAXIMUM_EXACT_BUDGET_CARDINALITY = 1 << 53
+_NamedProduct = TypeVar("_NamedProduct", bound=tuple)
+
+
+def positive_integer(value: object, scope: str) -> int:
+    """Validate one literal positive integer."""
+
+    result = literal_integer(value, scope)
+    if result <= 0:
+        raise ValueError(f"{scope} must be a positive integer, got {result}")
+    return result
+
+
+def nonnegative_integer(value: object, scope: str) -> int:
+    """Validate one literal nonnegative integer."""
+
+    result = literal_integer(value, scope)
+    if result < 0:
+        raise ValueError(f"{scope} must be a nonnegative integer, got {result}")
+    return result
+
+
+def positive_real(value: object, scope: str) -> float:
+    """Validate one finite positive real number."""
+
+    import math
+
+    result = literal_real(value, scope)
+    if not math.isfinite(result) or result <= 0.0:
+        raise ValueError(f"{scope} must be finite and positive, got {result}")
+    return result
+
+
+def exact_literal_int(value: object, scope: str) -> int:
+    """Require a literal ``int`` (excluding ``bool``)."""
+
+    if type(value) is not int:
+        raise TypeError(f"{scope} must be an integer, got {value!r}")
+    return value
+
+
+def exact_literal_str(value: object, scope: str) -> str:
+    """Require a literal ``str``."""
+
+    if type(value) is not str:
+        raise TypeError(f"{scope} must be a string, got {value!r}")
+    return value
+
+
+def namedtuple_from_exact_mapping(
+    product_type: type[_NamedProduct],
+    values: object,
+    *,
+    tag: tuple[str, object] | None = None,
+    field_keys: Mapping[str, str] | None = None,
+    validators: Mapping[str, Callable[[object], object]] | None = None,
+    scope: str | None = None,
+) -> _NamedProduct:
+    """Construct one immutable NamedTuple from an exact-keyed mapping."""
+
+    label = scope or product_type.__name__
+    if not isinstance(values, Mapping):
+        raise TypeError(f"unsupported {label} {values!r}")
+    fields = getattr(product_type, "_fields")
+    mapping_keys = tuple(
+        field_keys[field] if field_keys and field in field_keys else field
+        for field in fields
+    )
+    expected = set(mapping_keys)
+    if tag is not None:
+        expected.add(tag[0])
+    if set(values) != expected:
+        raise TypeError(f"unsupported {label} {values!r}")
+    if tag is not None and values[tag[0]] != tag[1]:
+        raise TypeError(f"unsupported {label} {values!r}")
+    parsed = (
+        validators[field](values[key]) if validators and field in validators else values[key]
+        for field, key in zip(fields, mapping_keys, strict=True)
+    )
+    return product_type(*parsed)
 
 
 class UniformBudget(NamedTuple):
@@ -205,5 +287,11 @@ __all__ = [
     "UniformPDF",
     "UniformBudget",
     "budget_interval",
+    "exact_literal_int",
+    "exact_literal_str",
+    "namedtuple_from_exact_mapping",
+    "nonnegative_integer",
+    "positive_integer",
+    "positive_real",
     "same_pdf",
 ]

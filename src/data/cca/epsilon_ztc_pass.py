@@ -207,28 +207,6 @@ def compute_critical_epsilon_rows(
     return crit, row_log_eps, sigma_out
 
 
-def compute_causal_window_critical_epsilon_rows(
-    row_values,
-    row_node_positions,
-    parent_positions,
-    window_ids,
-    valid_counts=None,
-    *,
-    tiny: float = 1e-30,
-) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """Causal per-window critical epsilon field (strictly isolated per arrival window B_j)."""
-    crit, row_log_eps, row_sigmas = compute_critical_epsilon_rows(
-        row_values,
-        row_node_positions,
-        parent_positions,
-        valid_counts=valid_counts,
-        tiny=tiny,
-        rms_mode=RMS_MODE_CAUSAL_WINDOW,
-        window_ids=window_ids,
-    )
-    return crit, row_log_eps, np.asarray(row_sigmas, dtype=np.float64)
-
-
 def compute_critical_epsilon(hier: RefinementHierarchy) -> tuple[np.ndarray, float]:
     """Compute document-local per-row L2 RMS sigma_doc and O(N) bottom-up subtree-maximum A_v."""
     row_parts: list[np.ndarray] = []
@@ -340,7 +318,6 @@ __all__ = [
     "RMS_MODE_DOCUMENT",
     "apply_epsilon_ztc",
     "causal_window_rms",
-    "compute_causal_window_critical_epsilon_rows",
     "compute_critical_epsilon",
     "compute_critical_epsilon_rows",
     "document_row_l2_rms",

@@ -20,7 +20,7 @@ from triton.language.extra.cuda import libdevice
 
 from .ragged_search_triton import find_inclusive_prefix, find_ragged_segment
 from .sparse_renderers.text import AuthoredTextScene
-from .text_scene_artifact import TextSceneArtifact
+from .text_sparse_scene import TextSceneArtifact
 
 
 _TEXT_OPTICAL_DENSITY_MASK = (1 << 21) - 1

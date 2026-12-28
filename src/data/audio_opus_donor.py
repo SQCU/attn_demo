@@ -12,7 +12,7 @@ from collections.abc import Mapping, Sequence
 import hashlib
 import shutil
 import subprocess
-from typing import NamedTuple, TypeVar
+from typing import NamedTuple
 
 import torch
 
@@ -40,6 +40,11 @@ from .dataset_service import (
     open_dataset_client,
     read_dataset_blob,
     read_dataset_ranges,
+)
+from .task_basis_types import (
+    exact_literal_int,
+    exact_literal_str,
+    namedtuple_from_exact_mapping,
 )
 
 
@@ -134,33 +139,6 @@ class PackedAudioOpusDonorSelection(NamedTuple):
 class FFmpegRuntime(NamedTuple):
     executable: str
     encoder_law: FFmpegLibopusEncoderLaw
-
-
-_NamedProduct = TypeVar("_NamedProduct")
-
-
-def _named_product_from_exact_mapping(
-    product_type: type[_NamedProduct],
-    values: Mapping[str, object],
-) -> _NamedProduct:
-    """Construct one validated immutable product without field transcription."""
-
-    fields = getattr(product_type, "_fields")
-    expected = set(fields)
-    match "case" in values:
-        case True:
-            expected.add("case")
-        case False:
-            pass
-    match set(values) == expected:
-        case True:
-            pass
-        case False:
-            raise TypeError(
-                f"{product_type.__name__} fields differ from its exact schema: "
-                f"{tuple(values)!r}"
-            )
-    return product_type(*(values[field] for field in fields))
 
 
 def _named_product_json_mapping(
@@ -304,86 +282,71 @@ def ffmpeg_opus_decoder_command(
             raise TypeError(f"unsupported Opus decoder law {unsupported!r}")
 
 
+def _field_validators(product_type: type[tuple], *, str_fields: frozenset[str] = frozenset()):
+    return {
+        field: (
+            (lambda raw, _f=field: exact_literal_str(raw, f"{product_type.__name__}.{_f}"))
+            if field in str_fields
+            else (lambda raw, _f=field: exact_literal_int(raw, f"{product_type.__name__}.{_f}"))
+        )
+        for field in getattr(product_type, "_fields")
+    }
+
+
 def _encoder_law_from_mapping(
     values: Mapping[str, object],
 ) -> FFmpegLibopusEncoderLaw:
-    match values:
-        case {
-            "case": "ffmpeg_libopus_ogg_v1",
-            "ffmpeg_executable_sha256": str(),
-            "ffmpeg_version_output_sha256": str(),
-            "ffmpeg_libopus_help_sha256": str(),
-            "application": str(),
-            "vbr_mode": str(),
-            "frame_duration_milliseconds": int() as frame_duration,
-            "compression_level": int() as compression_level,
-        } if (
-            type(frame_duration) is int
-            and type(compression_level) is int
-        ):
-            return _named_product_from_exact_mapping(
-                FFmpegLibopusEncoderLaw,
-                values,
-            )
-        case unsupported:
-            raise TypeError(f"unsupported Opus encoder law {unsupported!r}")
+    return namedtuple_from_exact_mapping(
+        FFmpegLibopusEncoderLaw,
+        values,
+        tag=("case", "ffmpeg_libopus_ogg_v1"),
+        validators=_field_validators(
+            FFmpegLibopusEncoderLaw,
+            str_fields=frozenset({
+                "ffmpeg_executable_sha256",
+                "ffmpeg_version_output_sha256",
+                "ffmpeg_libopus_help_sha256",
+                "application",
+                "vbr_mode",
+            }),
+        ),
+        scope="Opus encoder law",
+    )
 
 
 def _decoder_law_from_mapping(
     values: Mapping[str, object],
 ) -> FFmpegOpusDecoderLaw:
-    match values:
-        case {
-            "case": "ffmpeg_ogg_opus_to_f32le_v1",
-            "output_scalar_format": "float32_le_interleaved",
-            "channel_order": "source_order",
-        }:
-            return _named_product_from_exact_mapping(
-                FFmpegOpusDecoderLaw,
-                values,
-            )
-        case unsupported:
-            raise TypeError(f"unsupported Opus decoder law {unsupported!r}")
+    def _exact(expected: str):
+        def _check(raw: object) -> str:
+            if raw != expected:
+                raise TypeError(f"unsupported Opus decoder law {values!r}")
+            return expected
+
+        return _check
+
+    return namedtuple_from_exact_mapping(
+        FFmpegOpusDecoderLaw,
+        values,
+        tag=("case", "ffmpeg_ogg_opus_to_f32le_v1"),
+        validators={
+            "output_scalar_format": _exact("float32_le_interleaved"),
+            "channel_order": _exact("source_order"),
+        },
+        scope="Opus decoder law",
+    )
 
 
 def _tile_from_mapping(values: Mapping[str, object]) -> AudioOpusDonorTile:
-    match values:
-        case {
-            "tile_identity": int(),
-            "source_artifact_id": int(),
-            "source_media_index": int(),
-            "source_media_start_sample": int(),
-            "source_corpus_start_sample": int(),
-            "source_sample_count": int(),
-            "duration_class_samples": int(),
-            "configured_bitrate_bits_per_second": int(),
-            "container_byte_offset": int(),
-            "container_byte_length": int(),
-            "container_sha256": str(),
-            "decoded_sample_count": int(),
-            "decoded_f32le_sha256": str(),
-        } if all(
-            type(values[field]) is int
-            for field in (
-                "tile_identity",
-                "source_artifact_id",
-                "source_media_index",
-                "source_media_start_sample",
-                "source_corpus_start_sample",
-                "source_sample_count",
-                "duration_class_samples",
-                "configured_bitrate_bits_per_second",
-                "container_byte_offset",
-                "container_byte_length",
-                "decoded_sample_count",
-            )
-        ):
-            return _named_product_from_exact_mapping(
-                AudioOpusDonorTile,
-                values,
-            )
-        case unsupported:
-            raise TypeError(f"unsupported Opus donor tile {unsupported!r}")
+    return namedtuple_from_exact_mapping(
+        AudioOpusDonorTile,
+        values,
+        validators=_field_validators(
+            AudioOpusDonorTile,
+            str_fields=frozenset({"container_sha256", "decoded_f32le_sha256"}),
+        ),
+        scope="Opus donor tile",
+    )
 
 
 def audio_opus_donor_manifest_from_mapping(

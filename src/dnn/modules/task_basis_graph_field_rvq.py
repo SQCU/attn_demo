@@ -14,7 +14,9 @@ from src.data.header import (
     exclusive_prefix_offsets,
     live_scalar_mask,
 )
-from .packed_token_documents import PackedTokenDocuments
+class PackedTokenDocuments(NamedTuple):
+    token_ids: torch.Tensor
+    document_offsets: torch.Tensor
 
 
 class GraphFieldRVQConfig(NamedTuple):
@@ -205,4 +207,5 @@ __all__ = [
     "GraphFieldRVQConfig",
     "GraphFieldRVQEncoding",
     "GraphFieldResidualVQ",
+    "PackedTokenDocuments",
 ]

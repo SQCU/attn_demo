@@ -11,6 +11,8 @@ from .basis_rows import (
     PackedBasisRowLayout,
     basis_row_layout_document_runtime_scalar_counts,
     coefficient_row_document_scalar_counts,
+    grouped_sum,
+    live_row_energy,
 )
 from .coefficient_population_preconditioning import (
     PackedCoefficientPreconditioning,
@@ -679,17 +681,97 @@ def task_metric_table(
             raise KeyError(f"metric table {name!r} is not unique: {malformed!r}")
 
 
+class RateDistortionFold(NamedTuple):
+    """Bounded row-cover fold over one rate-ordered codec telescope."""
+
+    envelope: torch.Tensor
+    weights: torch.Tensor
+    rate_steps: torch.Tensor
+
+
+def open_rate_distortion_fold(
+    row_count: int,
+    rates: torch.Tensor,
+) -> RateDistortionFold:
+    """Allocate scalar state; no coefficient or codec payload is retained."""
+
+    _, document_count = rates.shape
+    return RateDistortionFold(
+        envelope=torch.empty(row_count, dtype=torch.float32, device=rates.device),
+        weights=torch.zeros(row_count, dtype=torch.float32, device=rates.device),
+        rate_steps=torch.diff(
+            torch.cat((rates.new_zeros((1, document_count)), rates), dim=0).to(
+                torch.float32
+            ),
+            dim=0,
+        ),
+    )
+
+
+def set_reference_(
+    fold: RateDistortionFold,
+    rows: torch.Tensor,
+    reference: torch.Tensor,
+    widths: torch.Tensor,
+) -> None:
+    """Bind one reference cover as the zero-reconstruction floor."""
+
+    fold.envelope.index_copy_(0, rows, live_row_energy(reference, widths))
+
+
+def accumulate_rate_(
+    fold: RateDistortionFold,
+    rate: int,
+    rows: torch.Tensor,
+    documents: torch.Tensor,
+    reference: torch.Tensor,
+    reconstruction: torch.Tensor,
+    widths: torch.Tensor,
+) -> None:
+    """Fold one rate/row cover through the cumulative-minimum telescope."""
+
+    row_distortion = basis_coefficient_row_squared_error(
+        reference, reconstruction, widths
+    ).to(torch.float32)
+    prior_envelope = fold.envelope.index_select(0, rows)
+    next_envelope = torch.minimum(prior_envelope, row_distortion)
+    fold.envelope.index_copy_(0, rows, next_envelope)
+    fold.weights.index_add_(
+        0,
+        rows,
+        (prior_envelope - next_envelope)
+        / fold.rate_steps[rate].index_select(0, documents),
+    )
+
+
+def rate_distortion_pdf(
+    fold: RateDistortionFold,
+    documents: torch.Tensor,
+    document_count: int,
+) -> torch.Tensor:
+    """Return total nonnegative weights for the shared PDF selector."""
+
+    mass = grouped_sum(fold.weights, documents, document_count)
+    return torch.where(
+        mass.index_select(0, documents) > 0,
+        fold.weights,
+        torch.ones_like(fold.weights),
+    )
+
+
 __all__ = [
     "BasisCoefficientMetricCover",
     "BASIS_COEFFICIENT_DOCUMENT_METRIC_NAMES",
     "NormalizedGroupHistogramCounts",
     "PrimaryTaskBasisDocumentMetrics",
     "PackedTaskMetricCoordinateRows",
+    "RateDistortionFold",
     "TaskBasisCoefficientMetricAccumulator",
     "TaskBasisCoefficientMetricBaseline",
     "TaskBasisCoefficientMetricSummary",
     "TaskMetricRelation",
     "TaskMetricTable",
+    "accumulate_rate_",
     "accumulate_task_basis_coefficient_metric_baseline_",
     "accumulate_task_basis_coefficient_metric_cover_",
     "accumulate_normalized_group_histogram_counts_",
@@ -700,8 +782,11 @@ __all__ = [
     "basis_coefficient_row_squared_error",
     "finalize_task_basis_coefficient_metric_accumulator",
     "finalize_normalized_group_histogram_kl",
+    "open_rate_distortion_fold",
     "packed_task_metric_coordinate_rows",
     "concatenate_packed_task_metric_coordinate_rows",
+    "rate_distortion_pdf",
+    "set_reference_",
     "task_basis_coordinate_metric_relation",
     "task_metric_coordinate_column",
     "task_metric_table",

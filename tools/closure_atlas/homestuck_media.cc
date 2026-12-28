@@ -1,6 +1,6 @@
 // All HS2 assets plus off-tree inline images. No rendering, audio synthesis,
 // Flash execution, network access, OCR or replacement of the source bytes.
-#include "homestuck_counts.h"
+#include "hs_archive.h"
 #include "cca/packet_view.h"
 #include <map>
 #include <numeric>

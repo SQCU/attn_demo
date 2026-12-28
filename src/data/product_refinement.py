@@ -16,11 +16,15 @@ product, or machine-word successor mask.
 
 from __future__ import annotations
 
+from importlib.util import find_spec
 from typing import NamedTuple
 
 import torch
-import triton
-import triton.language as tl
+
+_with_triton = find_spec("triton") is not None
+if _with_triton:
+    import triton
+    import triton.language as tl
 
 from .source_sampling import (
     exclusive_prefix_offsets,
@@ -141,28 +145,29 @@ def _stable_lexicographic_order(
     return refined
 
 
-@triton.jit
-def _refinement_subtree_maximum_kernel(
-    parents, child_offsets, pending_children, maximum, count,
-    PARENT_STRIDE: tl.constexpr, OFFSET_STRIDE: tl.constexpr, VALUE_STRIDE: tl.constexpr,
-    BLOCK: tl.constexpr,
-):
-    node = tl.program_id(0).to(tl.int64) * BLOCK + tl.arange(0, BLOCK)
-    first_child = tl.load(child_offsets + node * OFFSET_STRIDE, node < count, other=0)
-    last_child = tl.load(child_offsets + (node + 1) * OFFSET_STRIDE, node < count, other=1)
-    active = (node < count) & (first_child == last_child)
-    # A lane continues only when it completes a parent's last child. There
-    # is no polling: all other lanes retire, and each edge is processed once.
-    while tl.sum(active.to(tl.int32), 0) > 0:
-        parent = tl.load(parents + node * PARENT_STRIDE, active, other=-1)
-        contribute = active & (parent >= 0)
-        value = tl.load(maximum + node * VALUE_STRIDE, contribute, other=0, cache_modifier=".cg")
-        tl.atomic_max(maximum + parent * VALUE_STRIDE, value, contribute, sem="relaxed", scope="gpu")
-        # Publish the maximum before completing this child. The last child's
-        # acquire observes contributions from the other SMs before continuing.
-        remaining = tl.atomic_add(pending_children + parent, -1, contribute, sem="acq_rel", scope="gpu")
-        active = contribute & (remaining == 1)
-        node = parent
+if _with_triton:
+    @triton.jit
+    def _refinement_subtree_maximum_kernel(
+        parents, child_offsets, pending_children, maximum, count,
+        PARENT_STRIDE: tl.constexpr, OFFSET_STRIDE: tl.constexpr, VALUE_STRIDE: tl.constexpr,
+        BLOCK: tl.constexpr,
+    ):
+        node = tl.program_id(0).to(tl.int64) * BLOCK + tl.arange(0, BLOCK)
+        first_child = tl.load(child_offsets + node * OFFSET_STRIDE, node < count, other=0)
+        last_child = tl.load(child_offsets + (node + 1) * OFFSET_STRIDE, node < count, other=1)
+        active = (node < count) & (first_child == last_child)
+        # A lane continues only when it completes a parent's last child. There
+        # is no polling: all other lanes retire, and each edge is processed once.
+        while tl.sum(active.to(tl.int32), 0) > 0:
+            parent = tl.load(parents + node * PARENT_STRIDE, active, other=-1)
+            contribute = active & (parent >= 0)
+            value = tl.load(maximum + node * VALUE_STRIDE, contribute, other=0, cache_modifier=".cg")
+            tl.atomic_max(maximum + parent * VALUE_STRIDE, value, contribute, sem="relaxed", scope="gpu")
+            # Publish the maximum before completing this child. The last child's
+            # acquire observes contributions from the other SMs before continuing.
+            remaining = tl.atomic_add(pending_children + parent, -1, contribute, sem="acq_rel", scope="gpu")
+            active = contribute & (remaining == 1)
+            node = parent
 
 
 def refinement_subtree_maximum(
@@ -187,14 +192,6 @@ def refinement_subtree_maximum(
             VALUE_STRIDE=maximum.stride(0), BLOCK=256,
         )
     return maximum.to(values.dtype)
-
-
-def bounded_maximum_stage(node_stages: torch.Tensor) -> int:
-    """The empty-safe maximum stage of one node relation."""
-
-    return int(
-        torch.cat((node_stages, node_stages.new_zeros(1))).max().to("cpu")
-    )
 
 
 def mixed_radix_coordinates(
@@ -380,42 +377,43 @@ def _packed_stage_event_relation(
 _DIGIT_RUNTIME_OPERANDS = ("count", "COLUMN", "CAPACITY", "STAGES", "EVENTS")
 
 
-@triton.jit(
-    do_not_specialize=_DIGIT_RUNTIME_OPERANDS,
-    do_not_specialize_on_alignment=_DIGIT_RUNTIME_OPERANDS,
-)
-def _packed_stage_digit_kernel(
-    coefficients, documents, coordinates, coordinate_offsets, coefficient_stages,
-    axes, radices, divisors, event_ordinals, events, event_counts, output_offsets,
-    output, count, COLUMN, CAPACITY, STAGES, EVENTS,
-    STRIDES: tl.constexpr, PACKED: tl.constexpr, BLOCK: tl.constexpr,
-):
-    row = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
-    live = row < count
-    coefficient = tl.load(coefficients + row, live, other=0)
-    document = tl.load(documents + coefficient, live, other=0)
-    stage = tl.load(coefficient_stages + coefficient * STRIDES[2], live, other=0)
-    coordinate_offset = tl.load(coordinate_offsets + coefficient * STRIDES[1], live, other=0)
-    event_count = tl.load(event_counts + document, live, other=0)
-    if PACKED:
-        destination = tl.load(output_offsets + row, live, other=0)
-        begin, end = 0, CAPACITY
-    else:
-        destination = row
-        begin, end = COLUMN, COLUMN + 1
-    for column in range(begin, end):
-        present = live & (column < event_count)
-        event = tl.load(events + document * CAPACITY + column, present, other=0)
-        axis = tl.load(axes + event * STRIDES[3], present, other=0)
-        radix = tl.load(radices + event * STRIDES[4], present, other=1)
-        ordinal = tl.load(event_ordinals + event, present, other=0)
-        divisor = tl.load(divisors + (document * STAGES + stage) * EVENTS + ordinal, present, other=1)
-        coordinate = tl.load(coordinates + (coordinate_offset + axis) * STRIDES[0], present, other=0)
-        digit = (coordinate // divisor) % radix
+if _with_triton:
+    @triton.jit(
+        do_not_specialize=_DIGIT_RUNTIME_OPERANDS,
+        do_not_specialize_on_alignment=_DIGIT_RUNTIME_OPERANDS,
+    )
+    def _packed_stage_digit_kernel(
+        coefficients, documents, coordinates, coordinate_offsets, coefficient_stages,
+        axes, radices, divisors, event_ordinals, events, event_counts, output_offsets,
+        output, count, COLUMN, CAPACITY, STAGES, EVENTS,
+        STRIDES: tl.constexpr, PACKED: tl.constexpr, BLOCK: tl.constexpr,
+    ):
+        row = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
+        live = row < count
+        coefficient = tl.load(coefficients + row, live, other=0)
+        document = tl.load(documents + coefficient, live, other=0)
+        stage = tl.load(coefficient_stages + coefficient * STRIDES[2], live, other=0)
+        coordinate_offset = tl.load(coordinate_offsets + coefficient * STRIDES[1], live, other=0)
+        event_count = tl.load(event_counts + document, live, other=0)
         if PACKED:
-            tl.store(output + destination + column, digit, present)
+            destination = tl.load(output_offsets + row, live, other=0)
+            begin, end = 0, CAPACITY
         else:
-            tl.store(output + destination, digit, live)
+            destination = row
+            begin, end = COLUMN, COLUMN + 1
+        for column in range(begin, end):
+            present = live & (column < event_count)
+            event = tl.load(events + document * CAPACITY + column, present, other=0)
+            axis = tl.load(axes + event * STRIDES[3], present, other=0)
+            radix = tl.load(radices + event * STRIDES[4], present, other=1)
+            ordinal = tl.load(event_ordinals + event, present, other=0)
+            divisor = tl.load(divisors + (document * STAGES + stage) * EVENTS + ordinal, present, other=1)
+            coordinate = tl.load(coordinates + (coordinate_offset + axis) * STRIDES[0], present, other=0)
+            digit = (coordinate // divisor) % radix
+            if PACKED:
+                tl.store(output + destination + column, digit, present)
+            else:
+                tl.store(output + destination, digit, live)
 
 
 def _packed_stage_digit(
@@ -503,31 +501,32 @@ def _packed_stage_edge_digits(
 _PREFIX_RUNTIME_OPERANDS = ("count", "AXES", "STAGES", "AXIS", "STAGE")
 
 
-@triton.jit(
-    do_not_specialize=_PREFIX_RUNTIME_OPERANDS,
-    do_not_specialize_on_alignment=_PREFIX_RUNTIME_OPERANDS,
-)
-def _coordinate_prefix_column_kernel(
-    candidates, documents, coordinates, offsets, stages, axis_counts, extents,
-    output, count, AXES, STAGES, AXIS, STAGE, STRIDES: tl.constexpr, BLOCK: tl.constexpr,
-):
-    row = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
-    live = row < count
-    coefficient = tl.load(candidates + row, live, other=0)
-    document = tl.load(documents + coefficient, live, other=0)
-    present = live & (AXIS < tl.load(axis_counts + document, live, other=0))
-    source_stage = tl.load(stages + coefficient * STRIDES[2], present, other=0)
-    source_extent = tl.load(
-        extents + (document * STAGES + source_stage) * AXES + AXIS,
-        present, other=1,
+if _with_triton:
+    @triton.jit(
+        do_not_specialize=_PREFIX_RUNTIME_OPERANDS,
+        do_not_specialize_on_alignment=_PREFIX_RUNTIME_OPERANDS,
     )
-    prefix_extent = tl.load(
-        extents + (document * STAGES + STAGE) * AXES + AXIS,
-        present, other=1,
-    )
-    offset = tl.load(offsets + coefficient * STRIDES[1], present, other=0)
-    coordinate = tl.load(coordinates + (offset + AXIS) * STRIDES[0], present, other=0)
-    tl.store(output + row, (coordinate // (source_extent // prefix_extent)) % prefix_extent, live)
+    def _coordinate_prefix_column_kernel(
+        candidates, documents, coordinates, offsets, stages, axis_counts, extents,
+        output, count, AXES, STAGES, AXIS, STAGE, STRIDES: tl.constexpr, BLOCK: tl.constexpr,
+    ):
+        row = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
+        live = row < count
+        coefficient = tl.load(candidates + row, live, other=0)
+        document = tl.load(documents + coefficient, live, other=0)
+        present = live & (AXIS < tl.load(axis_counts + document, live, other=0))
+        source_stage = tl.load(stages + coefficient * STRIDES[2], present, other=0)
+        source_extent = tl.load(
+            extents + (document * STAGES + source_stage) * AXES + AXIS,
+            present, other=1,
+        )
+        prefix_extent = tl.load(
+            extents + (document * STAGES + STAGE) * AXES + AXIS,
+            present, other=1,
+        )
+        offset = tl.load(offsets + coefficient * STRIDES[1], present, other=0)
+        coordinate = tl.load(coordinates + (offset + AXIS) * STRIDES[0], present, other=0)
+        tl.store(output + row, (coordinate // (source_extent // prefix_extent)) % prefix_extent, live)
 
 
 def _coordinate_prefix_column(
@@ -684,22 +683,23 @@ def _ordinals_within_span(root_span_positions: torch.Tensor) -> torch.Tensor:
     return positions - torch.cummax(starts, dim=0).values
 
 
-@triton.jit(do_not_specialize=["row_count"], do_not_specialize_on_alignment=["row_count"])
-def _select_ragged_rows_kernel(
-    values, offsets, rows, output_offsets, output, row_count,
-    STRIDES: tl.constexpr, BLOCK: tl.constexpr,
-):
-    row = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
-    live = row < row_count
-    begin = tl.load(output_offsets + row, live, other=0)
-    end = tl.load(output_offsets + row + 1, live, other=0)
-    source = tl.load(rows + row * STRIDES[2], live, other=0)
-    source_begin = tl.load(offsets + source * STRIDES[1], live, other=0)
-    counts = end - begin
-    for column in range(tl.max(counts, axis=0)):
-        present = live & (column < counts)
-        value = tl.load(values + (source_begin + column) * STRIDES[0], present, other=0)
-        tl.store(output + begin + column, value, present)
+if _with_triton:
+    @triton.jit(do_not_specialize=["row_count"], do_not_specialize_on_alignment=["row_count"])
+    def _select_ragged_rows_kernel(
+        values, offsets, rows, output_offsets, output, row_count,
+        STRIDES: tl.constexpr, BLOCK: tl.constexpr,
+    ):
+        row = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
+        live = row < row_count
+        begin = tl.load(output_offsets + row, live, other=0)
+        end = tl.load(output_offsets + row + 1, live, other=0)
+        source = tl.load(rows + row * STRIDES[2], live, other=0)
+        source_begin = tl.load(offsets + source * STRIDES[1], live, other=0)
+        counts = end - begin
+        for column in range(tl.max(counts, axis=0)):
+            present = live & (column < counts)
+            value = tl.load(values + (source_begin + column) * STRIDES[0], present, other=0)
+            tl.store(output + begin + column, value, present)
 
 
 def select_ragged_rows(
@@ -737,26 +737,27 @@ def _present_child_relation(
     return child_offsets, child_positions
 
 
-@triton.jit(do_not_specialize=["count"], do_not_specialize_on_alignment=["count"])
-def _child_edge_rows_kernel(
-    parents, child_offsets, children, requested_children, edge_rows, count,
-    STRIDES: tl.constexpr, BLOCK: tl.constexpr,
-):
-    row = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK).to(tl.int64)
-    live = row < count
-    child = tl.load(requested_children + row * STRIDES[3], live, other=0)
-    parent = tl.load(parents + child * STRIDES[0], live, other=0)
-    low = tl.load(child_offsets + parent * STRIDES[1], live, other=0)
-    high = tl.load(child_offsets + (parent + 1) * STRIDES[1], live, other=0)
-    searching = live & (low < high)
-    while tl.sum(searching.to(tl.int32), 0) > 0:
-        middle = (low + high) // 2
-        candidate = tl.load(children + middle * STRIDES[2], searching, other=0)
-        before = candidate < child
-        low = tl.where(searching & before, middle + 1, low)
-        high = tl.where(searching & ~before, middle, high)
+if _with_triton:
+    @triton.jit(do_not_specialize=["count"], do_not_specialize_on_alignment=["count"])
+    def _child_edge_rows_kernel(
+        parents, child_offsets, children, requested_children, edge_rows, count,
+        STRIDES: tl.constexpr, BLOCK: tl.constexpr,
+    ):
+        row = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK).to(tl.int64)
+        live = row < count
+        child = tl.load(requested_children + row * STRIDES[3], live, other=0)
+        parent = tl.load(parents + child * STRIDES[0], live, other=0)
+        low = tl.load(child_offsets + parent * STRIDES[1], live, other=0)
+        high = tl.load(child_offsets + (parent + 1) * STRIDES[1], live, other=0)
         searching = live & (low < high)
-    tl.store(edge_rows + row, low, live)
+        while tl.sum(searching.to(tl.int32), 0) > 0:
+            middle = (low + high) // 2
+            candidate = tl.load(children + middle * STRIDES[2], searching, other=0)
+            before = candidate < child
+            low = tl.where(searching & before, middle + 1, low)
+            high = tl.where(searching & ~before, middle, high)
+            searching = live & (low < high)
+        tl.store(edge_rows + row, low, live)
 
 
 def _edge_digits_for_old_children(
@@ -799,24 +800,25 @@ def _causal_product_order(
     return _stable_lexicographic_order(leading_coordinates.unbind(1), order)
 
 
-@triton.jit(do_not_specialize=["count"], do_not_specialize_on_alignment=["count"])
-def _requested_ancestor_nodes_kernel(
-    parents, seeds, offsets, output, count,
-    STRIDES: tl.constexpr, BLOCK: tl.constexpr,
-):
-    row = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK).to(tl.int64)
-    live = row < count
-    begin = tl.load(offsets + row, live, other=0)
-    end = tl.load(offsets + row + 1, live, other=0)
-    length = end - begin
-    node = tl.load(seeds + row * STRIDES[1], live, other=-1)
-    for distance in range(tl.max(length, axis=0)):
-        active = live & (distance < length)
-        tl.store(output + begin + distance, node, active)
-        node = tl.load(
-            parents + node * STRIDES[0],
-            active & (node >= 0) & (distance + 1 < length), other=-1,
-        )
+if _with_triton:
+    @triton.jit(do_not_specialize=["count"], do_not_specialize_on_alignment=["count"])
+    def _requested_ancestor_nodes_kernel(
+        parents, seeds, offsets, output, count,
+        STRIDES: tl.constexpr, BLOCK: tl.constexpr,
+    ):
+        row = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK).to(tl.int64)
+        live = row < count
+        begin = tl.load(offsets + row, live, other=0)
+        end = tl.load(offsets + row + 1, live, other=0)
+        length = end - begin
+        node = tl.load(seeds + row * STRIDES[1], live, other=-1)
+        for distance in range(tl.max(length, axis=0)):
+            active = live & (distance < length)
+            tl.store(output + begin + distance, node, active)
+            node = tl.load(
+                parents + node * STRIDES[0],
+                active & (node >= 0) & (distance + 1 < length), other=-1,
+            )
 
 
 def close_product_refinement_nodes(
@@ -1087,118 +1089,119 @@ def refinement_schedule_event_rows(
     )
 
 
-@triton.jit
-def _dyadic_product_morton_ranks_kernel(
-    coordinates,
-    axis_extents,
-    ranks,
-    row_count,
-    coordinate_row_stride: tl.constexpr,
-    coordinate_axis_stride: tl.constexpr,
-    extent_row_stride: tl.constexpr,
-    extent_axis_stride: tl.constexpr,
-    ROW_EXTENTS: tl.constexpr,
-    AXIS_COUNT: tl.constexpr,
-    AXIS_BLOCK: tl.constexpr,
-    BLOCK: tl.constexpr,
-):
-    rows = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
-    live_rows = rows < row_count
-    axes = tl.arange(0, AXIS_BLOCK)
-    live_axes = axes < AXIS_COUNT
-    coordinates_by_axis = tl.load(
-        coordinates
-        + rows[:, None] * coordinate_row_stride
-        + axes[None, :] * coordinate_axis_stride,
-        mask=live_rows[:, None] & live_axes[None, :],
-        other=0,
-    ).to(tl.int64)
-    if ROW_EXTENTS:
-        extent_row_offsets = rows[:, None] * extent_row_stride
-    else:
-        extent_row_offsets = 0
-    extents_by_axis = tl.load(
-        axis_extents
-        + extent_row_offsets
-        + axes[None, :] * extent_axis_stride,
-        mask=live_rows[:, None] & live_axes[None, :],
-        other=1,
-    ).to(tl.int64)
+if _with_triton:
+    @triton.jit
+    def _dyadic_product_morton_ranks_kernel(
+        coordinates,
+        axis_extents,
+        ranks,
+        row_count,
+        coordinate_row_stride: tl.constexpr,
+        coordinate_axis_stride: tl.constexpr,
+        extent_row_stride: tl.constexpr,
+        extent_axis_stride: tl.constexpr,
+        ROW_EXTENTS: tl.constexpr,
+        AXIS_COUNT: tl.constexpr,
+        AXIS_BLOCK: tl.constexpr,
+        BLOCK: tl.constexpr,
+    ):
+        rows = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
+        live_rows = rows < row_count
+        axes = tl.arange(0, AXIS_BLOCK)
+        live_axes = axes < AXIS_COUNT
+        coordinates_by_axis = tl.load(
+            coordinates
+            + rows[:, None] * coordinate_row_stride
+            + axes[None, :] * coordinate_axis_stride,
+            mask=live_rows[:, None] & live_axes[None, :],
+            other=0,
+        ).to(tl.int64)
+        if ROW_EXTENTS:
+            extent_row_offsets = rows[:, None] * extent_row_stride
+        else:
+            extent_row_offsets = 0
+        extents_by_axis = tl.load(
+            axis_extents
+            + extent_row_offsets
+            + axes[None, :] * extent_axis_stride,
+            mask=live_rows[:, None] & live_axes[None, :],
+            other=1,
+        ).to(tl.int64)
 
-    leading_zeros = tl.inline_asm_elementwise(
-        "clz.b64 $0, $1;", constraints="=r,l",
-        args=[extents_by_axis - 1], dtype=tl.int32, is_pure=True, pack=1,
-    )
-    digit_counts = (64 - leading_zeros).to(tl.int64)
-    maximum_digit_count = tl.max(tl.max(digit_counts, 1), 0)
-
-    prefix_lower_bounds = tl.zeros((BLOCK, AXIS_BLOCK), tl.int64)
-    compatible_axis_counts = extents_by_axis
-    compatible_product_counts = tl.full((BLOCK,), 1, tl.int64)
-    for axis in range(AXIS_COUNT):
-        compatible_product_counts *= tl.sum(
-            tl.where(axes[None, :] == axis, extents_by_axis, 0),
-            axis=1,
+        leading_zeros = tl.inline_asm_elementwise(
+            "clz.b64 $0, $1;", constraints="=r,l",
+            args=[extents_by_axis - 1], dtype=tl.int32, is_pure=True, pack=1,
         )
-    morton_ranks = tl.zeros((BLOCK,), tl.int64)
+        digit_counts = (64 - leading_zeros).to(tl.int64)
+        maximum_digit_count = tl.max(tl.max(digit_counts, 1), 0)
 
-    for digit_ordinal in range(maximum_digit_count):
+        prefix_lower_bounds = tl.zeros((BLOCK, AXIS_BLOCK), tl.int64)
+        compatible_axis_counts = extents_by_axis
+        compatible_product_counts = tl.full((BLOCK,), 1, tl.int64)
         for axis in range(AXIS_COUNT):
-            selected_axis = axes[None, :] == axis
-            extent = tl.sum(
-                tl.where(selected_axis, extents_by_axis, 0), axis=1
+            compatible_product_counts *= tl.sum(
+                tl.where(axes[None, :] == axis, extents_by_axis, 0),
+                axis=1,
             )
-            coordinate = tl.sum(
-                tl.where(selected_axis, coordinates_by_axis, 0), axis=1
-            )
-            digit_count = tl.sum(
-                tl.where(selected_axis, digit_counts, 0), axis=1
-            )
-            active = digit_ordinal < digit_count
-            digit_shift = tl.maximum(
-                digit_count - digit_ordinal - 1,
-                0,
-            )
-            child_extent = 1 << digit_shift
-            digit = (coordinate // child_extent) & 1
-            parent_lower = tl.sum(
-                tl.where(selected_axis, prefix_lower_bounds, 0), axis=1
-            )
-            child_lower = parent_lower + digit * child_extent
-            smaller_axis_count = tl.maximum(
-                tl.minimum(extent, child_lower) - parent_lower,
-                0,
-            )
-            parent_axis_count = tl.sum(
-                tl.where(selected_axis, compatible_axis_counts, 0), axis=1
-            )
-            other_axis_count = compatible_product_counts // parent_axis_count
-            morton_ranks += tl.where(
-                active,
-                smaller_axis_count * other_axis_count,
-                0,
-            )
-            child_axis_count = tl.maximum(
-                tl.minimum(extent, child_lower + child_extent) - child_lower,
-                0,
-            )
-            compatible_axis_counts = tl.where(
-                selected_axis & active[:, None],
-                child_axis_count[:, None],
-                compatible_axis_counts,
-            )
-            prefix_lower_bounds = tl.where(
-                selected_axis & active[:, None],
-                child_lower[:, None],
-                prefix_lower_bounds,
-            )
-            compatible_product_counts = tl.where(
-                active,
-                other_axis_count * child_axis_count,
-                compatible_product_counts,
-            )
+        morton_ranks = tl.zeros((BLOCK,), tl.int64)
 
-    tl.store(ranks + rows, morton_ranks, mask=live_rows)
+        for digit_ordinal in range(maximum_digit_count):
+            for axis in range(AXIS_COUNT):
+                selected_axis = axes[None, :] == axis
+                extent = tl.sum(
+                    tl.where(selected_axis, extents_by_axis, 0), axis=1
+                )
+                coordinate = tl.sum(
+                    tl.where(selected_axis, coordinates_by_axis, 0), axis=1
+                )
+                digit_count = tl.sum(
+                    tl.where(selected_axis, digit_counts, 0), axis=1
+                )
+                active = digit_ordinal < digit_count
+                digit_shift = tl.maximum(
+                    digit_count - digit_ordinal - 1,
+                    0,
+                )
+                child_extent = 1 << digit_shift
+                digit = (coordinate // child_extent) & 1
+                parent_lower = tl.sum(
+                    tl.where(selected_axis, prefix_lower_bounds, 0), axis=1
+                )
+                child_lower = parent_lower + digit * child_extent
+                smaller_axis_count = tl.maximum(
+                    tl.minimum(extent, child_lower) - parent_lower,
+                    0,
+                )
+                parent_axis_count = tl.sum(
+                    tl.where(selected_axis, compatible_axis_counts, 0), axis=1
+                )
+                other_axis_count = compatible_product_counts // parent_axis_count
+                morton_ranks += tl.where(
+                    active,
+                    smaller_axis_count * other_axis_count,
+                    0,
+                )
+                child_axis_count = tl.maximum(
+                    tl.minimum(extent, child_lower + child_extent) - child_lower,
+                    0,
+                )
+                compatible_axis_counts = tl.where(
+                    selected_axis & active[:, None],
+                    child_axis_count[:, None],
+                    compatible_axis_counts,
+                )
+                prefix_lower_bounds = tl.where(
+                    selected_axis & active[:, None],
+                    child_lower[:, None],
+                    prefix_lower_bounds,
+                )
+                compatible_product_counts = tl.where(
+                    active,
+                    other_axis_count * child_axis_count,
+                    compatible_product_counts,
+                )
+
+        tl.store(ranks + rows, morton_ranks, mask=live_rows)
 
 
 def dyadic_product_morton_ranks(
@@ -1256,37 +1259,6 @@ def dyadic_product_morton_ranks(
         num_warps=4,
     )
     return ranks
-
-
-def plane_morton_order(
-    height: int,
-    width: int,
-    device: torch.device | str | None = None,
-) -> tuple[torch.Tensor, torch.Tensor]:
-    """Return rank-to-plane and plane-to-rank synchronized dyadic orders."""
-
-    schedule = dyadic_product_schedule(torch.tensor([height, width]), 0)
-    rows, columns = torch.meshgrid(
-        torch.arange(height, dtype=torch.int64, device=device),
-        torch.arange(width, dtype=torch.int64, device=device),
-        indexing="ij",
-    )
-    coordinates = torch.stack(
-        (rows.reshape(-1), columns.reshape(-1)),
-        dim=1,
-    )
-    inverse = schedule_morton_ranks(coordinates, schedule)
-    order = torch.empty_like(inverse)
-    order.scatter_(
-        0,
-        inverse,
-        torch.arange(
-            inverse.shape[0],
-            dtype=torch.int64,
-            device=inverse.device,
-        ),
-    )
-    return order, inverse
 
 
 def construct_product_refinement_index(
@@ -1620,7 +1592,6 @@ def construct_product_refinement_index(
 
 __all__ = [
     "PackedCausalRootSpans",
-    "bounded_maximum_stage",
     "refinement_subtree_maximum",
     "concatenate_offsets",
     "leading_bases",
@@ -1634,7 +1605,6 @@ __all__ = [
     "dyadic_product_schedule",
     "lexicographic_relation_order",
     "pack_product_refinement_indices",
-    "plane_morton_order",
     "refinement_schedule_event_rows",
     "reindex_product_refinement",
     "close_product_refinement_nodes",

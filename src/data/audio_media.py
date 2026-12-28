@@ -28,6 +28,7 @@ from .dataset_service import (
     read_dataset_blob,
     read_dataset_ranges,
 )
+from .task_basis_types import exact_literal_int, namedtuple_from_exact_mapping
 
 
 class AudioMediaRecord(NamedTuple):
@@ -69,21 +70,15 @@ class PackedAudioClips(NamedTuple):
 
 
 def _audio_media_record_from_mapping(values: object) -> AudioMediaRecord:
-    match values:
-        case {
-            "artifact_id": int() as artifact_id,
-            "stream_index": int() as stream_index,
-            "corpus_sample_offset": int() as corpus_sample_offset,
-            "sample_count": int() as sample_count,
-        }:
-            return AudioMediaRecord(
-                artifact_id,
-                stream_index,
-                corpus_sample_offset,
-                sample_count,
-            )
-        case malformed:
-            raise TypeError(f"unsupported audio media record {malformed!r}")
+    return namedtuple_from_exact_mapping(
+        AudioMediaRecord,
+        values,
+        validators={
+            field: lambda raw, _field=field: exact_literal_int(raw, f"audio media {_field}")
+            for field in AudioMediaRecord._fields
+        },
+        scope="audio media record",
+    )
 
 
 def audio_clip_schedule_geometry(
@@ -166,6 +161,28 @@ def load_audio_media_population(
     )
 
 
+def resolve_audio_population_starts(
+    population: AudioMediaPopulation,
+    sample_count: int | torch.Tensor,
+    positions: torch.Tensor | None = None,
+    *,
+    position_fn=None,
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """Map population-wide valid-start ordinals to ``(media_indices, starts)``."""
+
+    valid_starts = torch.clamp(population.media_sample_counts - sample_count + 1, min=0)
+    cumulative = torch.cumsum(valid_starts, dim=0)
+    total = cumulative[-1]
+    resolved = positions if positions is not None else position_fn(total)
+    media_indices = torch.searchsorted(cumulative, resolved, right=True)
+    prior = torch.where(
+        media_indices.eq(0),
+        torch.zeros_like(resolved),
+        cumulative[(media_indices - 1).clamp_min(0)],
+    )
+    return media_indices, resolved - prior
+
+
 def compile_uniform_audio_clip_schedule(
     sample_ids: torch.Tensor,
     population: AudioMediaPopulation,
@@ -173,13 +190,7 @@ def compile_uniform_audio_clip_schedule(
     durations_seconds: tuple[int, ...],
     sampling_seed: int,
 ) -> AudioClipSchedule:
-    """Map identities uniformly over duration class and valid start time.
-
-    Each duration class is selected uniformly.  Within that class every
-    admissible start sample across the complete authored media population has
-    equal mass; media are consequently weighted by their number of valid
-    starts rather than selected uniformly by file.
-    """
+    """Map identities uniformly over duration class and valid start time."""
 
     match (sample_ids.device.type, sample_ids.dtype):
         case ("cpu", torch.int64):
@@ -188,10 +199,7 @@ def compile_uniform_audio_clip_schedule(
             raise TypeError(f"audio schedules consume CPU int64 identities, got {values!r}")
     flat = sample_ids.reshape(-1)
     durations = torch.tensor(
-        tuple(
-            int(seconds) * population.sample_rate
-            for seconds in durations_seconds
-        ),
+        tuple(int(seconds) * population.sample_rate for seconds in durations_seconds),
         dtype=torch.int64,
     )
     duration_indices = unsigned_remainder(
@@ -203,31 +211,17 @@ def compile_uniform_audio_clip_schedule(
     media_starts = torch.empty_like(flat)
     for duration_index, duration in enumerate(durations):
         selected = duration_indices.eq(duration_index)
-        valid_starts = torch.clamp(
-            population.media_sample_counts - duration + 1,
-            min=0,
+        sel_media, sel_starts = resolve_audio_population_starts(
+            population,
+            duration,
+            position_fn=lambda total, _ids=flat[selected]: unsigned_remainder(
+                mix_uint64(_ids + sampling_seed + 1),
+                total.expand_as(_ids),
+            ),
         )
-        cumulative = torch.cumsum(valid_starts, dim=0)
-        total = cumulative[-1]
-        population_positions = unsigned_remainder(
-            mix_uint64(flat[selected] + sampling_seed + 1),
-            total.expand_as(flat[selected]),
-        )
-        selected_media = torch.searchsorted(
-            cumulative,
-            population_positions,
-            right=True,
-        )
-        prior = torch.where(
-            selected_media.eq(0),
-            torch.zeros_like(population_positions),
-            cumulative[(selected_media - 1).clamp_min(0)],
-        )
-        media_indices[selected] = selected_media
-        media_starts[selected] = population_positions - prior
-    corpus_starts = (
-        population.media_sample_offsets[media_indices] + media_starts
-    )
+        media_indices[selected] = sel_media
+        media_starts[selected] = sel_starts
+    corpus_starts = population.media_sample_offsets[media_indices] + media_starts
     return AudioClipSchedule(
         sample_ids=flat,
         duration_indices=duration_indices,
@@ -308,4 +302,5 @@ __all__ = [
     "compile_uniform_audio_clip_schedule",
     "load_audio_media_population",
     "pack_audio_clips",
+    "resolve_audio_population_starts",
 ]

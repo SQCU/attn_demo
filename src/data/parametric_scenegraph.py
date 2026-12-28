@@ -24,6 +24,7 @@ from .header import (
     integer_range,
     mixed_stream_seed,
 )
+from .task_basis_types import exact_literal_str, namedtuple_from_exact_mapping
 from .parametric_scenegraph_triton import (
     render_packed_motion_depth_max,
 )
@@ -151,57 +152,37 @@ def _float_triple_ranges(
 def parametric_scene_config_from_mapping(
     values: Mapping[str, object],
 ) -> ParametricSceneConfig:
-    match values:
-        case {
-            "volume_identities": list() as volume_identities,
-            "volume_extent_ranges": list() as volume_extent_ranges,
-            "target_translation_ranges": list() as target_translation_ranges,
-            "target_rotation_ranges": list() as target_rotation_ranges,
-            "target_scale_ranges": list() as target_scale_ranges,
-            "trajectory_amplitude_ranges": list() as trajectory_amplitude_ranges,
-            "trajectory_period_ranges": list() as trajectory_period_ranges,
-            "pivot_y_range": list() as pivot_y_range,
-            "emitter_translation_ranges": list() as emitter_translation_ranges,
-            "receiver_translation_ranges": list() as receiver_translation_ranges,
-            "target_gain_range": list() as target_gain_range,
-            "target_rgb_ranges": list() as target_rgb_ranges,
-            "background_scatterer_count_range": list() as scatterer_count_range,
-            "background_reflectivity_range": list() as background_reflectivity_range,
-            "background_rgb_ranges": list() as background_rgb_ranges,
-            "background_scale_ranges": list() as background_scale_ranges,
-            "noise_standard_deviation_range": list() as noise_range,
-            "receiver_dropout_probability_range": list() as dropout_range,
-            "sampling_seed": sampling_seed_value,
-            **remaining,
-        } if not remaining and all(
-            type(value) is str for value in volume_identities
-        ):
-            return ParametricSceneConfig(
-                volume_identities=tuple(volume_identities),
-                volume_extent_ranges=_integer_triple_ranges(volume_extent_ranges),
-                target_translation_ranges=_float_triple_ranges(target_translation_ranges),
-                target_rotation_ranges=_float_triple_ranges(target_rotation_ranges),
-                target_scale_ranges=_float_triple_ranges(target_scale_ranges),
-                trajectory_amplitude_ranges=_float_triple_ranges(trajectory_amplitude_ranges),
-                trajectory_period_ranges=_float_triple_ranges(trajectory_period_ranges),
-                pivot_y_range=float_range(pivot_y_range),
-                emitter_translation_ranges=_float_triple_ranges(emitter_translation_ranges),
-                receiver_translation_ranges=_float_triple_ranges(receiver_translation_ranges),
-                target_gain_range=float_range(target_gain_range),
-                target_rgb_ranges=_float_triple_ranges(target_rgb_ranges),
-                background_scatterer_count_range=integer_range(scatterer_count_range),
-                background_reflectivity_range=float_range(background_reflectivity_range),
-                background_rgb_ranges=_float_triple_ranges(background_rgb_ranges),
-                background_scale_ranges=_float_triple_ranges(background_scale_ranges),
-                noise_standard_deviation_range=float_range(noise_range),
-                receiver_dropout_probability_range=float_range(dropout_range),
-                sampling_seed=literal_integer(
-                    sampling_seed_value,
-                    "parametric scene sampling seed",
-                ),
-            )
-        case unsupported:
-            raise TypeError(f"unsupported parametric scene configuration {unsupported!r}")
+    def _identities(raw: object) -> tuple[str, ...]:
+        if not isinstance(raw, list):
+            raise TypeError(f"unsupported parametric scene configuration {values!r}")
+        return tuple(exact_literal_str(item, "parametric scene volume identity") for item in raw)
+
+    return namedtuple_from_exact_mapping(
+        ParametricSceneConfig,
+        values,
+        validators={
+            "volume_identities": _identities,
+            "volume_extent_ranges": _integer_triple_ranges,
+            "target_translation_ranges": _float_triple_ranges,
+            "target_rotation_ranges": _float_triple_ranges,
+            "target_scale_ranges": _float_triple_ranges,
+            "trajectory_amplitude_ranges": _float_triple_ranges,
+            "trajectory_period_ranges": _float_triple_ranges,
+            "pivot_y_range": float_range,
+            "emitter_translation_ranges": _float_triple_ranges,
+            "receiver_translation_ranges": _float_triple_ranges,
+            "target_gain_range": float_range,
+            "target_rgb_ranges": _float_triple_ranges,
+            "background_scatterer_count_range": integer_range,
+            "background_reflectivity_range": float_range,
+            "background_rgb_ranges": _float_triple_ranges,
+            "background_scale_ranges": _float_triple_ranges,
+            "noise_standard_deviation_range": float_range,
+            "receiver_dropout_probability_range": float_range,
+            "sampling_seed": lambda raw: literal_integer(raw, "parametric scene sampling seed"),
+        },
+        scope="parametric scene configuration",
+    )
 
 
 def _sample_integer(

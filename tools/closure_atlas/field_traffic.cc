@@ -2,10 +2,10 @@
 // traversal runs separately from the timed pipeline. It observes the
 // production layouts, supports and spelling intervals without tracing
 // individual machine instructions or claiming physical cache misses.
-#include "homestuck_tape.h"
-#include "tile_cost.h"
+#define HS_ARCHIVE_TAPE
+#include "hs_archive.h"
 #include "field_counters.h"
-#include "cca/gif_field.h"
+#include "cca/field_wire.h"
 #include <bitset>
 #include <numeric>
 #include <string_view>

@@ -4,14 +4,12 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from datetime import datetime, timezone
-import hashlib
-import json
 import math
 from pathlib import Path
 from typing import Literal, NamedTuple
 
 from codec.literal_numeric import literal_integer
-from codec.task_basis_quality import quality_metric_case
+from codec.task_basis_evaluation_reports import quality_metric_case
 from codec.metric_figure_rendering import (
     MetricSeries,
     metric_figure_layout_from_mapping,
@@ -39,7 +37,8 @@ from codec.task_basis_presentation import (
 from codec.task_basis_selection_serialization import (
     selection_mapping,
 )
-from codec.repository_paths import repository_reference
+from codec.repository_paths import ROOT, repository_reference
+from src.data.immutable_artifact_identity import canonical_json_sha256
 from src.data.task_basis_types import (
     Budget,
     PDF,
@@ -47,9 +46,6 @@ from src.data.task_basis_types import (
 )
 from src.literal_json import literal_json_loads
 from src.artifact_publication import write_json_atomic
-
-
-ROOT = Path(__file__).resolve().parents[1]
 
 
 class TrainingMetricSeries(NamedTuple):
@@ -532,11 +528,6 @@ def _write_training_overview(
         telemetry_records,
         overview_names,
     )
-    telemetry_receipt = json.dumps(
-        telemetry_records,
-        sort_keys=True,
-        separators=(",", ":"),
-    )
     output = Path(output_directory)
     output.mkdir(parents=True, exist_ok=True)
     overview_path = write_metric_grid(
@@ -555,9 +546,7 @@ def _write_training_overview(
             "status": status,
             "received_at": datetime.now(timezone.utc).isoformat(),
             "invocation_sha256": invocation_sha256,
-            "telemetry_prefix_sha256": hashlib.sha256(
-                telemetry_receipt.encode()
-            ).hexdigest(),
+            "telemetry_prefix_sha256": canonical_json_sha256(telemetry_records),
             "telemetry": repository_reference(telemetry_path),
             "series": [
                 _telemetry_series_mapping(item) for item in telemetry

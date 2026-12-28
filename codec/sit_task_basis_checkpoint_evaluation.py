@@ -16,6 +16,7 @@ from codec.task_basis_checkpoint_state import (
     TaskBasisCheckpointPolicy,
     load_task_basis_checkpoint,
     task_basis_checkpoint_policy,
+    task_basis_training_contract,
 )
 from codec.task_basis_autoembedding import (
     load_production_autoembedding_state_,
@@ -26,9 +27,6 @@ from codec.task_basis_experiment import (
     build_task_basis_codec,
     open_pdf_runtime,
     resolve_pdf_runtime,
-)
-from codec.task_basis_training_contract import (
-    task_basis_training_contract,
 )
 from codec.text_terminal_evaluation import consume_text_terminal_artifacts
 from codec.task_basis_evaluation import (
@@ -50,7 +48,7 @@ from codec.task_basis_presentation import (
     task_basis_presentation_source_identities,
     selection_from_value,
 )
-from codec.repository_paths import repository_reference
+from codec.repository_paths import ROOT, repository_reference
 from codec.task_basis_selection_serialization import (
     selection_mapping,
 )
@@ -95,7 +93,7 @@ from src.data.task_basis_source_case import (
     task_basis_source_members_from_mapping,
 )
 from src.data.dataset_service import DecodedTensorCache
-from src.dnn.modules.task_basis_decoder import TaskBasisDecoderSpanOutput
+from src.dnn.modules.task_basis_modules import TaskBasisDecoderSpanOutput
 from src.dnn.modules.task_basis_operations import (
     decode_task_basis_geometry,
     execute_task_basis_autoembedding,
@@ -104,9 +102,6 @@ from src.dnn.modules.task_basis_operations import (
     reset_task_basis_execution_router_load_counts_,
     task_basis_document_execution_workspace,
 )
-
-
-ROOT = Path(__file__).resolve().parents[1]
 
 
 def _evaluate_task_basis_microbatch(

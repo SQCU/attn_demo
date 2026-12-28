@@ -29,9 +29,13 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from codec.repository_paths import repository_revision
 from src.data.header import LiveCorpusLoader
 from src.literal_json import literal_json_loads
+from tools.remote_session import (
+    run_checked as _run_checked,
+    ssh_command,
+    verify_clean_git_worktree as _verify_clean_git_worktree,
+)
 
 DEFAULT_CONFIG = REPO_ROOT / "configs" / "cca_nanogpt_speedrun_m5ultra.json"
 
@@ -42,31 +46,12 @@ class ClusterNode(NamedTuple):
     ip: str
 
 
-def _run_checked(cmd: list[str], cwd: Path | None = None, capture: bool = False) -> subprocess.CompletedProcess[str]:
-    res = subprocess.run(
-        cmd,
-        cwd=str(cwd) if cwd else None,
-        text=True,
-        capture_output=capture,
-    )
-    if res.returncode != 0:
-        detail = ""
-        if capture:
-            detail = f"\nstdout:\n{res.stdout}\nstderr:\n{res.stderr}"
-        raise RuntimeError(f"Command failed (rc={res.returncode}): {' '.join(cmd)}{detail}")
-    return res
-
-
 def verify_clean_git_worktree(repo_root: Path) -> str:
     """Strictly verify git worktree has no uncommitted changes before remote execution."""
-    status = _run_checked(["git", "status", "--porcelain"], cwd=repo_root, capture=True).stdout.strip()
-    if status:
-        raise RuntimeError(
-            "Refusing to launch on remote M5 Ultra cluster with dirty git worktree "
-            "(AGENTS.md: COMMIT EVERYTHING before executing repository source).\n"
-            f"Dirty entries:\n{status}"
-        )
-    return repository_revision()
+    return _verify_clean_git_worktree(
+        repo_root,
+        context="to launch on remote M5 Ultra cluster",
+    )
 
 
 def build_ring_hostfile(
@@ -88,18 +73,15 @@ def build_ring_hostfile(
 
 
 def _ssh_base(host: str) -> list[str]:
-    return [
-        "ssh",
-        "-o",
-        "BatchMode=yes",
-        "-o",
-        "ConnectTimeout=15",
-        "-o",
-        "ServerAliveInterval=15",
-        "-o",
-        "ServerAliveCountMax=4",
-        host,
-    ]
+    return list(
+        ssh_command(
+            host,
+            connect_timeout=15,
+            server_alive_interval=15,
+            server_alive_count_max=4,
+            control_path_none=False,
+        )
+    )
 
 
 def _sync_and_build_node(

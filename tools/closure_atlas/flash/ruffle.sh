@@ -3,8 +3,9 @@
 # workspaces need their npm dependencies and the matching wasm-bindgen CLI.
 set -eu
 here=$(CDPATH='' cd "$(dirname "$0")" && pwd)
-[ "$(git rev-parse HEAD)" = dbc35ddbb30d7435cc85aa5f6bea50b1374b2975 ]
-git apply "$here/../homestuck_works/ruffle.patch" "$here/player.patch"
+. "$here/../ruffle_common.sh"
+verify_ruffle_pin .
+apply_ruffle_record_patch . "$here/../homestuck_works" "$here/player.patch"
 cat "$here/../homestuck_works/record.rs" "$here/capture.rs" > core/src/record.rs
 cat "$here/clock.rs" >> web/src/lib.rs
 perl -pi -e 's/if crate::record::is_source\((\w+\.entire_data\(\))\) \{ crate::record::event\((\d), 0,/if let Some(asset) = crate::record::asset($1) { crate::record::event($2, asset,/' core/src/avm1/activation.rs

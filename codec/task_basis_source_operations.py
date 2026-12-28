@@ -5,38 +5,29 @@ from __future__ import annotations
 from bisect import bisect_right
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from itertools import accumulate
+import math
 from typing import NamedTuple
 
 import torch
 
-from codec.audio_chirplet_evaluation import (
-    AUDIO_CHIRPLET_PRESENTATION_FUNCTIONAL,
-    AUDIO_CHIRPLET_SOURCE_FORM_FUNCTIONAL,
-    interpret_audio_chirplet_output,
-    publish_audio_chirplet_evaluation_artifacts,
-)
-from codec.haar_task_basis_evaluation import (
-    HAAR_PRESENTATION_FUNCTIONAL,
-    HAAR_SOURCE_FORM_FUNCTIONAL,
-    HaarTaskBasisReconstructionAccumulator,
-    accumulate_haar_task_basis_reconstruction_span_,
-    allocate_haar_task_basis_reconstruction_accumulator,
-    finalize_haar_task_basis_reconstruction,
-    interpret_haar_task_basis_output,
-    publish_haar_task_basis_evaluation_artifacts,
-)
-from codec.finite_product_field_evaluation import (
-    MOTION_FIELD_PRESENTATION_FUNCTIONAL,
-    MOTION_FIELD_SOURCE_FORM_FUNCTIONAL,
-    PULSE_ECHO_FIELD_SOURCE_FORM_FUNCTIONAL,
-    PULSE_ECHO_PROJECTED_PRESENTATION_FUNCTIONAL,
-    publish_motion_field_evaluation_artifacts,
-    publish_pulse_echo_projected_evaluation_artifacts,
+from codec.document_presentation import (
+    SourceFormArtifactArrival,
+    SourceFormAudioPresentation,
+    SourceFormImagePresentation,
+    SourceFormVideoPresentation,
+    publish_source_form_evaluation_artifacts,
 )
 from codec.field_temporal_metric_relation import (
+    SampledFieldSourceFormFunctional,
+    TaskBasisInterpretation,
     packed_field_source_form_interpretation,
+    selected_representative_packed_field_pairs,
 )
-from codec.task_basis_interpretation import TaskBasisInterpretation
+from codec.image_source_form_metrics import image_source_form_interpretation
+from codec.task_basis_formats import (
+    IMAGE_DIFFERENCE_COLOR,
+    TEMPORAL_DIFFERENCE_COLOR,
+)
 from src.data.audio_chirplet_autoencoding import (
     audio_chirplet_coefficient_row_boundary,
     materialize_audio_clip_rows,
@@ -142,6 +133,8 @@ from src.data.header import (
     HaarTaskBasisConfig,
     HaarTaskBasisSourcePlan,
     HaarTaskBasisValueRequest,
+    haar_synthesis_geometry,
+    sampled_field_domains_equal,
     live_row_energy,
     coefficient_support,
     pack_support_geometry,
@@ -219,7 +212,164 @@ from src.dnn.modules.task_basis_operations import (
     EpsilonZTCInferenceInput,
     epsilon_ztc_candidate_span,
 )
-from src.dnn.modules.task_basis_tokenizer import TaskBasisSpectralTokenizer
+from src.dnn.modules.task_basis_modules import TaskBasisSpectralTokenizer
+
+
+AUDIO_CHIRPLET_SOURCE_FORM_FUNCTIONAL = SampledFieldSourceFormFunctional(
+    "source_assigned_canonical_dual_audio_chirplet_synthesis_v2",
+    "error_after_source_assigned_chirplet_canonical_dual_mse_v2",
+)
+AUDIO_CHIRPLET_PRESENTATION_FUNCTIONAL = (
+    "sampled_waveform_amplitude_after_source_assigned_chirplet_canonical_dual"
+)
+HAAR_SOURCE_FORM_FUNCTIONAL = SampledFieldSourceFormFunctional(
+    "source_authored_sampled_field_target_and_orthonormal_haar_2d_inverse_synthesis_reconstruction",
+    "error_after_orthonormal_haar_2d_inverse_synthesis_against_source_authored_sampled_field_mse",
+)
+HAAR_PRESENTATION_FUNCTIONAL = (
+    "source_authored_sampled_field_target_and_inverse_haar_reconstruction"
+)
+MOTION_FIELD_SOURCE_FORM_FUNCTIONAL = SampledFieldSourceFormFunctional(
+    "finite_product_motion_chirplet_exact_dual_chromatic_field",
+    "error_after_finite_product_motion_chirplet_exact_dual_chromatic_field_mse",
+)
+MOTION_FIELD_PRESENTATION_FUNCTIONAL = "chromatic_motion_field"
+PULSE_ECHO_FIELD_SOURCE_FORM_FUNCTIONAL = SampledFieldSourceFormFunctional(
+    "finite_product_pulse_echo_chirplet_exact_dual_receiver_field",
+    "error_after_finite_product_pulse_echo_chirplet_exact_dual_receiver_field_mse",
+)
+PULSE_ECHO_PROJECTED_PRESENTATION_FUNCTIONAL = (
+    "slow_time_range_beam_maximum_projection_phase_false_color"
+)
+
+
+class HaarTaskBasisReconstructionAccumulator(NamedTuple):
+    """Mergeable decoder reconstruction in the terminal raster space."""
+
+    reconstruction: HaarRasterSynthesisAccumulator | None
+
+
+def allocate_haar_task_basis_reconstruction_accumulator(
+    source_geometry,
+    decoded_geometry,
+) -> HaarTaskBasisReconstructionAccumulator:
+    """Allocate decoder synthesis after one literal domain comparison."""
+
+    target_geometry = haar_synthesis_geometry(source_geometry)
+    reconstruction_geometry = haar_synthesis_geometry(decoded_geometry)
+    match target_geometry, reconstruction_geometry:
+        case (
+            HaarSynthesisGeometry() as target_domain,
+            HaarSynthesisGeometry() as reconstructed_domain,
+        ):
+            domains_match = (
+                sampled_field_domains_equal(
+                    target_domain.sampled_field,
+                    reconstructed_domain.sampled_field,
+                )
+                and torch.equal(target_domain.levels, reconstructed_domain.levels)
+            )
+        case _:
+            domains_match = False
+    return HaarTaskBasisReconstructionAccumulator(
+        reconstruction=(
+            allocate_haar_raster_synthesis_accumulator(reconstructed_domain)
+            if domains_match
+            else None
+        ),
+    )
+
+
+def accumulate_haar_task_basis_reconstruction_span_(
+    accumulator: HaarTaskBasisReconstructionAccumulator,
+    reconstruction_values: torch.Tensor,
+    reconstruction_layout: PackedBasisLayout,
+) -> None:
+    """Fold one decoder-owned coefficient span into the raster source form."""
+
+    match accumulator.reconstruction:
+        case None:
+            pass
+        case HaarRasterSynthesisAccumulator() as reconstruction:
+            accumulate_haar_raster_synthesis_span_(
+                reconstruction,
+                reconstruction_values,
+                reconstruction_layout.rows,
+            )
+
+
+def finalize_haar_task_basis_reconstruction(
+    accumulator: HaarTaskBasisReconstructionAccumulator,
+) -> PackedSampledFields:
+    """Finalize the model reconstruction without manufacturing a target."""
+
+    match accumulator:
+        case HaarTaskBasisReconstructionAccumulator(
+            reconstruction=HaarRasterSynthesisAccumulator() as reconstruction,
+        ):
+            return finalize_haar_raster_synthesis_accumulator(reconstruction)
+        case _:
+            raise ValueError(
+                "Haar source-form evaluation requires identical source and "
+                "decoded synthesis geometry"
+            )
+
+
+def _pulse_echo_chromatic_range_beam_projection(
+    values: torch.Tensor,
+) -> torch.Tensor:
+    """Apply the pulse-owned chromatic range/beam presentation."""
+
+    spectrum = torch.fft.fftshift(
+        torch.fft.fftn(
+            values.to(torch.float32),
+            dim=(1, 2, 3),
+            norm="ortho",
+        ),
+        dim=(1, 2, 3),
+    ).mean(-1)
+    selected_range = spectrum.abs().argmax(1, keepdim=True)
+    selected = spectrum.gather(1, selected_range).squeeze(1)
+    phase = torch.angle(selected)
+    return selected.abs()[..., None] * torch.stack(
+        (
+            0.5 + 0.5 * torch.cos(phase),
+            0.5 + 0.5 * torch.cos(phase - 2.0 * math.pi / 3.0),
+            0.5 + 0.5 * torch.cos(phase + 2.0 * math.pi / 3.0),
+        ),
+        dim=-1,
+    )
+
+
+def _edge_layouts_for_policy(
+    policy: Selection,
+    layouts: Iterable[RoutedLayout],
+) -> Iterable[RoutedLayout]:
+    """Materialize routed layouts only when epsilon-ZTC inference shares them."""
+
+    match policy.pdf:
+        case CurrentEpsilonPDF() | FrozenEpsilonPDF():
+            return tuple(layouts)
+        case UniformPDF() | LogLinearPDF() | PriorPDF():
+            return layouts
+        case unsupported:
+            raise TypeError(f"unsupported PDF policy {unsupported!r}")
+
+
+def _bind_source_preconditioning(
+    group: TaskBasisSource,
+    rows: PackedBasisRowLayout,
+    device: torch.device,
+) -> PackedCoefficientPreconditioning:
+    return bind_configured_coefficient_preconditioning(
+        group.member.coefficient_preconditioning,
+        task_basis_source_coefficient_row_boundary(
+            group.member.source_case,
+            group.plan,
+            rows,
+        ),
+        device,
+    )
 
 
 def open_task_basis_source(
@@ -622,7 +772,7 @@ def prepare_task_basis_autoembedding_microbatch(
             edge_layouts = ()
         case unsupported:
             raise TypeError(f"unsupported PDF policy {unsupported!r}")
-    selected_sources = _select_sources(
+    selections = _select_sources(
         planned_groups,
         selection,
         selection_replay_seed,
@@ -632,18 +782,9 @@ def prepare_task_basis_autoembedding_microbatch(
         value_acquisition_byte_capacity,
         edge_layouts,
     )
-    selections = selected_sources
     selected_layouts = tuple(selected for _, selected in selections)
     preconditionings = tuple(
-        bind_configured_coefficient_preconditioning(
-            group.member.coefficient_preconditioning,
-            task_basis_source_coefficient_row_boundary(
-                group.member.source_case,
-                group.plan,
-                selected.rows,
-            ),
-            device,
-        )
+        _bind_source_preconditioning(group, selected.rows, device)
         for group, selected in zip(
             planned_groups,
             selected_layouts,
@@ -684,7 +825,7 @@ def prepare_task_basis_autoembedding_microbatch(
             route,
             device,
         )
-    del selected_sources
+    del selections
     return AutoembeddingMicrobatch(
         packet=allocation.packet,
         member_names=tuple(member_names),
@@ -1874,24 +2015,6 @@ def task_basis_source_complete_value_covers(
     del retained_haar_transform
 
 
-def _packet_value_covers(
-    values: torch.Tensor,
-    maximum_rows_per_cover: int,
-) -> Iterator[tuple[int, int, torch.Tensor, torch.Tensor]]:
-    """Expose one retained tensor through the common bounded cover relation."""
-
-    row_count = values.shape[0]
-    for begin in range(0, row_count, maximum_rows_per_cover):
-        limit = min(begin + maximum_rows_per_cover, row_count)
-        positions = torch.arange(
-            begin,
-            limit,
-            dtype=torch.int64,
-            device=values.device,
-        )
-        yield begin, limit, positions, values[begin:limit]
-
-
 def _fold_complete_values(
     complete_layout: CompleteTaskBasisDocumentLayout,
     preconditioning: PackedCoefficientPreconditioning,
@@ -2046,12 +2169,7 @@ def prepare_task_basis_sources(
 ) -> tuple[_PreparedSource, ...]:
     """Lower compact source plans directly into final encoder authorities."""
 
-    match policy.pdf:
-        case CurrentEpsilonPDF() | FrozenEpsilonPDF():
-            # Packed estimator inference and subsequent source preparation both
-            # consume these layouts. Independent PDFs need only one traversal.
-            layouts = tuple(layouts)
-
+    layouts = _edge_layouts_for_policy(policy, layouts)
     selected_sources = _select_sources(
         groups,
         policy,
@@ -2062,10 +2180,9 @@ def prepare_task_basis_sources(
         value_acquisition_byte_capacity,
         layouts,
     )
-    selections = selected_sources
     prepared_sources = []
     layout_iterator = iter(layouts)
-    for group, (selection, compact_selection) in zip(groups, selections, strict=True):
+    for group, (_, compact_selection) in zip(groups, selected_sources, strict=True):
         layout = next(layout_iterator)
         complete_layout = layout.complete
         route = _realize_source_acquisition_route(group.source, group.plan, layout.row_route, device)
@@ -2084,14 +2201,8 @@ def prepare_task_basis_sources(
                 sorted=True,
             ),
         )
-        preconditioning = bind_configured_coefficient_preconditioning(
-            group.member.coefficient_preconditioning,
-            task_basis_source_coefficient_row_boundary(
-                group.member.source_case,
-                group.plan,
-                complete_layout.prepared.rows,
-            ),
-            device,
+        preconditioning = _bind_source_preconditioning(
+            group, complete_layout.prepared.rows, device
         )
         (
             complete,
@@ -2793,22 +2904,32 @@ def interpret_task_basis_output(
                         "audio interpretation has no retained target "
                         f"{unsupported!r}"
                     )
-            return interpret_audio_chirplet_output(
+            sampled_field_interpretation = packed_field_source_form_interpretation(
                 selection.donor_source.schedule.sample_ids.to(
                     device=source.samples.values.device,
                 ),
-                selection.media.sample_rate,
+                target,
+                source.samples,
+                functional=AUDIO_CHIRPLET_SOURCE_FORM_FUNCTIONAL,
+                additional_compatibility=torch.equal(
+                    source.sample_rates,
+                    torch.full_like(source.sample_rates, selection.media.sample_rate),
+                ),
+            )
+            return TaskBasisInterpretation(
+                sampled_field_interpretation.relation,
                 target,
                 source,
             )
         case HaarTaskBasisConfig(), PackedSampledFields() as reconstruction:
             match documents.target.terminal_source_form:
                 case PackedSampledFields() as target:
-                    return interpret_haar_task_basis_output(
+                    return image_source_form_interpretation(
                         result.source_identities,
                         target,
                         reconstruction,
-                        source_plan.rgb_presentation,
+                        functional=HAAR_SOURCE_FORM_FUNCTIONAL,
+                        rgb_presentation=source_plan.rgb_presentation,
                     )
                 case unsupported:
                     raise TypeError(
@@ -2879,28 +3000,115 @@ def publish_task_basis_evaluation_artifacts(
     selection_replay_seed: int,
     representative_source_identities: tuple[int, ...],
     configuration: Mapping[str, object],
-):
-    operands = (
+) -> SourceFormArtifactArrival | None:
+    match source_case, interpretation.target, interpretation.reconstruction:
+        case (
+            AudioChirpletConfig(),
+            PackedSampledFields() as target,
+            PackedAudioChirpletSynthesis() as reconstruction,
+        ):
+            selected, target_fields, reconstruction_fields = (
+                selected_representative_packed_field_pairs(
+                    relation,
+                    target,
+                    reconstruction.samples,
+                    representative_source_identities,
+                )
+            )
+            presentation = SourceFormAudioPresentation(
+                int(reconstruction.sample_rates[0]),
+                int(configuration["difference_video_frame_count"]),
+                int(configuration["difference_video_size"]),
+                int(configuration["difference_video_frame_rate"]),
+                TEMPORAL_DIFFERENCE_COLOR,
+            )
+            basis_name = AUDIO_CHIRPLET_SOURCE_FORM_FUNCTIONAL.basis_name
+            presentation_functional = AUDIO_CHIRPLET_PRESENTATION_FUNCTIONAL
+        case AudioChirpletConfig(), *unsupported:
+            raise TypeError(
+                "audio publication requires target and reconstruction, got "
+                f"{tuple(unsupported)!r}"
+            )
+        case (
+            HaarTaskBasisConfig(),
+            PackedSampledFields() as target,
+            PackedSampledFields() as reconstruction,
+        ):
+            selected, target_fields, reconstruction_fields = (
+                selected_representative_packed_field_pairs(
+                    relation,
+                    target,
+                    reconstruction,
+                    representative_source_identities,
+                )
+            )
+            presentation = SourceFormImagePresentation(
+                maximum_display_side=int(configuration["maximum_display_side"]),
+                difference_color=IMAGE_DIFFERENCE_COLOR,
+            )
+            basis_name = HAAR_SOURCE_FORM_FUNCTIONAL.basis_name
+            presentation_functional = HAAR_PRESENTATION_FUNCTIONAL
+        case HaarTaskBasisConfig(), _, _:
+            return None
+        case (MotionChirpletConfig() | PulseEchoConfig()), None, _:
+            return None
+        case (MotionChirpletConfig() | PulseEchoConfig()), _, None:
+            return None
+        case (
+            MotionChirpletConfig() | PulseEchoConfig(),
+            PackedSampledFields() as target,
+            PackedSampledFields() as reconstruction,
+        ):
+            selected, target_fields, reconstruction_fields = (
+                selected_representative_packed_field_pairs(
+                    relation,
+                    target,
+                    reconstruction,
+                    representative_source_identities,
+                )
+            )
+            presentation = SourceFormVideoPresentation(
+                int(configuration["video_size"]),
+                int(configuration["video_frame_rate"]),
+                TEMPORAL_DIFFERENCE_COLOR,
+            )
+            match source_case:
+                case MotionChirpletConfig():
+                    basis_name = MOTION_FIELD_SOURCE_FORM_FUNCTIONAL.basis_name
+                    presentation_functional = MOTION_FIELD_PRESENTATION_FUNCTIONAL
+                case PulseEchoConfig():
+                    target_fields = tuple(
+                        _pulse_echo_chromatic_range_beam_projection(field)
+                        for field in target_fields
+                    )
+                    reconstruction_fields = tuple(
+                        _pulse_echo_chromatic_range_beam_projection(field)
+                        for field in reconstruction_fields
+                    )
+                    basis_name = PULSE_ECHO_FIELD_SOURCE_FORM_FUNCTIONAL.basis_name
+                    presentation_functional = (
+                        PULSE_ECHO_PROJECTED_PRESENTATION_FUNCTIONAL
+                    )
+        case (MotionChirpletConfig() | PulseEchoConfig()), *malformed:
+            raise TypeError(
+                "finite-product publication requires packed sampled fields, "
+                f"not {tuple(malformed)!r}"
+            )
+        case unsupported, _, _:
+            raise TypeError(f"unsupported task-basis source case {unsupported!r}")
+    return publish_source_form_evaluation_artifacts(
         device,
-        interpretation,
-        relation,
+        selected,
+        target_fields,
+        reconstruction_fields,
         selection,
         selection_replay_seed,
         representative_source_identities,
         source_case_identity,
-        configuration,
+        basis_name,
+        presentation_functional,
+        presentation,
     )
-    match source_case:
-        case AudioChirpletConfig():
-            return publish_audio_chirplet_evaluation_artifacts(*operands)
-        case HaarTaskBasisConfig():
-            return publish_haar_task_basis_evaluation_artifacts(*operands)
-        case MotionChirpletConfig():
-            return publish_motion_field_evaluation_artifacts(*operands)
-        case PulseEchoConfig():
-            return publish_pulse_echo_projected_evaluation_artifacts(*operands)
-        case unsupported:
-            raise TypeError(f"unsupported task-basis source case {unsupported!r}")
 
 
 __all__ = [

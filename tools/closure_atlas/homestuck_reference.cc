@@ -1,7 +1,7 @@
 // The only reference oracle is Land's installed, unmodified ctok engine.
 // Use the pre-rendered tiles to avoid mistaking literal angle brackets for
 // metacharacters. The frame charge is recorded separately for each family.
-#include "homestuck_counts.h"
+#include "hs_archive.h"
 #include <pybind11/pybind11.h>
 #include <unordered_set>
 

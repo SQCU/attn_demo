@@ -15,7 +15,12 @@ from src.artifact_publication import (
     write_bytes_atomic,
 )
 
-from .audio_media import AudioClipSchedule, AudioMediaPopulation, pack_audio_clips
+from .audio_media import (
+    AudioClipSchedule,
+    AudioMediaPopulation,
+    pack_audio_clips,
+    resolve_audio_population_starts,
+)
 from .audio_opus_donor import (
     AudioOpusDonorManifest,
     AudioOpusDonorTile,
@@ -117,40 +122,26 @@ def _stratified_source_intervals(
 ) -> tuple[_AudioOpusSourceInterval, ...]:
     """Choose deterministic stratum midpoints from every valid corpus start."""
 
-    match interval_count > 0:
-        case True:
-            pass
-        case False:
-            raise ValueError(
-                "source intervals per duration must be a positive finite count"
-            )
-    valid_starts = torch.clamp(
-        population.media_sample_counts - sample_count + 1,
-        min=0,
-    )
-    cumulative = torch.cumsum(valid_starts, dim=0)
-    total_valid_start_count = int(cumulative[-1])
-    match total_valid_start_count >= interval_count:
-        case True:
-            pass
-        case False:
+    if interval_count <= 0:
+        raise ValueError("source intervals per duration must be a positive finite count")
+
+    def _midpoints(total: torch.Tensor) -> torch.Tensor:
+        total_valid = int(total)
+        if total_valid < interval_count:
             raise ValueError(
                 "source intervals per duration exceeds the number of distinct "
                 f"valid starts for {sample_count} samples: requested "
-                f"{interval_count}, available {total_valid_start_count}"
+                f"{interval_count}, available {total_valid}"
             )
-    ordinals = (
-        (2 * torch.arange(interval_count, dtype=torch.int64) + 1)
-        * total_valid_start_count
-        // (2 * interval_count)
+        return (
+            (2 * torch.arange(interval_count, dtype=torch.int64) + 1)
+            * total_valid
+            // (2 * interval_count)
+        )
+
+    media_indices, start_samples = resolve_audio_population_starts(
+        population, sample_count, position_fn=_midpoints
     )
-    media_indices = torch.searchsorted(cumulative, ordinals, right=True)
-    prior = torch.where(
-        media_indices.eq(0),
-        torch.zeros_like(ordinals),
-        cumulative[(media_indices - 1).clamp_min(0)],
-    )
-    start_samples = ordinals - prior
     return tuple(
         _AudioOpusSourceInterval(int(media_index), int(start_sample))
         for media_index, start_sample in zip(

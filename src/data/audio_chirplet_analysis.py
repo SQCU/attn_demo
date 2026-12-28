@@ -49,8 +49,8 @@ from .header import (
     evaluate_finite_product_value_plan,
     exclusive_prefix_offsets,
     mix_uint64,
+    packed_task_basis_geometry_layout,
     product_to,
-    refinement_schedule_event_rows,
     stacked_axis_records,
     unsigned_remainder,
     unrank_finite_product_rows,
@@ -1505,30 +1505,11 @@ def _audio_task_basis_geometry_layout(
         ),
         1,
     )
-    refinement_event_rows = refinement_schedule_event_rows(selected_schedule)
-    refinement_event_count = refinement_event_rows.shape[0]
-    refinement_stage_count = selected_schedule.stage_event_offsets.shape[0] - 1
-    refinement_stage_counts = torch.full(
-        (document_count,),
-        refinement_stage_count,
-        dtype=torch.int64,
-        device=device,
-    )
     axis_digit_counts = torch.bincount(
         selected_schedule.stage_event_axis_ids,
         minlength=2,
     )
-    refinement_schedule = PackedGeometryPayloadRows(
-        values=refinement_event_rows.repeat(document_count, 1),
-        document_offsets=torch.arange(
-            0,
-            document_count * refinement_event_count + 1,
-            refinement_event_count,
-            dtype=torch.int64,
-            device=device,
-        ),
-    )
-    return TaskBasisGeometryLayout(
+    return packed_task_basis_geometry_layout(
         temporal_axis_counts=torch.ones(
             document_count,
             dtype=torch.int64,
@@ -1542,8 +1523,7 @@ def _audio_task_basis_geometry_layout(
             root_time_extent,
             axis_digit_counts,
         ),
-        refinement_stage_counts=refinement_stage_counts,
-        refinement_schedule=refinement_schedule,
+        schedules=(selected_schedule,) * document_count,
         source_geometry=_source_geometry(
             sample_counts,
             structure.assignment_phases,

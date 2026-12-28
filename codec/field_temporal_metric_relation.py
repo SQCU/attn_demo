@@ -5,7 +5,6 @@ from typing import NamedTuple
 
 import torch
 
-from codec.task_basis_interpretation import TaskBasisInterpretation
 from src.data.header import (
     PackedSampledFields,
     SampledFieldDocumentErrorEnergy,
@@ -14,9 +13,46 @@ from src.data.header import (
     packed_task_metric_coordinate_rows,
     sampled_field_document_error_energy,
     sampled_field_domains_equal,
+    task_metric_coordinate_column,
     task_metric_table,
 )
-from codec.task_basis_artifacts import representative_document_indices
+
+
+class TaskBasisInterpretation(NamedTuple):
+    """One secondary relation and its optional source-form pair."""
+
+    relation: TaskMetricRelation
+    target: object | None
+    reconstruction: object | None
+
+
+def representative_document_indices(
+    document_relation: TaskMetricTable,
+    source_identities: tuple[int, ...],
+) -> torch.Tensor:
+    """Resolve configured identities on device without source-type inference."""
+
+    requested = torch.tensor(
+        source_identities,
+        dtype=document_relation.axis_coordinates.values.dtype,
+        device=document_relation.axis_coordinates.values.device,
+    )
+    document_source_identities = task_metric_coordinate_column(
+        document_relation.axis_coordinates,
+        0,
+    )
+    matches = (
+        document_source_identities[:, None]
+        == requested[None, :]
+    )
+    match bool(matches.sum(0).eq(1).all().to("cpu")):
+        case True:
+            return matches.to(torch.int64).argmax(0)
+        case False:
+            raise KeyError(
+                "representative identities are absent or non-unique: "
+                f"{matches.sum(0).to('cpu').tolist()!r}"
+            )
 
 
 class SampledFieldSourceFormFunctional(NamedTuple):
@@ -157,7 +193,9 @@ def selected_representative_packed_field_pairs(
 
 __all__ = [
     "SampledFieldSourceFormFunctional",
+    "TaskBasisInterpretation",
     "packed_field_source_form_interpretation",
     "packed_sampled_field_documents",
+    "representative_document_indices",
     "selected_representative_packed_field_pairs",
 ]

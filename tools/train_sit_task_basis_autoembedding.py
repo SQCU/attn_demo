@@ -15,7 +15,6 @@ from __future__ import annotations
 
 from pathlib import Path
 import sys
-import time
 
 import torch
 
@@ -23,48 +22,31 @@ import torch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from codec.task_basis_experiment import (
-    open_task_basis_training_experiment,
-    resolve_pdf_runtime,
-)
+from codec.task_basis_experiment import open_task_basis_training_experiment
 from codec.sit_configuration_io import LoadedConfiguration
 from codec.repository_paths import repository_reference, repository_revision
-from codec.task_basis_checkpoint_state import (
-    publish_task_basis_checkpoint,
-    task_basis_checkpoint_publication,
-)
 from codec.task_basis_autoembedding import (
     production_autoembedding_binding,
     production_autoembedding_state,
 )
-from codec.task_basis_presentation import task_basis_selection_for_step
 from codec.task_basis_formats import (
     TASK_BASIS_AUTOEMBEDDING_CHECKPOINT_FORMAT,
     TASK_BASIS_AUTOEMBEDDING_MODEL_STATE_SCOPE,
     TASK_BASIS_AUTOEMBEDDING_TELEMETRY_RECORD_FORMAT,
 )
 from codec.task_basis_source_operations import (
-    plan_covers,
     prepare_task_basis_autoembedding_microbatch,
 )
 from src.data.header import (
-    TaskBasisDocumentLayoutTemplateCache,
     task_basis_population_normalized_document_error,
 )
 from src.dnn.modules.task_basis_operations import (
     execute_task_basis_autoembedding,
 )
 from tools.task_basis_training_runtime import (
-    apply_fp32_training_optimizer_step_,
     bind_fp32_training_optimizer,
-    draw_task_basis_training_batch,
-    emit_training_telemetry,
-    finalize_fp32_training_gradients_,
-    middle_checkpoint_due,
-    prepare_training_output_paths,
-    telemetry_due,
+    run_task_basis_training_loop,
     training_batch_geometry,
-    training_telemetry_record,
 )
 
 
@@ -99,9 +81,7 @@ def train(loaded_configuration: LoadedConfiguration) -> Path:
     configuration_reference = repository_reference(
         experiment.configuration.path
     )
-    model_values = configuration["model"]
     training = configuration["training"]
-    population = configuration["population"]["training"]
     batch_geometry = training_batch_geometry(
         training,
         configuration["execution"],
@@ -110,214 +90,58 @@ def train(loaded_configuration: LoadedConfiguration) -> Path:
     model = experiment.model
     autoembedding = production_autoembedding_binding(model, trainable=True)
     model.train()
-    members = experiment.source_members
-    sources = experiment.sources
-    optimizer_values = training["optimizer"]
     training_optimizer = bind_fp32_training_optimizer(
         autoembedding.modules,
         autoembedding.modules.parameters(),
-        optimizer_values,
+        training["optimizer"],
     )
-    gradient_accumulator = training_optimizer.gradient_accumulator
-    optimizer = training_optimizer.optimizer
-    output_paths = prepare_training_output_paths(ROOT, configuration)
-    with task_basis_checkpoint_publication(
-        output_paths.checkpoint_directory,
-        TASK_BASIS_AUTOEMBEDDING_CHECKPOINT_FORMAT,
-        TASK_BASIS_AUTOEMBEDDING_MODEL_STATE_SCOPE,
-        configuration,
-        configuration_reference,
-        source_revision=repository_revision(),
-    ) as checkpoint_publication:
-        presented_documents_by_source = {member.name: 0 for member in members}
-        checkpoint_progress = {
-            "step": 0,
-            "training_seconds": 0.0,
-            "presented_documents": 0,
-            "presented_documents_by_source": presented_documents_by_source,
-        }
-        publish_task_basis_checkpoint(
-            checkpoint_publication,
-            "initial",
-            production_autoembedding_state(autoembedding),
-            optimizer.state_dict(),
-            **checkpoint_progress,
-            label="initial",
-            next_document_ordinal=0,
-        )
 
-        maximum_training_seconds = float(training["maximum_training_seconds"])
-        telemetry_every_steps = int(training["telemetry_every_steps"])
-        torch.cuda.synchronize(device)
-        started = time.perf_counter()
-        observation_started = started
-        step = 0
-        presented_documents = 0
-        observation_presented_documents = 0
-        middle_saved = False
-        previous_loss = None
-        last_telemetry_step = None
-        elapsed = 0.0
-        layout_template_cache = TaskBasisDocumentLayoutTemplateCache(
-            int(
-                configuration["execution"]
-                ["task_basis_document_continuation"]
-                ["layout_template_capacity"]
+    def run_covers(
+        cover_plans,
+        selection,
+        selection_replay_seed,
+        pdf_runtime,
+        value_acquisition_byte_capacity,
+    ) -> torch.Tensor:
+        normalized_mse_sum = torch.zeros((), dtype=torch.float32, device=device)
+        for cover_plan in cover_plans:
+            prepared_microbatch = prepare_task_basis_autoembedding_microbatch(
+                cover_plan,
+                device,
+                selection,
+                selection_replay_seed,
+                pdf_runtime,
+                value_acquisition_byte_capacity=value_acquisition_byte_capacity,
+                maximum_rows_per_cover=batch_geometry.physical_row_capacity,
             )
-        )
-        with output_paths.telemetry_path.open("w") as telemetry:
-            while True:
-                match elapsed >= maximum_training_seconds:
-                    case True:
-                        break
-                    case False:
-                        pass
+            normalized_document_mse = _train_prepared_microbatch(
+                model,
+                prepared_microbatch.packet,
+                optimizer_batch_size=batch_geometry.batch_size,
+            )
+            normalized_mse_sum = normalized_mse_sum + normalized_document_mse.sum()
+            del prepared_microbatch, normalized_document_mse
+        return normalized_mse_sum
 
-                gradient_accumulator.zero()
-                normalized_mse_sum = torch.zeros(
-                    (), dtype=torch.float32, device=device
-                )
-                selection, selection_replay_seed = (
-                    task_basis_selection_for_step(
-                        training,
-                        step,
-                    )
-                )
-                training_batch = draw_task_basis_training_batch(
-                    population,
-                    tuple(member.name for member in members),
-                    presented_documents_by_source,
-                    presented_documents,
-                    batch_geometry,
-                )
-                value_acquisition_byte_capacity = int(
-                    configuration["execution"]
-                    ["task_basis_document_continuation"]
-                    ["value_acquisition_byte_capacity"]
-                )
-                cover_plans = plan_covers(
-                    members,
-                    sources,
-                    model_values,
-                    device,
-                    training_batch.physical_microbatches,
-                    layout_template_cache,
-                    value_acquisition_byte_capacity,
-                )
-                document_counts_by_source = (
-                    training_batch.document_counts_by_source
-                )
-                del training_batch
-                pdf_runtime = resolve_pdf_runtime(
-                    (experiment.pdf_runtime,),
-                    selection.pdf,
-                )
-                for cover_plan in cover_plans:
-                    prepared_microbatch = prepare_task_basis_autoembedding_microbatch(
-                        cover_plan,
-                        device,
-                        selection,
-                        selection_replay_seed,
-                        pdf_runtime,
-                        value_acquisition_byte_capacity=value_acquisition_byte_capacity,
-                        maximum_rows_per_cover=(
-                            batch_geometry.physical_row_capacity
-                        ),
-                    )
-                    normalized_document_mse = _train_prepared_microbatch(
-                        model,
-                        prepared_microbatch.packet,
-                        optimizer_batch_size=batch_geometry.batch_size,
-                    )
-                    normalized_mse_sum = (
-                        normalized_mse_sum
-                        + normalized_document_mse.sum()
-                    )
-                    del prepared_microbatch, normalized_document_mse
-
-                del cover_plan, cover_plans
-                found_inf = finalize_fp32_training_gradients_(
-                    training_optimizer
-                )
-                apply_fp32_training_optimizer_step_(
-                    training_optimizer,
-                    found_inf,
-                )
-                step += 1
-                presented_documents += batch_geometry.batch_size
-                for member_name, count in (
-                    document_counts_by_source.items()
-                ):
-                    presented_documents_by_source[member_name] += count
-                elapsed = time.perf_counter() - started
-                checkpoint_progress.update(
-                    step=step,
-                    training_seconds=elapsed,
-                    presented_documents=presented_documents,
-                )
-                if middle_checkpoint_due(
-                    middle_saved,
-                    elapsed,
-                    maximum_training_seconds,
-                ):
-                    publish_task_basis_checkpoint(
-                        checkpoint_publication,
-                        "middle",
-                        production_autoembedding_state(
-                            autoembedding
-                        ),
-                        optimizer.state_dict(),
-                        **checkpoint_progress,
-                        label="middle",
-                        next_document_ordinal=presented_documents,
-                    )
-                    middle_saved = True
-                    elapsed = time.perf_counter() - started
-                publish_telemetry = telemetry_due(
-                    step,
-                    telemetry_every_steps,
-                    elapsed >= maximum_training_seconds,
-                    last_telemetry_step,
-                )
-                match publish_telemetry:
-                    case True:
-                        torch.cuda.synchronize(device)
-                        observed = time.perf_counter()
-                        elapsed = observed - started
-                        loss_value = float(
-                            (
-                                normalized_mse_sum / batch_geometry.batch_size
-                            ).item()
-                        )
-                        record, previous_loss = training_telemetry_record(
-                            TASK_BASIS_AUTOEMBEDDING_TELEMETRY_RECORD_FORMAT,
-                            step=step,
-                            training_seconds=elapsed,
-                            presented_documents=presented_documents,
-                            completed_documents=(
-                                presented_documents
-                                - observation_presented_documents
-                            ),
-                            update_seconds=(
-                                observed - observation_started
-                            ),
-                            loss=loss_value,
-                            previous=previous_loss,
-                        )
-                        emit_training_telemetry(telemetry, record, echo=True)
-                        observation_started = observed
-                        observation_presented_documents = presented_documents
-                        last_telemetry_step = step
-                    case False:
-                        pass
-                checkpoint_progress["training_seconds"] = elapsed
-        checkpoint_progress["training_seconds"] = time.perf_counter() - started
-        return publish_task_basis_checkpoint(
-            checkpoint_publication,
-            "final",
-            production_autoembedding_state(autoembedding),
-            optimizer.state_dict(),
-            **checkpoint_progress,
-            label="final",
-            next_document_ordinal=presented_documents,
-        )
+    return run_task_basis_training_loop(
+        ROOT,
+        experiment,
+        configuration_reference,
+        batch_geometry,
+        training_optimizer,
+        checkpoint_format=TASK_BASIS_AUTOEMBEDDING_CHECKPOINT_FORMAT,
+        model_state_scope=TASK_BASIS_AUTOEMBEDDING_MODEL_STATE_SCOPE,
+        telemetry_record_format=TASK_BASIS_AUTOEMBEDDING_TELEMETRY_RECORD_FORMAT,
+        telemetry_echo=True,
+        sync_after_step=False,
+        source_revision=repository_revision(),
+        state_dict_fn=lambda: production_autoembedding_state(autoembedding),
+        checkpoint_fields_fn=lambda label, presented, _updates_by_source: {
+            "label": label,
+            "next_document_ordinal": presented,
+        },
+        run_covers_fn=run_covers,
+        loss_value_fn=lambda normalized_mse_sum: float(
+            (normalized_mse_sum / batch_geometry.batch_size).item()
+        ),
+    )

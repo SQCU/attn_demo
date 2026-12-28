@@ -264,49 +264,19 @@ def _opus_prior_document_byte_counts(
         planned.field_geometry,
         torch.float32,
     )
-    container_storage = container_bytes
-    decoder_input_containers = container_bytes
-    decoder_stdout_fields = sampled_field_bytes
-    decoder_buffer_fields = sampled_field_bytes
-    pinned_donor_fields = sampled_field_bytes
-    device_donor_fields = sampled_field_bytes
-    donor_decode_peak = (
-        container_storage
-        + decoder_input_containers
-        + decoder_stdout_fields
-        + decoder_buffer_fields
-        + pinned_donor_fields
-    )
-    donor_transfer_peak = (
-        container_storage
-        + decoder_buffer_fields
-        + pinned_donor_fields
-        + device_donor_fields
-    )
     donor_source_peak = torch.maximum(
-        donor_decode_peak,
-        donor_transfer_peak,
+        2 * container_bytes + 3 * sampled_field_bytes,
+        container_bytes + 3 * sampled_field_bytes,
     )
-
-    pinned_reference_fields = sampled_field_bytes
-    device_reference_fields = sampled_field_bytes
     retained_reference_results = (
         planned.task_basis.coefficient_layout.document_row_offsets.diff()
         * planned.task_basis.coefficient_layout.runtime_scalar_counts
         * torch.float32.itemsize
     )
-    decode_peak = (
-        pinned_reference_fields
-        + device_reference_fields
-        + donor_source_peak
+    return torch.maximum(
+        2 * sampled_field_bytes + donor_source_peak,
+        2 * sampled_field_bytes + retained_reference_results + planned.acquisition_byte_counts,
     )
-    coefficient_peak = (
-        pinned_reference_fields
-        + device_reference_fields
-        + retained_reference_results
-        + planned.acquisition_byte_counts
-    )
-    return torch.maximum(decode_peak, coefficient_peak)
 
 
 def audio_chirplet_prior(

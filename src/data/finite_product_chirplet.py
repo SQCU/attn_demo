@@ -49,7 +49,7 @@ import triton
 import triton.language as tl
 
 from .source_sampling import exclusive_prefix_offsets, packed_owner_ids
-from .finite_axes import (
+from .finite_schedule import (
     CHIRP_RATE_Q16_DENOMINATOR, analyze_blocks, synthesize_blocks,
     butterfly_fold, butterfly_unfold,
 )

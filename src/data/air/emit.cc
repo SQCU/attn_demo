@@ -1,22 +1,9 @@
 // Direct binary AIR 2.8. This build tool links against the Mesh archive
 // encoder. No shader frontend, textual assembly, or runtime compilation.
-#include "arrays.h"
-#include "binding.h"
-#include "cover.h"
-#include "frontier.h"
-#include "clock.h"
-#include "field.h"
-#include "lzw.h"
-#include "channels.h"
-#include "engram.h"
-#include "display.h"
-#include "product.h"
-#include "pyramid.h"
-#include "section.h"
-#include "rank.h"
-#include "record.h"
-#include "stable.h"
-#include "wire.h"
+#include "air_dsl.h"
+#include "air_field.h"
+#include "air_dict.h"
+#include "air_codec.h"
 
 int main() {
     using namespace cca::air;

@@ -38,6 +38,7 @@ from .header import (
     PackedCoefficientRowStatisticalCoordinates,
     PackedSampledFieldGeometry,
     TaskBasisDocumentLayoutTemplateCache,
+    sum_byte_terms,
 )
 
 
@@ -97,13 +98,9 @@ def _audio_source_evaluation_byte_counts(
 ) -> tuple[torch.Tensor, ...]:
     """Compose actual audio compiler, read, FFT, and pyramid byte phases."""
 
-    int_bytes = torch.int64.itemsize
-    float_bytes = torch.float32.itemsize
-    complex_bytes = torch.complex64.itemsize
     sampled_rows = field_geometry.document_offsets.diff()
     runtime_scalar_counts = field_geometry.runtime_scalar_counts.to(torch.int64)
     coefficient_rows = coefficient_layout.document_row_offsets.diff()
-
     document_count = sampled_rows.shape[0]
     requested_window_samples = sampled_rows.new_zeros(document_count)
     maximum_family_window_samples = sampled_rows.new_zeros(document_count)
@@ -114,173 +111,76 @@ def _audio_source_evaluation_byte_counts(
             dtype=torch.int64,
             device=sampled_rows.device,
         )
-        family_window_counts = sampled_rows.new_zeros(document_count)
-        family_window_counts.index_add_(
-            0,
-            window_documents,
-            torch.ones_like(window_documents),
+        family_window_counts = sampled_rows.new_zeros(document_count).index_add_(
+            0, window_documents, torch.ones_like(window_documents)
         )
         window_counts += family_window_counts
         maximum_family_window_counts = torch.maximum(
-            maximum_family_window_counts,
-            family_window_counts,
+            maximum_family_window_counts, family_window_counts
         )
-        family_window_samples = sampled_rows.new_zeros(document_count)
-        family_window_samples.index_add_(
-            0,
-            window_documents,
-            torch.full_like(window_documents, support.length),
+        family_window_samples = sampled_rows.new_zeros(document_count).index_add_(
+            0, window_documents, torch.full_like(window_documents, support.length)
         )
         requested_window_samples += family_window_samples
         maximum_family_window_samples = torch.maximum(
-            maximum_family_window_samples,
-            family_window_samples,
+            maximum_family_window_samples, family_window_samples
         )
-    maximum_family_pcm_scalars = (
-        maximum_family_window_samples * runtime_scalar_counts
-    )
+    maximum_family_pcm_scalars = maximum_family_window_samples * runtime_scalar_counts
     complete_pcm_scalars = sampled_rows * runtime_scalar_counts
-
-    source_sample_positions = requested_window_samples * int_bytes
-    packed_source_positions = sampled_rows * int_bytes
-    window_live_positions = requested_window_samples * int_bytes
-    leaf_positions = coefficient_rows * int_bytes
-    window_positions = window_counts * int_bytes
-    leaf_window_positions = coefficient_rows * int_bytes
-    leaf_frequency_positions = coefficient_rows * int_bytes
-
-    retained_pcm_request = (
-        source_sample_positions
-        + window_live_positions
-        + leaf_positions
-        + window_positions
-        + leaf_window_positions
-        + leaf_frequency_positions
+    base_retained = common.retained_value_request + sum_byte_terms(
+        sampled_rows,
+        (
+            (requested_window_samples, torch.int64, 2),
+            (coefficient_rows, torch.int64, 3),
+            (window_counts, torch.int64),
+        ),
     )
-
-    generator_source_templates = coefficient_rows * int_bytes
-    family_generator_mask = coefficient_rows * torch.bool.itemsize
-    family_generators = coefficient_rows * int_bytes
-    family_runs = coefficient_rows * int_bytes
-    family_repeats = coefficient_rows * int_bytes
-    generator_leaf_origins = coefficient_rows * int_bytes
-    local_leaf_positions = coefficient_rows * int_bytes
-    leaf_position_parts = coefficient_rows * int_bytes
-    selected_window_axes = coefficient_rows * int_bytes
-    selected_window_steps = coefficient_rows * int_bytes
-    repeated_window_steps = coefficient_rows * int_bytes
-    source_window_parts = coefficient_rows * int_bytes
-    concatenated_source_windows = coefficient_rows * int_bytes
-    selected_frequency_axes = coefficient_rows * int_bytes
-    selected_frequency_steps = coefficient_rows * int_bytes
-    repeated_frequency_steps = coefficient_rows * int_bytes
-    source_frequency_parts = coefficient_rows * int_bytes
-    window_unique_sort_keys = coefficient_rows * int_bytes
-    window_unique_sort_positions = coefficient_rows * int_bytes
-    local_samples = maximum_family_window_samples * int_bytes
-    window_live_mask = maximum_family_window_samples * torch.bool.itemsize
-    window_documents = maximum_family_window_counts * int_bytes
-    expanded_document_starts = maximum_family_window_samples * int_bytes
-    source_sample_sums = maximum_family_window_samples * int_bytes
-    source_sample_parts = requested_window_samples * int_bytes
-    request_compiler_peak = (
-        common.retained_value_request
-        + retained_pcm_request
-        + generator_source_templates
-        + family_generator_mask
-        + family_generators
-        + family_runs
-        + family_repeats
-        + generator_leaf_origins
-        + local_leaf_positions
-        + leaf_position_parts
-        + selected_window_axes
-        + selected_window_steps
-        + repeated_window_steps
-        + source_window_parts
-        + concatenated_source_windows
-        + selected_frequency_axes
-        + selected_frequency_steps
-        + repeated_frequency_steps
-        + source_frequency_parts
-        + window_unique_sort_keys
-        + window_unique_sort_positions
-        + local_samples
-        + window_live_mask
-        + window_documents
-        + expanded_document_starts
-        + source_sample_sums
-        + source_sample_parts
+    request_compiler_peak = base_retained + sum_byte_terms(
+        sampled_rows,
+        (
+            (coefficient_rows, torch.int64, 18),
+            (coefficient_rows, torch.bool),
+            (maximum_family_window_samples, torch.int64, 3),
+            (maximum_family_window_samples, torch.bool),
+            (maximum_family_window_counts, torch.int64),
+            (requested_window_samples, torch.int64),
+        ),
     )
-
-    discontinuity_mask = sampled_rows * torch.bool.itemsize
-    discontinuity_positions = sampled_rows * int_bytes
-    range_starts = sampled_rows * int_bytes
-    range_stops = sampled_rows * int_bytes
-    range_source_starts = sampled_rows * int_bytes
-    range_counts = sampled_rows * int_bytes
-    range_destinations = sampled_rows * int_bytes
-    host_range_descriptors = sampled_rows * 3 * int_bytes
-    pinned_pcm = complete_pcm_scalars * float_bytes
-    device_pcm = complete_pcm_scalars * float_bytes
-    packed_position_sort_keys = requested_window_samples * int_bytes
-    packed_position_sort_positions = requested_window_samples * int_bytes
-    source_request_positions = requested_window_samples * int_bytes
-    dataset_read_peak = (
-        common.retained_value_request
-        + retained_pcm_request
-        + packed_source_positions
-        + source_request_positions
-        + packed_position_sort_keys
-        + packed_position_sort_positions
-        + discontinuity_mask
-        + discontinuity_positions
-        + range_starts
-        + range_stops
-        + range_source_starts
-        + range_counts
-        + range_destinations
-        + host_range_descriptors
-        + pinned_pcm
-        + device_pcm
+    dataset_read_peak = base_retained + sum_byte_terms(
+        sampled_rows,
+        (
+            (sampled_rows, torch.int64, 10),
+            (sampled_rows, torch.bool),
+            (complete_pcm_scalars, torch.float32, 2),
+            (requested_window_samples, torch.int64, 3),
+        ),
     )
-
-    gathered_window_pcm = maximum_family_pcm_scalars * float_bytes
-    complex_window_pcm = maximum_family_pcm_scalars * complex_bytes
-    window_values = maximum_family_window_samples * float_bytes
-    assigned_rate_indices = maximum_family_window_counts * int_bytes
-    selected_rates = maximum_family_window_counts * float_bytes
-    demodulation_phase = maximum_family_window_samples * float_bytes
-    demodulation_amplitudes = maximum_family_window_samples * float_bytes
-    window_demodulations = maximum_family_window_samples * complex_bytes
-    demodulated_window_pcm = maximum_family_pcm_scalars * complex_bytes
-    window_spectra = maximum_family_pcm_scalars * complex_bytes
-    packed_leaf_values = coefficient_rows * runtime_scalar_counts * complex_bytes
-    fft_peak = (
-        common.retained_value_request
-        + retained_pcm_request
-        + packed_source_positions
-        + device_pcm
-        + source_request_positions
-        + gathered_window_pcm
-        + complex_window_pcm
-        + window_values
-        + assigned_rate_indices
-        + selected_rates
-        + demodulation_phase
-        + demodulation_amplitudes
-        + window_demodulations
-        + demodulated_window_pcm
-        + window_spectra
-        + packed_leaf_values
+    fft_peak = base_retained + sum_byte_terms(
+        sampled_rows,
+        (
+            (sampled_rows, torch.int64),
+            (complete_pcm_scalars, torch.float32),
+            (requested_window_samples, torch.int64),
+            (maximum_family_pcm_scalars, torch.float32),
+            (maximum_family_pcm_scalars, torch.complex64, 3),
+            (maximum_family_window_samples, torch.float32, 3),
+            (maximum_family_window_counts, torch.int64),
+            (maximum_family_window_counts, torch.float32),
+            (maximum_family_window_samples, torch.complex64),
+            (coefficient_rows * runtime_scalar_counts, torch.complex64),
+        ),
     )
     pyramid_peak = (
-        common.retained_value_request
-        + retained_pcm_request
-        + packed_source_positions
-        + device_pcm
-        + source_request_positions
+        base_retained
         + common.pyramid_execution
+        + sum_byte_terms(
+            sampled_rows,
+            (
+                (sampled_rows, torch.int64),
+                (complete_pcm_scalars, torch.float32),
+                (requested_window_samples, torch.int64),
+            ),
+        )
     )
     return request_compiler_peak, dataset_read_peak, fft_peak, pyramid_peak
 

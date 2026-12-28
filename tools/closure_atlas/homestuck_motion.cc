@@ -1,7 +1,8 @@
 // Original GIF transport and the composited field are distinct observations.
 // Either is replayable without the other. Uses the shared CCA3 writer and CCV1.
-#include "homestuck_tape.h"
-#include "cca/gif_field.h"
+#define HS_ARCHIVE_TAPE
+#include "hs_archive.h"
+#include "cca/field_wire.h"
 #include <chrono>
 #include <map>
 #include <complex>
@@ -98,11 +99,12 @@ struct Direct {
         std::vector<double> line(n),dc(n),ac(n);
         auto project=[&](U lo,U hi,U mid,bool detail) {
             double d=0,a=0;
+            constexpr double z=std::numbers::pi*2;
             for (U i=lo;i<hi;++i) {
-                double u=(i-lo+.5)/(hi-lo)-.5;
-                auto z=std::numbers::pi*2;
-                d+=(dc[i]=std::real(std::polar(1.,-z*u*u)));
-                a+=(ac[i]=std::imag(std::polar(1.,z*u)*std::polar(1.,-z*u*u)));
+                const double u=(i-lo+.5)/(hi-lo)-.5;
+                const auto carrier=std::polar(1.,-z*u*u);
+                d+=(dc[i]=std::real(carrier));
+                a+=(ac[i]=std::imag(std::polar(1.,z*u)*carrier));
             }
             double norm=0,dot=0;
             for (U i=lo;i<hi;++i) {

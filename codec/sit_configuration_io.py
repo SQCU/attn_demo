@@ -6,10 +6,8 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import NamedTuple, TypeAlias
 
+from codec.repository_paths import ROOT
 from src.literal_json import literal_json_loads
-
-
-ROOT = Path(__file__).resolve().parents[1]
 
 
 class MergeConfiguration(NamedTuple):

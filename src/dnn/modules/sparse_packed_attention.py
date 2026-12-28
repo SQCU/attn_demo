@@ -3,11 +3,55 @@
 from typing import NamedTuple
 
 import torch
+from dc_attention import ProjectedAttention
 from torch.nn.attention.flex_attention import BlockMask
 
 from src.data.header import exclusive_prefix_offsets
 
-from .capacity_execution import ATTENTION_BLOCK_SIZE
+ATTENTION_BLOCK_SIZE = 128
+
+
+def padded_row_capacity(physical_row_capacity: int) -> int:
+    """The one compile-stable carrier size for a declared capacity."""
+
+    blocks = -(-physical_row_capacity // ATTENTION_BLOCK_SIZE)
+    return blocks * ATTENTION_BLOCK_SIZE
+
+
+class ProjectedAttentionConfig(NamedTuple):
+    """Operands shared by every projected causal-attention application."""
+
+    num_heads: int
+    context_length: int
+    attention_backend: str
+    flex_kernel_backend: str
+    attention_native_kernel_target: str | None
+    rope_native_kernel_target: str | None
+    rope_dims: tuple[int, ...]
+    rope_kind: str
+    rope_theta: float
+    rotary_dims: int
+
+
+def configured_projected_attention(
+    config: ProjectedAttentionConfig,
+    hidden_dim: int,
+    *,
+    device: torch.device | str,
+    dtype: torch.dtype,
+) -> ProjectedAttention:
+    """Construct the sole attention operation from its intact operand product."""
+
+    operands = config._asdict()
+    operands["native_kernel_target"] = operands.pop(
+        "attention_native_kernel_target"
+    )
+    kernel_backend = operands.pop("flex_kernel_backend")
+    return ProjectedAttention(
+        flex_kernel_options={"BACKEND": kernel_backend},
+        head_dim=hidden_dim // config.num_heads,
+        **operands,
+    ).to(device=device, dtype=dtype)
 
 
 class SparseAttentionBandTensors(NamedTuple):
@@ -317,6 +361,10 @@ def build_capacity_padded_local_causal_block_mask(
 
 
 __all__ = [
+    "ATTENTION_BLOCK_SIZE",
+    "ProjectedAttentionConfig",
     "SparseAttentionBandTensors",
     "build_capacity_padded_local_causal_block_mask",
+    "configured_projected_attention",
+    "padded_row_capacity",
 ]

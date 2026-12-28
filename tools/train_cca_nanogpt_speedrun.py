@@ -30,6 +30,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
+from src.artifact_publication import write_json_atomic
 from src.data.header import MODALITY_ORDER, LiveCorpusLoader, ccctok, clodtok
 from src.literal_json import literal_json_loads
 from src.models.cca_nanogpt_mlx import (
@@ -514,8 +515,7 @@ def evaluate_unconstrained_rollouts(
     }
 
     if dist_ctx.rank == 0:
-        out_json = output_dir / f"rollouts_{phase}.json"
-        out_json.write_text(json.dumps(summary, indent=2), encoding="utf-8")
+        write_json_atomic(output_dir / f"rollouts_{phase}.json", summary, indent=2)
 
     if summary["crash_count"] != 0:
         raise RuntimeError(
@@ -531,6 +531,30 @@ def evaluate_unconstrained_rollouts(
 # ---------------------------------------------------------------------------
 # Stage 1 & Stage 2a Supervised Training Loop (Pretrain / Nanochat SFT)
 # ---------------------------------------------------------------------------
+
+def _emit_metric(metrics_fh: Any, record: dict[str, Any]) -> None:
+    metrics_fh.write(json.dumps(record) + "\n")
+    metrics_fh.flush()
+
+
+def _log_rollout_eval(
+    phase: str,
+    summary: dict[str, Any],
+    dist_ctx: DistributedContext,
+    metrics_fh: Any,
+) -> None:
+    if dist_ctx.rank != 0:
+        return
+    _emit_metric(metrics_fh, {"event": "rollout_eval", **summary})
+    print(
+        f"[rollout {phase}] n={summary['total_rollouts']} crashes={summary['crash_count']} "
+        f"valid_enc={100*summary['valid_enclosure_frac']:.1f}% "
+        f"useful_sparse={100*summary['useful_sparsity_frac']:.1f}% "
+        f"lifted_bytes={100*summary['premature_closure_lifted_byte_frac']:.2f}% "
+        f"escapes={summary['escape_token_count']}",
+        flush=True,
+    )
+
 
 def _accumulate(total, grads):
     if total is None:
@@ -603,8 +627,7 @@ def run_supervised_stage(
         model, loader, sources, dist_ctx, seq_len, micro_bs, val_max_docs, is_chat
     )
     if dist_ctx.rank == 0:
-        metrics_fh.write(json.dumps({"event": "val_eval", "stage": stage_name, "step": 0, **initial_val}) + "\n")
-        metrics_fh.flush()
+        _emit_metric(metrics_fh, {"event": "val_eval", "stage": stage_name, "step": 0, **initial_val})
     last_val = initial_val
     best_val_bpb = initial_val["bpb"]
     for thr in TARGET_BPB_THRESHOLDS:
@@ -679,8 +702,7 @@ def run_supervised_stage(
                 "allreduce_ms": round(allreduce_ms, 2),
             }
             if dist_ctx.rank == 0:
-                metrics_fh.write(json.dumps(rec) + "\n")
-                metrics_fh.flush()
+                _emit_metric(metrics_fh, rec)
                 print(
                     f"[{stage_name} {step:>4}/{steps}] loss={global_loss:.4f} "
                     f"tok/s={toks_per_sec:,.0f} mfu={100*mfu_est:.1f}% "
@@ -716,9 +738,7 @@ def run_supervised_stage(
                         "tokens_consumed": int(step * global_tokens_per_step),
                     }
             if dist_ctx.rank == 0:
-                ev_rec = {"event": "val_eval", "stage": stage_name, "step": step, **last_val}
-                metrics_fh.write(json.dumps(ev_rec) + "\n")
-                metrics_fh.flush()
+                _emit_metric(metrics_fh, {"event": "val_eval", "stage": stage_name, "step": step, **last_val})
                 wt = last_val["groups"]["webtext"]
                 mm = last_val["groups"]["multimodal_media"]
                 print(
@@ -971,8 +991,7 @@ def run_bricken_beam_rlaif_stage(
                 "allreduce_ms": round(allreduce_ms, 2),
             }
             if dist_ctx.rank == 0:
-                metrics_fh.write(json.dumps(rec) + "\n")
-                metrics_fh.flush()
+                _emit_metric(metrics_fh, rec)
                 print(
                     f"[bricken_rlaif {step:>3}/{steps}] MI={g_mi:.4f}b struct={g_struct:.3f} "
                     f"R={g_rew:.3f} sparse={100*g_sparse:.1f}% lifted={100*g_lifted:.2f}% "
@@ -1056,7 +1075,7 @@ def main() -> None:
     output_dir = args.output_dir or (REPO_ROOT / "reports" / "speedrun_m5ultra" / run_name)
     if dist_ctx.rank == 0:
         output_dir.mkdir(parents=True, exist_ok=True)
-        (output_dir / "resolved_config.json").write_text(json.dumps(cfg, indent=2), encoding="utf-8")
+        write_json_atomic(output_dir / "resolved_config.json", cfg, indent=2)
     barrier(dist_ctx)
 
     model_cfg = CCANanoGPTConfig.from_dict(cfg["model"])
@@ -1108,17 +1127,7 @@ def main() -> None:
         eval_cfg=cfg["rollout_eval"],
         output_dir=output_dir,
     )
-    if dist_ctx.rank == 0:
-        metrics_fh.write(json.dumps({"event": "rollout_eval", **rollout_step0}) + "\n")
-        metrics_fh.flush()
-        print(
-            f"[rollout step_0_random] n={rollout_step0['total_rollouts']} crashes={rollout_step0['crash_count']} "
-            f"valid_enc={100*rollout_step0['valid_enclosure_frac']:.1f}% "
-            f"useful_sparse={100*rollout_step0['useful_sparsity_frac']:.1f}% "
-            f"lifted_bytes={100*rollout_step0['premature_closure_lifted_byte_frac']:.2f}% "
-            f"escapes={rollout_step0['escape_token_count']}",
-            flush=True,
-        )
+    _log_rollout_eval("step_0_random", rollout_step0, dist_ctx, metrics_fh)
 
     # ------------------------------------------------------------------
     # Stage 1: nanogptspeedrun Pretraining
@@ -1154,17 +1163,7 @@ def main() -> None:
         eval_cfg=cfg["rollout_eval"],
         output_dir=output_dir,
     )
-    if dist_ctx.rank == 0:
-        metrics_fh.write(json.dumps({"event": "rollout_eval", **rollout_pretrain}) + "\n")
-        metrics_fh.flush()
-        print(
-            f"[rollout end_pretrain] n={rollout_pretrain['total_rollouts']} crashes={rollout_pretrain['crash_count']} "
-            f"valid_enc={100*rollout_pretrain['valid_enclosure_frac']:.1f}% "
-            f"useful_sparse={100*rollout_pretrain['useful_sparsity_frac']:.1f}% "
-            f"lifted_bytes={100*rollout_pretrain['premature_closure_lifted_byte_frac']:.2f}% "
-            f"escapes={rollout_pretrain['escape_token_count']}",
-            flush=True,
-        )
+    _log_rollout_eval("end_pretrain", rollout_pretrain, dist_ctx, metrics_fh)
 
     # ------------------------------------------------------------------
     # Stage 2a continues from synchronized in-memory weights.
@@ -1275,17 +1274,8 @@ def main() -> None:
         eval_cfg=cfg["rollout_eval"],
         output_dir=output_dir,
     )
+    _log_rollout_eval("end_nanochat", rollout_nanochat, dist_ctx, metrics_fh)
     if dist_ctx.rank == 0:
-        metrics_fh.write(json.dumps({"event": "rollout_eval", **rollout_nanochat}) + "\n")
-        metrics_fh.flush()
-        print(
-            f"[rollout end_nanochat] n={rollout_nanochat['total_rollouts']} crashes={rollout_nanochat['crash_count']} "
-            f"valid_enc={100*rollout_nanochat['valid_enclosure_frac']:.1f}% "
-            f"useful_sparse={100*rollout_nanochat['useful_sparsity_frac']:.1f}% "
-            f"lifted_bytes={100*rollout_nanochat['premature_closure_lifted_byte_frac']:.2f}% "
-            f"escapes={rollout_nanochat['escape_token_count']}",
-            flush=True,
-        )
 
         total_wall_sec = round(time.perf_counter() - t_run_start, 2)
         final_val_bpb = round(float(final_pretrain_val["bpb"]), 6)
@@ -1349,7 +1339,7 @@ def main() -> None:
                 "end_nanochat": {k: v for k, v in rollout_nanochat.items() if k != "samples_rank0"},
             },
         }
-        (output_dir / "summary.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
+        write_json_atomic(output_dir / "summary.json", summary, indent=2)
         metrics_fh.close()
         print(f"=== Completed {run_name}; summary written to {output_dir / 'summary.json'} ===", flush=True)
 

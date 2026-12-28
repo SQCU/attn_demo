@@ -75,6 +75,14 @@ def literal_integer_list(value: object, scope: str) -> tuple[int, ...]:
             raise TypeError(f"{scope} is not a list: {malformed!r}")
 
 
+def literal_string_list(value: object, scope: str) -> tuple[str, ...]:
+    match value:
+        case list() as values:
+            return tuple(literal_string(item, scope) for item in values)
+        case malformed:
+            raise TypeError(f"{scope} is not a list: {malformed!r}")
+
+
 def literal_fields(
     values: object,
     scope: str,
@@ -85,7 +93,10 @@ def literal_fields(
     reals: tuple[str, ...] = (),
     booleans: tuple[str, ...] = (),
     integer_lists: tuple[str, ...] = (),
+    string_lists: tuple[str, ...] = (),
+    lists: tuple[str, ...] = (),
     mappings: tuple[str, ...] = (),
+    any_fields: tuple[str, ...] = (),
     optional: tuple[str, ...] = (),
 ) -> dict[str, object]:
     """Validate one exact schema and lower equal-typed fields in bulk."""
@@ -98,7 +109,10 @@ def literal_fields(
         + reals
         + booleans
         + integer_lists
+        + string_lists
+        + lists
         + mappings
+        + any_fields
     )
     missing = tuple(name for name in required if name not in source)
     extra = tuple(name for name in source if name not in required + optional)
@@ -109,6 +123,13 @@ def literal_fields(
 
     def label(name: str) -> str:
         return f"{scope} {name.replace('_', ' ')}"
+
+    def require_list(item: object, item_scope: str) -> list[object]:
+        match item:
+            case list() as items:
+                return items
+            case malformed:
+                raise TypeError(f"{item_scope} is not a list: {malformed!r}")
 
     return {
         **{name: literal_string(source[name], label(name)) for name in strings},
@@ -123,7 +144,13 @@ def literal_fields(
             name: literal_integer_list(source[name], label(name))
             for name in integer_lists
         },
+        **{
+            name: literal_string_list(source[name], label(name))
+            for name in string_lists
+        },
+        **{name: require_list(source[name], label(name)) for name in lists},
         **{name: literal_mapping(source[name], label(name)) for name in mappings},
+        **{name: source[name] for name in any_fields},
     }
 
 
@@ -135,5 +162,6 @@ __all__ = [
     "literal_mapping",
     "literal_real",
     "literal_string",
+    "literal_string_list",
     "optional_string",
 ]

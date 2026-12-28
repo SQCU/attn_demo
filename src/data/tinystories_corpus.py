@@ -18,11 +18,11 @@ from .dataset_service import (
     DatasetMemberKey,
     DecodedTensorCache,
     cpu_tensor_byte_view,
+    exact_blob,
     read_dataset_ranges,
 )
 from .source_sampling import exclusive_prefix_offsets, mix_uint64, unsigned_remainder
-from .tinystories_artifacts import (
-    exact_tinystories_blob,
+from .tinystories_glyph_coverage import (
     fetch_tinystories_tensor_slabs,
     read_exact_tinystories_manifest,
     TinyStoriesTensorSlab,
@@ -120,7 +120,7 @@ def _index_slab_descriptor(
         or type(sha256) is not str
     ):
         raise TypeError(f"malformed TinyStories {field!r} index descriptor")
-    blob = exact_tinystories_blob(dataset, name)
+    blob = exact_blob(dataset, name, scope="TinyStories dataset")
     expected_bytes = entry_count * width * dtype.itemsize
     if (
         byte_length != expected_bytes
@@ -182,7 +182,7 @@ def _load_family_index(
         )
     ):
         raise ValueError("TinyStories corpus family semantics differ")
-    source = exact_tinystories_blob(dataset, source_blob)
+    source = exact_blob(dataset, source_blob, scope="TinyStories dataset")
     if source.byte_length != source_byte_size or source.sha256 != source_sha256:
         raise ValueError("TinyStories source blob differs from its corpus index")
     descriptors = (

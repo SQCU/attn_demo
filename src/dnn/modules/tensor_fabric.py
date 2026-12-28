@@ -84,29 +84,3 @@ class Fabric:
         calls,total,ns,workspace,*channels = _tensor_group.counters(self.group)
         return dict(calls=calls,reduced=total,ns=ns,scratch=workspace,
                     sent=channels[::2],received=channels[1::2],peers=self.peers)
-
-
-class TensorGrid:
-    """One 2D grid. Rows own token intervals. Columns own weight intervals."""
-    def __init__(self, path, setup, rank):
-        rows,port = setup["rows"],setup["port"]
-        self.rank = rank
-        self.sequence = next(i for i,row in enumerate(rows) if rank in row)
-        self.sequences = len(rows)
-        self.global_group = Fabric(path,port,rank)
-        self.features = Fabric(path,port+1,rank,nodes=rows[self.sequence])
-        self.replicas = Fabric(path,port+2,rank,columns=list(zip(*rows)))
-        self.size = self.global_group.size
-
-    def barrier(self):
-        self.global_group.combine(mx.array([1.0])).item()
-
-    def ranks(self, values):
-        # Each rank contributes one small non-overlapping telemetry interval.
-        local = mx.array(values,dtype=mx.float32).reshape(1,-1)
-        owners = mx.arange(self.size)[:,None] == self.rank
-        return self.global_group.combine(mx.where(owners,local,0)).tolist()
-
-    def traffic(self):
-        return dict(features=self.features.counters(),replicas=self.replicas.counters(),
-                    control=self.global_group.counters())

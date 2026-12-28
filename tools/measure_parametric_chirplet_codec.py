@@ -13,7 +13,6 @@ import json
 import math
 from pathlib import Path
 import struct
-import subprocess
 import sys
 import time
 import tracemalloc
@@ -46,6 +45,12 @@ from src.data.raster_catalog_source import (
     open_raster_catalog_source, compile_raster_catalog_schedule,
     materialize_raster_catalog_sampled_fields,
 )
+
+
+def _write_artifact_manifest(runs, figures, revision):
+    manifest = [{"path": str(path.relative_to(ROOT)), "sha256": file_sha256(path), "byte_length": path.stat().st_size}
+                for directory in (runs, figures) for path in sorted(directory.rglob("*")) if path.is_file()]
+    write_json_atomic(runs / "artifact_manifest.json", {"revision": revision, "artifacts": manifest})
 
 
 def publish_figure(fig, path):
@@ -180,9 +185,7 @@ def measure_codec_costs(configuration, native, low, coordinates, chart, device, 
         ax.grid(alpha=0.25)
     axes[0].legend(fontsize=7)
     publish_figure(fig, figures / "codec_cost_scaling.png")
-    manifest = [{"path": str(path.relative_to(ROOT)), "sha256": file_sha256(path), "byte_length": path.stat().st_size}
-                for directory in [runs, figures] for path in sorted(directory.rglob("*")) if path.is_file()]
-    write_json_atomic(runs / "artifact_manifest.json", {"revision": revision, "artifacts": manifest})
+    _write_artifact_manifest(runs, figures, revision)
     print(json.dumps({"status": "complete", "cost_measurements": len(records)}), flush=True)
 
 
@@ -347,9 +350,7 @@ def main():
         "peak_cuda_allocated_bytes": torch.cuda.max_memory_allocated(device), "measurements": records,
     }
     write_json_atomic(figures / "codec_measurements.json", report)
-    manifest = [{"path": str(path.relative_to(ROOT)), "sha256": file_sha256(path), "byte_length": path.stat().st_size}
-                for directory in [runs, figures] for path in sorted(directory.rglob("*")) if path.is_file()]
-    write_json_atomic(runs / "artifact_manifest.json", {"revision": revision, "artifacts": manifest})
+    _write_artifact_manifest(runs, figures, revision)
     print(json.dumps({"status": "complete", "wall_seconds": report["wall_seconds"], "measurements": len(records)}), flush=True)
 
 

@@ -1,8 +1,8 @@
 // Sustained lane-operation rates on the same worker count and QoS
 // as the field evaluator. No operand traffic inside the timed inner loop.
 // For FP and DOT, one multiply plus one addition counts as two ops.
-#include "tile.h"
-#include "tile_cost.h"
+#include "tile_runtime.h"
+#include "field_counters.h"
 #include <barrier>
 #include <iostream>
 #include <pthread.h>

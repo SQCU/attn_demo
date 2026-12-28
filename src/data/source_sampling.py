@@ -267,31 +267,6 @@ def packed_owner_local_positions(
     ) - owner_offsets.index_select(0, owners)
 
 
-def aligned_ragged_cartesian_product_positions(
-    left_offsets: torch.Tensor,
-    right_offsets: torch.Tensor,
-) -> tuple[torch.Tensor, torch.Tensor]:
-    """Pair two packed relations independently inside each shared owner."""
-
-    left_counts = left_offsets.diff()
-    right_counts = right_offsets.diff()
-    pair_counts = left_counts * right_counts
-    pair_offsets = exclusive_prefix_offsets(pair_counts)
-    owners = packed_owner_ids(pair_offsets)
-    local_positions = packed_owner_local_positions(pair_offsets, owners)
-    owner_right_counts = right_counts.index_select(0, owners)
-    return (
-        left_offsets.index_select(0, owners)
-        + torch.div(
-            local_positions,
-            owner_right_counts,
-            rounding_mode="floor",
-        ),
-        right_offsets.index_select(0, owners)
-        + local_positions.remainder(owner_right_counts),
-    )
-
-
 def integer_range(values: object) -> tuple[int, int]:
     """Parse one declared inclusive [minimum, maximum] integer range."""
 
@@ -319,7 +294,6 @@ def float_range(values: object) -> tuple[float, float]:
 
 
 __all__ = [
-    "aligned_ragged_cartesian_product_positions",
     "box_muller_normal",
     "coordinate_uniforms",
     "counter_uniforms",

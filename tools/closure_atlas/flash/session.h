@@ -1,7 +1,8 @@
 // An archive replay never opens pack/. Each scheduler observation is a
 // complete, independently addressable release, parented to its original SWF.
 #pragma once
-#include "homestuck_catalog.h"
+#define HS_ARCHIVE_TAPE
+#include "hs_archive.h"
 
 namespace hs::flash {
 constexpr auto book_name="clodtok-768.ccv";

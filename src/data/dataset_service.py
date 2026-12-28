@@ -24,6 +24,14 @@ from .immutable_artifact_identity import (
     canonical_json_sha256,
     valid_sha256_identity,
 )
+from .task_basis_types import (
+    exact_literal_int,
+    exact_literal_str,
+    namedtuple_from_exact_mapping,
+    nonnegative_integer,
+    positive_integer,
+    positive_real,
+)
 
 
 DATASET_DESCRIPTOR_FORMAT = "attn_demo_dataset_v1"
@@ -240,30 +248,56 @@ def make_dataset_descriptor(
     )
 
 
+def exact_blob(
+    source: DatasetDescriptor | DatasetClient,
+    name: str,
+    *,
+    scope: str = "dataset",
+) -> DatasetBlobDescriptor:
+    """Return the unique blob descriptor named ``name`` from a dataset."""
+
+    descriptor = source.descriptor if isinstance(source, DatasetClient) else source
+    match tuple(blob for blob in descriptor.blobs if blob.name == name):
+        case (blob,):
+            return blob
+        case ():
+            raise ValueError(
+                f"{scope} {descriptor.identity!r} has no blob {name!r}"
+            )
+        case duplicates:
+            raise ValueError(
+                f"{scope} {descriptor.identity!r} repeats blob {name!r}: "
+                f"{duplicates!r}"
+            )
+
+
 def dataset_descriptor_from_mapping(
     values: Mapping[str, object],
 ) -> DatasetDescriptor:
-    match values:
-        case {
-            "format": "attn_demo_dataset_v1",
-            "identity": str() as identity,
-            "digest": str() as digest,
-            "blobs": list() as blob_values,
-            **remaining,
-        } if not remaining:
-            pass
-        case malformed:
-            raise TypeError(f"unsupported dataset descriptor {malformed!r}")
-    blob_fields = frozenset(DatasetBlobDescriptor._fields)
-    if any(
-        not isinstance(value, Mapping)
-        or frozenset(value) != blob_fields
-        for value in blob_values
-    ):
-        raise TypeError(f"dataset {identity!r} has malformed blobs")
-    blobs = tuple(DatasetBlobDescriptor(**value) for value in blob_values)
+    def _parse_blobs(raw: object) -> tuple[DatasetBlobDescriptor, ...]:
+        if not isinstance(raw, list):
+            raise TypeError(f"dataset has malformed blobs: {raw!r}")
+        return tuple(
+            namedtuple_from_exact_mapping(
+                DatasetBlobDescriptor,
+                item,
+                scope="dataset blob",
+            )
+            for item in raw
+        )
+
     return _validated_dataset_descriptor(
-        DatasetDescriptor(identity, digest, blobs)
+        namedtuple_from_exact_mapping(
+            DatasetDescriptor,
+            values,
+            tag=("format", DATASET_DESCRIPTOR_FORMAT),
+            validators={
+                "identity": lambda value: exact_literal_str(value, "dataset identity"),
+                "digest": lambda value: exact_literal_str(value, "dataset digest"),
+                "blobs": _parse_blobs,
+            },
+            scope="dataset descriptor",
+        )
     )
 
 
@@ -285,53 +319,58 @@ def content_addressed_dataset_descriptor_from_mapping(
             )
 
 
+def _seed_endpoints(raw: object) -> tuple[str, ...]:
+    if not isinstance(raw, list) or not all(type(value) is str for value in raw):
+        raise TypeError("dataset seed endpoints must be strings")
+    endpoints = tuple(_parse_endpoint(value) for value in raw)
+    if not all(endpoint.host and 1 <= endpoint.port <= 65535 for endpoint in endpoints):
+        raise ValueError(f"invalid dataset seed endpoints {raw!r}")
+    if len(set(endpoints)) != len(endpoints):
+        raise ValueError(f"duplicate dataset seed endpoints {raw!r}")
+    return tuple(raw)
+
+
+def _multicast_group(raw: object) -> str:
+    value = exact_literal_str(raw, "dataset multicast group")
+    if not ipaddress.ip_address(value).is_multicast:
+        raise ValueError(f"invalid dataset multicast group {value!r}")
+    return value
+
+
+def _network_port(raw: object) -> int:
+    port = exact_literal_int(raw, "dataset multicast port")
+    if not 1 <= port <= 65535:
+        raise ValueError(f"invalid dataset multicast port {port!r}")
+    return port
+
+
 def dataset_discovery_config_from_mapping(
     values: Mapping[str, object],
 ) -> DatasetDiscoveryConfig:
-    expected_fields = frozenset(DatasetDiscoveryConfig._fields)
-    match values:
-        case {
-            "seed_endpoints": list() as seed_endpoints,
-        } if frozenset(values) == expected_fields:
-            pass
-        case malformed:
-            raise TypeError(
-                f"unsupported dataset discovery configuration {malformed!r}"
-            )
-    config = DatasetDiscoveryConfig(
-        **(dict(values) | {"seed_endpoints": tuple(seed_endpoints)})
-    )
-    if not all(type(value) is str for value in config.seed_endpoints):
-        raise TypeError("dataset seed endpoints must be strings")
-    endpoints = tuple(_parse_endpoint(value) for value in config.seed_endpoints)
-    valid = (
-        type(config.multicast_group) is str
-        and ipaddress.ip_address(config.multicast_group).is_multicast
-        and type(config.multicast_port) is int
-        and 1 <= config.multicast_port <= 65535
-        and type(config.discovery_timeout_seconds) in (int, float)
-        and math.isfinite(config.discovery_timeout_seconds)
-        and config.discovery_timeout_seconds > 0.0
-        and type(config.range_timeout_seconds) in (int, float)
-        and math.isfinite(config.range_timeout_seconds)
-        and config.range_timeout_seconds > 0.0
-        and type(config.range_retry_count) is int
-        and config.range_retry_count >= 0
-        and type(config.desired_replica_count) is int
-        and config.desired_replica_count > 0
-        and type(config.range_worker_count) is int
-        and config.range_worker_count > 0
-        and all(
-            endpoint.host and 1 <= endpoint.port <= 65535
-            for endpoint in endpoints
-        )
-        and len(set(endpoints)) == len(endpoints)
-    )
-    if not valid:
-        raise ValueError(f"invalid dataset discovery configuration {values!r}")
-    return config._replace(
-        discovery_timeout_seconds=float(config.discovery_timeout_seconds),
-        range_timeout_seconds=float(config.range_timeout_seconds),
+    return namedtuple_from_exact_mapping(
+        DatasetDiscoveryConfig,
+        values,
+        validators={
+            "multicast_group": _multicast_group,
+            "multicast_port": _network_port,
+            "discovery_timeout_seconds": lambda v: positive_real(
+                v, "dataset discovery timeout"
+            ),
+            "range_timeout_seconds": lambda v: positive_real(
+                v, "dataset range timeout"
+            ),
+            "range_retry_count": lambda v: nonnegative_integer(
+                v, "dataset range retry count"
+            ),
+            "desired_replica_count": lambda v: positive_integer(
+                v, "dataset desired replica count"
+            ),
+            "range_worker_count": lambda v: positive_integer(
+                v, "dataset range worker count"
+            ),
+            "seed_endpoints": _seed_endpoints,
+        },
+        scope="dataset discovery configuration",
     )
 
 
@@ -1017,6 +1056,7 @@ __all__ = [
     "discover_dataset_replicas",
     "dataset_client_metrics",
     "dataset_service_metrics",
+    "exact_blob",
     "make_dataset_descriptor",
     "open_dataset_client",
     "open_local_dataset_replica",

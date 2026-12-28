@@ -66,22 +66,16 @@ build() {
     native_build replay $zstd & replay_pid=$!
     native_build motion $av $zstd & motion_pid=$!
     # Patch a private source copy. A sparse Ruffle checkout works too.
+    . "$tools/ruffle_common.sh"
     ref=${RUFFLE_SRC:?Point RUFFLE_SRC at the local Ruffle checkout}
-    pin=dbc35ddbb30d7435cc85aa5f6bea50b1374b2975
-    if [ "$(git -C "$ref" rev-parse HEAD)" != "$pin" ]; then
-        echo "The ActionScript hook targets Ruffle $pin" >&2
-        exit 1
-    fi
+    verify_ruffle_pin "$ref"
     stage=$run/build/collection
     mkdir -p "$stage/engine"
     cp "$tools"/homestuck_works/*.rs "$tools"/homestuck_works/Cargo.* "$stage/"
     rsync -a --exclude .git --exclude target "$ref/" "$stage/engine/"
     git -C "$ref" archive HEAD core/src/avm1/activation.rs core/src/avm2/activation.rs core/src/avm2/script.rs core/src/lib.rs | tar -xf - -C "$stage/engine"
-    (
-        cd "$stage/engine"
-        git apply "$tools/homestuck_works/ruffle.patch"
-        cp ../record.rs core/src/record.rs
-    )
+    apply_ruffle_record_patch "$stage/engine" "$tools/homestuck_works"
+    cp "$stage/record.rs" "$stage/engine/core/src/record.rs"
     export CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-"$run/build/target"}
     cargo build --manifest-path "$stage/Cargo.toml" --release --locked --features ruffle_core --bins
     cp "$CARGO_TARGET_DIR/release/hsindex" "$CARGO_TARGET_DIR/release/hsobserve" bin/

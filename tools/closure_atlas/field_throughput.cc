@@ -1,8 +1,8 @@
 // One measurement spans first descriptor read to published dictionary
 // views. The optional reference mode includes comparisons in that period.
-#include "homestuck_tape.h"
+#define HS_ARCHIVE_TAPE
+#include "hs_archive.h"
 #include "cca/field_program.h"
-#include "tile_cost.h"
 #include "field_counters.h"
 #include <chrono>
 #include <iomanip>

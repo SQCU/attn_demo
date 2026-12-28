@@ -27,8 +27,7 @@ import mlx.core as mx
 import mlx.nn as nn
 import mlx.utils as mutils
 
-from src.artifact_publication import write_json_atomic
-from src.literal_json import literal_json_loads
+from src.artifact_publication import atomic_path_publication, write_json_atomic
 
 
 # ---------------------------------------------------------------------------
@@ -849,35 +848,16 @@ def save_checkpoint(
     model: CCANanoGPT,
     extra_meta: dict[str, Any] | None = None,
 ) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
     weights_path = path.with_suffix(".safetensors")
     meta_path = path.with_suffix(".json")
     flat = dict(mutils.tree_flatten(model.parameters()))
-    partial = path.with_suffix(".partial.safetensors")
-    mx.save_safetensors(str(partial), flat)
-    partial.replace(weights_path)
+    with atomic_path_publication(weights_path) as pending:
+        mx.save_safetensors(str(pending), flat)
     payload = {
         "model_config": model.cfg._asdict(),
         "extra": extra_meta or {},
     }
     write_json_atomic(meta_path, payload, indent=2)
-
-
-def load_checkpoint(
-    path: Path,
-    model: CCANanoGPT | None = None,
-) -> tuple[CCANanoGPT, dict[str, Any]]:
-    weights_path = path.with_suffix(".safetensors")
-    meta_path = path.with_suffix(".json")
-    payload = literal_json_loads(meta_path.read_text(encoding="utf-8"))
-    cfg = CCANanoGPTConfig.from_dict(payload["model_config"])
-    if model is None:
-        model = CCANanoGPT(cfg)
-    elif model.cfg != cfg:
-        raise ValueError("Checkpoint and decoder configurations differ")
-    model.load_weights(str(weights_path), strict=True)
-    mx.eval(model.parameters())
-    return model, payload.get("extra", {})
 
 
 # ---------------------------------------------------------------------------

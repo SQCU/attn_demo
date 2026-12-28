@@ -16,6 +16,8 @@ from src.data.audio_opus_donor_export import (
     build_audio_opus_donor_population,
 )
 from tools.audio_rate_authority_configuration import (
+    extract_build_arguments,
+    format_built_population,
     load_audio_rate_authority_configurations,
 )
 
@@ -68,9 +70,9 @@ def main() -> None:
                 "Opus donor build requires configured duration and bitrate "
                 f"ladders, got {unsupported!r}"
             )
-    build_values = vars(arguments).copy()
-    for name in ("configuration", "source_member", "output_directory"):
-        build_values.pop(name)
+    build_values = extract_build_arguments(
+        arguments, "configuration", "source_member", "output_directory"
+    )
     build_values.update(
         duration_classes_seconds=tuple(int(value) for value in duration_classes),
         configured_bitrates_bits_per_second=tuple(
@@ -82,16 +84,7 @@ def main() -> None:
         arguments.output_directory,
         AudioOpusDonorBuildConfig(**build_values),
     )
-    print(
-        " ".join(
-            (
-                f"dataset={built.descriptor.identity}",
-                f"digest={built.descriptor.digest}",
-                f"descriptor={built.descriptor_path}",
-                f"replica={built.directory}",
-            )
-        )
-    )
+    print(format_built_population(built))
 
 
 match __name__:

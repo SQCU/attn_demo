@@ -4,14 +4,16 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from pathlib import Path
-from typing import NamedTuple
+from typing import Literal, NamedTuple
 
 from codec.literal_numeric import (
     literal_boolean,
+    literal_fields,
     literal_integer,
-    literal_mapping,
+    literal_integer_list,
     literal_real,
     literal_string,
+    literal_string_list,
 )
 from codec.task_basis_formats import TASK_BASIS_EVALUATION_FORMAT
 from codec.task_basis_selection_serialization import (
@@ -29,6 +31,52 @@ from src.literal_json import literal_json_loads
 
 
 EVALUATION_SERIES_CHECKPOINT_NAMES = ("initial", "middle", "final")
+
+QualityMetricCase = Literal[
+    "mse",
+    "channel_histogram_kl",
+    "spatial",
+    "color_distribution",
+]
+
+
+def quality_metric_case(
+    name: str,
+    *,
+    required: bool = True,
+) -> QualityMetricCase | None:
+    """Classify one admitted quality metric, optionally returning no match."""
+
+    match name, tuple(name.split("_")):
+        case "total_coefficient_mse", _:
+            return "mse"
+        case _, ("error", "after", *_, "mse"):
+            return "mse"
+        case "coefficient_histogram_kl", _:
+            return "channel_histogram_kl"
+        case _, ("channel", "histogram", "kl", "after", *_):
+            return "channel_histogram_kl"
+        case _, ("spatial", "correlation", "error", "after", *_):
+            return "spatial"
+        case _, ("gradient", "cosine", "error", "after", *_):
+            return "spatial"
+        case _, (
+            "color" | "chroma",
+            "histogram",
+            "kl" | "w1" | "conditioning",
+            "after",
+            *_,
+        ):
+            return "color_distribution"
+        case unsupported:
+            match required:
+                case False:
+                    return None
+                case True:
+                    raise ValueError(
+                        "ordinary evaluation retained a disallowed quality "
+                        f"metric: {unsupported!r}"
+                    )
 
 
 class QualityDistributionReport(NamedTuple):
@@ -91,44 +139,6 @@ class EvaluationMemberReport(NamedTuple):
     outputs: tuple[EvaluationSelectionReport, ...]
 
 
-_AGGREGATE_FIELDS = tuple(
-    """format checkpoint_format checkpoint checkpoint_configuration_reference
-    training_contract_sha256 training_state basis_execution basis evaluation_scope
-    source_member_names source_member_count model_contract training_contract
-    resolved_training_contract checkpoint_model_state_finiteness
-    member_reports""".split()
-)
-
-_MEMBER_FIELDS = tuple(
-    """format checkpoint_format checkpoint checkpoint_configuration_reference
-    training_contract_sha256 training_state basis_execution source_member basis
-    source_contract interpretation source_identities outputs""".split()
-)
-
-
-def _exact_mapping(
-    value: object,
-    fields: tuple[str, ...],
-    scope: str,
-) -> Mapping[str, object]:
-    mapping = literal_mapping(value, scope)
-    missing = tuple(field for field in fields if field not in mapping)
-    extra = tuple(field for field in mapping if field not in fields)
-    if missing or extra:
-        raise TypeError(
-            f"{scope} has missing fields {missing!r} and extra fields {extra!r}"
-        )
-    return mapping
-
-
-def _literal_strings(values: Sequence[object], scope: str) -> tuple[str, ...]:
-    return tuple(literal_string(value, scope) for value in values)
-
-
-def _literal_integers(values: Sequence[object], scope: str) -> tuple[int, ...]:
-    return tuple(literal_integer(value, scope) for value in values)
-
-
 def _quality_distribution_report(
     name: str,
     distribution: object,
@@ -181,7 +191,7 @@ def _quality_relation_report(
                 retained.append(
                     QualityTableReport(
                         name,
-                        _literal_strings(axes, f"{scope} axes"),
+                        literal_string_list(axes, f"{scope} axes"),
                         literal_boolean(
                             population_retained_value,
                             f"{scope} population retention",
@@ -191,7 +201,7 @@ def _quality_relation_report(
                             f"{scope} population row count",
                         ),
                         tuple(coordinates),
-                        _literal_strings(tuple(columns), f"{scope} columns"),
+                        literal_string_list(list(columns), f"{scope} columns"),
                         tuple(
                             _quality_distribution_report(
                                 literal_string(
@@ -209,7 +219,7 @@ def _quality_relation_report(
                 raise TypeError(f"{scope} table is malformed: {malformed!r}")
     return QualityRelationReport(
         basis,
-        _literal_strings(retained_tables, f"{scope} retained tables"),
+        literal_string_list(retained_tables, f"{scope} retained tables"),
         tuple(retained),
     )
 
@@ -258,9 +268,9 @@ def _artifact_publication_report(
             )
     return RepresentativeArtifactPublicationReport(
         status,
-        _literal_integers(requested, "requested representative source identity"),
-        _literal_integers(published, "published representative source identity"),
-        _literal_strings(artifact_cases, "source-form artifact cases"),
+        literal_integer_list(requested, "requested representative source identity"),
+        literal_integer_list(published, "published representative source identity"),
+        literal_string_list(artifact_cases, "source-form artifact cases"),
     )
 
 
@@ -327,46 +337,45 @@ def _evaluation_aggregate_report(
     path: Path,
     values: object,
 ) -> EvaluationAggregateReport:
-    retained = _exact_mapping(
+    retained = literal_fields(
         values,
-        _AGGREGATE_FIELDS,
         "aggregate evaluation report",
+        strings=(
+            "format",
+            "checkpoint_format",
+            "checkpoint",
+            "checkpoint_configuration_reference",
+            "training_contract_sha256",
+            "basis_execution",
+            "basis",
+            "evaluation_scope",
+        ),
+        integers=("source_member_count",),
+        string_lists=("source_member_names",),
+        mappings=(
+            "training_state",
+            "model_contract",
+            "training_contract",
+            "resolved_training_contract",
+            "checkpoint_model_state_finiteness",
+            "member_reports",
+        ),
     )
-    match retained["source_member_names"]:
-        case list() as source_member_names:
-            pass
-        case malformed:
-            raise TypeError(f"aggregate member names is not a list: {malformed!r}")
-    member_names = _literal_strings(
-        source_member_names,
-        "aggregate member names",
-    )
-    member_reports_value = literal_mapping(
-        retained["member_reports"], "aggregate member reports"
-    )
-    contract = literal_mapping(
-        retained["resolved_training_contract"],
-        "aggregate resolved training contract",
-    )
+    member_names = retained["source_member_names"]
+    member_reports_value = retained["member_reports"]
+    contract = retained["resolved_training_contract"]
     binding = EvaluationCheckpointBinding(
-        literal_string(
-            retained["checkpoint_format"], "aggregate checkpoint format"
-        ),
-        literal_string(retained["checkpoint"], "aggregate checkpoint"),
-        literal_string(
-            retained["training_contract_sha256"],
-            "aggregate training contract sha256",
-        ),
-        literal_mapping(retained["training_state"], "aggregate training state"),
+        retained["checkpoint_format"],
+        retained["checkpoint"],
+        retained["training_contract_sha256"],
+        retained["training_state"],
     )
     match (
-        literal_string(retained["format"], "aggregate format")
-        == TASK_BASIS_EVALUATION_FORMAT,
-        literal_integer(retained["source_member_count"], "aggregate member count"),
+        retained["format"] == TASK_BASIS_EVALUATION_FORMAT,
+        retained["source_member_count"],
         tuple(member_reports_value),
         all(type(reference) is str for reference in member_reports_value.values()),
-        canonical_json_sha256(contract)
-        == binding.training_contract_sha256,
+        canonical_json_sha256(contract) == binding.training_contract_sha256,
     ):
         case True, count, names, True, True if (
             count == len(member_names) and names == member_names
@@ -375,9 +384,7 @@ def _evaluation_aggregate_report(
                 path,
                 binding,
                 contract,
-                literal_string(
-                    retained["evaluation_scope"], "aggregate evaluation scope"
-                ),
+                retained["evaluation_scope"],
                 member_names,
                 tuple(
                     (name, member_reports_value[name]) for name in member_names
@@ -400,42 +407,45 @@ def _evaluation_member_report(
                 "aggregate resolved training contract has no literal source-member "
                 f"mapping: {malformed!r}"
             )
-    retained = _exact_mapping(
+    retained = literal_fields(
         values,
-        _MEMBER_FIELDS,
         "member evaluation report",
+        strings=(
+            "format",
+            "checkpoint_format",
+            "checkpoint",
+            "checkpoint_configuration_reference",
+            "training_contract_sha256",
+            "basis_execution",
+            "source_member",
+            "basis",
+        ),
+        lists=("outputs",),
+        mappings=(
+            "training_state",
+            "source_contract",
+            "interpretation",
+        ),
+        any_fields=("source_identities",),
     )
-    match retained["outputs"]:
-        case list() as outputs:
-            pass
-        case malformed:
-            raise TypeError(f"member evaluation outputs is not a list: {malformed!r}")
     match (
-        literal_string(retained["format"], "member format")
-        == TASK_BASIS_EVALUATION_FORMAT,
-        literal_string(
-            retained["checkpoint_format"], "member checkpoint format"
-        )
-        == aggregate.checkpoint_binding.checkpoint_format,
-        literal_string(retained["checkpoint"], "member checkpoint")
-        == aggregate.checkpoint_binding.checkpoint,
-        literal_string(
-            retained["training_contract_sha256"],
-            "member training contract sha256",
-        )
+        retained["format"] == TASK_BASIS_EVALUATION_FORMAT,
+        retained["checkpoint_format"] == aggregate.checkpoint_binding.checkpoint_format,
+        retained["checkpoint"] == aggregate.checkpoint_binding.checkpoint,
+        retained["training_contract_sha256"]
         == aggregate.checkpoint_binding.training_contract_sha256,
-        literal_mapping(retained["training_state"], "member training state")
-        == aggregate.checkpoint_binding.training_state,
-        literal_string(retained["source_member"], "member source member")
-        == member_name,
-        literal_mapping(retained["source_contract"], "member source contract")
-        == source_members[member_name],
+        retained["training_state"] == aggregate.checkpoint_binding.training_state,
+        retained["source_member"] == member_name,
+        retained["source_contract"] == source_members[member_name],
     ):
         case True, True, True, True, True, True, True:
             return EvaluationMemberReport(
                 aggregate.checkpoint_binding,
-                literal_string(retained["basis"], "member basis"),
-                tuple(_evaluation_selection_report(output) for output in outputs),
+                retained["basis"],
+                tuple(
+                    _evaluation_selection_report(output)
+                    for output in retained["outputs"]
+                ),
             )
         case binding:
             raise ValueError(
@@ -494,11 +504,13 @@ __all__ = [
     "EvaluationMemberReport",
     "EvaluationSelectionReport",
     "QualityDistributionReport",
+    "QualityMetricCase",
     "QualityRelationReport",
     "QualityTableReport",
     "RepresentativeArtifactPublicationReport",
     "bind_evaluation_aggregate_reports",
     "load_evaluation_aggregate_report",
     "load_evaluation_member_report",
+    "quality_metric_case",
     "quality_relation_schema",
 ]

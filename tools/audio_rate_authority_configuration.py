@@ -52,6 +52,33 @@ def load_audio_rate_authority_configurations(
             )
 
 
+def extract_build_arguments(
+    arguments: object,
+    *excluded: str,
+) -> dict[str, object]:
+    """Copy parsed CLI arguments while dropping wrapper-only flags."""
+
+    values = vars(arguments).copy()
+    for name in excluded:
+        values.pop(name)
+    return values
+
+
+def format_built_population(built: object) -> str:
+    """Format the shared CLI publication summary line for audio populations."""
+
+    return " ".join(
+        (
+            f"dataset={built.descriptor.identity}",
+            f"digest={built.descriptor.digest}",
+            f"descriptor={built.descriptor_path}",
+            f"replica={built.directory}",
+        )
+    )
+
+
 __all__ = [
+    "extract_build_arguments",
+    "format_built_population",
     "load_audio_rate_authority_configurations",
 ]

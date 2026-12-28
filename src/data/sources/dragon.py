@@ -12,12 +12,14 @@ from src.data.header import (
     PackedHaarAnalysisSchedule,
     PackedHaarTransform,
     PackedSampledFields,
+    mix_uint64,
     packed_haar_analysis_schedule,
     packed_haar_transform,
     packed_haar_transform_document_scalar_counts,
     packed_sampled_field_geometry,
     select_packed_haar_analysis_schedule_documents,
 )
+from src.data.task_basis_types import namedtuple_from_exact_mapping
 
 
 class BoundedLogAreaDragonGeometry(NamedTuple):
@@ -92,6 +94,46 @@ class DragonHaarSourcePlan(NamedTuple):
     acquisition_byte_counts: torch.Tensor
 
 
+class _DragonSourceParams(NamedTuple):
+    sheet_parameters: dragonviews.DragonSheetParameterLaw
+    dragon_curve_order: int
+    crinkle_resolution: int
+    channels: int
+    sampling_seed: int
+    dtype: str
+    haar: FixedDragonHaarLevelLaw
+    geometry: BoundedLogAreaDragonGeometry
+
+
+def _dragon_interval(values: object, scope: str) -> dragonviews.UniformDragonParameterInterval:
+    return namedtuple_from_exact_mapping(
+        dragonviews.UniformDragonParameterInterval,
+        values,
+        tag=("sampling", "continuous_uniform_v1"),
+        validators={
+            "minimum": lambda raw: literal_real(raw, f"dragon minimum {scope}"),
+            "maximum": lambda raw: literal_real(raw, f"dragon maximum {scope}"),
+        },
+        scope=f"dragon {scope} interval",
+    )
+
+
+def _dragon_shapes(values: object) -> tuple[tuple[int, int], ...]:
+    if not isinstance(values, list):
+        raise TypeError(f"dragon shapes must be a list: {values!r}")
+    parsed = []
+    for ordinal, shape in enumerate(values):
+        match shape:
+            case [height_value, width_value]:
+                parsed.append((
+                    literal_integer(height_value, f"dragon shape {ordinal} height"),
+                    literal_integer(width_value, f"dragon shape {ordinal} width"),
+                ))
+            case malformed:
+                raise TypeError(f"dragon shape {ordinal} is not a literal pair: {malformed!r}")
+    return tuple(parsed)
+
+
 def dragon_source_configuration_from_mapping(
     dataset_configuration: Mapping[str, object],
     source_configuration: Mapping[str, object],
@@ -99,199 +141,82 @@ def dragon_source_configuration_from_mapping(
     """Realize the exact procedural Dragon source and its Haar depth law."""
 
     match dataset_configuration:
-        case {
-            "case": "procedural_source_v1",
-            "identity": "procedural_dragon_continuous_sheet_v2",
-            **remaining,
-        } if not remaining:
+        case {"case": "procedural_source_v1", "identity": "procedural_dragon_continuous_sheet_v2", **r} if not r:
             pass
         case malformed:
-            raise TypeError(
-                f"unsupported Dragon dataset configuration {malformed!r}"
-            )
+            raise TypeError(f"unsupported Dragon dataset configuration {malformed!r}")
     match source_configuration:
-        case {
-            "case": "procedural_dragon_continuous_sheet_sampled_field_v2",
-            "parameters": Mapping() as config,
-            **remaining,
-        } if not remaining:
+        case {"case": "procedural_dragon_continuous_sheet_sampled_field_v2", "parameters": Mapping() as config, **r} if not r:
             pass
         case malformed:
-            raise TypeError(
-                f"unsupported Dragon source configuration {malformed!r}"
-            )
-    match config:
-        case {
-            "sheet_parameters": {
-                "turns": {
-                    "sampling": "continuous_uniform_v1",
-                    "minimum": minimum_turns_value,
-                    "maximum": maximum_turns_value,
-                    **turns_remaining,
-                },
-                "amplitude": {
-                    "sampling": "continuous_uniform_v1",
-                    "minimum": minimum_amplitude_value,
-                    "maximum": maximum_amplitude_value,
-                    **amplitude_remaining,
-                },
-                **sheet_remaining,
-            },
-            "dragon_curve_order": dragon_curve_order_value,
-            "crinkle_resolution": crinkle_resolution_value,
-            "channels": channels_value,
-            "sampling_seed": sampling_seed_value,
-            "dtype": "float32",
-            "haar": {
-                "levels": levels_value,
-                **haar_remaining,
-            },
-            "geometry": {
-                "sampling": "bounded_log_area_v1",
-                "shapes": list() as shape_values,
-                "minimum_coefficients": minimum_coefficients_value,
-                "maximum_coefficients": maximum_coefficients_value,
-                "minimum_aspect_ratio": minimum_aspect_ratio_value,
-                "maximum_aspect_ratio": maximum_aspect_ratio_value,
-                "dimension_quantum": dimension_quantum_value,
-                **geometry_remaining,
-            },
-            **remaining,
-        }:
-            match (
-                tuple(remaining),
-                tuple(sheet_remaining),
-                tuple(turns_remaining),
-                tuple(amplitude_remaining),
-                tuple(haar_remaining),
-                tuple(geometry_remaining),
-            ):
-                case (), (), (), (), (), ():
-                    pass
-                case unsupported:
-                    raise TypeError(
-                        f"unsupported dragon source operands {unsupported!r}"
-                    )
-        case unsupported:
-            raise TypeError(f"unsupported dragon source case {unsupported!r}")
+            raise TypeError(f"unsupported Dragon source configuration {malformed!r}")
 
-    minimum_turns = literal_real(minimum_turns_value, "dragon minimum turns")
-    maximum_turns = literal_real(maximum_turns_value, "dragon maximum turns")
-    minimum_amplitude = literal_real(
-        minimum_amplitude_value,
-        "dragon minimum crinkle amplitude",
+    raw_params = namedtuple_from_exact_mapping(
+        _DragonSourceParams,
+        config,
+        validators={
+            "sheet_parameters": lambda raw: namedtuple_from_exact_mapping(
+                dragonviews.DragonSheetParameterLaw,
+                raw,
+                validators={
+                    "turns": lambda v: _dragon_interval(v, "turns"),
+                    "amplitude": lambda v: _dragon_interval(v, "crinkle amplitude"),
+                },
+                scope="dragon sheet parameters",
+            ),
+            "dragon_curve_order": lambda v: literal_integer(v, "Dragon curve order"),
+            "crinkle_resolution": lambda v: literal_integer(v, "dragon crinkle resolution"),
+            "channels": lambda v: literal_integer(v, "dragon channel count"),
+            "sampling_seed": lambda v: literal_integer(v, "dragon sampling seed"),
+            "dtype": lambda v: v if v == "float32" else (_ for _ in ()).throw(TypeError(f"unsupported dragon dtype {v!r}")),
+            "haar": lambda raw: namedtuple_from_exact_mapping(
+                FixedDragonHaarLevelLaw,
+                raw,
+                validators={"levels": lambda v: literal_integer(v, "Dragon Haar level count")},
+                scope="dragon haar law",
+            ),
+            "geometry": lambda raw: namedtuple_from_exact_mapping(
+                BoundedLogAreaDragonGeometry,
+                raw,
+                tag=("sampling", "bounded_log_area_v1"),
+                field_keys={"explicit_shapes": "shapes"},
+                validators={
+                    "explicit_shapes": _dragon_shapes,
+                    "minimum_coefficients": lambda v: literal_integer(v, "dragon minimum coefficient count"),
+                    "maximum_coefficients": lambda v: literal_integer(v, "dragon maximum coefficient count"),
+                    "minimum_aspect_ratio": lambda v: literal_real(v, "dragon minimum aspect ratio"),
+                    "maximum_aspect_ratio": lambda v: literal_real(v, "dragon maximum aspect ratio"),
+                    "dimension_quantum": lambda v: literal_integer(v, "dragon dimension quantum"),
+                },
+                scope="dragon geometry",
+            ),
+        },
+        scope="dragon source case",
     )
-    maximum_amplitude = literal_real(
-        maximum_amplitude_value,
-        "dragon maximum crinkle amplitude",
-    )
-    dragon_curve_order = literal_integer(
-        dragon_curve_order_value,
-        "Dragon curve order",
-    )
-    crinkle_resolution = literal_integer(
-        crinkle_resolution_value,
-        "dragon crinkle resolution",
-    )
-    channels = literal_integer(channels_value, "dragon channel count")
-    if channels != 3:
-        raise ValueError(
-            "Dragon sampled fields have exactly three rendered RGB lanes, "
-            f"got {channels}"
-        )
-    sampling_seed = literal_integer(sampling_seed_value, "dragon sampling seed")
-    levels = literal_integer(levels_value, "Dragon Haar level count")
-    explicit_shapes = []
-    for ordinal, shape in enumerate(shape_values):
-        match shape:
-            case [height_value, width_value]:
-                explicit_shapes.append(
-                    (
-                        literal_integer(
-                            height_value,
-                            f"dragon shape {ordinal} height",
-                        ),
-                        literal_integer(
-                            width_value,
-                            f"dragon shape {ordinal} width",
-                        ),
-                    )
-                )
-            case malformed:
-                raise TypeError(
-                    f"dragon shape {ordinal} is not a literal pair: {malformed!r}"
-                )
-    minimum_coefficients = literal_integer(
-        minimum_coefficients_value,
-        "dragon minimum coefficient count",
-    )
-    maximum_coefficients = literal_integer(
-        maximum_coefficients_value,
-        "dragon maximum coefficient count",
-    )
-    minimum_aspect_ratio = literal_real(
-        minimum_aspect_ratio_value,
-        "dragon minimum aspect ratio",
-    )
-    maximum_aspect_ratio = literal_real(
-        maximum_aspect_ratio_value,
-        "dragon maximum aspect ratio",
-    )
-    dimension_quantum = literal_integer(
-        dimension_quantum_value,
-        "dragon dimension quantum",
-    )
-
-    geometry = BoundedLogAreaDragonGeometry(
-        explicit_shapes=tuple(explicit_shapes),
-        minimum_coefficients=minimum_coefficients,
-        maximum_coefficients=maximum_coefficients,
-        minimum_aspect_ratio=minimum_aspect_ratio,
-        maximum_aspect_ratio=maximum_aspect_ratio,
-        dimension_quantum=dimension_quantum,
-    )
-    if levels < 0:
+    if raw_params.channels != 3:
+        raise ValueError(f"Dragon sampled fields have exactly three rendered RGB lanes, got {raw_params.channels}")
+    if raw_params.haar.levels < 0:
         raise ValueError("Dragon Haar level count must be nonnegative")
-    if dragon_curve_order < 1:
+    if raw_params.dragon_curve_order < 1:
         raise ValueError("Dragon curve order must be positive")
-    interval_endpoints = (
-        minimum_turns,
-        maximum_turns,
-        minimum_amplitude,
-        maximum_amplitude,
-    )
-    if not all(math.isfinite(value) for value in interval_endpoints):
+    turns = raw_params.sheet_parameters.turns
+    amplitude = raw_params.sheet_parameters.amplitude
+    if not all(math.isfinite(v) for v in (*turns, *amplitude)):
         raise ValueError("Dragon sheet interval endpoints must be finite")
-    if not (
-        0.0 < minimum_turns < maximum_turns
-        and 0.0 <= minimum_amplitude < maximum_amplitude
-    ):
-        raise ValueError(
-            "Dragon sheet intervals require positive ordered turns and "
-            "nonnegative ordered amplitude"
-        )
-    sheet_parameters = dragonviews.DragonSheetParameterLaw(
-        turns=dragonviews.UniformDragonParameterInterval(
-            minimum_turns,
-            maximum_turns,
-        ),
-        amplitude=dragonviews.UniformDragonParameterInterval(
-            minimum_amplitude,
-            maximum_amplitude,
-        ),
-    )
+    if not (0.0 < turns.minimum < turns.maximum and 0.0 <= amplitude.minimum < amplitude.maximum):
+        raise ValueError("Dragon sheet intervals require positive ordered turns and nonnegative ordered amplitude")
     return DragonSourceConfiguration(
         authority=DragonAcquisitionAuthority(
             dataset_identity="procedural_dragon_continuous_sheet_v2",
-            sheet_parameters=sheet_parameters,
-            dragon_curve_order=dragon_curve_order,
-            crinkle_resolution=crinkle_resolution,
-            channels=channels,
-            sampling_seed=sampling_seed,
+            sheet_parameters=raw_params.sheet_parameters,
+            dragon_curve_order=raw_params.dragon_curve_order,
+            crinkle_resolution=raw_params.crinkle_resolution,
+            channels=raw_params.channels,
+            sampling_seed=raw_params.sampling_seed,
             scalar_dtype=torch.float32,
-            geometry=geometry,
+            geometry=raw_params.geometry,
         ),
-        haar=FixedDragonHaarLevelLaw(levels),
+        haar=raw_params.haar,
     )
 
 
@@ -533,11 +458,10 @@ def _dragon_haar_document_authority(
 
 
 def _stream_seed(base: int, sample_index: int, stream: int) -> int:
-    value = (
+    raw = (
         int(base)
-        + 0x9E3779B97F4A7C15 * (int(sample_index) + 1)
+        + 0x9E3779B97F4A7C15 * int(sample_index)
         + 0xD1B54A32D192ED03 * (int(stream) + 1)
-    )
-    value = (value ^ (value >> 30)) * 0xBF58476D1CE4E5B9
-    value = (value ^ (value >> 27)) * 0x94D049BB133111EB
-    return (value ^ (value >> 31)) & ((1 << 63) - 1)
+    ) & ((1 << 64) - 1)
+    signed = raw if raw < (1 << 63) else raw - (1 << 64)
+    return int(mix_uint64(torch.tensor((signed,), dtype=torch.int64))[0]) & ((1 << 63) - 1)

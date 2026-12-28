@@ -20,8 +20,9 @@ from .dataset_service import (
     open_dataset_client,
 )
 from .source_sampling import mix_uint64, unsigned_remainder
+from .task_basis_types import namedtuple_from_exact_mapping, positive_real
 from .header import TextHaarTransform
-from .text_scene_artifact import (
+from .text_sparse_scene import (
     TextSceneArtifact,
     TextSceneAuthority,
     lower_text_scene_artifact,
@@ -260,51 +261,35 @@ def _rgb_population(values: object, scope: str) -> tuple[RGB, ...]:
     return result
 
 
-def _positive_real(value: object, scope: str) -> float:
-    result = literal_real(value, scope)
-    if not math.isfinite(result) or result <= 0.0:
-        raise ValueError(f"{scope} must be finite and positive")
-    return result
-
-
 def _background_case(values: object) -> SolidTextBackground:
-    match values:
-        case {
-            "case": "solid_v1",
-            "mass": mass_value,
-            "rgb": rgb_values,
-            **remaining,
-        } if not remaining:
-            return SolidTextBackground(
-                _positive_real(mass_value, "solid background mass"),
-                _rgb_population(rgb_values, "solid background RGB"),
-            )
-        case malformed:
-            raise TypeError(f"unsupported TinyStories background case {malformed!r}")
+    return namedtuple_from_exact_mapping(
+        SolidTextBackground,
+        values,
+        tag=("case", "solid_v1"),
+        validators={
+            "mass": lambda v: positive_real(v, "solid background mass"),
+            "rgb": lambda v: _rgb_population(v, "solid background RGB"),
+        },
+        scope="TinyStories background case",
+    )
 
 
 def _geometry_from_mapping(values: object) -> OpenDyadicConstantBudgetGeometry:
-    match values:
-        case {
-            "case": "open_dyadic_constant_budget_v1",
-            "minimum_aspect_ratio": minimum_value,
-            "maximum_aspect_ratio": maximum_value,
-            "depth_step_probability": probability_value,
-            **remaining,
-        } if not remaining:
-            geometry = OpenDyadicConstantBudgetGeometry(
-                literal_real(minimum_value, "minimum aspect ratio"),
-                literal_real(maximum_value, "maximum aspect ratio"),
-                literal_real(probability_value, "depth-step probability"),
-            )
-        case malformed:
-            raise TypeError(f"unsupported TinyStories geometry {malformed!r}")
+    geometry = namedtuple_from_exact_mapping(
+        OpenDyadicConstantBudgetGeometry,
+        values,
+        tag=("case", "open_dyadic_constant_budget_v1"),
+        validators={
+            "minimum_aspect_ratio": lambda v: literal_real(v, "minimum aspect ratio"),
+            "maximum_aspect_ratio": lambda v: literal_real(v, "maximum aspect ratio"),
+            "depth_step_probability": lambda v: literal_real(v, "depth-step probability"),
+        },
+        scope="TinyStories geometry",
+    )
     if not (
         math.isfinite(geometry.minimum_aspect_ratio)
         and math.isfinite(geometry.maximum_aspect_ratio)
-        and 0.0
-        < geometry.minimum_aspect_ratio
-        <= geometry.maximum_aspect_ratio
+        and 0.0 < geometry.minimum_aspect_ratio <= geometry.maximum_aspect_ratio
         and 0.0 <= geometry.depth_step_probability < 1.0
     ):
         raise ValueError("TinyStories open-dyadic geometry operands are invalid")
@@ -312,42 +297,36 @@ def _geometry_from_mapping(values: object) -> OpenDyadicConstantBudgetGeometry:
 
 
 def _query_depth_from_mapping(values: object) -> TargetCoarsestMinimumLevelLaw:
-    match values:
-        case {
-            "case": "target_coarsest_minimum_levels_v1",
-            "target_coarsest_dimension": target_value,
-            "minimum_levels": minimum_value,
-            **remaining,
-        } if not remaining:
-            law = TargetCoarsestMinimumLevelLaw(
-                literal_integer(target_value, "target coarsest dimension"),
-                literal_integer(minimum_value, "minimum level count"),
-            )
-        case malformed:
-            raise TypeError(f"unsupported TinyStories query-depth law {malformed!r}")
+    law = namedtuple_from_exact_mapping(
+        TargetCoarsestMinimumLevelLaw,
+        values,
+        tag=("case", "target_coarsest_minimum_levels_v1"),
+        validators={
+            "target_coarsest_dimension": lambda v: literal_integer(v, "target coarsest dimension"),
+            "minimum_levels": lambda v: literal_integer(v, "minimum level count"),
+        },
+        scope="TinyStories query-depth law",
+    )
     if law.target_coarsest_dimension <= 0 or law.minimum_levels < 0:
         raise ValueError("TinyStories query-depth operands are invalid")
     return law
 
 
 def _chromatic_from_mapping(values: object) -> TinyStoriesChromaticPolicy:
-    match values:
-        case {
-            "probability": probability_value,
-            "contrast": contrast_value,
-            "delay_pixels": list() as delay_values,
-            **remaining,
-        } if not remaining:
-            policy = TinyStoriesChromaticPolicy(
-                literal_real(probability_value, "chromatic probability"),
-                literal_real(contrast_value, "chromatic contrast"),
-                tuple(
-                    literal_real(value, "chromatic delay")
-                    for value in delay_values
-                ),
-            )
-        case malformed:
-            raise TypeError(f"unsupported TinyStories chromatic policy {malformed!r}")
+    policy = namedtuple_from_exact_mapping(
+        TinyStoriesChromaticPolicy,
+        values,
+        validators={
+            "probability": lambda v: literal_real(v, "chromatic probability"),
+            "contrast": lambda v: literal_real(v, "chromatic contrast"),
+            "delay_pixels": lambda v: (
+                tuple(literal_real(item, "chromatic delay") for item in v)
+                if isinstance(v, list)
+                else (_ for _ in ()).throw(TypeError(f"unsupported TinyStories chromatic policy {values!r}"))
+            ),
+        },
+        scope="TinyStories chromatic policy",
+    )
     if (
         not 0.0 <= policy.probability <= 1.0
         or not math.isfinite(policy.contrast)

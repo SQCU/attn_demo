@@ -6,10 +6,10 @@ import torch
 
 from codec.field_temporal_metric_relation import (
     SampledFieldSourceFormFunctional,
+    TaskBasisInterpretation,
     packed_field_source_form_interpretation,
     packed_sampled_field_documents,
 )
-from codec.task_basis_interpretation import TaskBasisInterpretation
 from src.data.header import (
     PackedSampledFields,
     PackedScalarLaneToRGBPresentation,

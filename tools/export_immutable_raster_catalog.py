@@ -38,6 +38,10 @@ from src.data.raster_catalog_source import (  # noqa: E402
     RASTER_CATALOG_SAMPLE_MAPPING,
     RasterCatalogMemberEncoding,
 )
+from src.data.task_basis_types import (  # noqa: E402
+    nonnegative_integer,
+    positive_integer,
+)
 from src.literal_json import literal_json_loads  # noqa: E402
 
 
@@ -72,18 +76,6 @@ class RasterSourceManifest(NamedTuple):
     title: str
     provenance: Mapping[str, object]
     members: tuple[RasterSourceMember, ...]
-
-
-def _positive_integer(value: object, scope: str) -> int:
-    if type(value) is not int or value <= 0:
-        raise ValueError(f"{scope} must be a positive integer")
-    return value
-
-
-def _nonnegative_integer(value: object, scope: str) -> int:
-    if type(value) is not int or value < 0:
-        raise ValueError(f"{scope} must be a nonnegative integer")
-    return value
 
 
 def _source_member(
@@ -124,19 +116,19 @@ def _source_member(
             raise TypeError(
                 f"unsupported raster source member {expected_ordinal}: {malformed!r}"
             )
-    ordinal = _nonnegative_integer(ordinal_value, "raster source member ordinal")
-    byte_length = _positive_integer(
+    ordinal = nonnegative_integer(ordinal_value, "raster source member ordinal")
+    byte_length = positive_integer(
         byte_length_value,
         "raster source member byte length",
     )
-    height = _positive_integer(height_value, "raster source member height")
-    width = _positive_integer(width_value, "raster source member width")
-    runtime_scalar_count = _positive_integer(
+    height = positive_integer(height_value, "raster source member height")
+    width = positive_integer(width_value, "raster source member width")
+    runtime_scalar_count = positive_integer(
         runtime_scalar_count_value,
         "raster source member scalar count",
     )
     lane_positions = tuple(
-        _nonnegative_integer(value, "raster source RGB presentation lane")
+        nonnegative_integer(value, "raster source RGB presentation lane")
         for value in (red_lane_value, green_lane_value, blue_lane_value)
     )
     if (
@@ -190,7 +182,7 @@ def _source_manifest(path: Path, payload: bytes) -> RasterSourceManifest:
             pass
         case malformed:
             raise TypeError(f"unsupported raster source manifest {malformed!r}")
-    member_count = _positive_integer(
+    member_count = positive_integer(
         member_count_value,
         "raster source manifest member count",
     )

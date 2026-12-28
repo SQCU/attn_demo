@@ -24,9 +24,15 @@ from .dataset_service import (
     DecodedTensorCache,
     content_addressed_dataset_descriptor_from_mapping,
     dataset_discovery_config_from_mapping,
+    exact_blob,
     open_dataset_client,
     read_dataset_blob,
     read_dataset_ranges,
+)
+from .task_basis_types import (
+    namedtuple_from_exact_mapping,
+    nonnegative_integer,
+    positive_integer,
 )
 from .finite_schedule import positive_int64_bit_lengths
 from . import header
@@ -239,77 +245,38 @@ def raster_catalog_source_configuration_from_mapping(
 ) -> RasterCatalogSourceConfiguration:
     """Realize the sole pure-data arbitrary-raster source case."""
 
+    def _query_depth(raw: object) -> RasterCatalogQueryDepth:
+        return namedtuple_from_exact_mapping(
+            RasterCatalogQueryDepth,
+            raw,
+            tag=("case", "native_target_coarsest_minimum_levels_v1"),
+            validators={
+                "target_coarsest_dimension": lambda v: positive_integer(
+                    v, "raster target coarsest dimension"
+                ),
+                "minimum_levels": lambda v: nonnegative_integer(
+                    v, "raster minimum level count"
+                ),
+            },
+            scope="raster query depth",
+        )
+
     match source_values:
         case {
             "case": "immutable_raster_catalog_v3",
-            "catalog_blob": str() as catalog_blob,
-            "discovery": Mapping() as discovery_values,
-            "query_depth": {
-                "case": "native_target_coarsest_minimum_levels_v1",
-                "target_coarsest_dimension": target_value,
-                "minimum_levels": minimum_value,
-                **query_depth_remaining,
-            },
+            "catalog_blob": catalog_blob,
+            "discovery": discovery_values,
+            "query_depth": query_depth_values,
             **remaining,
-        } if not remaining and not query_depth_remaining:
-            query_depth = RasterCatalogQueryDepth(
-                target_coarsest_dimension=literal_integer(
-                    target_value,
-                    "raster target coarsest dimension",
-                ),
-                minimum_levels=literal_integer(
-                    minimum_value,
-                    "raster minimum level count",
-                ),
-            )
-            if (
-                query_depth.target_coarsest_dimension <= 0
-                or query_depth.minimum_levels < 0
-            ):
-                raise ValueError("raster query-depth operands are invalid")
+        } if not remaining:
             return RasterCatalogSourceConfiguration(
-                dataset=content_addressed_dataset_descriptor_from_mapping(
-                    dataset_values
-                ),
-                discovery=dataset_discovery_config_from_mapping(
-                    discovery_values
-                ),
-                catalog_blob=literal_string(
-                    catalog_blob,
-                    "immutable raster catalog blob",
-                ),
-                query_depth=query_depth,
+                dataset=content_addressed_dataset_descriptor_from_mapping(dataset_values),
+                discovery=dataset_discovery_config_from_mapping(discovery_values),
+                catalog_blob=literal_string(catalog_blob, "immutable raster catalog blob"),
+                query_depth=_query_depth(query_depth_values),
             )
         case malformed:
-            raise TypeError(
-                f"unsupported immutable raster source configuration {malformed!r}"
-            )
-
-
-def _exact_blob(
-    dataset: DatasetClient,
-    name: str,
-) -> DatasetBlobDescriptor:
-    match tuple(blob for blob in dataset.descriptor.blobs if blob.name == name):
-        case (blob,):
-            return blob
-        case matches:
-            raise ValueError(
-                f"raster catalog requires one dataset blob {name!r}, got "
-                f"{matches!r}"
-            )
-
-
-def _positive_integer(value: object, scope: str) -> int:
-    if type(value) is not int or value <= 0:
-        raise ValueError(f"{scope} must be a positive integer")
-    return value
-
-
-def _nonnegative_integer(value: object, scope: str) -> int:
-    if type(value) is not int or value < 0:
-        raise ValueError(f"{scope} must be a nonnegative integer")
-    return value
+            raise TypeError(f"unsupported immutable raster source configuration {malformed!r}")
 
 
 def _raster_catalog_columns(
@@ -358,7 +325,7 @@ def _raster_catalog_columns(
             pass
         case malformed:
             raise TypeError(f"unsupported immutable raster catalog {malformed!r}")
-    payload_blob_byte_length = _positive_integer(
+    payload_blob_byte_length = positive_integer(
         payload_blob_byte_length_value,
         "raster payload byte length",
     )
@@ -413,7 +380,7 @@ def _raster_catalog_columns(
                     image_format,
                     image_mode,
                     RASTER_CATALOG_INTERLEAVED_UINT8_AMPLITUDE_LAW,
-                    _positive_integer(
+                    positive_integer(
                         runtime_scalar_count_value,
                         "raster encoding scalar count",
                     ),
@@ -423,7 +390,7 @@ def _raster_catalog_columns(
                     f"unsupported raster catalog encoding {malformed!r}"
                 )
         if (
-            _nonnegative_integer(ordinal_value, "raster encoding ordinal")
+            nonnegative_integer(ordinal_value, "raster encoding ordinal")
             != expected_ordinal
             or not image_format
             or not image_mode
@@ -447,7 +414,7 @@ def _raster_catalog_columns(
                 **presentation_remaining,
             } if not presentation_remaining:
                 lanes = tuple(
-                    _nonnegative_integer(value, "raster RGB presentation lane")
+                    nonnegative_integer(value, "raster RGB presentation lane")
                     for value in (
                         red_lane_value,
                         green_lane_value,
@@ -459,7 +426,7 @@ def _raster_catalog_columns(
                     f"unsupported raster RGB presentation {malformed!r}"
                 )
         if (
-            _nonnegative_integer(
+            nonnegative_integer(
                 ordinal_value,
                 "raster RGB presentation ordinal",
             )
@@ -498,22 +465,22 @@ def _raster_catalog_columns(
                 raise TypeError(
                     f"unsupported raster catalog member {malformed!r}"
                 )
-        ordinal = _nonnegative_integer(ordinal_value, "catalog ordinal")
-        byte_offset = _nonnegative_integer(
+        ordinal = nonnegative_integer(ordinal_value, "catalog ordinal")
+        byte_offset = nonnegative_integer(
             byte_offset_value,
             "raster payload byte offset",
         )
-        byte_length = _positive_integer(
+        byte_length = positive_integer(
             byte_length_value,
             "raster blob byte length",
         )
-        height = _positive_integer(height_value, "raster height")
-        width = _positive_integer(width_value, "raster width")
-        encoding_ordinal = _nonnegative_integer(
+        height = positive_integer(height_value, "raster height")
+        width = positive_integer(width_value, "raster width")
+        encoding_ordinal = nonnegative_integer(
             encoding_ordinal_value,
             "raster encoding foreign key",
         )
-        presentation_ordinal = _nonnegative_integer(
+        presentation_ordinal = nonnegative_integer(
             presentation_ordinal_value,
             "raster presentation foreign key",
         )
@@ -576,7 +543,7 @@ def open_raster_catalog_source(
         configuration.dataset,
         configuration.discovery,
     )
-    catalog_blob = _exact_blob(dataset, configuration.catalog_blob)
+    catalog_blob = exact_blob(dataset, configuration.catalog_blob, scope="raster catalog")
     payload = read_dataset_blob(
         dataset,
         catalog_blob.name,

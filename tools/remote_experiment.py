@@ -9,9 +9,8 @@ accelerator workload's lifetime.
 from __future__ import annotations
 
 import argparse
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
 from datetime import datetime, timezone
-import hashlib
 import json
 from pathlib import Path
 import re
@@ -37,6 +36,7 @@ from codec.task_basis_checkpoint_state import (
     task_basis_checkpoint_policy,
     task_basis_telemetry_record_format,
 )
+from src.data.immutable_artifact_identity import canonical_json_sha256
 from src.literal_json import literal_json_loads
 from tools.remote_session import (
     AbsentJob,
@@ -54,6 +54,7 @@ from tools.remote_session import (
     remote_repository_state,
     remote_retained_files,
     resolve_transport,
+    ssh_rsh_option,
     start_detached,
 )
 
@@ -137,174 +138,147 @@ def _artifact_digest(path: Path) -> ArtifactDigest:
     )
 
 
+def _require_exact_mapping(
+    value: object,
+    fields: tuple[str, ...],
+    *,
+    scope: str,
+    schema: str | None = None,
+) -> dict[str, object]:
+    if not isinstance(value, dict):
+        raise TypeError(f"unsupported {scope}: {value!r}")
+    expected = set(fields) | ({"schema"} if schema is not None else set())
+    if set(value) != expected:
+        raise TypeError(f"unsupported {scope}: {value!r}")
+    if schema is not None and value["schema"] != schema:
+        raise TypeError(f"unsupported {scope}: {value!r}")
+    return value
+
+
+def _require_exact_str(value: object, scope: str) -> str:
+    if type(value) is not str:
+        raise TypeError(f"unsupported {scope}: {value!r}")
+    return value
+
+
+def _require_exact_int(value: object, scope: str) -> int:
+    if type(value) is not int:
+        raise TypeError(f"unsupported {scope}: {value!r}")
+    return value
+
+
+def _require_str_tuple(value: object, scope: str) -> tuple[str, ...]:
+    if type(value) is not list or not all(type(item) is str for item in value):
+        raise TypeError(f"unsupported {scope}: {value!r}")
+    return tuple(value)
+
+
+def _to_json_product(value: object) -> object:
+    if hasattr(value, "_asdict"):
+        return {k: _to_json_product(v) for k, v in value._asdict().items()}
+    if isinstance(value, tuple):
+        return [_to_json_product(item) for item in value]
+    return value
+
+
+def _schema_mapping(product: NamedTuple, schema: str) -> dict[str, object]:
+    return {"schema": schema, **_to_json_product(product)}
+
+
 def _artifact_digest_from_mapping(value: object) -> ArtifactDigest:
-    match value:
-        case {
-            "path": str() as path,
-            "size": int() as size,
-            "sha256": str() as sha256,
-            **remaining,
-        } if not remaining and type(size) is int:
-            return ArtifactDigest(path, size, sha256)
-        case malformed:
-            raise TypeError(f"unsupported artifact digest: {malformed!r}")
-
-
-def _artifact_digest_mapping(artifact: ArtifactDigest) -> dict[str, object]:
-    return dict(zip(ArtifactDigest._fields, artifact, strict=True))
+    mapping = _require_exact_mapping(value, ArtifactDigest._fields, scope="artifact digest")
+    return ArtifactDigest(
+        _require_exact_str(mapping["path"], "artifact digest path"),
+        _require_exact_int(mapping["size"], "artifact digest size"),
+        _require_exact_str(mapping["sha256"], "artifact digest sha256"),
+    )
 
 
 def _manifest_from_mapping(value: object) -> RemoteArtifactManifest:
     """Parse the sole exact remote artifact-manifest schema."""
 
-    match value:
-        case {
-            "schema": MANIFEST_SCHEMA,
-            "generated_at": str() as generated_at,
-            "job_directory": str() as job_directory,
-            "source_revision": str() as source_revision,
-            "source_worktree_status": str() as source_worktree_status,
-            "machine_identity": str() as machine_identity,
-            "invocation_sha256": str() as invocation_sha256,
-            "command": list() as command,
-            "producer_returncode": int() as producer_returncode,
-            "retained_roots": list() as retained_roots,
-            "artifacts": list() as artifacts,
-            **remaining,
-        } if (
-            not remaining
-            and type(producer_returncode) is int
-            and all(type(part) is str for part in command)
-            and all(type(root) is str for root in retained_roots)
-        ):
-            return RemoteArtifactManifest(
-                generated_at,
-                job_directory,
-                source_revision,
-                source_worktree_status,
-                machine_identity,
-                invocation_sha256,
-                tuple(command),
-                producer_returncode,
-                tuple(retained_roots),
-                tuple(_artifact_digest_from_mapping(item) for item in artifacts),
-            )
-        case malformed:
-            raise TypeError(f"unsupported remote artifact manifest: {malformed!r}")
+    mapping = _require_exact_mapping(
+        value,
+        RemoteArtifactManifest._fields,
+        scope="remote artifact manifest",
+        schema=MANIFEST_SCHEMA,
+    )
+    if type(mapping["artifacts"]) is not list:
+        raise TypeError(f"unsupported remote artifact manifest: {value!r}")
+    return RemoteArtifactManifest(
+        generated_at=_require_exact_str(mapping["generated_at"], "manifest generated_at"),
+        job_directory=_require_exact_str(mapping["job_directory"], "manifest job_directory"),
+        source_revision=_require_exact_str(mapping["source_revision"], "manifest source_revision"),
+        source_worktree_status=_require_exact_str(mapping["source_worktree_status"], "manifest source_worktree_status"),
+        machine_identity=_require_exact_str(mapping["machine_identity"], "manifest machine_identity"),
+        invocation_sha256=_require_exact_str(mapping["invocation_sha256"], "manifest invocation_sha256"),
+        command=_require_str_tuple(mapping["command"], "manifest command"),
+        producer_returncode=_require_exact_int(mapping["producer_returncode"], "manifest producer_returncode"),
+        retained_roots=_require_str_tuple(mapping["retained_roots"], "manifest retained_roots"),
+        artifacts=tuple(_artifact_digest_from_mapping(item) for item in mapping["artifacts"]),
+    )
 
 
 def _manifest_product_mapping(
     manifest: RemoteArtifactManifest,
 ) -> dict[str, object]:
-    return {
-        "schema": MANIFEST_SCHEMA,
-        "generated_at": manifest.generated_at,
-        "job_directory": manifest.job_directory,
-        "source_revision": manifest.source_revision,
-        "source_worktree_status": manifest.source_worktree_status,
-        "machine_identity": manifest.machine_identity,
-        "invocation_sha256": manifest.invocation_sha256,
-        "command": list(manifest.command),
-        "producer_returncode": manifest.producer_returncode,
-        "retained_roots": list(manifest.retained_roots),
-        "artifacts": [
-            _artifact_digest_mapping(artifact) for artifact in manifest.artifacts
-        ],
-    }
+    return _schema_mapping(manifest, MANIFEST_SCHEMA)
 
 
 def _retained_mapping_from_mapping(value: object) -> RetainedMapping:
-    match value:
-        case {
-            "remote": str() as remote,
-            "local": str() as local,
-            **remaining,
-        } if not remaining:
-            return RetainedMapping(remote, local)
-        case malformed:
-            raise TypeError(f"unsupported retained mapping: {malformed!r}")
+    mapping = _require_exact_mapping(value, RetainedMapping._fields, scope="retained mapping")
+    return RetainedMapping(
+        _require_exact_str(mapping["remote"], "retained mapping remote"),
+        _require_exact_str(mapping["local"], "retained mapping local"),
+    )
 
 
 def _receipt_from_mapping(value: object) -> LocalArtifactReceipt:
     """Parse the sole exact Mac-side terminal receipt schema."""
 
-    match value:
-        case {
-            "schema": RECEIPT_SCHEMA,
-            "status": str() as status,
-            "received_at": str() as received_at,
-            "island": str() as island,
-            "run_name": str() as run_name,
-            "machine_identity": str() as machine_identity,
-            "invocation_sha256": str() as invocation_sha256,
-            "source_revision": str() as source_revision,
-            "configuration": str() as configuration,
-            "manifest_sha256": str() as manifest_sha256,
-            "producer_returncode": int() as producer_returncode,
-            "artifact_count": int() as artifact_count,
-            "controller_artifacts": list() as controller_artifacts,
-            "retained_mappings": list() as retained_mappings,
-            **remaining,
-        } if (
-            not remaining
-            and type(producer_returncode) is int
-            and type(artifact_count) is int
-        ):
-            return LocalArtifactReceipt(
-                status,
-                received_at,
-                island,
-                run_name,
-                machine_identity,
-                invocation_sha256,
-                source_revision,
-                configuration,
-                manifest_sha256,
-                producer_returncode,
-                artifact_count,
-                tuple(
-                    _artifact_digest_from_mapping(artifact)
-                    for artifact in controller_artifacts
-                ),
-                tuple(
-                    _retained_mapping_from_mapping(mapping)
-                    for mapping in retained_mappings
-                ),
-            )
-        case malformed:
-            raise TypeError(f"unsupported local retention receipt: {malformed!r}")
+    mapping = _require_exact_mapping(
+        value,
+        LocalArtifactReceipt._fields,
+        scope="local retention receipt",
+        schema=RECEIPT_SCHEMA,
+    )
+    if (
+        type(mapping["controller_artifacts"]) is not list
+        or type(mapping["retained_mappings"]) is not list
+    ):
+        raise TypeError(f"unsupported local retention receipt: {value!r}")
+    return LocalArtifactReceipt(
+        status=_require_exact_str(mapping["status"], "receipt status"),
+        received_at=_require_exact_str(mapping["received_at"], "receipt received_at"),
+        island=_require_exact_str(mapping["island"], "receipt island"),
+        run_name=_require_exact_str(mapping["run_name"], "receipt run_name"),
+        machine_identity=_require_exact_str(mapping["machine_identity"], "receipt machine_identity"),
+        invocation_sha256=_require_exact_str(mapping["invocation_sha256"], "receipt invocation_sha256"),
+        source_revision=_require_exact_str(mapping["source_revision"], "receipt source_revision"),
+        configuration=_require_exact_str(mapping["configuration"], "receipt configuration"),
+        manifest_sha256=_require_exact_str(mapping["manifest_sha256"], "receipt manifest_sha256"),
+        producer_returncode=_require_exact_int(mapping["producer_returncode"], "receipt producer_returncode"),
+        artifact_count=_require_exact_int(mapping["artifact_count"], "receipt artifact_count"),
+        controller_artifacts=tuple(
+            _artifact_digest_from_mapping(artifact)
+            for artifact in mapping["controller_artifacts"]
+        ),
+        retained_mappings=tuple(
+            _retained_mapping_from_mapping(item)
+            for item in mapping["retained_mappings"]
+        ),
+    )
 
 
 def _receipt_mapping(receipt: LocalArtifactReceipt) -> dict[str, object]:
-    return {
-        "schema": RECEIPT_SCHEMA,
-        "status": receipt.status,
-        "received_at": receipt.received_at,
-        "island": receipt.island,
-        "run_name": receipt.run_name,
-        "machine_identity": receipt.machine_identity,
-        "invocation_sha256": receipt.invocation_sha256,
-        "source_revision": receipt.source_revision,
-        "configuration": receipt.configuration,
-        "manifest_sha256": receipt.manifest_sha256,
-        "producer_returncode": receipt.producer_returncode,
-        "artifact_count": receipt.artifact_count,
-        "controller_artifacts": [
-            _artifact_digest_mapping(artifact)
-            for artifact in receipt.controller_artifacts
-        ],
-        "retained_mappings": [
-            dict(zip(RetainedMapping._fields, mapping, strict=True))
-            for mapping in receipt.retained_mappings
-        ],
-    }
+    return _schema_mapping(receipt, RECEIPT_SCHEMA)
 
 
 def _repository_relative_path(reference: str | Path) -> Path:
     path = Path(reference)
     match (path.is_absolute(), ".." in path.parts, path.parts):
         case (False, False, (_first, *_remaining)):
-            return path
+            return Path(repository_reference(ROOT / path))
         case _:
             raise ValueError(
                 f"artifact path must be nonempty and repository-relative: {path}"
@@ -421,7 +395,7 @@ def _invocation_sha256(
     source_revision: str,
     command: tuple[str, ...],
 ) -> str:
-    payload = json.dumps(
+    return canonical_json_sha256(
         {
             "source_revision": source_revision,
             "configuration_reference": repository_reference(
@@ -436,11 +410,8 @@ def _invocation_sha256(
             "retained_roots": [
                 root.as_posix() for root in paths.retained_roots
             ],
-        },
-        sort_keys=True,
-        separators=(",", ":"),
+        }
     )
-    return hashlib.sha256(payload.encode()).hexdigest()
 
 
 def _artifact_paths(root: Path) -> tuple[Path, ...]:
@@ -599,7 +570,7 @@ def _sync_experiment(
             "--delay-updates",
             "--partial-dir=.rsync-partial",
             "--timeout=10",
-            "--rsh=ssh -o BatchMode=yes -o ControlPath=none -o ConnectTimeout=6",
+            ssh_rsh_option(connect_timeout=6, control_path_none=True),
             "--exclude=.*",
             *sources,
             f"{ROOT}/",
@@ -817,8 +788,8 @@ def _verify_manifest(
     expected_sha256: str | None,
     expected_source_revision: str,
 ) -> tuple[RemoteArtifactManifest, str]:
+    digest = file_sha256(manifest_path)
     payload = manifest_path.read_bytes()
-    digest = hashlib.sha256(payload).hexdigest()
     match expected_sha256:
         case None:
             pass

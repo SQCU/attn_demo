@@ -28,6 +28,7 @@ from .header import (
     packed_owner_ids,
     packed_owner_local_positions,
     packed_sampled_field_geometry,
+    sum_byte_terms,
 )
 from .parametric_scenegraph import (
     PackedParametricSceneSamples,
@@ -37,6 +38,7 @@ from .parametric_scenegraph import (
     render_packed_motion_depth_max,
     sample_parametric_scene,
 )
+from .task_basis_types import namedtuple_from_exact_mapping
 
 
 MOTION_AXIS_COUNT = 3
@@ -70,46 +72,28 @@ def motion_chirplet_config_from_mapping(
 def _motion_source_from_mapping(
     values: Mapping[str, object],
 ) -> MotionChirpletSource:
-    match values:
-        case {
-            "case": "parametric_scene_motion_chirplet_v1",
-            "scene": Mapping() as scene,
-            "support_extent_ranges": list() as support_extent_ranges,
-            "temporal_root_block_extents": list() as temporal_root_extents,
-            "frame_rate": frame_rate_value,
-            **remaining,
-        } if not remaining:
-            pass
-        case unsupported:
-            raise TypeError(f"unsupported motion source {unsupported!r}")
-    selected_ranges = tuple(
-        integer_range(value) for value in support_extent_ranges
+    def _ranges(raw: object) -> tuple[tuple[int, int], ...]:
+        if not isinstance(raw, list) or len(raw) != MOTION_AXIS_COUNT:
+            raise TypeError(f"motion support extent ranges must have rank three: {raw!r}")
+        return tuple(integer_range(item) for item in raw)
+
+    def _temporal_roots(raw: object) -> tuple[int]:
+        if not isinstance(raw, list) or len(raw) != 1:
+            raise TypeError(f"motion temporal root extents must have rank one: {raw!r}")
+        return (literal_integer(raw[0], "motion temporal root block extent"),)
+
+    return namedtuple_from_exact_mapping(
+        MotionChirpletSource,
+        values,
+        tag=("case", "parametric_scene_motion_chirplet_v1"),
+        validators={
+            "scene": parametric_scene_config_from_mapping,
+            "support_extent_ranges": _ranges,
+            "temporal_root_block_extents": _temporal_roots,
+            "frame_rate": lambda raw: literal_integer(raw, "motion frame rate"),
+        },
+        scope="motion source",
     )
-    match (
-        selected_ranges,
-        tuple(
-            literal_integer(value, "motion temporal root block extent")
-            for value in temporal_root_extents
-        ),
-    ):
-        case (
-            (
-                (int(), int()),
-                (int(), int()),
-                (int(), int()),
-            ),
-            (int() as temporal_root_extent,),
-        ):
-            return MotionChirpletSource(
-                scene=parametric_scene_config_from_mapping(scene),
-                support_extent_ranges=selected_ranges,
-                temporal_root_block_extents=(temporal_root_extent,),
-                frame_rate=literal_integer(frame_rate_value, "motion frame rate"),
-            )
-        case unsupported:
-            raise TypeError(
-                f"motion support extent ranges must have rank three: {unsupported!r}"
-            )
 
 
 def open_motion_chirplet_source(
@@ -134,48 +118,18 @@ def _motion_source_evaluation_byte_counts(
 ) -> torch.Tensor:
     """Bound the packed renderer and counter-noise tensors per document."""
 
-    int_bytes = torch.int64.itemsize
-    float_bytes = torch.float32.itemsize
-    double_bytes = torch.float64.itemsize
-    bool_bytes = torch.bool.itemsize
     rows = coefficient_layout.document_row_offsets.diff()
     scalar_counts = rows * geometry.runtime_scalar_counts.to(torch.int64)
-
-    active_documents = rows * int_bytes
-    selected_documents = rows * int_bytes
-    rendered_field = scalar_counts * float_bytes
-    lane_counters = scalar_counts * int_bytes
-    source_identities = rows * int_bytes
-    sampling_seeds = rows * int_bytes
-    counter_hash_workspace = scalar_counts * int_bytes
-    first_uniforms = scalar_counts * double_bytes
-    second_uniforms = scalar_counts * double_bytes
-    normal_values = scalar_counts * double_bytes
-    noise_values = scalar_counts * float_bytes
-    dropout_hash_workspace = rows * int_bytes
-    dropout_uniforms = rows * double_bytes
-    receiver_live = rows * bool_bytes
-    noisy_field = scalar_counts * float_bytes
-    clamped_field = scalar_counts * float_bytes
-    returned_field = scalar_counts * float_bytes
-    return (
-        active_documents
-        + selected_documents
-        + rendered_field
-        + lane_counters
-        + source_identities
-        + sampling_seeds
-        + counter_hash_workspace
-        + first_uniforms
-        + second_uniforms
-        + normal_values
-        + noise_values
-        + dropout_hash_workspace
-        + dropout_uniforms
-        + receiver_live
-        + noisy_field
-        + clamped_field
-        + returned_field
+    return sum_byte_terms(
+        rows,
+        (
+            (rows, torch.int64, 5),
+            (rows, torch.float64),
+            (rows, torch.bool),
+            (scalar_counts, torch.float32, 5),
+            (scalar_counts, torch.int64, 2),
+            (scalar_counts, torch.float64, 3),
+        ),
     )
 
 

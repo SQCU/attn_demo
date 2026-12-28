@@ -2,11 +2,19 @@
 
 from __future__ import annotations
 
-from typing import NamedTuple
+from collections.abc import Sequence
+from typing import NamedTuple, TypeVar, cast
 
 import torch
 
 from .source_sampling import exclusive_prefix_offsets, packed_owner_ids
+
+
+_TensorProduct = TypeVar("_TensorProduct", bound=tuple)
+_ByteTerm = (
+    tuple[torch.Tensor | int, torch.dtype]
+    | tuple[torch.Tensor | int, torch.dtype, int]
+)
 
 
 _SAMPLED_FIELD_REDUCTION_CHUNK_ROWS = 65536
@@ -46,6 +54,80 @@ class RowRoute(NamedTuple):
     partition: BytePartition
     row_intervals: torch.Tensor
     row_offsets: tuple[int, ...]
+
+
+def sum_byte_terms(
+    reference: torch.Tensor,
+    terms: Sequence[_ByteTerm],
+) -> torch.Tensor:
+    """Exact elementwise byte sum over declared ``(count, dtype[, mult])`` terms."""
+
+    total = torch.zeros_like(reference)
+    scalar_bytes = 0
+    for term in terms:
+        match term:
+            case (count, dtype):
+                weight = dtype.itemsize
+            case (count, dtype, multiplier):
+                weight = multiplier * dtype.itemsize
+        match count:
+            case torch.Tensor():
+                total = total + count * weight
+            case int():
+                scalar_bytes += count * weight
+    return total + scalar_bytes if scalar_bytes else total
+
+
+def product_to(
+    product: _TensorProduct,
+    device: torch.device | str,
+) -> _TensorProduct:
+    """Move a tensor product in coalesced device/dtype buffers."""
+
+    target = torch.device(device)
+    moved: dict[int, object] = {}
+    visited: set[int] = set()
+    transfers: dict[tuple[torch.device, torch.dtype], list[torch.Tensor]] = {}
+
+    def collect(value: object) -> None:
+        identity = id(value)
+        if identity in visited:
+            return
+        visited.add(identity)
+        match value:
+            case torch.Tensor() as tensor:
+                if tensor.device == target:
+                    moved[identity] = tensor
+                else:
+                    transfers.setdefault((tensor.device, tensor.dtype), []).append(tensor)
+            case tuple() as values:
+                for item in values:
+                    collect(item)
+
+    collect(product)
+    for tensors in transfers.values():
+        packed = torch.cat(tuple(tensor.reshape(-1) for tensor in tensors)).to(device=target)
+        offset = 0
+        for tensor in tensors:
+            size = tensor.numel()
+            moved[id(tensor)] = packed.narrow(0, offset, size).reshape(tensor.shape)
+            offset += size
+
+    def transfer(value: object) -> object:
+        identity = id(value)
+        if identity in moved:
+            return moved[identity]
+        match value:
+            case tuple() as named if hasattr(named, "_fields"):
+                result = type(named)(*(transfer(item) for item in named))
+            case tuple() as values:
+                result = tuple(transfer(item) for item in values)
+            case _:
+                return value
+        moved[identity] = result
+        return result
+
+    return cast(_TensorProduct, transfer(product))
 
 
 def sampled_field_document_byte_counts(
@@ -311,9 +393,11 @@ __all__ = [
     "identity_scalar_lane_to_rgb_presentation",
     "SampledFieldDocumentErrorEnergy",
     "packed_sampled_field_geometry",
+    "product_to",
     "sampled_field_domains_equal",
     "sampled_field_document_byte_counts",
     "sampled_field_document_error_energy",
     "sampled_field_live_row_squared_error",
     "row_routes",
+    "sum_byte_terms",
 ]

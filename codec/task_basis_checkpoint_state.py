@@ -23,10 +23,35 @@ from codec.task_basis_formats import (
 from codec.task_basis_autoembedding import (
     PRODUCTION_AUTOEMBEDDING_STATE_PREFIXES,
 )
-from codec.task_basis_training_contract import (
-    task_basis_training_contract,
-)
 from src.data.immutable_artifact_identity import canonical_json_sha256
+
+
+def task_basis_training_contract(
+    configuration: Mapping[str, object],
+) -> dict[str, object]:
+    """Retain every resolved operand that determines one optimizer run."""
+
+    match configuration:
+        case {
+            "name": str() as name,
+            "model": Mapping() as model,
+            "training": Mapping() as training,
+            "execution": Mapping() as execution,
+            "task_basis_source_members": Mapping() as source_members,
+            "population": {"training": Mapping() as population},
+        }:
+            return {
+                "name": name,
+                "model": model,
+                "training": training,
+                "execution": execution,
+                "task_basis_source_members": source_members,
+                "population": population,
+            }
+        case malformed:
+            raise TypeError(
+                f"unsupported resolved task-basis training contract {malformed!r}"
+            )
 
 
 TaskBasisCheckpointPolicy: TypeAlias = Literal[
@@ -394,4 +419,5 @@ __all__ = [
     "task_basis_checkpoint_policy",
     "task_basis_checkpoint_publication",
     "task_basis_telemetry_record_format",
+    "task_basis_training_contract",
 ]

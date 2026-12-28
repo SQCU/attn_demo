@@ -1,17 +1,39 @@
 // Read the controller at the two edges of the entire admitted stream.
 // The state histogram bounds traffic, not attribution to a process.
 #pragma once
-#include <cmath>
 #include <algorithm>
+#include <chrono>
+#include <cmath>
 #include <cstdint>
 #include <cstdlib>
 #include <string>
 #ifdef __APPLE__
 #include <CoreFoundation/CoreFoundation.h>
 #include <dlfcn.h>
+#include <libproc.h>
+#include <sys/resource.h>
+#include <unistd.h>
 #endif
 
+// Elapsed time, aggregate scheduled CPU cycles, retired instructions, and
+// edge controller counters. Core cycles and interconnect transfers differ.
 namespace tile_cost {
+struct Sample {
+    using Clock=std::chrono::steady_clock;
+    Clock::time_point at;
+    uint64_t cycles=0,instructions=0,pcycles=0;
+    static Sample now() {
+        Sample s;
+#ifdef __APPLE__
+        rusage_info_v6 v{};
+        if (!proc_pid_rusage(getpid(),RUSAGE_INFO_V6,reinterpret_cast<rusage_info_t*>(&v))) {
+            s.cycles=v.ri_cycles;s.instructions=v.ri_instructions;s.pcycles=v.ri_pcycles;
+        }
+#endif
+        s.at=Clock::now();
+        return s;
+    }
+};
 struct Bounds {
     double low=NAN,high=NAN;
 };

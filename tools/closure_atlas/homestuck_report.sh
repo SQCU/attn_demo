@@ -4,6 +4,34 @@
 set -eu
 export LC_ALL=C
 tool=$(cd "$(dirname "$0")" && pwd)
+inline_tsv_tables() {
+    template=$1
+    dir=$2
+    marker=$3
+    require_existing=$4
+    shift 4
+    {
+        sed "/^$marker$/,\$d" "$template"
+        for table in "$@"; do
+            if [ "$require_existing" = "all" ] || [ -f "$dir/$table.tsv" ]; then
+                printf '<script id="data-%s" type="text/plain">\n' "$table"
+                sed 's/</\\u003c/g' "$dir/$table.tsv"
+                printf '</script>\n'
+            fi
+        done
+        if [ "$marker" = '<script>' ]; then
+            sed -n '/^<script>$/,$p' "$template"
+        else
+            printf '</body>\n</html>\n'
+        fi
+    } > "$dir/index.html"
+}
+if [ "${1:-}" = "--text-view" ]; then
+    dir=$(cd "$2" && pwd)
+    inline_tsv_tables "$tool/homestuck_view.html.in" "$dir" '<\/body>' all \
+        text markers reference agreement unicode unicode-tiling views engram cue spellings digit-cost
+    exit 0
+fi
 cd "$1"
 p=public
 mkdir -p "$p"
@@ -91,16 +119,6 @@ if [ -f reference/reference.tsv ]; then
     END{printf "%d",NR-1;for(i=4;i<=9;i++)printf "\t%.0f",s[i];printf "\t%d\t%d\t%d\t%d\n",a,b,j,x}' "$p/reference.tsv" >"$p/codec-summary.tsv"
 fi
 if [ -s "$p/cuts.tsv" ]; then
-    template=$tool/homestuck_media_view.html.in
-    {
-        sed '/^<script>$/,$d' "$template"
-        for table in field-summary paired roundtrip reference codec-summary cuts relations windows; do
-            if [ -f "$p/$table.tsv" ]; then
-                printf '<script id="data-%s" type="text/plain">\n' "$table"
-                sed 's/</\\u003c/g' "$p/$table.tsv"
-                printf '</script>\n'
-            fi
-        done
-        sed -n '/^<script>$/,$p' "$template"
-    } > "$p/index.html"
+    inline_tsv_tables "$tool/homestuck_media_view.html.in" "$p" '<script>' existing \
+        field-summary paired roundtrip reference codec-summary cuts relations windows
 fi

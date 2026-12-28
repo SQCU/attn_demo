@@ -6,7 +6,9 @@ literal row order before this module runs; the transformer never infers a
 basis, channel count, orientation, refinement stage, or modality.
 """
 
-from typing import NamedTuple
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, NamedTuple
 
 import torch
 from torch import nn
@@ -22,12 +24,14 @@ from de_fault_transformer.counted_terminal import (
 
 from src.data.header import PackedLiteralPrefixLayout
 
-from .capacity_execution import padded_row_capacity
-from .projected_attention_config import configured_projected_attention
 from .sparse_packed_attention import (
     build_capacity_padded_local_causal_block_mask,
+    configured_projected_attention,
+    padded_row_capacity,
 )
-from .task_basis_tokenizer_config import TaskBasisTransformerConfig
+
+if TYPE_CHECKING:
+    from .task_basis_modules import TaskBasisTransformerConfig
 
 
 class PackedCausalTransformerWorkspace(NamedTuple):

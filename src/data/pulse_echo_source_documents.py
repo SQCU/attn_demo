@@ -36,6 +36,7 @@ from .header import (
     packed_owner_ids,
     packed_owner_local_positions,
     packed_sampled_field_geometry,
+    sum_byte_terms,
 )
 from .parametric_scenegraph import (
     PackedParametricSceneSamples,
@@ -47,6 +48,7 @@ from .parametric_scenegraph import (
     sample_parametric_scene,
 )
 from .pulse_echo_triton import render_packed_pulse_echo_traces
+from .task_basis_types import namedtuple_from_exact_mapping
 
 
 PULSE_ECHO_AXIS_COUNT = 4
@@ -118,78 +120,49 @@ def pulse_echo_config_from_mapping(
 def _pulse_source_from_mapping(
     values: Mapping[str, object],
 ) -> PulseEchoSource:
-    match values:
-        case {
-            "case": "pulse_echo_amongus_v1",
-            "scene": Mapping() as scene,
-            "support_extent_ranges": list() as support_extent_ranges,
-            "temporal_root_block_extents": list() as temporal_root_extents,
-            "pulse_interval_seconds_range": list() as pulse_interval_range,
-            "fast_time_sample_interval_seconds_range": list() as fast_interval_range,
-            "elevation_pitch_range": list() as elevation_pitch_range,
-            "azimuth_pitch_range": list() as azimuth_pitch_range,
-            "range_minimum": range_minimum,
-            "range_maximum": range_maximum,
-            "carrier_cycles_per_range_unit": carrier_cycles,
-            "transmit_chirp_cycles_per_window": transmit_chirp,
-            "transmit_window_fraction": transmit_fraction,
-            "sensor_rgb_response": list() as sensor_rgb_response,
-            **remaining,
-        } if not remaining:
-            pass
-        case unsupported:
-            raise TypeError(
-                f"unsupported pulse source configuration {unsupported!r}"
-            )
-    match tuple(integer_range(value) for value in support_extent_ranges):
-        case (slow, fast, elevation, azimuth):
-            selected_extents = slow, fast, elevation, azimuth
-        case unsupported:
-            raise TypeError(
-                f"pulse support ranges must have rank four: {unsupported!r}"
-            )
-    match tuple(
-        literal_real(value, "pulse sensor RGB response")
-        for value in sensor_rgb_response
-    ):
-        case (float() as red, float() as green, float() as blue):
-            selected_response = red, green, blue
-        case unsupported:
-            raise TypeError(
-                "pulse sensor RGB response must have width three: "
-                f"{unsupported!r}"
-            )
-    match tuple(
-        literal_integer(value, "pulse temporal root block extent")
-        for value in temporal_root_extents
-    ):
-        case (int() as slow_root_extent, int() as fast_root_extent):
-            selected_root_extents = slow_root_extent, fast_root_extent
-        case unsupported:
-            raise TypeError(
-                "pulse temporal root extents must have rank two: "
-                f"{unsupported!r}"
-            )
-    return PulseEchoSource(
-        scene=parametric_scene_config_from_mapping(scene),
-        support_extent_ranges=selected_extents,
-        temporal_root_block_extents=selected_root_extents,
-        pulse_interval_seconds_range=float_range(pulse_interval_range),
-        fast_time_sample_interval_seconds_range=float_range(fast_interval_range),
-        elevation_pitch_range=float_range(elevation_pitch_range),
-        azimuth_pitch_range=float_range(azimuth_pitch_range),
-        range_minimum=literal_real(range_minimum, "pulse minimum range"),
-        range_maximum=literal_real(range_maximum, "pulse maximum range"),
-        carrier_cycles_per_range_unit=literal_real(
-            carrier_cycles, "pulse carrier cycles per range unit"
-        ),
-        transmit_chirp_cycles_per_window=literal_real(
-            transmit_chirp, "pulse transmit chirp cycles per window"
-        ),
-        transmit_window_fraction=literal_real(
-            transmit_fraction, "pulse transmit window fraction"
-        ),
-        sensor_rgb_response=selected_response,
+    def _extent_ranges(raw: object):
+        if not isinstance(raw, list) or len(raw) != PULSE_ECHO_AXIS_COUNT:
+            raise TypeError(f"pulse support ranges must have rank four: {raw!r}")
+        slow, fast, elevation, azimuth = (integer_range(item) for item in raw)
+        return slow, fast, elevation, azimuth
+
+    def _temporal_roots(raw: object) -> tuple[int, int]:
+        if not isinstance(raw, list) or len(raw) != 2:
+            raise TypeError(f"pulse temporal root extents must have rank two: {raw!r}")
+        return tuple(literal_integer(item, "pulse temporal root block extent") for item in raw)
+
+    def _rgb(raw: object) -> tuple[float, float, float]:
+        if not isinstance(raw, list) or len(raw) != 3:
+            raise TypeError(f"pulse sensor RGB response must have width three: {raw!r}")
+        red, green, blue = (literal_real(item, "pulse sensor RGB response") for item in raw)
+        return red, green, blue
+
+    return namedtuple_from_exact_mapping(
+        PulseEchoSource,
+        values,
+        tag=("case", "pulse_echo_amongus_v1"),
+        validators={
+            "scene": parametric_scene_config_from_mapping,
+            "support_extent_ranges": _extent_ranges,
+            "temporal_root_block_extents": _temporal_roots,
+            "pulse_interval_seconds_range": float_range,
+            "fast_time_sample_interval_seconds_range": float_range,
+            "elevation_pitch_range": float_range,
+            "azimuth_pitch_range": float_range,
+            "range_minimum": lambda raw: literal_real(raw, "pulse minimum range"),
+            "range_maximum": lambda raw: literal_real(raw, "pulse maximum range"),
+            "carrier_cycles_per_range_unit": lambda raw: literal_real(
+                raw, "pulse carrier cycles per range unit"
+            ),
+            "transmit_chirp_cycles_per_window": lambda raw: literal_real(
+                raw, "pulse transmit chirp cycles per window"
+            ),
+            "transmit_window_fraction": lambda raw: literal_real(
+                raw, "pulse transmit window fraction"
+            ),
+            "sensor_rgb_response": _rgb,
+        },
+        scope="pulse source configuration",
     )
 
 
@@ -313,117 +286,23 @@ def _pulse_source_evaluation_byte_counts(
 ) -> torch.Tensor:
     """Conservatively bound packed trace routing, rendering, and noise."""
 
-    int_bytes = torch.int64.itemsize
-    float_bytes = torch.float32.itemsize
-    double_bytes = torch.float64.itemsize
-    bool_bytes = torch.bool.itemsize
     dense_rows = geometry.document_offsets.diff()
     rows = coefficient_layout.document_row_offsets.diff()
     extents = geometry.domain_extents.to(torch.int64)
-    traces = torch.minimum(
-        rows,
-        extents[:, 0] * extents[:, 2] * extents[:, 3],
-    )
+    traces = torch.minimum(rows, extents[:, 0] * extents[:, 2] * extents[:, 3])
     distinct_coordinates = torch.minimum(rows, dense_rows)
-
-    active_documents = rows * int_bytes
-    documents = rows * int_bytes
-    indexed_extents = rows * extents.shape[1] * int_bytes
-    receiver_columns = rows * int_bytes
-    receiver_rows = rows * int_bytes
-    first_remaining_coordinates = rows * int_bytes
-    second_remaining_coordinates = rows * int_bytes
-    fast_time_coordinates = rows * int_bytes
-    pulse_coordinates = rows * int_bytes
-    packed_coordinates = rows * 3 * int_bytes
-    document_trace_counts = torch.full_like(rows, int_bytes)
-    document_trace_offset_endpoints = torch.full_like(rows, 2 * int_bytes)
-    document_receiver_counts = torch.full_like(rows, int_bytes)
-    trace_keys = rows * int_bytes
-    coordinate_keys = rows * int_bytes
-    coordinate_sort_keys = rows * int_bytes
-    coordinate_sort_positions = rows * int_bytes
-    unique_coordinate_keys = distinct_coordinates * int_bytes
-    coordinate_restore_positions = rows * int_bytes
-    unique_trace_keys = distinct_coordinates * int_bytes
-    distinct_trace_keys = traces * int_bytes
-    trace_row_counts = traces * int_bytes
-    trace_row_offset_endpoints = traces * 2 * int_bytes
-    trace_documents = traces * int_bytes
-    local_traces = traces * int_bytes
-    trace_receiver_counts = traces * int_bytes
-    trace_pulses = traces * int_bytes
-    trace_receivers = traces * int_bytes
-    requested_fast_times = rows * int_bytes
-    source_identities = rows * int_bytes
-    sampling_seeds = rows * int_bytes
-    noise_coordinates = rows * 3 * int_bytes
-    noise_hash_workspace = rows * int_bytes
-    dropout_coordinates = rows * 2 * int_bytes
-    dropout_hash_workspace = rows * int_bytes
-
-    unique_response = distinct_coordinates * float_bytes
-    response = rows * float_bytes
-    first_noise_uniforms = rows * float_bytes
-    second_noise_uniforms = rows * float_bytes
-    uniform_mantissas = rows * double_bytes
-    normal_values = rows * float_bytes
-    noise_standard_deviations = rows * float_bytes
-    noise = rows * float_bytes
-    dropout_uniforms = rows * float_bytes
-    dropout_probabilities = rows * float_bytes
-    receiver_live = rows * bool_bytes
-    noisy_response = rows * float_bytes
-    returned_response = rows * float_bytes
-    return (
-        active_documents
-        + documents
-        + indexed_extents
-        + receiver_columns
-        + receiver_rows
-        + first_remaining_coordinates
-        + second_remaining_coordinates
-        + fast_time_coordinates
-        + pulse_coordinates
-        + packed_coordinates
-        + document_trace_counts
-        + document_trace_offset_endpoints
-        + document_receiver_counts
-        + trace_keys
-        + coordinate_keys
-        + coordinate_sort_keys
-        + coordinate_sort_positions
-        + unique_coordinate_keys
-        + coordinate_restore_positions
-        + unique_trace_keys
-        + distinct_trace_keys
-        + trace_row_counts
-        + trace_row_offset_endpoints
-        + trace_documents
-        + local_traces
-        + trace_receiver_counts
-        + trace_pulses
-        + trace_receivers
-        + requested_fast_times
-        + source_identities
-        + sampling_seeds
-        + noise_coordinates
-        + noise_hash_workspace
-        + dropout_coordinates
-        + dropout_hash_workspace
-        + unique_response
-        + response
-        + first_noise_uniforms
-        + second_noise_uniforms
-        + uniform_mantissas
-        + normal_values
-        + noise_standard_deviations
-        + noise
-        + dropout_uniforms
-        + dropout_probabilities
-        + receiver_live
-        + noisy_response
-        + returned_response
+    return sum_byte_terms(
+        rows,
+        (
+            (rows, torch.int64, 26 + extents.shape[1]),
+            (4, torch.int64),
+            (distinct_coordinates, torch.int64, 2),
+            (traces, torch.int64, 9),
+            (distinct_coordinates, torch.float32),
+            (rows, torch.float32, 10),
+            (rows, torch.float64),
+            (rows, torch.bool),
+        ),
     )
 
 

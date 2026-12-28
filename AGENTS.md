@@ -163,8 +163,8 @@ serialization.
 >
 > — User, 2026-12-27
 
-Use the shared scheduler in `src/data/tile_router.h` and the borrowed Mesh
-views in `src/data/tile_views.h` for tileable work. Callers supply the
+Use the shared scheduler and borrowed Mesh views in `src/data/tile_runtime.h`
+for tileable work. Callers supply the
 operation, its shape, and its operands. Implement the runnable lowerings
 at the pool boundary. The router chooses among them. A local C++ loop
 alone does not give the other engines an implementation. Preserve the

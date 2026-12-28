@@ -213,6 +213,80 @@ def _draw_metric_panel(
     )
 
 
+def draw_dashed_line(
+    draw: ImageDraw.ImageDraw,
+    points: tuple[tuple[float, float], ...],
+    fill: tuple[int, int, int],
+    *,
+    width: int = 2,
+) -> None:
+    for position in range(0, len(points) - 1, 2):
+        draw.line((points[position], points[position + 1]), fill=fill, width=width)
+
+
+def write_png_atomic(path: str | Path, image: Image.Image) -> Path:
+    output = Path(path)
+    publish_file_atomic(
+        output,
+        lambda stream: image.save(stream, format="PNG"),
+    )
+    return output
+
+
+def write_paired_line_figure(
+    path: str | Path,
+    series: Sequence[
+        tuple[
+            Sequence[float | int],
+            Sequence[float | int],
+            tuple[int, int, int],
+        ]
+    ],
+    *,
+    heading: str,
+    size: tuple[int, int] = (640, 360),
+    margins: tuple[int, int, int, int] = (48, 30, 20, 40),
+) -> Path:
+    """Render solid reference and dashed comparison lines on one shared panel."""
+
+    width, height = size
+    left_margin, top_margin, right_margin, bottom_margin = margins
+    left, top = left_margin, top_margin
+    right, bottom = width - right_margin, height - bottom_margin
+    image = Image.new("RGB", (width, height), (14, 14, 18))
+    draw = ImageDraw.Draw(image)
+    draw.line(((left, top), (left, bottom), (right, bottom)), fill=(190, 190, 190))
+    draw.text((left, 8), heading, fill=(240, 240, 240))
+    maximum = max(
+        (
+            float(value)
+            for solid, dashed, _ in series
+            for value in (*solid, *dashed)
+        ),
+        default=0.0,
+    )
+    maximum = max(maximum, 1.0e-12)
+    for solid, dashed, color in series:
+        count = max(len(solid) - 1, 1)
+        solid_points = tuple(
+            (
+                left + index * (right - left) / count,
+                bottom - float(value) * (bottom - top) / maximum,
+            )
+            for index, value in enumerate(solid)
+        )
+        dashed_points = tuple(
+            (
+                left + index * (right - left) / count,
+                bottom - float(value) * (bottom - top) / maximum,
+            )
+            for index, value in enumerate(dashed)
+        )
+        draw.line(solid_points, fill=color, width=3)
+        draw_dashed_line(draw, dashed_points, color)
+    return write_png_atomic(path, image)
+
+
 def write_metric_grid(
     path: str | Path,
     series: Sequence[MetricSeries],
@@ -235,16 +309,15 @@ def write_metric_grid(
             (layout.panel_width, layout.panel_height),
             terminal_index=None,
         )
-    publish_file_atomic(
-        output,
-        lambda stream: image.save(stream, format="PNG"),
-    )
-    return output
+    return write_png_atomic(output, image)
 
 
 __all__ = [
     "MetricFigureLayout",
     "MetricSeries",
+    "draw_dashed_line",
     "metric_figure_layout_from_mapping",
     "write_metric_grid",
+    "write_paired_line_figure",
+    "write_png_atomic",
 ]

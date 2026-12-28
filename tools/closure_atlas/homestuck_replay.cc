@@ -1,7 +1,8 @@
 // Read the private, seekable U16 tapes. Extraction does not open the archive.
 // A full comparison reopens the source separately and compares literal bytes.
+#define HS_ARCHIVE_TAPE
 #include "homestuck_markup.h"
-#include "homestuck_catalog.h"
+#include "hs_archive.h"
 #include <bit>
 #include <bitset>
 #include <sstream>

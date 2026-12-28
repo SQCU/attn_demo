@@ -12,6 +12,10 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from src.data.audio_media_export import extract_normalized_audio_population
+from tools.audio_rate_authority_configuration import (
+    extract_build_arguments,
+    format_built_population,
+)
 
 
 def main() -> None:
@@ -30,24 +34,15 @@ def main() -> None:
         for path in sorted(arguments.source_root.rglob("*"))
         if path.is_file() and pattern.search(path.name)
     )
-    build_values = vars(arguments).copy()
-    for name in ("source_root", "include", "output_directory"):
-        build_values.pop(name)
+    build_values = extract_build_arguments(
+        arguments, "source_root", "include", "output_directory"
+    )
     built = extract_normalized_audio_population(
         sources,
         arguments.output_directory,
         **build_values,
     )
-    print(
-        " ".join(
-            (
-                f"dataset={built.descriptor.identity}",
-                f"digest={built.descriptor.digest}",
-                f"descriptor={built.descriptor_path}",
-                f"replica={built.directory}",
-            )
-        )
-    )
+    print(format_built_population(built))
 
 
 if __name__ == "__main__":

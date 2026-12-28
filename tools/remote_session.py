@@ -69,25 +69,96 @@ class RemoteRepositoryState(NamedTuple):
     status: str
 
 
+def ssh_command(
+    transport: str,
+    *,
+    connect_timeout: int = _PROBE_TIMEOUT_SECONDS,
+    server_alive_interval: int | None = None,
+    server_alive_count_max: int | None = None,
+    control_path_none: bool = True,
+) -> tuple[str, ...]:
+    """Build the shared non-interactive SSH command prefix."""
+
+    options = ["ssh", "-o", "BatchMode=yes"]
+    if control_path_none:
+        options.extend(("-o", "ControlPath=none"))
+    options.extend(("-o", f"ConnectTimeout={connect_timeout}"))
+    if server_alive_interval is not None:
+        options.extend(("-o", f"ServerAliveInterval={server_alive_interval}"))
+    if server_alive_count_max is not None:
+        options.extend(("-o", f"ServerAliveCountMax={server_alive_count_max}"))
+    options.append(transport)
+    return tuple(options)
+
+
+def ssh_rsh_option(
+    *,
+    connect_timeout: int = _PROBE_TIMEOUT_SECONDS,
+    control_path_none: bool = True,
+) -> str:
+    """Format the shared rsync ``--rsh`` option using ``ssh_command``."""
+
+    return f"--rsh={shlex.join(ssh_command('', connect_timeout=connect_timeout, control_path_none=control_path_none)[:-1])}"
+
+
+def run_checked(
+    command: Sequence[str],
+    *,
+    cwd: Path | None = None,
+    capture: bool = False,
+) -> subprocess.CompletedProcess[str]:
+    """Run one subprocess command and raise with captured output on failure."""
+
+    completed = subprocess.run(
+        command,
+        cwd=str(cwd) if cwd else None,
+        text=True,
+        capture_output=capture,
+    )
+    if completed.returncode != 0:
+        detail = (
+            f"\nstdout:\n{completed.stdout}\nstderr:\n{completed.stderr}"
+            if capture
+            else ""
+        )
+        raise RuntimeError(
+            f"Command failed (rc={completed.returncode}): {' '.join(command)}{detail}"
+        )
+    return completed
+
+
 def local_repository_state(repository: str | Path) -> RemoteRepositoryState:
     """Read the exact committed revision and nonignored worktree state once."""
 
     root = Path(repository)
-    revision = subprocess.run(
+    revision = run_checked(
         ("git", "rev-parse", "HEAD"),
         cwd=root,
-        capture_output=True,
-        text=True,
-        check=True,
+        capture=True,
     ).stdout.strip()
-    status = subprocess.run(
+    status = run_checked(
         ("git", "status", "--porcelain", "--untracked-files=normal"),
         cwd=root,
-        capture_output=True,
-        text=True,
-        check=True,
+        capture=True,
     ).stdout.strip()
     return RemoteRepositoryState(revision, status)
+
+
+def verify_clean_git_worktree(
+    repository: str | Path,
+    *,
+    context: str = "remote execution",
+) -> str:
+    """Verify the git worktree has no uncommitted changes and return HEAD."""
+
+    state = local_repository_state(repository)
+    if state.status:
+        raise RuntimeError(
+            f"Refusing {context} with dirty git worktree "
+            "(AGENTS.md: COMMIT EVERYTHING before executing repository source).\n"
+            f"Dirty entries:\n{state.status}"
+        )
+    return state.revision
 
 
 class RunningJob(NamedTuple):
@@ -120,7 +191,7 @@ RemoteJobState: TypeAlias = (
 
 
 def _ssh(transport: str, script: str) -> subprocess.CompletedProcess[str]:
-    command = (*_SSH_BASE, transport, script)
+    command = (*ssh_command(transport), script)
     try:
         return subprocess.run(
             command,
@@ -379,5 +450,9 @@ __all__ = [
     "resolve_transport",
     "remote_repository_state",
     "remote_retained_files",
+    "run_checked",
+    "ssh_command",
+    "ssh_rsh_option",
     "start_detached",
+    "verify_clean_git_worktree",
 ]

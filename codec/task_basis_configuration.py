@@ -10,9 +10,9 @@ from de_fault_transformer.integer_metadata_rvq import IntegerMetadataRVQConfig
 from codec.literal_numeric import literal_fields, literal_string
 from codec.sit_execution_recipe import execution_recipe_from_mapping
 from src.dnn.modules.epsilon_ztc_estimator import EpsilonZTCEstimatorConfig
-from src.dnn.modules.projected_attention_config import ProjectedAttentionConfig
+from src.dnn.modules.sparse_packed_attention import ProjectedAttentionConfig
 from src.dnn.modules.task_basis_graph_field_rvq import GraphFieldRVQConfig
-from src.dnn.modules.task_basis_tokenizer_config import (
+from src.dnn.modules.task_basis_modules import (
     TaskBasisSITConfig,
     TaskBasisTransformerConfig,
 )

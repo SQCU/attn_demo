@@ -19,7 +19,7 @@ import triton.language as tl
 from triton.language.extra.cuda import libdevice
 
 from .haar import haar_axis_interval_weight_sum_tl, haar_axis_weight_piece_tl
-from .haar_task_basis import HaarTaskBasisValueRequest
+from .haar_coefficient_source import HaarTaskBasisValueRequest
 from .source_sampling import exclusive_prefix_offsets
 from .ragged_search_triton import find_ragged_segment
 from .sparse_renderers.text import AuthoredTextScene
@@ -29,7 +29,7 @@ from .text_native_coverage_triton import (
     TextNativeCoverageArena,
     TextNativeCoveragePlan,
 )
-from .text_scene_artifact import TextSceneArtifact
+from .text_sparse_scene import TextSceneArtifact
 
 
 class TextNativeCellIndex(NamedTuple):

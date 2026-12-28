@@ -12,7 +12,7 @@ from codec.named_tensor_arrival import (
     TypedTensorReceipt,
 )
 
-from codec.task_basis_quality import quality_metric_case
+from codec.task_basis_evaluation_reports import quality_metric_case
 
 from src.data.header import (
     PackedTaskMetricCoordinateRows,
@@ -569,14 +569,11 @@ def serialize_task_basis_quality_relation(
     output = []
     retained_table_names = []
     for table in tables:
-        selected_positions = []
-        for position, name in enumerate(table.schema.metric_names):
-            match quality_metric_case(name, required=False):
-                case str():
-                    selected_positions.append(position)
-                case None:
-                    pass
-        metric_positions = tuple(selected_positions)
+        metric_positions = tuple(
+            position
+            for position, name in enumerate(table.schema.metric_names)
+            if quality_metric_case(name, required=False) is not None
+        )
         match metric_positions:
             case ():
                 pass

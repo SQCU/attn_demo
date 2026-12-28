@@ -43,6 +43,7 @@ from .document_lowering import (
     complete_task_basis_document_layout,
     concatenate_geometry_payload_rows,
     lower_declared_document_layout,
+    packed_task_basis_geometry_layout,
 )
 from .finite_product_chirplet import (
     CHIRP_RATE_Q16_DENOMINATOR,
@@ -71,10 +72,14 @@ from .product_refinement import (
     dyadic_product_schedule,
     mixed_radix_coordinates,
     mixed_radix_ordinals,
-    refinement_schedule_event_rows,
 )
-from .sampled_fields import PackedSampledFieldGeometry, PackedSampledFields
+from .sampled_fields import (
+    PackedSampledFieldGeometry,
+    PackedSampledFields,
+    sum_byte_terms,
+)
 from .source_sampling import exclusive_prefix_offsets, packed_owner_ids
+from .task_basis_types import namedtuple_from_exact_mapping
 
 
 class FiniteProductChirpletFunctional(NamedTuple):
@@ -139,415 +144,108 @@ def finite_product_byte_phases(
 ) -> FiniteProductBytePhases:
     """Measure reusable common and fixed-block finite-product phases."""
 
-    int_bytes = torch.int64.itemsize
-    float_bytes = torch.float32.itemsize
-    complex_bytes = torch.complex64.itemsize
-    bool_bytes = torch.bool.itemsize
     runtime_scalar_counts = field_geometry.runtime_scalar_counts.to(torch.int64)
-    sampled_scalar_counts = (
-        field_geometry.document_offsets.diff() * runtime_scalar_counts
-    )
-    coefficient_row_counts = coefficient_layout.document_row_offsets.diff()
-    coefficient_scalar_counts = coefficient_row_counts * runtime_scalar_counts
-
+    sampled_scalar_counts = field_geometry.document_offsets.diff() * runtime_scalar_counts
+    rows = coefficient_layout.document_row_offsets.diff()
+    coefficient_scalar_counts = rows * runtime_scalar_counts
     runs = coefficient_layout.row_index.runs
-    run_repeat_counts = torch.div(
-        runs.row_ends - runs.row_origins,
-        runs.rows_per_root,
-        rounding_mode="floor",
-    )
+    run_repeats = torch.div(runs.row_ends - runs.row_origins, runs.rows_per_root, rounding_mode="floor")
     run_leaf_shapes = coefficient_layout.value_index.run_leaf_shapes
     run_leaf_counts = run_leaf_shapes.prod(1)
     run_documents = coefficient_layout.value_index.run_document_ids
-    run_frequency_counts = torch.div(
-        runs.rows_per_root,
-        runs.nodes_per_root,
-        rounding_mode="floor",
+    run_frequencies = torch.div(runs.rows_per_root, runs.nodes_per_root, rounding_mode="floor")
+    generators = rows.new_zeros(rows.shape).index_add_(0, run_documents, run_repeats)
+    source_blocks = rows.new_zeros(rows.shape).index_add_(0, run_documents, run_repeats * run_leaf_counts)
+    source_cells = rows.new_zeros(rows.shape).index_add_(
+        0, run_documents, run_repeats * run_leaf_counts * run_frequencies
     )
-    document_generator_counts = coefficient_row_counts.new_zeros(
-        coefficient_row_counts.shape
-    ).index_add_(0, run_documents, run_repeat_counts)
-    document_source_block_counts = coefficient_row_counts.new_zeros(
-        coefficient_row_counts.shape
-    ).index_add_(
-        0,
-        run_documents,
-        run_repeat_counts * run_leaf_counts,
-    )
-    document_source_cell_counts = coefficient_row_counts.new_zeros(
-        coefficient_row_counts.shape
-    ).index_add_(
-        0,
-        run_documents,
-        run_repeat_counts * run_leaf_counts * run_frequency_counts,
-    )
-    run_template_positions = coefficient_layout.value_index.run_template_positions
     template_count = len(coefficient_layout.value_index.pyramids)
-    document_template_keys, run_template_groups = torch.unique(
-        run_documents * template_count + run_template_positions,
-        sorted=True,
-        return_inverse=True,
+    doc_tmpl_keys, run_tmpl_groups = torch.unique(
+        run_documents * template_count + coefficient_layout.value_index.run_template_positions,
+        sorted=True, return_inverse=True,
     )
-    template_generator_counts = run_repeat_counts.new_zeros(
-        document_template_keys.shape[0]
-    ).index_add_(0, run_template_groups, run_repeat_counts)
-    template_block_counts = run_repeat_counts.new_zeros(
-        document_template_keys.shape[0]
-    ).index_add_(
-        0,
-        run_template_groups,
-        run_repeat_counts * run_leaf_counts,
+    tmpl_generators = run_repeats.new_zeros(doc_tmpl_keys.shape[0]).index_add_(0, run_tmpl_groups, run_repeats)
+    tmpl_blocks = run_repeats.new_zeros(doc_tmpl_keys.shape[0]).index_add_(
+        0, run_tmpl_groups, run_repeats * run_leaf_counts
     )
-    template_leaf_counts = torch.div(
-        template_block_counts,
-        template_generator_counts,
-        rounding_mode="floor",
+    tmpl_docs = torch.div(doc_tmpl_keys, template_count, rounding_mode="floor")
+    templates = rows.new_zeros(rows.shape).index_add_(0, tmpl_docs, torch.ones_like(tmpl_docs))
+    max_tmpl_generators = rows.new_zeros(rows.shape).scatter_reduce_(0, tmpl_docs, tmpl_generators, reduce="amax")
+    max_tmpl_blocks = rows.new_zeros(rows.shape).scatter_reduce_(0, tmpl_docs, tmpl_blocks, reduce="amax")
+    max_tmpl_leaves = rows.new_zeros(rows.shape).scatter_reduce_(
+        0, tmpl_docs, torch.div(tmpl_blocks, tmpl_generators, rounding_mode="floor"), reduce="amax"
     )
-    template_documents = torch.div(
-        document_template_keys,
-        template_count,
-        rounding_mode="floor",
-    )
-    document_template_counts = coefficient_row_counts.new_zeros(
-        coefficient_row_counts.shape
-    ).index_add_(
-        0,
-        template_documents,
-        torch.ones_like(template_documents),
-    )
-    maximum_template_generator_counts = coefficient_row_counts.new_zeros(
-        coefficient_row_counts.shape
-    ).scatter_reduce_(
-        0,
-        template_documents,
-        template_generator_counts,
-        reduce="amax",
-    )
-    maximum_template_block_counts = coefficient_row_counts.new_zeros(
-        coefficient_row_counts.shape
-    ).scatter_reduce_(
-        0,
-        template_documents,
-        template_block_counts,
-        reduce="amax",
-    )
-    maximum_template_leaf_counts = coefficient_row_counts.new_zeros(
-        coefficient_row_counts.shape
-    ).scatter_reduce_(
-        0,
-        template_documents,
-        template_leaf_counts,
-        reduce="amax",
-    )
-    unrank_coordinate_rank = (
-        coefficient_layout.row_index.emissions.coordinate_extents.shape[1]
-    )
-    source_coordinate_rank = run_leaf_shapes.shape[1]
+    unrank_rank = coefficient_layout.row_index.emissions.coordinate_extents.shape[1]
+    source_rank = run_leaf_shapes.shape[1]
 
-    row_unrank_storage_positions = coefficient_row_counts * int_bytes
-    row_unrank_document_ids = coefficient_row_counts * int_bytes
-    row_unrank_run_indices = coefficient_row_counts * int_bytes
-    row_unrank_emission_positions = coefficient_row_counts * int_bytes
-    row_unrank_root_positions = coefficient_row_counts * int_bytes
-    row_unrank_local_node_positions = coefficient_row_counts * int_bytes
-    row_unrank_within_node_positions = coefficient_row_counts * int_bytes
-    row_unrank_stages = coefficient_row_counts * int_bytes
-    row_unrank_generator_positions = coefficient_row_counts * int_bytes
-    row_unrank_generator_rows = coefficient_row_counts * int_bytes
-    row_unrank_run_positions = coefficient_row_counts * int_bytes
-    row_unrank_repeat_positions = coefficient_row_counts * int_bytes
-    row_unrank_axis_positions = (
-        coefficient_row_counts * unrank_coordinate_rank * int_bytes
+    retained_row_unrank = sum_byte_terms(rows, ((rows, torch.int64, 12 + 3 * unrank_rank),))
+    row_unrank_peak = retained_row_unrank + sum_byte_terms(
+        rows, ((rows, torch.int64, 6 + 3 * unrank_rank),)
     )
-    row_unrank_coordinates = (
-        coefficient_row_counts * unrank_coordinate_rank * int_bytes
+    generator_unique_peak = retained_row_unrank + sum_byte_terms(
+        rows, ((rows, torch.int64, 4), (generators, torch.int64, 3))
     )
-    row_unrank_coordinate_widths = (
-        coefficient_row_counts * unrank_coordinate_rank * int_bytes
+    completed_value_plan = sum_byte_terms(
+        rows, ((generators, torch.int64, 6), (1, torch.int64), (rows, torch.int64, 4))
     )
-    retained_row_unrank = (
-        row_unrank_storage_positions
-        + row_unrank_document_ids
-        + row_unrank_run_indices
-        + row_unrank_emission_positions
-        + row_unrank_root_positions
-        + row_unrank_local_node_positions
-        + row_unrank_within_node_positions
-        + row_unrank_stages
-        + row_unrank_generator_positions
-        + row_unrank_generator_rows
-        + row_unrank_run_positions
-        + row_unrank_repeat_positions
-        + row_unrank_axis_positions
-        + row_unrank_coordinates
-        + row_unrank_coordinate_widths
-    )
-    unrank_coordinate_extents = (
-        coefficient_row_counts * unrank_coordinate_rank * int_bytes
-    )
-    unrank_run_rows = coefficient_row_counts * int_bytes
-    unrank_rows_per_root = coefficient_row_counts * int_bytes
-    unrank_emission_rows = coefficient_row_counts * int_bytes
-    unrank_local_emission_rows = coefficient_row_counts * int_bytes
-    unrank_row_factors = coefficient_row_counts * int_bytes
-    unrank_coordinate_columns = (
-        coefficient_row_counts * unrank_coordinate_rank * int_bytes
-    )
-    unrank_packed_axis_positions = (
-        coefficient_row_counts * unrank_coordinate_rank * int_bytes
-    )
-    unrank_remaining_ordinals = coefficient_row_counts * int_bytes
-    row_unrank_peak = (
-        retained_row_unrank
-        + unrank_run_rows
-        + unrank_rows_per_root
-        + unrank_emission_rows
-        + unrank_local_emission_rows
-        + unrank_row_factors
-        + unrank_coordinate_extents
-        + unrank_coordinate_columns
-        + unrank_packed_axis_positions
-        + unrank_remaining_ordinals
-    )
-
-    generator_key_rows = coefficient_row_counts * int_bytes
-    generator_unique_sort_keys = coefficient_row_counts * int_bytes
-    generator_unique_sort_positions = coefficient_row_counts * int_bytes
-    unique_generator_storage_positions = document_generator_counts * int_bytes
-    unique_generator_keys = document_generator_counts * 2 * int_bytes
-    request_generator_positions = coefficient_row_counts * int_bytes
-    generator_unique_peak = (
-        retained_row_unrank
-        + generator_key_rows
-        + generator_unique_sort_keys
-        + generator_unique_sort_positions
-        + unique_generator_storage_positions
-        + unique_generator_keys
-        + request_generator_positions
-    )
-
-    generator_documents = document_generator_counts * int_bytes
-    generator_leaf_shapes = (
-        document_generator_counts * source_coordinate_rank * int_bytes
-    )
-    generator_leaf_counts = document_generator_counts * int_bytes
-    generator_leaf_offsets = document_generator_counts * int_bytes
-    generator_leaf_offset_endpoints = torch.full_like(
-        coefficient_row_counts,
-        int_bytes,
-    )
-    generator_roots = document_generator_counts * int_bytes
-    generator_templates = document_generator_counts * int_bytes
-    generator_order = document_generator_counts * int_bytes
-    ordered_generator_templates = document_generator_counts * int_bytes
-    active_templates = document_template_counts * int_bytes
-    active_template_generator_counts = document_template_counts * int_bytes
-    active_template_generator_offsets = document_template_counts * int_bytes
-    active_template_offset_endpoints = torch.full_like(
-        coefficient_row_counts,
-        int_bytes,
-    )
-    request_templates = coefficient_row_counts * int_bytes
-    request_order = coefficient_row_counts * int_bytes
-    ordered_request_templates = coefficient_row_counts * int_bytes
-    template_request_begins = document_template_counts * int_bytes
-    template_request_limits = document_template_counts * int_bytes
-    active_template_spans_device = document_template_counts * 5 * int_bytes
-    active_template_spans_host = document_template_counts * 5 * int_bytes
-    sort_workspace = torch.maximum(
-        document_generator_counts,
-        coefficient_row_counts,
-    ) * int_bytes
-    batch_request_generator_positions = coefficient_row_counts * int_bytes
-    batch_request_slot_positions = coefficient_row_counts * int_bytes
-    batch_request_frequency_positions = coefficient_row_counts * int_bytes
-    completed_value_plan = (
-        unique_generator_keys
-        + generator_documents
-        + generator_roots
-        + generator_leaf_offsets
-        + generator_leaf_offset_endpoints
-        + generator_order
-        + request_order
-        + batch_request_generator_positions
-        + batch_request_slot_positions
-        + batch_request_frequency_positions
-    )
-    value_plan_peak = (
-        retained_row_unrank
-        + unique_generator_keys
-        + request_generator_positions
-        + generator_documents
-        + generator_leaf_shapes
-        + generator_leaf_counts
-        + generator_leaf_offsets
-        + generator_leaf_offset_endpoints
-        + generator_roots
-        + generator_templates
-        + generator_order
-        + ordered_generator_templates
-        + active_templates
-        + active_template_generator_counts
-        + active_template_generator_offsets
-        + active_template_offset_endpoints
-        + request_templates
-        + request_order
-        + ordered_request_templates
-        + template_request_begins
-        + template_request_limits
-        + active_template_spans_device
-        + active_template_spans_host
-        + sort_workspace
-        + batch_request_generator_positions
-        + batch_request_slot_positions
-        + batch_request_frequency_positions
+    value_plan_peak = retained_row_unrank + sum_byte_terms(
+        rows,
+        (
+            (generators, torch.int64, 9 + source_rank),
+            (rows, torch.int64, 7),
+            (templates, torch.int64, 15),
+            (2, torch.int64),
+            (torch.maximum(generators, rows), torch.int64),
+        ),
     )
     request_compiler_peak = torch.maximum(
-        row_unrank_peak,
-        torch.maximum(generator_unique_peak, value_plan_peak),
+        row_unrank_peak, torch.maximum(generator_unique_peak, value_plan_peak)
     )
-
-    retained_value_request = (
-        coefficient_row_counts * int_bytes + completed_value_plan
+    retained_value_request = sum_byte_terms(rows, ((rows, torch.int64),)) + completed_value_plan
+    retained_request_relations = retained_value_request + sum_byte_terms(
+        rows,
+        (
+            (source_blocks, torch.int64),
+            (source_cells, torch.int64),
+            (source_cells, torch.bool),
+            (6 + source_rank, torch.int64),
+        ),
     )
-    requested_block_ordinals = document_source_block_counts * int_bytes
-    requested_block_documents = document_source_block_counts * int_bytes
-    generator_leaf_count_rows = document_generator_counts * int_bytes
-    generator_document_positions = document_generator_counts * int_bytes
-    active_document_positions = torch.full_like(
-        coefficient_row_counts,
-        int_bytes,
+    source_block_compiler_peak = retained_value_request + sum_byte_terms(
+        rows,
+        (
+            (source_blocks, torch.int64, 2),
+            (generators, torch.int64, 2),
+            (8 + source_rank, torch.int64),
+            (max_tmpl_blocks, torch.int64, 2 + 2 * source_rank),
+            (max_tmpl_leaves, torch.int64, 2 * source_rank),
+            (max_tmpl_generators, torch.int64, source_rank),
+            (source_cells, torch.int64),
+            (source_cells, torch.bool),
+        ),
     )
-    document_block_counts = torch.full_like(
-        coefficient_row_counts,
-        int_bytes,
+    analysis_peak = sum_byte_terms(
+        rows,
+        (
+            (sampled_scalar_counts, torch.float32, 2),
+            (coefficient_scalar_counts, torch.float32, 2),
+            (rows, torch.float32),
+            (rows, torch.complex64),
+            (coefficient_scalar_counts, torch.complex64, 6),
+        ),
     )
-    request_block_offset_endpoints = torch.full_like(
-        coefficient_row_counts,
-        2 * int_bytes,
-    )
-    template_leaf_positions = maximum_template_block_counts * int_bytes
-    local_leaf_coordinates = (
-        maximum_template_leaf_counts * source_coordinate_rank * int_bytes
-    )
-    source_leaf_coordinates = (
-        maximum_template_leaf_counts * source_coordinate_rank * int_bytes
-    )
-    block_origins = (
-        maximum_template_generator_counts * source_coordinate_rank * int_bytes
-    )
-    template_coordinates = (
-        maximum_template_block_counts * source_coordinate_rank * int_bytes
-    )
-    template_block_grid_extents = (
-        maximum_template_block_counts * source_coordinate_rank * int_bytes
-    )
-    projected_domain_extents = torch.full_like(
-        coefficient_row_counts,
-        source_coordinate_rank * int_bytes,
-    )
-    mixed_radix_block_ordinals = maximum_template_block_counts * int_bytes
-    source_domain_ordinals = document_source_cell_counts * int_bytes
-    terminal_boundary_mask = document_source_cell_counts * bool_bytes
-    document_value_counts = torch.full_like(
-        coefficient_row_counts,
-        int_bytes,
-    )
-    geometry_document_offset_endpoints = torch.full_like(
-        coefficient_row_counts,
-        2 * int_bytes,
-    )
-    projected_runtime_scalar_counts = torch.full_like(
-        coefficient_row_counts,
-        int_bytes,
-    )
-    retained_request_relations = (
-        retained_value_request
-        + requested_block_documents
-        + active_document_positions
-        + request_block_offset_endpoints
-        + projected_domain_extents
-        + geometry_document_offset_endpoints
-        + projected_runtime_scalar_counts
-        + source_domain_ordinals
-        + terminal_boundary_mask
-    )
-    source_block_compiler_peak = (
-        retained_value_request
-        + requested_block_ordinals
-        + requested_block_documents
-        + generator_leaf_count_rows
-        + generator_document_positions
-        + active_document_positions
-        + document_block_counts
-        + request_block_offset_endpoints
-        + template_leaf_positions
-        + local_leaf_coordinates
-        + source_leaf_coordinates
-        + block_origins
-        + template_coordinates
-        + template_block_grid_extents
-        + projected_domain_extents
-        + mixed_radix_block_ordinals
-        + source_domain_ordinals
-        + terminal_boundary_mask
-        + document_value_counts
-        + geometry_document_offset_endpoints
-        + projected_runtime_scalar_counts
-    )
-    pinned_sampled_fields = sampled_scalar_counts * float_bytes
-    device_sampled_fields = sampled_scalar_counts * float_bytes
-    request_source_values = coefficient_scalar_counts * float_bytes
-    boundary_values = coefficient_scalar_counts * float_bytes
-    phase_values = coefficient_row_counts * float_bytes
-    modulations = coefficient_row_counts * complex_bytes
-
-    spectral_inputs = coefficient_scalar_counts * complex_bytes
-    spectral_partitions = coefficient_scalar_counts * complex_bytes
-    spectral_branch_outputs = coefficient_scalar_counts * complex_bytes
-    spectral_child_operands = coefficient_scalar_counts * complex_bytes
-    spectral_butterfly_outputs = coefficient_scalar_counts * complex_bytes
-    spectral_results = coefficient_scalar_counts * complex_bytes
-    analysis_peak = (
-        pinned_sampled_fields
-        + device_sampled_fields
-        + request_source_values
-        + boundary_values
-        + phase_values
-        + modulations
-        + spectral_inputs
-        + spectral_partitions
-        + spectral_branch_outputs
-        + spectral_child_operands
-        + spectral_butterfly_outputs
-        + spectral_results
-    )
-
-    pyramid_inputs = coefficient_scalar_counts * complex_bytes
-    pyramid_leaf_positions = maximum_template_block_counts * int_bytes
-    gathered_pyramid_leaves = coefficient_scalar_counts * complex_bytes
-    retained_pyramid_partitions = coefficient_scalar_counts * complex_bytes
-    pyramid_branch_outputs = coefficient_scalar_counts * complex_bytes
-    pyramid_child_operands = coefficient_scalar_counts * complex_bytes
-    pyramid_butterfly_outputs = coefficient_scalar_counts * complex_bytes
-    concatenated_pyramid_slots = coefficient_scalar_counts * complex_bytes
-    request_order_results = coefficient_scalar_counts * complex_bytes
-    pyramid_execution = (
-        pyramid_inputs
-        + pyramid_leaf_positions
-        + gathered_pyramid_leaves
-        + retained_pyramid_partitions
-        + pyramid_branch_outputs
-        + pyramid_child_operands
-        + pyramid_butterfly_outputs
-        + concatenated_pyramid_slots
-        + request_order_results
+    pyramid_execution = sum_byte_terms(
+        rows,
+        ((coefficient_scalar_counts, torch.complex64, 8), (max_tmpl_blocks, torch.int64)),
     )
     fixed_block_pyramid_peak = (
-        pinned_sampled_fields
-        + device_sampled_fields
-        + request_source_values
-        + boundary_values
+        sum_byte_terms(
+            rows,
+            (
+                (sampled_scalar_counts, torch.float32, 2),
+                (coefficient_scalar_counts, torch.float32, 2),
+            ),
+        )
         + pyramid_execution
     )
     return FiniteProductBytePhases(
@@ -1029,45 +727,30 @@ def finite_product_chirplet_functional_from_mapping(
 ) -> FiniteProductChirpletFunctional:
     """Resolve the one admitted finite-product functional configuration."""
 
-    match values:
-        case {
-            "block_extents": list() as block_extents,
-            "chirp_rates_cycles_per_block": list() as chirp_rates,
-            "boundary_law": (
-                "periodic_block_zero_extended_terminal_v1" as boundary_law
-            ),
-            "support_rms_law": (
-                "document_coefficient_row_l2_rms_v1" as support_rms_law
-            ),
-            **remaining,
-        } if not remaining:
-            pass
-        case unsupported:
-            raise TypeError(
-                f"unsupported {scope} configuration {unsupported!r}"
-            )
-    extents = tuple(
-        literal_integer(value, f"{scope} block extent")
-        for value in block_extents
+    def _ranked(raw: object, convert, label: str) -> tuple:
+        if not isinstance(raw, list) or len(raw) != rank:
+            raise TypeError(f"{scope} {label}s must have rank {rank}: {raw!r}")
+        return tuple(convert(item, f"{scope} {label}") for item in raw)
+
+    def _literal(expected: str):
+        def _check(raw: object) -> str:
+            if raw != expected:
+                raise TypeError(f"unsupported {scope} configuration {values!r}")
+            return expected
+
+        return _check
+
+    return namedtuple_from_exact_mapping(
+        FiniteProductChirpletFunctional,
+        values,
+        validators={
+            "block_extents": lambda raw: _ranked(raw, literal_integer, "block extent"),
+            "chirp_rates_cycles_per_block": lambda raw: _ranked(raw, literal_real, "chirp rate"),
+            "boundary_law": _literal("periodic_block_zero_extended_terminal_v1"),
+            "support_rms_law": _literal("document_coefficient_row_l2_rms_v1"),
+        },
+        scope=f"{scope} configuration",
     )
-    rates = tuple(
-        literal_real(value, f"{scope} chirp rate") for value in chirp_rates
-    )
-    match len(extents), len(rates):
-        case retained_extent_rank, retained_rate_rank if (
-            retained_extent_rank == rank and retained_rate_rank == rank
-        ):
-            return FiniteProductChirpletFunctional(
-                extents,
-                rates,
-                boundary_law,
-                support_rms_law,
-            )
-        case malformed:
-            raise TypeError(
-                f"{scope} block extents and chirp rates must both have "
-                f"rank {rank}: {malformed!r}"
-            )
 
 
 def finite_product_chirplet_coefficient_row_boundary(
@@ -1354,35 +1037,25 @@ def compile_compact_finite_product_task_basis_document_plan(
         root_block_extents,
     )
     root_extents = roots.placement.document_root_block_extents
-    schedules = []
-    event_parts: list[torch.Tensor] = []
-    event_counts: list[int] = []
-    stage_counts: list[int] = []
-    digit_counts: list[torch.Tensor] = []
-    for document in range(document_count):
-        schedule = dyadic_product_schedule(
-            root_extents[document],
-            temporal_axis_count,
+    schedules = tuple(
+        dyadic_product_schedule(root_extents[document], temporal_axis_count)
+        for document in range(document_count)
+    )
+    digit_counts = [
+        torch.bincount(
+            schedule.stage_event_axis_ids,
+            minlength=field_geometry.domain_extents.shape[1],
         )
-        schedules.append(schedule)
-        events = refinement_schedule_event_rows(schedule)
-        event_parts.append(events)
-        event_counts.append(events.shape[0])
-        stage_counts.append(schedule.stage_event_offsets.shape[0] - 1)
-        digit_counts.append(
-            torch.bincount(
-                schedule.stage_event_axis_ids,
-                minlength=field_geometry.domain_extents.shape[1],
-            )
-        )
+        for schedule in schedules
+    ]
     structure = compile_compact_finite_product_chirplet_structure(
         field_geometry,
         roots,
         extents,
-        tuple(schedules),
+        schedules,
         temporal_axis_count,
     )
-    geometry = TaskBasisGeometryLayout(
+    geometry = packed_task_basis_geometry_layout(
         temporal_axis_counts=torch.full(
             (document_count,), temporal_axis_count,
             dtype=torch.int64, device=geometry_device,
@@ -1391,15 +1064,7 @@ def compile_compact_finite_product_task_basis_document_plan(
             field_geometry, root_extents, tuple(digit_counts),
             axis_spacing_numerators, axis_spacing_denominators,
         ),
-        refinement_stage_counts=torch.tensor(
-            stage_counts, dtype=torch.int64, device=geometry_device,
-        ),
-        refinement_schedule=PackedGeometryPayloadRows(
-            values=torch.cat(event_parts),
-            document_offsets=exclusive_prefix_offsets(torch.tensor(
-                event_counts, dtype=torch.int64, device=geometry_device,
-            )),
-        ),
+        schedules=schedules,
         source_geometry=_finite_product_synthesis_geometry(
             extents, temporal_axis_count, additional_synthesis_geometry,
         ),
@@ -1733,38 +1398,6 @@ def unrank_finite_product_rows(
             run_positions=runs.positions.index_select(0, run_indices),
             repeat_positions=repeat_positions,
         ),
-    )
-
-
-def finite_product_rows(
-    layout: CompactFiniteProductLayout,
-    storage_positions: torch.Tensor,
-) -> TaskBasisLayoutSelection:
-    """Lower requested canonical identities to the shared row boundary."""
-
-    unranked, addresses = _row_columns(layout, storage_positions)
-    documents = unranked.document_ids
-    document_count = layout.runtime_scalar_counts.shape[0]
-    return TaskBasisLayoutSelection(
-        rows=PackedBasisRowLayout(
-            addresses=addresses,
-            root_span_positions=unranked.root_span_positions,
-            refinement_stages=unranked.refinement_stages,
-            refinement_node_positions=unranked.storage_positions,
-            complete_row_positions=(
-                unranked.storage_positions
-                - layout.document_row_offsets.index_select(0, documents)
-            ),
-            valid_counts=layout.runtime_scalar_counts.index_select(0, documents),
-            document_ids=documents,
-            document_offsets=exclusive_prefix_offsets(torch.bincount(
-                documents, minlength=document_count
-            )),
-            document_maximum_refinement_stages=(
-                layout.blocks.document_maximum_refinement_stages
-            ),
-        ),
-        complete_row_storage_positions=unranked.storage_positions,
     )
 
 
@@ -2183,7 +1816,6 @@ __all__ = [
     "compile_compact_finite_product_emission_layout",
     "finite_product_chirplet_functional_from_mapping",
     "finite_product_chirplet_coefficient_row_boundary",
-    "finite_product_rows",
     "finite_product_acquisition_byte_counts",
     "finite_product_byte_phases",
     "materialize_requested_finite_product_task_basis_values",

@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from itertools import pairwise
-from typing import NamedTuple
+from typing import Literal, NamedTuple
 
 import torch
 import triton
 import triton.language as tl
+from de_fault_transformer.integer_metadata_rvq import PackedIntegerDescriptorRows
 
+from . import basis_geometry as geometry_schema
 from .basis_geometry import stacked_axis_records
 from .basis_rejection import (
     RacePrefix,
@@ -16,6 +19,10 @@ from .basis_rejection import (
     select_activation_rank_node_budget,
 )
 from .basis_rows import PackedBasisRowLayout, TaskBasisLayoutSelection
+from .coefficient_population_preconditioning import (
+    PackedCoefficientRowBoundary,
+    PackedCoefficientRowStatisticalCoordinates,
+)
 from .document_lowering import (
     CompleteTaskBasisDocumentLayout,
     DeclaredCoefficientDomain,
@@ -26,15 +33,280 @@ from .document_lowering import (
     TaskBasisGeometryLayout,
     complete_task_basis_document_layout,
     lower_declared_document_layout,
+    packed_task_basis_geometry_layout,
 )
-from .haar_source_form import HAAR_SYNTHESIS_LEVEL_COUNT_RECORD
+from .haar import (
+    PackedHaarAnalysisSchedule,
+    accumulate_packed_haar_coefficients_,
+    packed_haar_analysis_schedule,
+    synthesize_packed_haar_coefficients_,
+)
 from .product_refinement import (
     PackedCausalRootSpans,
     dyadic_product_morton_ranks,
+    dyadic_product_schedule,
     leading_bases,
     lexicographic_relation_order,
 )
+from .sampled_fields import (
+    PackedSampledFieldGeometry,
+    PackedSampledFields,
+    PackedScalarLaneToRGBPresentation,
+    packed_sampled_field_geometry,
+)
 from .source_sampling import exclusive_prefix_offsets, packed_owner_ids
+
+
+HAAR_SYNTHESIS_LEVEL_COUNT_RECORD = 7100
+HaarPopulationClassLaw = Literal[
+    "approximation_detail_v1",
+    "orientation_v1",
+]
+
+
+class HaarTaskBasisConfig(NamedTuple):
+    support_rms_law: str
+    population_class_law: HaarPopulationClassLaw
+
+
+class HaarTaskBasisSourcePlan(NamedTuple):
+    """One common Haar layout around an opaque source-authored plan."""
+
+    source_authority: object
+    coefficient_layout: "PackedCompactHaarTaskBasisLayout"
+    source_identities: torch.Tensor
+    source_shapes: torch.Tensor
+    rgb_presentation: PackedScalarLaneToRGBPresentation
+    value_scalar_capacity: int
+    descriptor_width: int
+    acquisition_byte_counts: torch.Tensor
+
+
+class HaarTaskBasisValueRequest(NamedTuple):
+    """Requested source-authored row identities in caller order."""
+
+    addresses: torch.Tensor
+    document_ids: torch.Tensor
+    complete_row_positions: torch.Tensor
+
+
+def haar_coefficient_row_boundary(
+    rows: PackedBasisRowLayout,
+    source_shapes: torch.Tensor,
+    population_class_law: HaarPopulationClassLaw,
+) -> PackedCoefficientRowBoundary:
+    """Declare Haar population coordinates and continuous-domain row scale."""
+
+    basis_rounds = rows.addresses[:, 0].to(torch.int64).contiguous()
+    match population_class_law:
+        case "approximation_detail_v1":
+            statistical_class_ids = basis_rounds.ne(0).to(torch.int64)
+        case "orientation_v1":
+            statistical_class_ids = (
+                rows.addresses[:, 3].to(torch.int64).contiguous()
+            )
+    row_shapes = source_shapes.to(
+        dtype=torch.float64,
+        device=rows.addresses.device,
+    ).index_select(0, rows.document_ids)
+    quadrature_factors = torch.sqrt(row_shapes[:, 0] * row_shapes[:, 1])
+    detail_dilation_exponents = torch.where(
+        basis_rounds.gt(1),
+        1 - basis_rounds,
+        torch.zeros_like(basis_rounds),
+    )
+    return PackedCoefficientRowBoundary(
+        statistical_coordinates=PackedCoefficientRowStatisticalCoordinates(
+            statistical_class_ids=statistical_class_ids,
+            resolution_band_ids=basis_rounds,
+        ),
+        scale_covariant_factors=(
+            quadrature_factors
+            * torch.exp2(detail_dilation_exponents.to(torch.float64))
+        ),
+    )
+
+
+def haar_task_basis_config_from_mapping(
+    values: Mapping[str, object],
+) -> HaarTaskBasisConfig:
+    match values:
+        case {
+            "support_rms_law": (
+                "document_coefficient_row_l2_rms_v1" as support_rms_law
+            ),
+            "population_class_law": (
+                "approximation_detail_v1" | "orientation_v1"
+            ) as population_class_law,
+            **remaining,
+        } if not remaining:
+            return HaarTaskBasisConfig(support_rms_law, population_class_law)
+        case unsupported:
+            raise TypeError(
+                f"unsupported Haar task-basis configuration {unsupported!r}"
+            )
+
+
+class HaarSynthesisGeometry(NamedTuple):
+    """Decoded-header operands, including each document's Haar level count."""
+
+    sampled_field: PackedSampledFieldGeometry
+    levels: torch.Tensor
+
+
+class HaarRasterSynthesisAccumulator(NamedTuple):
+    """Mergeable sparse coefficient state for one packed inverse pyramid."""
+
+    samples: PackedSampledFields
+    schedule: PackedHaarAnalysisSchedule
+    coefficient_values: torch.Tensor
+
+
+def haar_synthesis_geometry(
+    geometry: PackedIntegerDescriptorRows,
+) -> HaarSynthesisGeometry | None:
+    """Decode the complete Haar synthesis functional from metadata alone."""
+
+    summaries = geometry_schema.summary_rows(geometry)
+    document_count = summaries.shape[0]
+    axis_records = geometry_schema.select_records(
+        geometry,
+        geometry_schema.BASIS_GEOMETRY_AXIS_RECORD,
+    )
+    axis_rows = axis_records.values[
+        :,
+        geometry_schema.AXIS_LOCAL_ORDINAL_COLUMN:
+        geometry_schema.AXIS_RECORD_USED_COLUMN_COUNT,
+    ]
+    axis_counts = axis_records.document_row_offsets.diff()
+    axis_documents = packed_owner_ids(axis_records.document_row_offsets)
+    axis_ordinals = axis_rows[:, geometry_schema.AXIS_VALUE_LOCAL_ORDINAL]
+    admitted_axes = axis_ordinals.ge(0) & axis_ordinals.lt(2)
+    admitted_documents = axis_documents[admitted_axes]
+    admitted_ordinals = axis_ordinals[admitted_axes]
+    axis_positions = admitted_documents * 2 + admitted_ordinals
+    axis_extents = axis_rows.new_zeros(document_count * 2).index_add(
+        0,
+        axis_positions,
+        axis_rows[admitted_axes, geometry_schema.AXIS_VALUE_EXTENT],
+    ).view(document_count, 2)
+    ordinal_counts = torch.zeros(
+        document_count * 2,
+        dtype=torch.int64,
+        device=axis_rows.device,
+    ).index_add(
+        0,
+        axis_positions,
+        torch.ones_like(axis_positions),
+    ).view(document_count, 2)
+    summary_records = geometry_schema.select_records(
+        geometry,
+        geometry_schema.BASIS_GEOMETRY_SUMMARY_RECORD,
+    )
+    source_records = geometry_schema.select_records(
+        geometry,
+        geometry_schema.BASIS_GEOMETRY_SOURCE_RECORD,
+    )
+    haar_mask = source_records.values[
+        :, geometry_schema.SOURCE_RECORD_LOCAL_TAG_COLUMN
+    ].eq(HAAR_SYNTHESIS_LEVEL_COUNT_RECORD)
+    haar_records = source_records.values[haar_mask]
+    haar_record_documents = packed_owner_ids(
+        source_records.document_row_offsets
+    )[haar_mask]
+    haar_record_counts = torch.bincount(
+        haar_record_documents,
+        minlength=document_count,
+    )
+    levels = torch.zeros(
+        document_count,
+        dtype=torch.int64,
+        device=source_records.values.device,
+    ).index_add(
+        0,
+        haar_record_documents,
+        haar_records[:, geometry_schema.SOURCE_RECORD_PAYLOAD_BEGIN_COLUMN],
+    )
+    domain_is_well_formed = (
+        axis_counts.eq(2)
+        & ordinal_counts.eq(1).all(1)
+        & summary_records.document_row_offsets.diff().eq(1)
+        & summaries[:, geometry_schema.SUMMARY_AXIS_RECORD_COUNT_COLUMN].eq(2)
+        & haar_record_counts.eq(1)
+        & levels.ge(0)
+    )
+    if not bool(domain_is_well_formed.all().to("cpu")):
+        return None
+    return HaarSynthesisGeometry(
+        sampled_field=packed_sampled_field_geometry(
+            axis_extents,
+            summaries[:, geometry_schema.SUMMARY_RUNTIME_SCALAR_COUNT_COLUMN],
+        ),
+        levels=levels,
+    )
+
+
+def allocate_haar_raster_synthesis_accumulator(
+    geometry: HaarSynthesisGeometry,
+) -> HaarRasterSynthesisAccumulator:
+    """Allocate the one retained raster state from source geometry alone."""
+
+    field = geometry.sampled_field
+    channel_capacity = int(field.runtime_scalar_counts.max())
+    schedule = packed_haar_analysis_schedule(
+        field.domain_extents,
+        geometry.levels,
+        field.document_offsets.device,
+    )
+    return HaarRasterSynthesisAccumulator(
+        samples=PackedSampledFields(
+            values=torch.zeros(
+                int(field.document_offsets[-1]),
+                channel_capacity,
+                dtype=torch.float32,
+                device=field.document_offsets.device,
+            ),
+            geometry=field,
+        ),
+        schedule=schedule,
+        coefficient_values=torch.zeros(
+            max(1, schedule.arena_value_count) * 4,
+            channel_capacity,
+            dtype=torch.float32,
+            device=field.document_offsets.device,
+        ),
+    )
+
+
+def accumulate_haar_raster_synthesis_span_(
+    accumulator: HaarRasterSynthesisAccumulator,
+    values: torch.Tensor,
+    rows: PackedBasisRowLayout,
+) -> None:
+    """Fold one source-authored coefficient layout into the raster state."""
+
+    accumulate_packed_haar_coefficients_(
+        accumulator.samples,
+        accumulator.coefficient_values,
+        values,
+        rows.addresses,
+        rows.document_ids,
+        rows.valid_counts,
+        accumulator.schedule,
+    )
+
+
+def finalize_haar_raster_synthesis_accumulator(
+    accumulator: HaarRasterSynthesisAccumulator,
+) -> PackedSampledFields:
+    """Unfold the accumulated sparse rows into the source-form raster."""
+
+    synthesize_packed_haar_coefficients_(
+        accumulator.samples,
+        accumulator.coefficient_values,
+        accumulator.schedule,
+    )
+    return accumulator.samples
 
 
 # CONSOLIDATION (2026-08-28): root ordering comes from the one header-owned
@@ -1161,41 +1433,14 @@ def _haar_coefficient_domain(
         device=device,
     )
 
-    stage_domain = torch.arange(
-        layout.maximum_level_count,
-        dtype=torch.int64,
-        device=device,
+    schedules = tuple(
+        dyadic_product_schedule(
+            declared_refinement_extents[document],
+            HAAR_TEMPORAL_AXIS_COUNT,
+        )
+        for document in range(document_count)
     )
-    axis_domain = torch.arange(
-        HAAR_SUPPORT_AXIS_COUNT,
-        dtype=torch.int64,
-        device=device,
-    )
-    active_events = (
-        stage_domain[None, :, None] < axis_stage_counts[:, None, :]
-    )
-    event_counts = active_events.sum((1, 2)).to(torch.int64)
-    event_offsets = exclusive_prefix_offsets(event_counts)
-    event_stages = stage_domain[None, :, None].expand(
-        document_count, -1, HAAR_SUPPORT_AXIS_COUNT
-    )[active_events]
-    event_axes = axis_domain[None, None, :].expand(
-        document_count, stage_domain.shape[0], -1
-    )[active_events]
-    stage_event_ordinals = (
-        active_events.to(torch.int64).cumsum(2) - 1
-    )[active_events]
-    refinement_schedule = torch.stack(
-        (
-            event_stages,
-            stage_event_ordinals,
-            event_axes,
-            event_stages,
-            torch.full_like(event_stages, 2),
-        ),
-        dim=1,
-    )
-    geometry = TaskBasisGeometryLayout(
+    geometry = packed_task_basis_geometry_layout(
         temporal_axis_counts=torch.full(
             (document_count,),
             HAAR_TEMPORAL_AXIS_COUNT,
@@ -1206,11 +1451,8 @@ def _haar_coefficient_domain(
             axis_geometry,
             axis_geometry_offsets,
         ),
+        schedules=schedules,
         refinement_stage_counts=stage_counts,
-        refinement_schedule=PackedGeometryPayloadRows(
-            refinement_schedule,
-            event_offsets,
-        ),
         source_geometry=PackedGeometryPayloadRows(
             torch.stack(
                 (
@@ -1347,7 +1589,20 @@ def _lower_requested_haar_rows(
 
 
 __all__ = [
+    "HAAR_SYNTHESIS_LEVEL_COUNT_RECORD",
+    "HaarPopulationClassLaw",
+    "HaarRasterSynthesisAccumulator",
+    "HaarSynthesisGeometry",
+    "HaarTaskBasisConfig",
+    "HaarTaskBasisSourcePlan",
+    "HaarTaskBasisValueRequest",
     "PackedCompactHaarTaskBasisLayout",
+    "accumulate_haar_raster_synthesis_span_",
+    "allocate_haar_raster_synthesis_accumulator",
     "compile_compact_haar_task_basis_layout",
+    "finalize_haar_raster_synthesis_accumulator",
+    "haar_coefficient_row_boundary",
+    "haar_synthesis_geometry",
+    "haar_task_basis_config_from_mapping",
     "select_compact_haar_task_basis_layout",
 ]

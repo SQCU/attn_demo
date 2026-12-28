@@ -8,6 +8,8 @@ import torch
 
 from codec.literal_numeric import literal_integer, literal_real
 
+from .task_basis_types import exact_literal_str, namedtuple_from_exact_mapping
+
 
 WINDOW_FAMILY_ADDRESS_COLUMN = 0
 
@@ -100,45 +102,33 @@ class AudioChirpletConfig(NamedTuple):
 def audio_chirplet_config_from_mapping(
     values: Mapping[str, object],
 ) -> AudioChirpletConfig:
-    match values:
-        case {
-            "window_lengths": list() as window_lengths,
-            "hop_lengths": list() as hop_lengths,
-            "chirp_rates_hz_per_second": list() as chirp_rates,
-            "chirp_rate_assignment_law": (
-                "sample_identity_phase_window_round_robin_v1" as
-                chirp_rate_assignment_law
-            ),
-            "window_law": str() as window_law,
-            "boundary_law": str() as boundary_law,
-            "support_rms_law": (
-                "document_coefficient_row_l2_rms_v1" as support_rms_law
-            ),
-            **remaining,
-        } if not remaining:
-            return AudioChirpletConfig(
-                window_lengths=tuple(
-                    literal_integer(value, "audio window length")
-                    for value in window_lengths
-                ),
-                hop_lengths=tuple(
-                    literal_integer(value, "audio hop length")
-                    for value in hop_lengths
-                ),
-                chirp_rates_hz_per_second=tuple(
-                    literal_real(value, "audio chirp rate")
-                    for value in chirp_rates
-                ),
-                chirp_rate_assignment_law=chirp_rate_assignment_law,
-                window_law=window_law,
-                boundary_law=boundary_law,
-                support_rms_law=support_rms_law,
-            )
-        case unsupported:
-            raise TypeError(
-                f"unsupported complete chirplet-frame configuration "
-                f"{unsupported!r}"
-            )
+    def _list_of(raw: object, convert, label: str) -> tuple:
+        if not isinstance(raw, list):
+            raise TypeError(f"unsupported complete chirplet-frame configuration {values!r}")
+        return tuple(convert(value, label) for value in raw)
+
+    def _literal(expected: str):
+        def _check(raw: object) -> str:
+            if raw != expected:
+                raise TypeError(f"unsupported complete chirplet-frame configuration {values!r}")
+            return expected
+
+        return _check
+
+    return namedtuple_from_exact_mapping(
+        AudioChirpletConfig,
+        values,
+        validators={
+            "window_lengths": lambda raw: _list_of(raw, literal_integer, "audio window length"),
+            "hop_lengths": lambda raw: _list_of(raw, literal_integer, "audio hop length"),
+            "chirp_rates_hz_per_second": lambda raw: _list_of(raw, literal_real, "audio chirp rate"),
+            "chirp_rate_assignment_law": _literal("sample_identity_phase_window_round_robin_v1"),
+            "window_law": lambda raw: exact_literal_str(raw, "audio window law"),
+            "boundary_law": lambda raw: exact_literal_str(raw, "audio boundary law"),
+            "support_rms_law": _literal("document_coefficient_row_l2_rms_v1"),
+        },
+        scope="complete chirplet-frame configuration",
+    )
 
 
 __all__ = [

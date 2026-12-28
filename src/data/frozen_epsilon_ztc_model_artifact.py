@@ -26,6 +26,7 @@ from .dataset_service import (
     cpu_tensor_byte_view,
     dataset_descriptor_from_mapping,
     dataset_descriptor_mapping,
+    exact_blob,
     open_dataset_client,
     read_dataset_blob,
     read_dataset_ranges,
@@ -34,6 +35,7 @@ from .immutable_artifact_identity import (
     FrozenEpsilonZTCModelAuthority,
     frozen_epsilon_ztc_model_authority_from_mapping,
 )
+from .task_basis_types import namedtuple_from_exact_mapping
 
 
 FROZEN_EPSILON_ZTC_MODEL_MANIFEST_FORMAT = (
@@ -78,35 +80,25 @@ def frozen_epsilon_ztc_model_artifact_reference_from_mapping(
 ) -> FrozenEpsilonZTCModelArtifactReference:
     """Parse one content-addressed frozen-model reference without opening it."""
 
-    match values:
-        case {
-            "case": "content_addressed_blobs_v1",
-            "descriptor": Mapping() as descriptor,
-            "expected_model": Mapping() as expected_model,
-            **remaining,
-        }:
-            match tuple(remaining):
-                case ():
-                    retained_descriptor = dataset_descriptor_from_mapping(
-                        descriptor
-                    )
-                    match dict(descriptor) == dataset_descriptor_mapping(
-                        retained_descriptor
-                    ):
-                        case True:
-                            pass
-                        case False:
-                            raise TypeError(
-                                "frozen epsilon-ZTC model descriptor has "
-                                f"undeclared fields: {descriptor!r}"
-                            )
-                    return FrozenEpsilonZTCModelArtifactReference(
-                        retained_descriptor,
-                        frozen_epsilon_ztc_model_authority_from_mapping(
-                            expected_model
-                        ),
-                    )
-    raise TypeError(f"unsupported frozen epsilon-ZTC model artifact {values!r}")
+    def _strict_descriptor(raw: object) -> DatasetDescriptor:
+        if not isinstance(raw, Mapping):
+            raise TypeError(f"unsupported frozen epsilon-ZTC model artifact {values!r}")
+        retained = dataset_descriptor_from_mapping(raw)
+        if dict(raw) != dataset_descriptor_mapping(retained):
+            raise TypeError(f"frozen epsilon-ZTC model descriptor has undeclared fields: {raw!r}")
+        return retained
+
+    return namedtuple_from_exact_mapping(
+        FrozenEpsilonZTCModelArtifactReference,
+        values,
+        tag=("case", "content_addressed_blobs_v1"),
+        field_keys={"dataset": "descriptor", "expected_model": "expected_model"},
+        validators={
+            "dataset": _strict_descriptor,
+            "expected_model": frozen_epsilon_ztc_model_authority_from_mapping,
+        },
+        scope="frozen epsilon-ZTC model artifact",
+    )
 
 
 def frozen_epsilon_ztc_model_artifact_reference_mapping(
@@ -179,24 +171,6 @@ def frozen_epsilon_ztc_model_artifact_manifest_mapping(
     }
 
 
-def _unique_blob(
-    descriptor: DatasetDescriptor,
-    name: str,
-) -> DatasetBlobDescriptor:
-    match tuple(blob for blob in descriptor.blobs if blob.name == name):
-        case (blob,):
-            return blob
-        case ():
-            raise ValueError(
-                f"dataset {descriptor.identity!r} has no blob {name!r}"
-            )
-        case duplicates:
-            raise ValueError(
-                f"dataset {descriptor.identity!r} repeats blob {name!r}: "
-                f"{duplicates!r}"
-            )
-
-
 def open_frozen_epsilon_ztc_model_artifact_catalog(
     reference: FrozenEpsilonZTCModelArtifactReference,
     discovery_configuration: DatasetDiscoveryConfig,
@@ -218,7 +192,7 @@ def open_frozen_epsilon_ztc_model_artifact_catalog(
             f"manifest and checkpoint blobs: {descriptor_blob_names!r}"
         )
     dataset = open_dataset_client(reference.dataset, discovery_configuration)
-    manifest_descriptor = _unique_blob(
+    manifest_descriptor = exact_blob(
         reference.dataset,
         FROZEN_EPSILON_ZTC_MODEL_MANIFEST_BLOB,
     )
@@ -242,7 +216,7 @@ def open_frozen_epsilon_ztc_model_artifact_catalog(
             raise ValueError(
                 "frozen epsilon-ZTC model manifest bytes failed verification"
             )
-    checkpoint = _unique_blob(reference.dataset, manifest.checkpoint_blob)
+    checkpoint = exact_blob(reference.dataset, manifest.checkpoint_blob)
     match (
         manifest.model == reference.expected_model,
         manifest.checkpoint_blob == FROZEN_EPSILON_ZTC_MODEL_CHECKPOINT_BLOB,

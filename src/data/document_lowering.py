@@ -176,6 +176,54 @@ class TaskBasisGeometryLayout(NamedTuple):
     descriptor_width: int
 
 
+def packed_task_basis_geometry_layout(
+    *,
+    temporal_axis_counts: torch.Tensor,
+    axis_geometry: PackedGeometryPayloadRows,
+    schedules: tuple[ProductRefinementSchedule, ...],
+    source_geometry: PackedGeometryPayloadRows,
+    descriptor_width: int,
+    refinement_stage_counts: torch.Tensor | None = None,
+) -> TaskBasisGeometryLayout:
+    """Build one ``TaskBasisGeometryLayout`` from per-document schedules."""
+
+    from .product_refinement import refinement_schedule_event_rows
+
+    device = temporal_axis_counts.device
+    event_parts = tuple(
+        refinement_schedule_event_rows(schedule) for schedule in schedules
+    )
+    event_offsets = exclusive_prefix_offsets(
+        torch.tensor(
+            tuple(events.shape[0] for events in event_parts),
+            dtype=torch.int64,
+            device=device,
+        )
+    )
+    events = (
+        torch.cat(event_parts, dim=0)
+        if event_parts
+        else torch.empty((0, 5), dtype=torch.int64, device=device)
+    )
+    stage_counts = (
+        refinement_stage_counts
+        if refinement_stage_counts is not None
+        else torch.tensor(
+            tuple(schedule.stage_event_offsets.shape[0] - 1 for schedule in schedules),
+            dtype=torch.int64,
+            device=device,
+        )
+    )
+    return TaskBasisGeometryLayout(
+        temporal_axis_counts=temporal_axis_counts,
+        axis_geometry=axis_geometry,
+        refinement_stage_counts=stage_counts,
+        refinement_schedule=PackedGeometryPayloadRows(events, event_offsets),
+        source_geometry=source_geometry,
+        descriptor_width=descriptor_width,
+    )
+
+
 class DeclaredCoefficientDomain(NamedTuple):
     """Source roots and synthesis geometry, without enumerated coefficient rows."""
 
@@ -260,120 +308,6 @@ class TaskBasisDocumentLayoutTemplateCache:
             del self._layouts[oldest]
         self._layouts[key] = layout
         return layout
-
-
-def pack_complete_task_basis_document_layouts(
-    layouts: tuple[CompleteTaskBasisDocumentLayout, ...],
-) -> CompleteTaskBasisDocumentLayout:
-    """Pack immutable value-free templates in the caller's document order."""
-
-    match layouts:
-        case (layout,):
-            return layout
-        case (_first, *_rest):
-            pass
-        case ():
-            raise ValueError("at least one complete document layout is required")
-
-    prepared_layouts = tuple(layout.prepared for layout in layouts)
-    indices = tuple(prepared.refinement_index for prepared in prepared_layouts)
-    root_bases = leading_bases(
-        tuple(index.root_spans.source_root_ordinals.shape[0] for index in indices)
-    )
-    node_bases = leading_bases(
-        tuple(index.node_stages.shape[0] for index in indices)
-    )
-    document_bases = leading_bases(
-        tuple(
-            prepared.rows.document_offsets.shape[0] - 1
-            for prepared in prepared_layouts
-        )
-    )
-    coefficient_sizes = tuple(
-        prepared.rows.addresses.shape[0] for prepared in prepared_layouts
-    )
-    coefficient_bases = leading_bases(coefficient_sizes)
-    packed_index = pack_product_refinement_indices(
-        indices,
-        original_node_namespace_sizes=tuple(
-            index.original_node_positions.shape[0] for index in indices
-        ),
-        original_coefficient_namespace_sizes=coefficient_sizes,
-    )
-    first = prepared_layouts[0]
-    prepared = first._replace(
-        rows=pack_basis_row_layouts(
-            tuple(layout.rows for layout in prepared_layouts),
-            root_bases,
-            node_bases,
-            document_bases,
-        ),
-        geometry=first.geometry._replace(
-            temporal_axis_counts=torch.cat(
-                tuple(
-                    layout.geometry.temporal_axis_counts
-                    for layout in prepared_layouts
-                )
-            ),
-            axis_geometry=pack_geometry_payload_rows(
-                tuple(layout.geometry.axis_geometry for layout in prepared_layouts)
-            ),
-            refinement_stage_counts=torch.cat(
-                tuple(
-                    layout.geometry.refinement_stage_counts
-                    for layout in prepared_layouts
-                )
-            ),
-            refinement_schedule=pack_geometry_payload_rows(
-                tuple(
-                    layout.geometry.refinement_schedule
-                    for layout in prepared_layouts
-                )
-            ),
-            source_geometry=pack_geometry_payload_rows(
-                tuple(
-                    layout.geometry.source_geometry
-                    for layout in prepared_layouts
-                )
-            ),
-        ),
-        refinement_index=packed_index,
-        serialized_input_row_positions=torch.cat(
-            tuple(
-                layout.serialized_input_row_positions + coefficient_base
-                for layout, coefficient_base in zip(
-                    prepared_layouts,
-                    coefficient_bases,
-                    strict=True,
-                )
-            )
-        ),
-        input_serialized_row_positions=torch.cat(
-            tuple(
-                layout.input_serialized_row_positions + coefficient_base
-                for layout, coefficient_base in zip(
-                    prepared_layouts,
-                    coefficient_bases,
-                    strict=True,
-                )
-            )
-        ),
-        address_column_counts=torch.cat(
-            tuple(layout.address_column_counts for layout in prepared_layouts)
-        ),
-        runtime_scalar_counts=torch.cat(
-            tuple(layout.runtime_scalar_counts for layout in prepared_layouts)
-        ),
-    )
-    return CompleteTaskBasisDocumentLayout(
-        prepared=prepared,
-        topology=layouts[0].topology._replace(
-            index=packed_index,
-            node_mandatory=torch.cat(
-                tuple(layout.topology.node_mandatory for layout in layouts)
-            ),
-        ),
-    )
 
 
 class CompleteTaskBasisCoefficientStatistics(NamedTuple):
@@ -756,8 +690,8 @@ __all__ = [
     "empty_geometry_payload_rows",
     "lower_declared_document_layout",
     "materialize_selected_task_basis_documents",
-    "pack_complete_task_basis_document_layouts",
     "pack_geometry_payload_rows",
     "pack_support_geometry",
+    "packed_task_basis_geometry_layout",
     "support_rms_log2_q16",
 ]

@@ -34,9 +34,9 @@ from .sampled_fields import (
     PackedSampledFieldGeometry,
     PackedSampledFields,
     packed_sampled_field_geometry,
+    product_to,
 )
 from .source_sampling import exclusive_prefix_offsets, packed_owner_ids
-from .tensor_product import product_to
 
 
 class RecoveredAudioChirpletFunctional(NamedTuple):

@@ -28,6 +28,7 @@ from .pulse_echo_source_documents import (
 from .immutable_artifact_identity import (
     immutable_source_member_authority_sha256,
 )
+from .task_basis_types import namedtuple_from_exact_mapping
 
 
 TaskBasisSourceCase: TypeAlias = (
@@ -114,32 +115,38 @@ def task_basis_source_case_name(source_case: TaskBasisSourceCase) -> str:
             return "finite_product_pulse_echo_chirplet_v1"
 
 
+class _TaskBasisSourceMemberMapping(NamedTuple):
+    task_basis_source: TaskBasisSourceCase
+    dataset: Mapping[str, object]
+    source: Mapping[str, object]
+    coefficient_preconditioning: CoefficientPopulationPreconditioning
+
+
 def _task_basis_source_member(
     name: str,
     values: object,
 ) -> TaskBasisSourceMember:
-    match values:
-        case {
-            "task_basis_source": Mapping() as source_case,
-            "dataset": Mapping() as dataset,
-            "source": Mapping() as source,
-            "coefficient_preconditioning": Mapping() as preconditioning,
-            **remaining,
-        } if not remaining:
-            return TaskBasisSourceMember(
-                name,
-                task_basis_source_case_from_mapping(source_case),
-                dataset,
-                source,
-                coefficient_population_preconditioning_from_mapping(
-                    preconditioning
-                ),
-                immutable_source_member_authority_sha256(values),
-            )
-        case unsupported:
-            raise TypeError(
-                f"unsupported task-basis source member {name!r}: {unsupported!r}"
-            )
+    def _mapping(raw: object) -> Mapping[str, object]:
+        if not isinstance(raw, Mapping):
+            raise TypeError(f"unsupported task-basis source member {name!r}: {values!r}")
+        return raw
+
+    raw_member = namedtuple_from_exact_mapping(
+        _TaskBasisSourceMemberMapping,
+        values,
+        validators={
+            "task_basis_source": lambda raw: task_basis_source_case_from_mapping(_mapping(raw)),
+            "dataset": _mapping,
+            "source": _mapping,
+            "coefficient_preconditioning": lambda raw: coefficient_population_preconditioning_from_mapping(_mapping(raw)),
+        },
+        scope=f"task-basis source member {name!r}",
+    )
+    return TaskBasisSourceMember(
+        name,
+        *raw_member,
+        immutable_source_member_authority_sha256(values),
+    )
 
 
 def task_basis_source_member_by_name(

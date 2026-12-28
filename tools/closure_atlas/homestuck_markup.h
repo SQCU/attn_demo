@@ -1,7 +1,7 @@
 // Opt-in byte rewrite over one complete field. No HTML rendering or normalization.
 // The same unmodified CCV1 vocabulary spells this output and the literal control.
 #pragma once
-#include "homestuck_counts.h"
+#include "hs_archive.h"
 
 namespace hs::tags {
 enum Mode { literal, delimiters, recent, nested, delta, label };

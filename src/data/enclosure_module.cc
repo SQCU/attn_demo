@@ -15,7 +15,6 @@
 #ifdef CCCTOK_ZSTD
 #include "cca/field_tape.h"
 #endif
-#include "cca/gif_field.h"
 
 namespace py = pybind11;
 using Unlock = py::gil_scoped_release;

@@ -5,7 +5,50 @@ from typing import NamedTuple
 
 import torch
 
-from src.data.sources import dragonspiral
+PHI = (1.0 + 5.0 ** 0.5) / 2.0
+
+
+def _dragon_turns(order: int) -> torch.Tensor:
+    n = (1 << order) - 1
+    i = torch.arange(1, n + 1, dtype=torch.int64)
+    low = i & (-i)
+    return torch.where(((i // low) % 4) == 1, 1, -1)
+
+
+def _dragon_points(order: int) -> torch.Tensor:
+    turns = _dragon_turns(order)
+    heading = torch.zeros(turns.numel() + 1, dtype=torch.int64)
+    heading[1:] = torch.cumsum(turns, dim=0)
+    ang = heading.to(torch.float64) * (math.pi / 2.0)
+    step = torch.stack([torch.cos(ang), torch.sin(ang)], dim=1)
+    pts = torch.zeros(step.shape[0] + 1, 2, dtype=torch.float64)
+    pts[1:] = torch.cumsum(step, dim=0)
+    return pts
+
+
+def _icosahedron() -> tuple[torch.Tensor, torch.Tensor]:
+    raw = []
+    for s1 in (-1.0, 1.0):
+        for s2 in (-1.0, 1.0):
+            raw += [(0.0, s1, s2 * PHI), (s1, s2 * PHI, 0.0), (s1 * PHI, 0.0, s2)]
+    v = torch.tensor(sorted(set(raw)), dtype=torch.float64)
+    v = v / v.norm(dim=1, keepdim=True)
+    d = torch.cdist(v, v)
+    edge = d[d > 1e-9].min()
+    adj = (d < edge * 1.10) & (d > 1e-9)
+    faces = []
+    for i in range(12):
+        for j in range(i + 1, 12):
+            if not adj[i, j]:
+                continue
+            for k in range(j + 1, 12):
+                if adj[i, k] and adj[j, k]:
+                    tri = torch.stack([v[i], v[j], v[k]])
+                    n = torch.cross(tri[1] - tri[0], tri[2] - tri[0], dim=0)
+                    faces.append((i, j, k) if float(n @ tri.mean(0)) > 0 else (i, k, j))
+    if len(faces) != 20:
+        raise RuntimeError(f"expected 20 icosahedron faces, derived {len(faces)}")
+    return v.to(torch.float32), torch.tensor(faces, dtype=torch.int64)
 
 
 DRAGON_SHELL_HALF_THICKNESS = 0.10
@@ -141,7 +184,7 @@ PARAM_NAMES = (
 
 
 def _dragon_uv(*, order: int, device: torch.device) -> torch.Tensor:
-    points = dragonspiral.dragon_points(order).to(
+    points = _dragon_points(order).to(
         device=device,
         dtype=torch.float32,
     )
@@ -201,7 +244,7 @@ def _icosahedron_planes(
     *,
     dtype: torch.dtype,
 ) -> torch.Tensor:
-    vertices, faces = dragonspiral.icosahedron()
+    vertices, faces = _icosahedron()
     normals = vertices[faces].mean(dim=1)
     return (normals / normals.norm(dim=1, keepdim=True)).to(
         device=device,

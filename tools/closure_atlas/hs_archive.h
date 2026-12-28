@@ -1,14 +1,168 @@
-// Join existing action tapes. Only the parser declares group and parent.
-// The scope index is a cache of pre-action observations, never a model input
-// describing the length of a run. No record, clock or wire is rewritten.
-#pragma once
-#include "homestuck_tape.h"
+#ifndef HS_ARCHIVE_COUNTS_H
+#define HS_ARCHIVE_COUNTS_H
+#include "clodtok.h"
+#include <filesystem>
+#include <fstream>
+#include <iostream>
+#include <string_view>
+
+// Aggregate positions and distinct types with the same predicate. Calling
+// this on text is a semantic choice. Binary f5 and f6 are ordinary bytes.
+namespace hs {
+using namespace cca;
+using Bytes = std::span<const U8>;
+using Buffer = std::vector<U8>;
+namespace fs = std::filesystem;
+
+inline Buffer read(const fs::path& name) {
+  Buffer data(fs::file_size(name));
+  std::ifstream file(name,std::ios::binary);
+  file.exceptions(std::ios::badbit|std::ios::failbit);
+  file.read(reinterpret_cast<char*>(data.data()),data.size());
+  return data;
+}
+template<class F> void fields(Bytes data, F visit) {
+  size_t lo=0;
+  for (size_t i=0; i<data.size(); ++i) if (!data[i]) {
+    visit(data.subspan(lo,i-lo));
+    lo=i+1;
+  }
+  if (lo!=data.size()) throw std::runtime_error("incomplete text field");
+}
+struct Counts {
+  U64 n=0, octets=0, multi=0, bow=0, eow=0, both=0, shift=0, caps=0;
+  U64 bow_alone=0, eow_alone=0, boundary_content=0, marker_content=0, markers_only=0;
+  U64 merged_markers=0, crossing=0, b_count=0, e_count=0, markup=0, markup_content=0;
+  U64 markup_merged=0,markup_with_land=0;
+
+  void add(Bytes w, U64 count=1, bool tags=false,bool marks=true) {
+    bool b=false,e=false,s=false,c=false,payload=false,after=false,cross=false,tag=false;
+    for (U8 x : w) {
+      if (marks && x==kLandBow) { b=true; cross|=after; b_count+=count; }
+      else if (marks && x==kLandEow) { e=after=true; e_count+=count; }
+      else if (marks && x==kLandShift) s=true;
+      else if (marks && x==kLandCaps) c=true;
+      else if (tags && x>=0xfa) tag=true;
+      else payload=true;
+    }
+    const bool mark=b||e||s||c;
+    n+=count;
+    octets+=count*w.size();
+    multi+=count*(w.size()>1);
+    bow+=count*b; eow+=count*e; both+=count*(b&&e);
+    shift+=count*s; caps+=count*c;
+    bow_alone+=count*(b&&w.size()==1);
+    eow_alone+=count*(e&&w.size()==1);
+    boundary_content+=count*((b||e)&&payload);
+    marker_content+=count*(mark&&payload);
+    markers_only+=count*(mark&&!payload&&!tag);
+    merged_markers+=count*(mark&&w.size()>1);
+    crossing+=count*cross;
+    markup+=count*tag;
+    markup_content+=count*(tag&&payload);
+    markup_merged+=count*(tag&&w.size()>1);
+    markup_with_land+=count*(tag&&mark);
+  }
+  static void header(std::ostream& o) {
+    o<<"book\tview\tunit\tn\texpansion_bytes\tmultibyte\tbow\teow\tboth\tshift\tcaps"
+        "\tbow_alone\teow_alone\tboundary_content\tmarker_content\tmarkers_only"
+        "\tmerged_markers\teow_before_bow\tbow_occurrences\teow_occurrences\tmarkup\tmarkup_content\tmarkup_merged\tmarkup_with_land\n";
+  }
+  void print(std::ostream& o, std::string_view name, std::string_view view, std::string_view unit) const {
+    o<<name<<'\t'<<view<<'\t'<<unit;
+    for (auto x : {n,octets,multi,bow,eow,both,shift,caps,bow_alone,eow_alone,
+                   boundary_content,marker_content,markers_only,merged_markers,crossing,
+                   b_count,e_count,markup,markup_content,markup_merged,markup_with_land}) o<<'\t'<<x;
+    o<<'\n';
+  }
+};
+} // namespace hs
+#endif // HS_ARCHIVE_COUNTS_H
+
+#if defined(HS_ARCHIVE_TAPE) && !defined(HS_ARCHIVE_TAPE_H)
+#define HS_ARCHIVE_TAPE_H
+#include "cca/field_tape.h"
 #include <algorithm>
 #include <map>
 #include <set>
 #include <sstream>
 
 namespace hs {
+using cca::tape::IDs;
+using cca::tape::recover;
+using cca::tape::little_endian;
+
+// The same comparison consumes original fields and archived observations.
+// Read an independent action stream at exactly the window cursor's cuts.
+struct WindowMetric {
+    U64 ids=0,run_bytes=0,reads=0,active=0,x=0,y=0,scope=0,mask=0,cut=0,wire=0;
+    U64 prefix=0,last=0;
+    template<class Read> void observe(tape::Window& w,const Vocab& book,U64 capacity,
+                                      tape::Cut boundary,U64 bytes,Read read) {
+        ids=w.pairs+1;
+        prefix=ids;
+        auto& a=tiles::Team::local().resume().temporary;
+        auto mark=a.mark();
+        capacity=std::min(w.pairs,capacity);
+        auto* inputs=a.array<U16>(capacity);
+        auto* targets=a.array<U16>(capacity);
+        auto* keys=a.array<U16>(capacity);
+        auto* reference=a.array<U16>(capacity+1);
+        auto* weights=a.array<float>(capacity);
+        U16 current=0;
+        read(std::span<U16>(&current,1));
+        IDTransducer replay(&book,false);
+        for(U64 pos=0;pos<w.pairs;) {
+            auto n=std::min(capacity,w.pairs-pos);
+            w.copy({inputs,n},{targets,n},{keys,n},{weights,n});
+            reference[0]=current;
+            read(std::span<U16>(reference+1,n));
+            ++reads;
+            // The cut belongs to a prefix of the source, even when it
+            // falls strictly inside a training window.
+            auto compare=[&](U64 start,U64 length) {
+                replay.push_spans({reference+start,length},
+                    [&](size_t i,size_t count,U16 key,U64,bool) {
+                        for(auto k=start+i;k<start+i+count;++k) scope+=keys[k]!=key;
+                    });
+            };
+            if(pos<boundary.ids && boundary.ids<=pos+n) {
+                auto count=boundary.ids-pos;
+                compare(0,count);
+                cut+=replay.wire_size()!=boundary.wire;
+                compare(count,n-count);
+            } else compare(0,n);
+            for(U64 i=0;i<n;++i) {
+                if(inputs[i]!=reference[i]) {++x;prefix=std::min(prefix,pos+i);}
+                y+=targets[i]!=reference[i+1];
+                mask+=weights[i]!=float(pos+i+1>=boundary.ids);
+                active+=weights[i]!=0;
+            }
+            current=reference[n];
+            pos+=n;
+            if(pos==w.pairs && targets[n-1]!=current) {last=1;prefix=std::min(prefix,pos);}
+        }
+        replay.push_id(current);
+        wire+=replay.wire_size()!=bytes;
+        a.restore(mark);
+    }
+};
+
+inline int present(IDs ids,const Vocab& v,std::string_view request) {
+    if (request=="wire") {
+        auto f=detokenize_ids(ids,v,false);
+        std::cout.write(reinterpret_cast<const char*>(f.wire.data()),f.wire.size());
+    } else {
+        if (request=="scopes") replay_scopes(ids,ids,v);
+        little_endian(ids);
+        std::cout.write(reinterpret_cast<const char*>(ids.data()),ids.size()*sizeof(U16));
+    }
+    return 0;
+}
+
+// Join existing action tapes. Only the parser declares group and parent.
+// The scope index is a cache of pre-action observations, never a model input
+// describing the length of a run. No record, clock or wire is rewritten.
 struct ActionRow {
     std::string path,parent,group,observation,storage;
     bool packed=false;
@@ -187,3 +341,4 @@ inline void windows(const fs::path& root,const fs::path& report,U64 capacity) {
     out.close();
 }
 } // namespace hs
+#endif // HS_ARCHIVE_TAPE && HS_ARCHIVE_TAPE_H

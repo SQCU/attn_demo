@@ -26,9 +26,7 @@
 // Compiles cleanly with -std=c++20 -fno-exceptions -fno-rtti.
 #pragma once
 
-#include "tile_tree.h"
-#include "tile_binding.h"
-#include "tile_pyramid.h"
+#include "tile_ops.h"
 #include <algorithm>
 #include <array>
 #include <bit>
@@ -147,22 +145,19 @@ static inline U32 pyramid_height(U64 extent) noexcept {
 }
 
 static inline U64 zigzag_std_encode(I64 v) noexcept {
-  return (U64(v) << 1) ^ U64(v >> 63);
+  return tiles::unsigned_zigzag(U64(v));
 }
 
 static inline I64 zigzag_std_decode(U64 u) noexcept {
-  return I64((u >> 1) ^ (~(u & 1) + 1));
+  return I64(tiles::signed_unzigzag(u));
 }
 
 static inline U64 zigzag_nz_encode(I64 v) noexcept {
-  if (v == 0) return 0; // guard: NEVER underflow to UINT64_MAX
-  const U64 z = (U64(v) << 1) ^ U64(v >> 63);
-  return z - 1;
+  return v == 0 ? 0 : tiles::unsigned_zigzag(U64(v)) - 1;
 }
 
 static inline I64 zigzag_nz_decode(U64 u) noexcept {
-  const U64 z = u + 1;
-  return I64((z >> 1) ^ (~(z & 1) + 1));
+  return I64(tiles::signed_unzigzag(u + 1));
 }
 
 static inline U8 min_power2_width(U64 max_code, bool nonempty) noexcept {
@@ -1587,6 +1582,19 @@ static inline int feed_varint_step(U64& val, unsigned& shift, U8 b, U64 max_val)
   if (shift > 0 && b == 0) return -1;
   if (val > max_val) return -1;
   return 1;
+}
+
+// Decode one canonical LEB128 varint from b. Returns: 1=ok, 0=incomplete, -1=invalid.
+static inline int read_varint(std::span<const U8>& b, U64& val, U64 max_val = UINT64_MAX) noexcept {
+  val = 0;
+  unsigned shift = 0;
+  while (!b.empty()) {
+    const U8 x = b.front();
+    b = b.subspan(1);
+    const int st = feed_varint_step(val, shift, x, max_val);
+    if (st != 0) return st;
+  }
+  return 0;
 }
 
 class Transducer {

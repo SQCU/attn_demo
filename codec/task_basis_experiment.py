@@ -27,7 +27,7 @@ from src.data.task_basis_source_case import (
     TaskBasisSourceMember,
     task_basis_source_members_from_mapping,
 )
-from src.dnn.modules.task_basis_tokenizer import TaskBasisSpectralTokenizer
+from src.dnn.modules.task_basis_modules import TaskBasisSpectralTokenizer
 
 
 class OpenTaskBasisTrainingExperiment(NamedTuple):

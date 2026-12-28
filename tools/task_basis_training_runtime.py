@@ -2,15 +2,24 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 import json
 from pathlib import Path
+import time
 from typing import NamedTuple, TextIO
 
 import torch
 
+from codec.task_basis_checkpoint_state import (
+    publish_task_basis_checkpoint,
+    task_basis_checkpoint_publication,
+)
+from codec.task_basis_experiment import resolve_pdf_runtime
+from codec.task_basis_presentation import task_basis_selection_for_step
+from codec.task_basis_source_operations import plan_covers
 from src.artifact_publication import flush_file_durable
 from src.data.header import (
+    TaskBasisDocumentLayoutTemplateCache,
     TaskBasisMicrobatchSelection,
     uniform_task_basis_microbatch_selections,
 )
@@ -455,3 +464,245 @@ def middle_checkpoint_due(
     maximum_training_seconds: float,
 ) -> bool:
     return not saved and training_seconds >= maximum_training_seconds * 0.5
+
+
+def run_task_basis_training_loop(
+    repository_root: Path,
+    experiment,
+    configuration_reference: str,
+    batch_geometry: TrainingBatchGeometry,
+    training_optimizer: FP32TrainingOptimizer,
+    *,
+    checkpoint_format: str,
+    model_state_scope: str,
+    telemetry_record_format: str,
+    telemetry_echo: bool,
+    sync_after_step: bool,
+    source_revision: str | None = None,
+    state_dict_fn: Callable[[], dict[str, object]],
+    checkpoint_fields_fn: Callable[[str, int, Mapping[str, int]], dict[str, object]],
+    run_covers_fn: Callable[[object, object, int, object, int], object],
+    loss_value_fn: Callable[[object], float],
+    before_optimizer_step_fn: Callable[[object, float, float], None] | None = None,
+    after_step_within_budget_fn: Callable[[dict[str, object], Mapping[str, int], int], None] | None = None,
+    before_final_checkpoint_fn: Callable[[object], None] | None = None,
+) -> Path:
+    """Shared outer loop for task-basis autoencoder and autoembedding training."""
+
+    configuration = experiment.configuration.values
+    model_values = configuration["model"]
+    training = configuration["training"]
+    population = configuration["population"]["training"]
+    document_execution = configuration["execution"][
+        "task_basis_document_continuation"
+    ]
+    device = experiment.device
+    source_members = experiment.source_members
+    sources = experiment.sources
+    member_names = tuple(member.name for member in source_members)
+    gradient_accumulator = training_optimizer.gradient_accumulator
+    optimizer = training_optimizer.optimizer
+    maximum_seconds = float(training["maximum_training_seconds"])
+    telemetry_every_steps = int(training["telemetry_every_steps"])
+    value_acquisition_byte_capacity = int(
+        document_execution["value_acquisition_byte_capacity"]
+    )
+    output_paths = prepare_training_output_paths(repository_root, configuration)
+    publication_kwargs = (
+        {} if source_revision is None else {"source_revision": source_revision}
+    )
+    with task_basis_checkpoint_publication(
+        output_paths.checkpoint_directory,
+        checkpoint_format,
+        model_state_scope,
+        configuration,
+        configuration_reference,
+        **publication_kwargs,
+    ) as checkpoint_publication:
+        step = 0
+        presented = 0
+        observation_presented = 0
+        presented_documents_by_source = {name: 0 for name in member_names}
+        optimizer_updates_with_source_by_source = {name: 0 for name in member_names}
+        saved_middle = False
+        previous_loss = None
+        last_telemetry_step = None
+        layout_template_cache = TaskBasisDocumentLayoutTemplateCache(
+            int(document_execution["layout_template_capacity"])
+        )
+        checkpoint_progress: dict[str, object] = {
+            "step": 0,
+            "training_seconds": 0.0,
+            "presented_documents": 0,
+            "presented_documents_by_source": presented_documents_by_source,
+        }
+        publish_task_basis_checkpoint(
+            checkpoint_publication,
+            "initial",
+            state_dict_fn(),
+            optimizer.state_dict(),
+            **checkpoint_progress,
+            **checkpoint_fields_fn(
+                "initial",
+                0,
+                optimizer_updates_with_source_by_source,
+            ),
+        )
+        torch.cuda.synchronize(device)
+        started = time.perf_counter()
+        observation_started = started
+        elapsed = 0.0
+        with output_paths.telemetry_path.open("w") as telemetry:
+            while True:
+                match elapsed >= maximum_seconds:
+                    case True:
+                        break
+                    case False:
+                        pass
+                selection, selection_replay_seed = task_basis_selection_for_step(
+                    training,
+                    step,
+                )
+                training_batch = draw_task_basis_training_batch(
+                    population,
+                    member_names,
+                    presented_documents_by_source,
+                    presented,
+                    batch_geometry,
+                )
+                cover_plans = plan_covers(
+                    source_members,
+                    sources,
+                    model_values,
+                    device,
+                    training_batch.physical_microbatches,
+                    layout_template_cache,
+                    value_acquisition_byte_capacity,
+                )
+                document_counts_by_source = (
+                    training_batch.document_counts_by_source
+                )
+                del training_batch
+                pdf_runtime = resolve_pdf_runtime(
+                    (experiment.pdf_runtime,),
+                    selection.pdf,
+                )
+                gradient_accumulator.zero()
+                update_result = run_covers_fn(
+                    cover_plans,
+                    selection,
+                    selection_replay_seed,
+                    pdf_runtime,
+                    value_acquisition_byte_capacity,
+                )
+                del cover_plans
+                found_inf = finalize_fp32_training_gradients_(
+                    training_optimizer
+                )
+                if before_optimizer_step_fn is not None:
+                    before_optimizer_step_fn(
+                        update_result,
+                        started,
+                        maximum_seconds,
+                    )
+                apply_fp32_training_optimizer_step_(
+                    training_optimizer,
+                    found_inf,
+                )
+                step += 1
+                presented += batch_geometry.batch_size
+                for name in member_names:
+                    completed = document_counts_by_source[name]
+                    presented_documents_by_source[name] += completed
+                    match completed:
+                        case 0:
+                            pass
+                        case _:
+                            optimizer_updates_with_source_by_source[name] += 1
+                if sync_after_step:
+                    torch.cuda.synchronize(device)
+                elapsed = time.perf_counter() - started
+                checkpoint_progress.update(
+                    step=step,
+                    training_seconds=elapsed,
+                    presented_documents=presented,
+                )
+                if after_step_within_budget_fn is not None and elapsed <= maximum_seconds:
+                    after_step_within_budget_fn(
+                        checkpoint_progress,
+                        optimizer_updates_with_source_by_source,
+                        presented,
+                    )
+                match middle_checkpoint_due(
+                    saved_middle,
+                    elapsed,
+                    maximum_seconds,
+                ):
+                    case True:
+                        publish_task_basis_checkpoint(
+                            checkpoint_publication,
+                            "middle",
+                            state_dict_fn(),
+                            optimizer.state_dict(),
+                            **checkpoint_progress,
+                            **checkpoint_fields_fn(
+                                "middle",
+                                presented,
+                                optimizer_updates_with_source_by_source,
+                            ),
+                        )
+                        saved_middle = True
+                        elapsed = time.perf_counter() - started
+                    case False:
+                        pass
+                publish_telemetry = telemetry_due(
+                    step,
+                    telemetry_every_steps,
+                    elapsed >= maximum_seconds,
+                    last_telemetry_step,
+                )
+                match publish_telemetry:
+                    case True:
+                        torch.cuda.synchronize(device)
+                        observed = time.perf_counter()
+                        elapsed = observed - started
+                        record, previous_loss = training_telemetry_record(
+                            telemetry_record_format,
+                            step=step,
+                            training_seconds=elapsed,
+                            presented_documents=presented,
+                            completed_documents=presented - observation_presented,
+                            update_seconds=observed - observation_started,
+                            loss=loss_value_fn(update_result),
+                            previous=previous_loss,
+                        )
+                        emit_training_telemetry(
+                            telemetry,
+                            record,
+                            echo=telemetry_echo,
+                        )
+                        observation_started = observed
+                        observation_presented = presented
+                        last_telemetry_step = step
+                    case False:
+                        pass
+                checkpoint_progress.update(
+                    step=step,
+                    training_seconds=elapsed,
+                    presented_documents=presented,
+                )
+        checkpoint_progress["training_seconds"] = time.perf_counter() - started
+        if before_final_checkpoint_fn is not None:
+            before_final_checkpoint_fn(checkpoint_publication)
+        return publish_task_basis_checkpoint(
+            checkpoint_publication,
+            "final",
+            state_dict_fn(),
+            optimizer.state_dict(),
+            **checkpoint_progress,
+            **checkpoint_fields_fn(
+                "final",
+                presented,
+                optimizer_updates_with_source_by_source,
+            ),
+        )

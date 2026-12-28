@@ -1,11 +1,16 @@
 """Tensor-only public packets crossing the spectral codec boundary."""
 
+from collections.abc import Mapping
+from importlib.util import find_spec
 from typing import NamedTuple
 
 import torch
-import triton
-import triton.language as tl
 from de_fault_transformer.integer_metadata_rvq import PackedIntegerDescriptorRows
+
+_with_triton = find_spec("triton") is not None
+if _with_triton:
+    import triton
+    import triton.language as tl
 
 from .basis_refinement_graph import (
     intrinsic_refinement_field,
@@ -20,8 +25,12 @@ from .basis_rows import (
     PackedBasisRateObservations,
     PackedBasisRows,
     REFINED_BASIS_ROW_PROJECTION_FAMILY_ID,
+    coefficient_row_document_scalar_counts,
+    grouped_sum,
     index_basis_complete_row_members,
+    live_scalar_mask,
     pack_basis_row_layouts,
+    right_zero_extend,
     select_basis_layout_rows,
 )
 from .document_lowering import (
@@ -31,6 +40,8 @@ from .document_lowering import (
 from .coefficient_population_preconditioning import (
     PackedCoefficientPopulationSigma,
     PackedCoefficientPreconditioning,
+    coefficient_population_sigmas,
+    restore_coefficient_values,
 )
 from .product_refinement import (
     concatenate_offsets,
@@ -44,17 +55,6 @@ from .epsilon_ztc_estimator_relation import (
 from .source_sampling import packed_owner_ids
 
 
-def _right_zero_extend(
-    values: torch.Tensor,
-    column_count: int,
-) -> torch.Tensor:
-    if values.shape[1] == column_count:
-        return values
-    extended = values.new_zeros(values.shape[0], column_count)
-    extended[:, : values.shape[1]] = values
-    return extended
-
-
 def _pack_basis_rows(
     relations: tuple[PackedBasisRows, ...],
     root_bases: tuple[int, ...],
@@ -65,7 +65,7 @@ def _pack_basis_rows(
     return relations[0]._replace(
         values=torch.cat(
             tuple(
-                _right_zero_extend(relation.values, value_width)
+                right_zero_extend(relation.values, value_width)
                 for relation in relations
             )
         ),
@@ -184,16 +184,17 @@ def task_basis_coefficient_layout(
     )
 
 
-@triton.jit
-def _basis_stage_projection_family_id_tl(stage, COARSE: tl.constexpr, REFINED: tl.constexpr):
-    return tl.where(stage == 0, COARSE, REFINED)
+if _with_triton:
+    @triton.jit
+    def _basis_stage_projection_family_id_tl(stage, COARSE: tl.constexpr, REFINED: tl.constexpr):
+        return tl.where(stage == 0, COARSE, REFINED)
 
 
-@triton.jit
-def _basis_stage_projection_kernel(stages, output, count, COARSE: tl.constexpr, REFINED: tl.constexpr, BLOCK: tl.constexpr):
-    row = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
-    live = row < count
-    tl.store(output + row, _basis_stage_projection_family_id_tl(tl.load(stages + row, live, other=0), COARSE, REFINED), live)
+    @triton.jit
+    def _basis_stage_projection_kernel(stages, output, count, COARSE: tl.constexpr, REFINED: tl.constexpr, BLOCK: tl.constexpr):
+        row = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
+        live = row < count
+        tl.store(output + row, _basis_stage_projection_family_id_tl(tl.load(stages + row, live, other=0), COARSE, REFINED), live)
 
 
 def _basis_stage_projection_family_ids(refinement_stages: torch.Tensor) -> torch.Tensor:
@@ -348,24 +349,25 @@ class PackedBasisEncoderPackets(NamedTuple):
     complete_row_route: PackedBasisCompleteRowRoute
 
 
-@triton.jit
-def _publish_autoembedding_group_kernel(
-    input_documents, input_offsets, input_counts, stages, sigma_positions,
-    documents, offsets, counts, families, output_sigma_positions,
-    row_count, document_count, row_base, document_base, population_base,
-    COARSE: tl.constexpr, REFINED: tl.constexpr, BLOCK: tl.constexpr,
-):
-    row = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
-    live = row < row_count
-    tl.store(documents + row_base + row, tl.load(input_documents + row, live, other=0) + document_base, live)
-    tl.store(counts + row_base + row, tl.load(input_counts + row, live, other=0), live)
-    stage = tl.load(stages + row, live, other=0)
-    tl.store(families + row_base + row, _basis_stage_projection_family_id_tl(stage, COARSE, REFINED), live)
-    tl.store(output_sigma_positions + row_base + row, tl.load(sigma_positions + row, live, other=0) + population_base, live)
-    document_live = row < document_count
-    tl.store(offsets + document_base + row + 1, tl.load(input_offsets + row + 1, document_live, other=0) + row_base, document_live)
-    if document_base == 0:
-        tl.store(offsets, 0, tl.program_id(0) == 0)
+if _with_triton:
+    @triton.jit
+    def _publish_autoembedding_group_kernel(
+        input_documents, input_offsets, input_counts, stages, sigma_positions,
+        documents, offsets, counts, families, output_sigma_positions,
+        row_count, document_count, row_base, document_base, population_base,
+        COARSE: tl.constexpr, REFINED: tl.constexpr, BLOCK: tl.constexpr,
+    ):
+        row = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
+        live = row < row_count
+        tl.store(documents + row_base + row, tl.load(input_documents + row, live, other=0) + document_base, live)
+        tl.store(counts + row_base + row, tl.load(input_counts + row, live, other=0), live)
+        stage = tl.load(stages + row, live, other=0)
+        tl.store(families + row_base + row, _basis_stage_projection_family_id_tl(stage, COARSE, REFINED), live)
+        tl.store(output_sigma_positions + row_base + row, tl.load(sigma_positions + row, live, other=0) + population_base, live)
+        document_live = row < document_count
+        tl.store(offsets + document_base + row + 1, tl.load(input_offsets + row + 1, document_live, other=0) + row_base, document_live)
+        if document_base == 0:
+            tl.store(offsets, 0, tl.program_id(0) == 0)
 
 
 def allocate_basis_autoembedding_packet(
@@ -553,7 +555,7 @@ def pack_basis_encoder_packets(
         metadata_img=packets[0].metadata_img._replace(
             values=torch.cat(
                 tuple(
-                    _right_zero_extend(
+                    right_zero_extend(
                         packet.metadata_img.values,
                         metadata_width,
                     )
@@ -590,6 +592,107 @@ def pack_basis_encoder_packets(
     )
 
 
+class TaskBasisNormalizedRowError(NamedTuple):
+    """The exact normalized-coordinate backward operand."""
+
+    differentiable_normalized_mean_squared_error: torch.Tensor
+
+
+def task_basis_population_normalized_document_error(
+    execution: TaskBasisNormalizedSpanExecution,
+) -> TaskBasisNormalizedRowError:
+    """Measure and normalize the constructed document in its own coordinates."""
+
+    packet = execution.packet
+    scalar_capacity = packet.values.shape[1]
+    normalized_output = execution.normalized_output_values[:, :scalar_capacity]
+    squared_error = (
+        execution.normalized_target_values[:, :scalar_capacity]
+        - normalized_output
+    ).square().masked_fill(~live_scalar_mask(normalized_output, packet.valid_counts), 0).sum(1)
+    document_count = packet.document_offsets.shape[0] - 1
+    scalar_counts = coefficient_row_document_scalar_counts(
+        packet.valid_counts, packet.document_ids, document_count,
+    )
+    return TaskBasisNormalizedRowError(
+        differentiable_normalized_mean_squared_error=grouped_sum(
+            squared_error,
+            packet.document_ids,
+            document_count,
+        ) / scalar_counts.clamp_min(1).to(squared_error.dtype),
+    )
+
+
+def task_basis_support_energy_span_objective(
+    execution: TaskBasisNormalizedSpanExecution,
+    patch_owners: torch.Tensor,
+    patch_document_ids: torch.Tensor,
+    configuration: Mapping[str, object],
+) -> torch.Tensor:
+    """Epsilon-relative patch error with the historical prediction-bounded STE."""
+
+    packet = execution.packet
+    target = execution.normalized_target_values.detach()
+    prediction = execution.normalized_output_values[:, :target.shape[1]]
+    valid = live_scalar_mask(target, packet.valid_counts)
+    patch_count = patch_document_ids.shape[0]
+    delta = float(configuration["denominator_epsilon"])
+    patch_scalar_counts = grouped_sum(packet.valid_counts, patch_owners, patch_count)
+    raw_target = packet.values.detach().float()
+    patch_rms = (
+        grouped_sum((raw_target.square() * valid).sum(1), patch_owners, patch_count)
+        / patch_scalar_counts.clamp_min(1).to(torch.float32) + delta
+    ).sqrt()
+    row_rms = patch_rms.index_select(0, patch_owners)[:, None]
+    squared_error = (prediction - target).square()
+    target_squared = target.square()
+    target_magnitude = raw_target.abs()
+    patch_objective = target.new_zeros(patch_count)
+    relative_epsilons = configuration["relative_epsilons"]
+    for relative_epsilon in relative_epsilons:
+        epsilon = row_rms * float(relative_epsilon) + delta
+        temperature = epsilon * float(configuration["gate_temperature"]) + delta
+        live = torch.sigmoid((target_magnitude - epsilon) / temperature) * valid
+        target_energy = grouped_sum(
+            (live * target_squared).sum(1), patch_owners, patch_count,
+        ).detach() + delta
+        error_energy = grouped_sum(
+            (live * squared_error).sum(1), patch_owners, patch_count,
+        )
+        relative = error_energy / target_energy
+        surrogate = (2.0 ** 0.5) * error_energy / (
+            target_energy + error_energy.detach()
+        ).sqrt()
+        patch_objective = patch_objective + (
+            relative.detach() + (surrogate - surrogate.detach())
+        )
+    document_objective = grouped_sum(
+        patch_objective / len(relative_epsilons),
+        patch_document_ids, packet.document_offsets.shape[0] - 1,
+    )
+    document_patch_counts = torch.bincount(
+        patch_document_ids, minlength=packet.document_offsets.shape[0] - 1,
+    )
+    return document_objective / document_patch_counts.clamp_min(1).to(torch.float32)
+
+
+def task_basis_task_coordinate_span_values(
+    execution: TaskBasisNormalizedSpanExecution,
+) -> torch.Tensor:
+    """Apply the exact matching ``c_out`` to one normalized execution."""
+
+    packet = execution.packet
+    population_sigmas = coefficient_population_sigmas(
+        packet.population_sigma,
+        packet.population_sigma_positions,
+        packet.values,
+    )
+    return restore_coefficient_values(
+        execution.normalized_output_values[:, : packet.values.shape[1]],
+        population_sigmas,
+    )
+
+
 __all__ = [
     "BasisAutoembeddingPacketAllocation",
     "BasisAutoembeddingTensorPacket",
@@ -597,10 +700,14 @@ __all__ = [
     "PackedBasisCompleteRowRoute",
     "PackedBasisEncoderPackets",
     "PackedBasisRateObservations",
+    "TaskBasisNormalizedRowError",
     "TaskBasisNormalizedSpanExecution",
     "allocate_basis_autoembedding_packet",
     "pack_basis_encoder_packets",
     "task_basis_autoembedding_packet",
     "task_basis_coefficient_layout",
     "task_basis_encoder_packet",
+    "task_basis_population_normalized_document_error",
+    "task_basis_support_energy_span_objective",
+    "task_basis_task_coordinate_span_values",
 ]
