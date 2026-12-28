@@ -200,13 +200,11 @@ def detokenize_ids_view(ids_u16: torch.Tensor, vocab: VocabTables) -> torch.Tens
         return torch.empty(0, dtype=torch.uint8)
     starts = vocab.id_offsets[ids].to(torch.int64)
     lens = (vocab.id_offsets[ids + 1] - vocab.id_offsets[ids]).to(torch.int64)
-    out_ends = torch.cumsum(lens, dim=0)
-    total = int(out_ends[-1].item())
+    out_starts = torch.cumsum(lens, dim=0) - lens
+    total = int((out_starts[-1] + lens[-1]).item())
     if total == 0:
         return torch.empty(0, dtype=torch.uint8)
-    pos = torch.arange(total, dtype=torch.int64)
-    tok_idx = torch.searchsorted(out_ends, pos, right=True)
-    return vocab.all_bytes[starts[tok_idx] + (pos - (out_ends - lens)[tok_idx])]
+    return vocab.all_bytes[torch.arange(total, dtype=torch.int64) + torch.repeat_interleave(starts - out_starts, lens)]
 
 
 def engram_keys_view(ids_u16: torch.Tensor, scopes_u16: torch.Tensor, num_buckets: int = 131072) -> torch.Tensor:
@@ -524,8 +522,8 @@ class AppleTileEngine:
 
         max_wire, max_spans = max(8 << 20, s_count * 64 + slots_total * 1536), s_count * 5 + slots_total * 4
         _, b_pix = self.alloc_pinned(max(64, pix_words * 4), slot=3)
-        _, b_scr = self.alloc_pinned(max(64, f_total * 4352 * 4), slot=4)
-        _, b_work = self.alloc_pinned(max(64, k_total * 9216 * 4), slot=5)
+        _, b_scr = self.alloc_pinned(max(64, f_total * 4096 * 4), slot=4)
+        _, b_work = self.alloc_pinned(max(64, k_total * 2048 * 4), slot=5)
         _, b_tpool = self.alloc_pinned(max_wire, slot=6)
         t_tout, b_tout = self.alloc_pinned((4 + slots_total * 4 + 8) * 4, slot=7)
         t_smeta, b_smeta = self.alloc_pinned((4 + s_count * 4 + 8) * 4, slot=8)
@@ -535,23 +533,24 @@ class AppleTileEngine:
         _, b_smap = self.alloc_pinned(max(64, slots_total * 4), slot=18)
         _, b_kr2 = self.alloc_pinned(max(64, s_count * 8), slot=19)
         t_smeta[:16].view(torch.int32).copy_(torch.tensor([0, 0, s_count, 0], dtype=torch.int32))
-        b_vmeta = b_vpool = b_dp_id = b_dp_sc = b_ids = b_scopes = b_ibounds = 0
+        b_vmeta = b_vpool = b_dp_pk = b_dp_cnt = b_dp_sc = b_ids = b_scopes = b_ibounds = 0
         t_ids = t_scopes = t_ibounds = t_wire
         if want_ids and vocab is not None:
             b_vmeta, b_vpool = self.pin_vocab(vocab)
-            _, b_dp_id = self.alloc_pinned(max_wire * 8, slot=13)
+            _, b_dp_pk = self.alloc_pinned(max_wire * 4, slot=13)
+            _, b_dp_cnt = self.alloc_pinned(max_wire * 4, slot=29)
             _, b_dp_sc = self.alloc_pinned(max_wire * 8, slot=14)
             t_ids, b_ids = self.alloc_pinned(max_wire * 2, slot=15)
             t_scopes, b_scopes = self.alloc_pinned(max_wire * 2, slot=16)
             t_ibounds, b_ibounds = self.alloc_pinned(max(64, s_count * 8), slot=17)
 
-        f_groups, sp_groups, cbs, ane_planes = (f_total + 31) // 32, (max_spans + 63) // 64, [], 0
+        sp_groups, cbs, ane_planes = (max_spans + 63) // 64, [], 0
         t_tout[:8].zero_()
         t0 = time.perf_counter()
         for _ in range(rounds):
             cb = self._call(ctypes.c_void_p, self.queue, b"commandBuffer")
             enc = self._call(ctypes.c_void_p, cb, b"computeCommandEncoder")
-            self._dispatch_groups(enc, "lzw_batch", (raw_mtl, b_ft, b_pix, b_scr), f_groups, 32)
+            self._dispatch_groups(enc, "lzw_batch", (raw_mtl, b_ft, b_pix, b_scr), f_total, 32)
             self._barrier(enc)
             self._dispatch_groups(enc, "temporal_haar_cca3", (b_ft, b_pix, b_work, b_tpool, b_tout, b_counts), k_total, 32)
             self._barrier(enc)
@@ -562,13 +561,13 @@ class AppleTileEngine:
             self._dispatch_groups(enc, "pack_streams", (b_tout, b_tpool, b_smeta, b_smap, b_kr2, b_wire, b_wscope, b_spans), slots_total, 32)
             if want_ids and vocab is not None:
                 self._barrier(enc)
-                self._dispatch_groups(enc, "clodtok_viterbi", (b_wire, b_smeta, b_vmeta, b_vpool, b_spans, b_dp_id, b_dp_sc), sp_groups, 64)
+                self._dispatch_groups(enc, "clodtok_viterbi", (b_wire, b_smeta, b_vmeta, b_vpool, b_spans, b_dp_pk, b_dp_cnt, b_dp_sc), sp_groups, 64)
                 self._barrier(enc)
                 self._dispatch_groups(enc, "scan_spans", (self._b_p0, b_smeta, b_spans, b_ibounds), s_count, 32)
                 self._barrier(enc)
                 self._dispatch_groups(enc, "scan_spans", (self._b_p1, b_smeta, b_spans, b_ibounds), 1, 32)
                 self._barrier(enc)
-                self._dispatch_groups(enc, "clodtok_emit", (b_smeta, b_spans, b_ibounds, b_dp_id, b_wscope, b_ids, b_scopes), sp_groups, 64)
+                self._dispatch_groups(enc, "clodtok_emit", (b_smeta, b_spans, b_ibounds, b_dp_pk, b_wscope, b_ids, b_scopes), sp_groups, 64)
             self._call(None, enc, b"endEncoding")
             self._call(None, cb, b"commit")
             cbs.append(cb)
@@ -605,7 +604,8 @@ class AppleTileEngine:
         t_sm[:32].view(torch.int32).copy_(torch.tensor([w_len, n_sp, 1, 0, 0, w_len, 0, n_sp], dtype=torch.int32))
         t_sp, b_sp = self.alloc_pinned(max(64, n_sp * 16), slot=23)
         t_sp[:n_sp * 16].view(torch.int32).copy_(spans_i32.to(torch.int32).contiguous().reshape(-1))
-        _, b_dp_id = self.alloc_pinned(max(64, w_len * 8), slot=24)
+        _, b_dp_pk = self.alloc_pinned(max(64, w_len * 4), slot=24)
+        _, b_dp_cnt = self.alloc_pinned(max(64, w_len * 4), slot=30)
         _, b_dp_sc = self.alloc_pinned(max(64, w_len * 8), slot=25)
         t_ids, b_ids = self.alloc_pinned(max(64, w_len * 2), slot=26)
         t_sc, b_sc = self.alloc_pinned(max(64, w_len * 2), slot=27)
@@ -615,13 +615,13 @@ class AppleTileEngine:
         for _ in range(rounds):
             cb = self._call(ctypes.c_void_p, self.queue, b"commandBuffer")
             enc = self._call(ctypes.c_void_p, cb, b"computeCommandEncoder")
-            self._dispatch_groups(enc, "clodtok_viterbi", (b_w, b_sm, b_vmeta, b_vpool, b_sp, b_dp_id, b_dp_sc), sp_groups, 64)
+            self._dispatch_groups(enc, "clodtok_viterbi", (b_w, b_sm, b_vmeta, b_vpool, b_sp, b_dp_pk, b_dp_cnt, b_dp_sc), sp_groups, 64)
             self._barrier(enc)
             self._dispatch_groups(enc, "scan_spans", (self._b_p0, b_sm, b_sp, b_ib), 1, 32)
             self._barrier(enc)
             self._dispatch_groups(enc, "scan_spans", (self._b_p1, b_sm, b_sp, b_ib), 1, 32)
             self._barrier(enc)
-            self._dispatch_groups(enc, "clodtok_emit", (b_sm, b_sp, b_ib, b_dp_id, b_ws, b_ids, b_sc), sp_groups, 64)
+            self._dispatch_groups(enc, "clodtok_emit", (b_sm, b_sp, b_ib, b_dp_pk, b_ws, b_ids, b_sc), sp_groups, 64)
             self._call(None, enc, b"endEncoding")
             self._call(None, cb, b"commit")
             cbs.append(cb)
