@@ -313,7 +313,7 @@ class AppleTileEngine:
         if not self.library:
             raise RuntimeError(f"Failed to load AIR metallib: {self._ns_err(err)}")
         self.pipelines: dict[str, tuple[int, int]] = {}
-        for name in ("gif_scan", "scan_counts", "lzw_batch", "temporal_haar_cca3", "stream_layout", "pack_streams", "clodtok_viterbi", "scan_spans", "clodtok_emit"):
+        for name in ("gif_scan", "scan_counts", "lzw_batch", "canvas_roll", "temporal_haar_cca3", "stream_layout", "pack_streams", "clodtok_viterbi", "scan_spans", "clodtok_emit"):
             fn = self._call(ctypes.c_void_p, self.library, b"newFunctionWithName:", (ctypes.c_void_p,), self._ns_str(name))
             if not fn:
                 raise RuntimeError(f"Missing AIR kernel {name}")
@@ -326,8 +326,10 @@ class AppleTileEngine:
         self._vcache: dict[int, tuple[int, int]] = {}
         t_p0, self._b_p0 = self.alloc_pinned(64, slot=98)
         t_p1, self._b_p1 = self.alloc_pinned(64, slot=99)
+        t_p2, self._b_p2 = self.alloc_pinned(64, slot=97)
         t_p0[:4].view(torch.int32).fill_(0)
         t_p1[:4].view(torch.int32).fill_(1)
+        t_p2[:4].view(torch.int32).fill_(2)
         self.ane_model, self.ane_req, self.ane_in_buf, self.ane_out_buf, self.ane_cols = self._init_ane_prefix(2048)
 
     def _sel(self, name: bytes) -> int:
@@ -528,8 +530,9 @@ class AppleTileEngine:
 
         max_wire, max_spans = max(8 << 20, s_count * 64 + slots_total * 1536), s_count * 5 + slots_total * 4
         _, b_pix = self.alloc_pinned(max(64, pix_words * 4), slot=3)
-        _, b_scr = self.alloc_pinned(max(64, f_total * 4096 * 4), slot=4)
+        _, b_scr = self.alloc_pinned(max(64, f_total * 8448 * 4), slot=4)
         _, b_work = self.alloc_pinned(max(64, k_total * 2048 * 4), slot=5)
+        _, b_dpool = self.alloc_pinned(max(64, slots_total * 8192), slot=31)
         _, b_tpool = self.alloc_pinned(max_wire, slot=6)
         t_tout, b_tout = self.alloc_pinned((4 + slots_total * 4 + 8) * 4, slot=7)
         t_smeta, b_smeta = self.alloc_pinned((4 + s_count * 4 + 8) * 4, slot=8)
@@ -539,8 +542,8 @@ class AppleTileEngine:
         _, b_smap = self.alloc_pinned(max(64, slots_total * 4), slot=18)
         _, b_kr2 = self.alloc_pinned(max(64, s_count * 8), slot=19)
         t_smeta[:16].view(torch.int32).copy_(torch.tensor([0, 0, s_count, 0], dtype=torch.int32))
-        b_vmeta = b_vpool = b_dp_pk = b_dp_cs = b_ids = b_scopes = b_ibounds = 0
-        t_ids = t_scopes = t_ibounds = t_wire
+        b_vmeta = b_vpool = b_dp_pk = b_dp_cs = b_ids = b_scopes = b_ibounds = b_squeue = 0
+        t_ids = t_scopes = t_ibounds = t_squeue = t_wire
         if want_ids and vocab is not None:
             b_vmeta, b_vpool = self.pin_vocab(vocab)
             _, b_dp_pk = self.alloc_pinned(max_wire * 4, slot=13)
@@ -548,16 +551,20 @@ class AppleTileEngine:
             t_ids, b_ids = self.alloc_pinned(max_wire * 2, slot=15)
             t_scopes, b_scopes = self.alloc_pinned(max_wire * 2, slot=16)
             t_ibounds, b_ibounds = self.alloc_pinned(max(64, s_count * 8), slot=17)
+            t_squeue, b_squeue = self.alloc_pinned((4 + max_spans * 2) * 4, slot=32)
+            t_squeue[:8].zero_()
 
-        sp_groups, cbs, ane_planes = (max_spans + 63) // 64, [], 0
-        t_tout[:8].zero_()
+        sp_groups, q_groups, cbs, ane_planes = (max_spans + 63) // 64, max(1, (slots_total * 2 + s_count + 63) // 64), [], 0
+        t_tout[:16].zero_()
         t0 = time.perf_counter()
         for _ in range(rounds):
             cb = self._call(ctypes.c_void_p, self.queue, b"commandBuffer")
             enc = self._call(ctypes.c_void_p, cb, b"computeCommandEncoder")
             self._dispatch_groups(enc, "lzw_batch", (raw_mtl, b_ft, b_pix, b_scr), f_total, 32)
             self._barrier(enc)
-            self._dispatch_groups(enc, "temporal_haar_cca3", (b_ft, b_pix, b_work, b_tpool, b_tout, b_counts), k_total, 32)
+            self._dispatch_groups(enc, "canvas_roll", (b_ft, b_pix, b_counts, b_work, b_dpool, b_tout), k_total, 32)
+            self._barrier(enc)
+            self._dispatch_groups(enc, "temporal_haar_cca3", (b_dpool, b_tpool, b_tout), slots_total, 32)
             self._barrier(enc)
             self._dispatch_groups(enc, "stream_layout", (b_counts, b_ft, self._b_p0, b_tout, b_smeta, b_smap, b_kr2, b_wire, b_wscope, b_spans), s_count, 32)
             self._barrier(enc)
@@ -566,11 +573,15 @@ class AppleTileEngine:
             self._dispatch_groups(enc, "pack_streams", (b_tout, b_tpool, b_smeta, b_smap, b_kr2, b_wire, b_wscope, b_spans), slots_total, 32)
             if want_ids and vocab is not None:
                 self._barrier(enc)
-                self._dispatch_groups(enc, "clodtok_viterbi", (b_wire, b_smeta, b_vmeta, b_vpool, b_spans, b_dp_pk, b_dp_cs), sp_groups, 64)
+                self._dispatch_groups(enc, "clodtok_viterbi", (b_wire, b_smeta, b_vmeta, b_vpool, self._b_p0, b_spans, b_squeue, b_dp_pk, b_dp_cs), sp_groups, 64)
                 self._barrier(enc)
-                self._dispatch_groups(enc, "scan_spans", (self._b_p0, b_smeta, b_spans, b_ibounds), s_count, 32)
+                self._dispatch_groups(enc, "clodtok_viterbi", (b_wire, b_smeta, b_vmeta, b_vpool, self._b_p1, b_spans, b_squeue, b_dp_pk, b_dp_cs), q_groups, 64)
                 self._barrier(enc)
-                self._dispatch_groups(enc, "scan_spans", (self._b_p1, b_smeta, b_spans, b_ibounds), 1, 32)
+                self._dispatch_groups(enc, "clodtok_viterbi", (b_wire, b_smeta, b_vmeta, b_vpool, self._b_p2, b_spans, b_squeue, b_dp_pk, b_dp_cs), q_groups, 64)
+                self._barrier(enc)
+                self._dispatch_groups(enc, "scan_spans", (self._b_p0, b_smeta, b_spans, b_ibounds, b_squeue), s_count, 32)
+                self._barrier(enc)
+                self._dispatch_groups(enc, "scan_spans", (self._b_p1, b_smeta, b_spans, b_ibounds, b_squeue), 1, 32)
                 self._barrier(enc)
                 self._dispatch_groups(enc, "clodtok_emit", (b_smeta, b_spans, b_ibounds, b_dp_pk, b_wscope, b_ids, b_scopes), sp_groups, 64)
             self._call(None, enc, b"endEncoding")
@@ -614,16 +625,22 @@ class AppleTileEngine:
         t_ids, b_ids = self.alloc_pinned(max(64, w_len * 2), slot=26)
         t_sc, b_sc = self.alloc_pinned(max(64, w_len * 2), slot=27)
         _, b_ib = self.alloc_pinned(64, slot=28)
+        t_sq, b_sq = self.alloc_pinned((4 + n_sp * 2) * 4, slot=33)
+        t_sq[:8].zero_()
         sp_groups, cbs = max(1, (n_sp + 63) // 64), []
         t0 = time.perf_counter()
         for _ in range(rounds):
             cb = self._call(ctypes.c_void_p, self.queue, b"commandBuffer")
             enc = self._call(ctypes.c_void_p, cb, b"computeCommandEncoder")
-            self._dispatch_groups(enc, "clodtok_viterbi", (b_w, b_sm, b_vmeta, b_vpool, b_sp, b_dp_pk, b_dp_cs), sp_groups, 64)
+            self._dispatch_groups(enc, "clodtok_viterbi", (b_w, b_sm, b_vmeta, b_vpool, self._b_p0, b_sp, b_sq, b_dp_pk, b_dp_cs), sp_groups, 64)
             self._barrier(enc)
-            self._dispatch_groups(enc, "scan_spans", (self._b_p0, b_sm, b_sp, b_ib), 1, 32)
+            self._dispatch_groups(enc, "clodtok_viterbi", (b_w, b_sm, b_vmeta, b_vpool, self._b_p1, b_sp, b_sq, b_dp_pk, b_dp_cs), sp_groups, 64)
             self._barrier(enc)
-            self._dispatch_groups(enc, "scan_spans", (self._b_p1, b_sm, b_sp, b_ib), 1, 32)
+            self._dispatch_groups(enc, "clodtok_viterbi", (b_w, b_sm, b_vmeta, b_vpool, self._b_p2, b_sp, b_sq, b_dp_pk, b_dp_cs), sp_groups, 64)
+            self._barrier(enc)
+            self._dispatch_groups(enc, "scan_spans", (self._b_p0, b_sm, b_sp, b_ib, b_sq), 1, 32)
+            self._barrier(enc)
+            self._dispatch_groups(enc, "scan_spans", (self._b_p1, b_sm, b_sp, b_ib, b_sq), 1, 32)
             self._barrier(enc)
             self._dispatch_groups(enc, "clodtok_emit", (b_sm, b_sp, b_ib, b_dp_pk, b_ws, b_ids, b_sc), sp_groups, 64)
             self._call(None, enc, b"endEncoding")
