@@ -461,10 +461,12 @@ void resident(Pages&);
 const void* mapped_pages(Pages&);
 const void* bind(Worker&,BufferView,const void*);
 std::shared_ptr<void> compile_table(std::span<const Slot16>,std::span<const Thirds>,std::span<const Arc>,
-                    std::span<const Successors>,std::span<const Slot32>,std::span<const Slot32>,std::span<const __int128>,Bytes);
+                    std::span<const Successors>,std::span<const Slot32>,std::span<const Slot32>,
+                    std::span<const __int128>,Bytes,std::span<const Slot64> rep={});
 #else
 inline std::shared_ptr<void> compile_table(std::span<const Slot16>,std::span<const Thirds>,std::span<const Arc>,
-                    std::span<const Successors>,std::span<const Slot32>,std::span<const Slot32>,std::span<const __int128>,Bytes){return {};}
+                    std::span<const Successors>,std::span<const Slot32>,std::span<const Slot32>,
+                    std::span<const __int128>,Bytes,std::span<const Slot64> ={}){return {};}
 inline void resident(Pages&){}
 inline const void* mapped_pages(Pages&){return nullptr;}
 inline const void* bind(Worker&,BufferView,const void*) {return nullptr;}

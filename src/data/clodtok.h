@@ -246,7 +246,7 @@ struct Vocab {
       if(i && method!=1 && credit[ids[i-1]]<credit[ids[i]]) rank+=2;
       priority[ids[i]]=rank+U32(method<3 || !numeric[ids[i]]);
     }
-    device=tiles::compile_table(pairs,thirds,arcs,children,off,priority,credit,pool);
+    device=tiles::compile_table(pairs,thirds,arcs,children,off,priority,credit,pool,rep_table);
     return true;
   }
 
@@ -271,6 +271,7 @@ struct Vocab {
   struct Power {U32 offset,width;};
   std::array<Power,256> repeated{};
   std::vector<clodtok::Path> powers;
+  std::vector<U64> rep_table;
   void compile_powers();
 
   // Measure a covering against spelling every byte literally. A literal
@@ -455,6 +456,7 @@ inline Product join(Arena& a,Product left,Product right,Traffic* t,Path* result=
 inline void cca::Vocab::compile_powers() {
     using namespace clodtok;
     powers.clear();
+    rep_table.assign(256,0);
     repeated.fill({});
     if(!method) return;
     struct Symbol {U32 width=0;Path* data=nullptr;};
@@ -507,6 +509,31 @@ inline void cca::Vocab::compile_powers() {
             arenas[c].retire(lane.output);
         },[](tiles::Worker&){});
     });
+    // Pack exact j=0 masks and verified periodicity per repeated symbol for AIR.
+    for(U32 c=0;c<256;++c) if(const auto [off,w]=repeated[c];w>=2) {
+        const U64 table_off=U64(rep_table.size());
+        U64 masks[64];
+        for(U32 i=0;i<64;++i) {
+            masks[i]=powers[off+i*w].value;
+            rep_table.push_back(masks[i]);
+        }
+        // Verify period P=w on the exact compiled mask sequence (leading or trailing).
+        U32 period=0,n0=0,lead=0;
+        if(method!=1) {
+            bool ok_lead=true,ok_trail=true;
+            U32 t_lead=0,t_trail=0;
+            for(U32 n=w+1;n<=64;++n) {
+                const bool ml=masks[n-1]==(U64(1)|(masks[n-1-w]<<w));
+                const bool mt=masks[n-1]==(masks[n-1-w]|(U64(1)<<(n-w)));
+                if(!ml) t_lead=n-w;
+                if(!mt) t_trail=n-w;
+            }
+            if(t_lead+w<=48) {period=w;n0=t_lead;lead=1;}
+            else if(t_trail+w<=48) {period=w;n0=t_trail;lead=0;}
+            (void)ok_lead;(void)ok_trail;
+        }
+        rep_table[c]=table_off|(U64(w)<<32)|(U64(period)<<40)|(U64(n0)<<48)|(U64(lead)<<63);
+    }
 }
 namespace cca::clodtok {
 

@@ -741,7 +741,8 @@ std::shared_ptr<void> compile_table(std::span<const Slot16> pairs,std::span<cons
                                     std::span<const Arc> arcs,
                                     std::span<const Successors> children,
                                     std::span<const Slot32> off,std::span<const Slot32> priority,
-                                    std::span<const __int128> credit,Bytes pool) {
+                                    std::span<const __int128> credit,Bytes pool,
+                                    std::span<const Slot64> rep) {
     @autoreleasepool {
         auto d=machine().archive.device;
         auto b=std::make_shared<Book>();
@@ -749,7 +750,8 @@ std::shared_ptr<void> compile_table(std::span<const Slot16> pairs,std::span<cons
         b->children=align(b->arcs+arcs.size_bytes(),16);
         b->off=align(b->children+children.size_bytes(),16);
         const auto scores=align(b->off+off.size_bytes()+priority.size_bytes(),16);
-        b->pool=scores+credit.size_bytes();
+        const auto reps=scores+credit.size_bytes();
+        b->pool=reps+rep.size_bytes();
         b->attach([d newBufferWithLength:b->pool+pool.size_bytes() options:MTLResourceStorageModeShared]);
         b->retain_pages();
         auto* p=static_cast<Byte*>(b->memory.contents);
@@ -760,6 +762,7 @@ std::shared_ptr<void> compile_table(std::span<const Slot16> pairs,std::span<cons
         std::memcpy(p+b->off,off.data(),off.size_bytes());
         std::memcpy(p+b->off+off.size_bytes(),priority.data(),priority.size_bytes());
         std::memcpy(p+scores,credit.data(),credit.size_bytes());
+        if(!rep.empty()) std::memcpy(p+reps,rep.data(),rep.size_bytes());
         std::memcpy(p+b->pool,pool.data(),pool.size_bytes());
         return b;
     }
