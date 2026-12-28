@@ -308,6 +308,8 @@ class AppleTileEngine:
         self._sels: dict[bytes, int] = {}
         self._fns: dict[tuple, ctypes._CFuncPtr] = {}
         self.queue = self._call(ctypes.c_void_p, self.device, b"newCommandQueue")
+        self._fence = self._call(ctypes.c_void_p, self.device, b"newFence")
+        self._cf.CFRetain(self._fence)
         raw_lib = metallib_path.read_bytes()
         self._lib_buf = (ctypes.c_char * len(raw_lib)).from_buffer_copy(raw_lib)
         self._sys.dispatch_data_create.argtypes = [ctypes.c_void_p, ctypes.c_size_t, ctypes.c_void_p, ctypes.c_void_p]
@@ -562,15 +564,17 @@ class AppleTileEngine:
             t_ids, b_ids = self.alloc_pinned(max_wire * 2, slot=15)
             t_scopes, b_scopes = self.alloc_pinned(max_wire * 2, slot=16)
             t_ibounds, b_ibounds = self.alloc_pinned(max(64, s_count * 8), slot=17)
-            max_slices = max_wire // 64 + max_spans + 64
-            t_squeue, b_squeue = self.alloc_pinned((16 + max_slices * 3) * 4, slot=32)
-            t_squeue[:16].zero_()
+            max_slices = (max_wire >> 8) + max_spans + 64
+            t_squeue, b_squeue = self.alloc_pinned((16 + 4 * max_slices * 3) * 4, slot=32)
+            t_squeue[:32].zero_()
 
-        sp32_groups, sp_groups, cbs, ane_planes = (max_spans + 31) // 32, (max_spans + 63) // 64, [], 0
+        sp32_groups, cbs, ane_planes = (max_spans + 31) // 32, [], 0
         t0 = time.perf_counter()
-        for _ in range(rounds):
+        for r_idx in range(rounds):
             cb = self._call(ctypes.c_void_p, self.queue, b"commandBuffer")
             enc = self._call(ctypes.c_void_p, cb, b"computeCommandEncoder")
+            if r_idx > 0:
+                self._call(None, enc, b"waitForFence:", (ctypes.c_void_p,), self._fence)
             self._dispatch_groups(enc, "lzw_scan", (raw_mtl, b_ft, b_pix, b_eq), f_total, 32)
             self._barrier(enc)
             self._dispatch_groups(enc, "lzw_batch", (raw_mtl, b_ft, b_eq, b_pix, b_scr), lzw_warps, 32)
@@ -594,7 +598,8 @@ class AppleTileEngine:
                 self._barrier(enc)
                 self._dispatch_groups(enc, "scan_spans", (self._b_p1, b_smeta, b_spans, b_ibounds, b_squeue), 1, 32)
                 self._barrier(enc)
-                self._dispatch_groups(enc, "clodtok_emit", (b_smeta, b_spans, b_ibounds, b_dp_pk, b_wscope, b_ids, b_scopes), sp_groups, 64)
+                self._dispatch_groups(enc, "clodtok_emit", (b_smeta, b_spans, b_ibounds, b_dp_pk, b_wscope, b_ids, b_scopes), sp32_groups, 32)
+            self._call(None, enc, b"updateFence:", (ctypes.c_void_p,), self._fence)
             self._call(None, enc, b"endEncoding")
             self._call(None, cb, b"commit")
             cbs.append(cb)
@@ -636,14 +641,16 @@ class AppleTileEngine:
         t_ids, b_ids = self.alloc_pinned(max(64, w_len * 2), slot=26)
         t_sc, b_sc = self.alloc_pinned(max(64, w_len * 2), slot=27)
         _, b_ib = self.alloc_pinned(64, slot=28)
-        max_sl = w_len // 64 + n_sp + 64
-        t_sq, b_sq = self.alloc_pinned((16 + max_sl * 3) * 4, slot=33)
-        t_sq[:16].zero_()
-        sp32_groups, sp_groups, w_groups, cbs = max(1, (n_sp + 31) // 32), max(1, (n_sp + 63) // 64), min(1280, max(1, (max_sl + 31) // 32)), []
+        max_sl = (w_len >> 8) + n_sp + 64
+        t_sq, b_sq = self.alloc_pinned((16 + 4 * max_sl * 3) * 4, slot=33)
+        t_sq[:32].zero_()
+        sp32_groups, w_groups, cbs = max(1, (n_sp + 31) // 32), min(1280, max(1, (max_sl + 31) // 32)), []
         t0 = time.perf_counter()
-        for _ in range(rounds):
+        for r_idx in range(rounds):
             cb = self._call(ctypes.c_void_p, self.queue, b"commandBuffer")
             enc = self._call(ctypes.c_void_p, cb, b"computeCommandEncoder")
+            if r_idx > 0:
+                self._call(None, enc, b"waitForFence:", (ctypes.c_void_p,), self._fence)
             self._dispatch_groups(enc, "clodtok_viterbi", (b_w, b_sm, b_vmeta, b_vpool, self._b_p0, b_sp, b_sq, b_dp_pk, b_dp_cs), sp32_groups, 32)
             self._barrier(enc)
             self._dispatch_groups(enc, "clodtok_viterbi", (b_w, b_sm, b_vmeta, b_vpool, self._b_p1, b_sp, b_sq, b_dp_pk, b_dp_cs), w_groups, 32)
@@ -652,7 +659,8 @@ class AppleTileEngine:
             self._barrier(enc)
             self._dispatch_groups(enc, "scan_spans", (self._b_p1, b_sm, b_sp, b_ib, b_sq), 1, 32)
             self._barrier(enc)
-            self._dispatch_groups(enc, "clodtok_emit", (b_sm, b_sp, b_ib, b_dp_pk, b_ws, b_ids, b_sc), sp_groups, 64)
+            self._dispatch_groups(enc, "clodtok_emit", (b_sm, b_sp, b_ib, b_dp_pk, b_ws, b_ids, b_sc), sp32_groups, 32)
+            self._call(None, enc, b"updateFence:", (ctypes.c_void_p,), self._fence)
             self._call(None, enc, b"endEncoding")
             self._call(None, cb, b"commit")
             cbs.append(cb)
