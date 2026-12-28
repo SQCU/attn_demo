@@ -731,8 +731,11 @@ struct Machine {
             product.pool.configure(slots,depth,Program::slots,columns);
             for(Size i=0;i<slots+total;++i) engines[i].pool=&product.pool;
             auto d=archive.device;
+            const Size nqueues=std::min<Size>(slots,option("CCCTOK_AIR_QUEUES",4));
+            std::vector<Queue> queues(nqueues);
+            for(Size i=0;i<nqueues;++i) queues[i]=[d newMTL4CommandQueue];
             for(Size i=0;i<slots;++i)
-                dispatch[i].open(archive,[d newMTL4CommandQueue],engines[i],dispatch.get()+i);
+                dispatch[i].open(archive,queues[i%nqueues],engines[i],dispatch.get()+i);
             models.reset(new Program[programs+1]);
             surfaces.reset(new Transform[total]);
             for(Size i=0;i<programs;++i) load_basis(models[i].model,spatial,i,Kernel::Lift);
