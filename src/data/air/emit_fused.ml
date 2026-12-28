@@ -233,7 +233,7 @@ let build_canvas_roll () =
             let disp = sel f (inr &: ((fg >>: !%24) <>: !%0)) fg prvc in let ncanv = sel f (dmode ==: !%2) (sel f inr !%0 disp) (sel f (dmode ==: !%3) prvc disp) in
             if_ f ((fi ==: !%0) |: (ncanv <>: prvc)) (fun () -> st f work (wb +: idx) ncanv); if_ f ((fi ==: !%0) |: (disp <>: pdsp)) (fun () -> st f work (wb +: !%1024 +: idx) disp);
             let vc, vp = ycocg disp, ycocg pdsp in for c = 0 to 3 do st f dpool (db +: !%(c * 1024) +: idx) (cast f 0 ty_i16 (vc.(c) -: vp.(c))) done; [y +: !%1]));
-          if_ f (lane ==: !%0) (fun () -> st f dirty_ids didx gsl; st f tout slot didx; st f tout (slot +: !%1) (fi |: (tx <<: !%16) |: (ty <<: !%24)))));
+          if_ f (lane ==: !%0) (fun () -> st f dirty_ids didx gsl; st f tout slot didx; st f tout (slot +: !%1) (fi |: (tx <<: !%16) |: (ty <<: !%24))));
         wg_barrier f 2);
       [fi +: !%1; sel f skip_f !%1 (sel f (dmode <: !%2) !%1 !%0)])))
 let build_haar_cca3 () =
