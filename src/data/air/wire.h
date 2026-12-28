@@ -32,7 +32,6 @@ struct Wire {
             return std::array{p>>6,x[1]|((p&63)<<x[2]),x[2]+6};
         })[1];
     }
-    static V ballot(Region& r,V pair) {return live_bits(r,pair);}
     template<int Phase> static void leaves(Region& r) {
         r.array<Phase>({TY_GI64,TY_GI8,TY_GI16,TY_GI64,TY_GI64,TY_GI64,TY_GI64,TY_GI64},6);
         V cfg=r.arg(0),row=(r.gid().u64()+cfg.load(4))>>5;
@@ -49,12 +48,12 @@ struct Wire {
                 V start=site-(((site-s.load(0))%s.load(1))&63);
                 V lead=first(x,m,bit,prior,prev,start);
                 V v=r.arg(1).load(cfg.load(2)+rank+pair+((m>>l)&h));
-                V laneBit=1<<(k.u32()&31);
+                V laneBit=r.u32(1u<<h);
                 return std::array{choose(lead,laneBit,0),choose(v==255,laneBit,0)};
             });
             heads=heads|result[0];escapes=escapes|result[1];
         }
-        V a=ballot(r,heads),b=ballot(r,escapes);
+        V a=live_bits(r,heads),b=live_bits(r,escapes);
         r.when(r.lane()==0,[&]{
             auto y=r.arg(6);
             y.store(5*row,x);y.store(5*row+1,m);y.store(5*row+2,rank);
@@ -109,11 +108,11 @@ struct Wire {
         V bits=r.u32(0);
         for(unsigned t:{0,1}) {
             V v=r.where(k+t<cfg.load(0),r.u32(128),[&]{return r.arg(1).load(k+t).u32();});
-            bits=bits|choose(v<128,1<<((k.u32()+t)&31),0);
+            bits=bits|choose(v<128,r.u32(1u<<t),0);
         }
         V total=Rank32<Phase>(r).sum(pop(bits));
         if constexpr(Phase==1) return;
-        V a=ballot(r,bits);
+        V a=live_bits(r,bits);
         r.when(r.lane()==31,[&]{r.arg(2).store(row,a);r.arg(3).store(row,total.u64());});
     }
     static V locate(Region& r,V marks,V stops,V count,V n) {
