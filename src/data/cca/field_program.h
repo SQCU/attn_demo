@@ -529,6 +529,54 @@ struct Phrases {
         template<class Finish>
         void run_cpu(Worker& q,Finish finish) {
             const Size count=n;
+            // When the entire phrase table fits in one L1 tile (groups == 1),
+            // every LZW link satisfies ref - 256 < i, so compute exact lengths,
+            // runs, holds, and binary-lift jumps in one fused L1 pass.
+            if(grid_for(q,count,44).groups()==1) {
+                U32* u0=up,*d0=dist.buf[0],*r0=root.buf[0];
+                U32* sd=sdist.buf[0],*ed=edge.buf[0],*rn=run.buf[0],*hl=hold.buf[0];
+                const U32 a=U32(alpha);
+                for(Size i=0;i<count;++i) {
+                    const U32 ref=links[i];
+                    U32 len,root_c,c,tail,e,rv,hv;
+                    if(ref<256) {
+                        u0[i]=inf;len=1;root_c=c=ref;tail=1;e=U32(i);
+                        rv=U32(c!=a);hv=U32(c==a);
+                    } else {
+                        const U32 prev=ref-256;
+                        u0[i]=prev;
+                        len=d0[prev]+1;
+                        root_c=r0[prev];
+                        c=prev+1==U32(i)?r0[prev]:r0[prev+1];
+                        const bool eq=c==col[prev];
+                        tail=eq?sd[prev]+1:1;
+                        e=eq?ed[prev]:U32(i);
+                        rv=rn[prev]+U32(!eq && c!=a);
+                        hv=hl[prev]+U32(c==a);
+                    }
+                    d0[i]=len;r0[i]=root_c;col[i]=c;sd[i]=tail;ed[i]=e;rn[i]=rv;hl[i]=hv;
+                    for(unsigned b=1;b<rounds;++b) {
+                        const U32 pr=up[Size(b-1)*count+i];
+                        up[Size(b)*count+i]=pr==inf?inf:up[Size(b-1)*count+pr];
+                    }
+                    const U32 er=links[e];
+                    const U32 parent=er<256?e:er-256;
+                    const U32 term=tail|(len<<12)|(c<<24);
+                    U32 jmp=ref<256?U32(i):ref-256;
+                    if(len>32 && !(len&1)) {
+                        const U32 goal=std::has_single_bit(len)?len/2:(len&(len-1));
+                        const U32 steps=len-goal;
+                        U32 at=U32(i);
+                        for(unsigned b=0;b<rounds;++b)
+                            if(steps&(1u<<b)) at=up[Size(b)*count+at];
+                        jmp=at;
+                    }
+                    words[i]={0,parent,term,jmp};
+                    len_sz[i]=Size(len);run_sz[i]=Size(rv);hold_sz[i]=Size(hv);
+                }
+                finish(q);
+                return;
+            }
             auto jump=[count](Worker& w,U32* ui,U32* uo,U32* di,U32* d_o,U32* ri,U32* ro,auto next) {
                 auto* live=w.output.make<std::atomic<bool>>(false);
                 map_tiles(w,grid_for(w,count,24),[ui,uo,di,d_o,ri,ro,live](Worker&,Size i) {
@@ -657,13 +705,7 @@ struct Phrases {
                     p->used=U32(used);p->active=starts[used];p->skipped=final_skipped;
                     hints[nh]=U32(used);
                     if(!nh) {scratch.retire(t.output);done(t);return;}
-                    Vectors v{};
-                    v.threads=nh;
-                    v.args.shape[0]=7;v.args.shape[1]=nh;
-                    v.args.shape[2]=used;v.args.shape[3]=alpha;
-                    v.set(t,0,reinterpret_cast<U32*>(words),used*4);
-                    v.set(t,1,hints,nh);
-                    v.map(t,{Kernel::Phrases,nh,nh*8+used*16,nh*16},grid_for(t,nh,8),[this,used](Worker&,Size h){
+                    auto search=[this,used](Worker&,Size h){
                         const U32 target=U32(h<<IndexedShape::shift);
                         Size lo=0,hi=used;
                         while(lo<hi) {
@@ -671,7 +713,19 @@ struct Phrases {
                             if(words[mid].end<=target) lo=mid+1; else hi=mid;
                         }
                         hints[h]=U32(lo);
-                    },[this](Worker& u){scratch.retire(u.output);done(u);});
+                    };
+                    if(nh*16<=hardware().l1) {
+                        for(Size h=0;h<nh;++h) search(t,h);
+                        scratch.retire(t.output);done(t);return;
+                    }
+                    Vectors v{};
+                    v.threads=nh;
+                    v.args.shape[0]=7;v.args.shape[1]=nh;
+                    v.args.shape[2]=used;v.args.shape[3]=alpha;
+                    v.set(t,0,reinterpret_cast<U32*>(words),used*4);
+                    v.set(t,1,hints,nh);
+                    v.map(t,{Kernel::Phrases,nh,nh*8+used*16,nh*16},grid_for(t,nh,8),search,
+                          [this](Worker& u){scratch.retire(u.output);done(u);});
                 };
                 if(end_last<=extent) {build_hints(r,skipped);return;}
                 const Size tail_n=end_last-extent;
