@@ -209,6 +209,7 @@ struct Endpoint {
             self->out.discharge();
             self->landed(!info.error,ns);
         };
+        [options addFeedbackHandler:finish];
         stream.state=op;
         stream.issue=[](Stream& s,Launch& l) {
             auto& t=*static_cast<T*>(s.state);
@@ -221,7 +222,6 @@ struct Endpoint {
             t.since=0;
             try {
                 auto& m=mapping(t.library->device,t.current->slab());
-                [t.options addFeedbackHandler:t.finish];
                 t.record(m);
                 t.submit_commands();
             } catch(...) {
@@ -512,6 +512,7 @@ struct Transform:Endpoint {
                 self->pipe->complete(*self->current,*self->last,false,st_tile::now_ns()-self->since);
             } else self->program->post(self->slot);
         };
+        [acquired addFeedbackHandler:publish];
         consumed=message(ring.consumed_ev,"IOSurfaceSharedEvent");
         signal_cls=NSClassFromString(@"_ANESharedSignalEvent");
         bundle_cls=NSClassFromString(@"_ANESharedEvents");
@@ -534,7 +535,6 @@ struct Transform:Endpoint {
     void submit_commands() {
         // The input completion supplies only ready work to the program.
         // Output commands are pre-encoded and issued by the ANE reply.
-        [acquired addFeedbackHandler:publish];
         since=st_tile::now_ns();
         in.commit(acquired);
     }
