@@ -450,9 +450,12 @@ def mc_frozen_beta_mi_grad(
     cdf = np.cumsum(q, axis=1)
     cdf[:, -1] = 1.0
     u = rng.random((n_beams, per_beam))
-    sampled_a = np.empty((n_beams, per_beam), dtype=np.int64)
-    for b in range(n_beams):
-        sampled_a[b] = np.searchsorted(cdf[b], u[b], side="right").clip(0, n_actions - 1)
+    offsets = np.arange(n_beams, dtype=np.float64)[:, None] * 2.0
+    sampled_a = (
+        np.searchsorted((cdf + offsets).ravel(), (u + offsets).ravel(), side="right")
+        .reshape(n_beams, per_beam)
+        - np.arange(n_beams, dtype=np.int64)[:, None] * n_actions
+    ).clip(0, n_actions - 1)
     rows = np.arange(n_beams)[:, None]
     r_samp = r_bits[rows, sampled_a]
     s_samp = s_beta_tbl[rows, sampled_a]

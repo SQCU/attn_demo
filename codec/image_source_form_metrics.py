@@ -14,6 +14,7 @@ from src.data.header import (
     PackedSampledFields,
     PackedScalarLaneToRGBPresentation,
 )
+from src.data.source_sampling import packed_owner_ids
 
 
 RGB_HISTOGRAM_BIN_COUNT = 64
@@ -31,15 +32,11 @@ def sampled_fields_after_scalar_lane_to_rgb(
         dtype=torch.int64,
         device=fields.values.device,
     )
-    values = fields.values.new_empty(fields.values.shape[0], 3)
-    row_bounds = fields.geometry.document_offsets.to(device="cpu").tolist()
-    for document, (begin, limit) in enumerate(
-        zip(row_bounds[:-1], row_bounds[1:], strict=True)
-    ):
-        values[begin:limit] = fields.values[begin:limit].index_select(
-            1,
-            lane_positions[document],
-        )
+    doc_ids = packed_owner_ids(
+        fields.geometry.document_offsets.to(device=fields.values.device),
+        row_count=fields.values.shape[0],
+    )
+    values = fields.values.gather(1, lane_positions.index_select(0, doc_ids))
     return PackedSampledFields(
         values,
         fields.geometry._replace(
@@ -79,13 +76,20 @@ def rgb_histogram_probabilities(
             indices = (chunk * bin_count).to(torch.int64).clamp_max(
                 bin_count - 1
             )
-            for channel in range(channel_count):
-                counts[channel].add_(
-                    torch.bincount(
-                        indices[:, channel],
-                        minlength=bin_count,
-                    )
-                )
+            flat_indices = (
+                indices
+                + torch.arange(
+                    channel_count,
+                    dtype=torch.int64,
+                    device=field.device,
+                )[None, :]
+                * bin_count
+            ).reshape(-1)
+            counts.view(-1).scatter_add_(
+                0,
+                flat_indices,
+                torch.ones_like(flat_indices),
+            )
         floating_counts = counts.to(torch.float64)
         histograms.append(
             floating_counts

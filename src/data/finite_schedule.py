@@ -19,6 +19,22 @@ def exclusive_prefix_offsets(counts: torch.Tensor) -> torch.Tensor:
     return offsets
 
 
+def positive_int64_bit_lengths(values: torch.Tensor) -> torch.Tensor:
+    """Count positive int64 magnitude bits in six batched partition steps."""
+
+    remaining = values
+    lengths = torch.zeros_like(values)
+    for shift in (32, 16, 8, 4, 2, 1):
+        upper = remaining.ge(1 << shift)
+        lengths += upper.to(torch.int64) * shift
+        remaining = torch.where(
+            upper,
+            torch.bitwise_right_shift(remaining, shift),
+            remaining,
+        )
+    return lengths + remaining.gt(0).to(torch.int64)
+
+
 class ProductRefinementSchedule(NamedTuple):
     """One source-declared sequence of product-axis refinement events."""
 

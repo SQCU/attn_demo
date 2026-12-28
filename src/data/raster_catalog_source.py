@@ -28,6 +28,7 @@ from .dataset_service import (
     read_dataset_blob,
     read_dataset_ranges,
 )
+from .finite_schedule import positive_int64_bit_lengths
 from . import header
 from .header import (
     PackedSampledFieldGeometry,
@@ -663,23 +664,10 @@ def compile_raster_catalog_schedule(
         positions,
     )
     law = source.query_depth
-    depths = torch.tensor(
-        tuple(
-            max(
-                (
-                    (
-                        max(int(height), int(width))
-                        + law.target_coarsest_dimension
-                        - 1
-                    )
-                    // law.target_coarsest_dimension
-                    - 1
-                ).bit_length(),
-                law.minimum_levels,
-            )
-            for height, width in shapes
-        ),
-        dtype=torch.int64,
+    max_dims = shapes.amax(dim=1)
+    tiles = (max_dims + law.target_coarsest_dimension - 1) // law.target_coarsest_dimension
+    depths = positive_int64_bit_lengths((tiles - 1).clamp_min(0)).clamp_min(
+        law.minimum_levels
     )
     return _raster_catalog_schedule(
         identities,

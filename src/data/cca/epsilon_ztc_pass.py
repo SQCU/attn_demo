@@ -173,19 +173,37 @@ def compute_critical_epsilon_rows(
         else:
             np.maximum.at(crit, rnodes[valid_r], row_eps[valid_r])
 
-    # Exact O(N) reverse bottom-up subtree-maximum (stage order guarantees parent < child).
-    for idx in range(n_nodes - 1, -1, -1):
-        p = int(parents[idx])
-        if 0 <= p < n_nodes:
+    # Exact O(depth) vectorized level-by-level subtree-maximum (zero Python per-node loop).
+    if n_nodes > 0:
+        valid_p = (parents >= 0) & (parents < n_nodes)
+        safe_p = np.where(valid_p, parents, 0)
+        dist = valid_p.astype(np.int64)
+        anc = np.where(valid_p, parents, -1)
+        # Parallel pointer-jumping depth computation in O(log depth) steps.
+        for _ in range(n_nodes.bit_length() + 1):
+            live = anc >= 0
+            if not bool(live.any()):
+                break
+            idx = np.nonzero(live)[0]
+            pa = anc[idx]
+            dist[idx] += dist[pa]
+            nxt = anc[pa]
+            anc[idx] = np.where(nxt == pa, -1, nxt)
+        for lvl in range(int(dist.max()), 0, -1):
+            idx = np.nonzero(dist == lvl)[0]
+            p_idx = safe_p[idx]
             if node_win is not None:
-                cw = int(node_win[idx])
-                pw = int(node_win[p])
-                if cw >= 0 and pw >= 0 and cw != pw:
-                    continue
-                if pw < 0 and cw >= 0:
-                    node_win[p] = cw
-            if crit[idx] > crit[p]:
-                crit[p] = crit[idx]
+                cw = node_win[idx]
+                pw = node_win[p_idx]
+                adopt = (pw < 0) & (cw >= 0)
+                if bool(adopt.any()):
+                    node_win[p_idx[adopt]] = cw[adopt]
+                    pw = node_win[p_idx]
+                allow = (cw < 0) | (pw < 0) | (cw == pw)
+                idx = idx[allow]
+                p_idx = p_idx[allow]
+            if idx.size:
+                np.maximum.at(crit, p_idx, crit[idx])
     return crit, row_log_eps, sigma_out
 
 
@@ -307,11 +325,12 @@ def verify_blackwell_nesting_rows(
     keep_fine = (crit >= float(eps_fine)) | is_root
     if not bool(np.all(keep_fine[keep_coarse])):
         return False
-    # Verify downward ancestor closure of both kept sets!
+    # Verify downward ancestor closure of both kept sets in vectorized form.
+    valid = (parents >= 0) & (parents < parents.size)
+    vp = parents[valid]
     for keep in (keep_coarse, keep_fine):
-        for idx, p in enumerate(parents):
-            if keep[idx] and 0 <= int(p) < parents.size and not keep[int(p)]:
-                return False
+        if not bool(np.all(keep[vp] | ~keep[valid])):
+            return False
     return True
 
 

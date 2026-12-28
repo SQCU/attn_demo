@@ -46,6 +46,7 @@ from .text_sparse_scene import (
     TextLayoutDistribution,
     layout_distribution_from_configuration,
 )
+from .finite_schedule import positive_int64_bit_lengths
 from .tinystories_corpus import (
     compile_uniform_tinystories_record_schedule,
     load_tinystories_corpus_artifact,
@@ -508,22 +509,6 @@ def _source_draws(
     )
 
 
-def _positive_int64_bit_lengths(values: torch.Tensor) -> torch.Tensor:
-    """Count positive int64 magnitude bits in six batched partition steps."""
-
-    remaining = values
-    lengths = torch.zeros_like(values)
-    for shift in (32, 16, 8, 4, 2, 1):
-        upper = remaining.ge(1 << shift)
-        lengths += upper.to(torch.int64) * shift
-        remaining = torch.where(
-            upper,
-            torch.bitwise_right_shift(remaining, shift),
-            remaining,
-        )
-    return lengths + remaining.gt(0).to(torch.int64)
-
-
 def tinystories_query_depths(
     query_grid_sizes: torch.Tensor,
     law: TargetCoarsestMinimumLevelLaw,
@@ -548,7 +533,7 @@ def tinystories_query_depths(
         law.target_coarsest_dimension,
         rounding_mode="floor",
     )
-    sampled_levels = _positive_int64_bit_lengths(
+    sampled_levels = positive_int64_bit_lengths(
         coarsest_extents - 1,
     )
     return sampled_levels.clamp_min(law.minimum_levels)
