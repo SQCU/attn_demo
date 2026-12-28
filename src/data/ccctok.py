@@ -267,8 +267,81 @@ class CCAForest(NamedTuple):
         return out
 
 
+def _smix_i64(x: torch.Tensor) -> torch.Tensor:
+    u = x + (-7046029254386353131)
+    u = (u ^ ((u >> 30) & 0x3FFFFFFFF)) * (-4658895280553007687)
+    u = (u ^ ((u >> 27) & 0x1FFFFFFFFF)) * (-7723592293110705685)
+    return u ^ ((u >> 31) & 0x1FFFFFFFF)
+
+
+def _detokenize_hc01(wire: bytes) -> CCAForest | None:
+    n = len(wire)
+    if n < 23 or wire[:9] != b"CCA3\x07\x80\x20\x0c\x0c" or wire[9:13] != b"HC01" or wire[-2:] != b"\x00\x00":
+        return None
+    pos, tiles, up_q = 21, [], struct.Struct("<Q").unpack_from
+    while pos < n - 2:
+        bm = wire[pos]
+        if bm not in (0x3C, 0x3E):
+            return None
+        s16 = 1 if bm == 0x3E else 0; hl = 2 + s16
+        if pos + hl + 12 > n - 2 or (s16 and wire[pos + 1] != 0x0D) or wire[pos + hl - 1] != 4:
+            return None
+        k = up_q(wire, pos + hl + 4)[0].bit_count(); vp = pos + hl + 12 + (k << 3)
+        if vp > n - 2:
+            return None
+        lms = struct.unpack_from(f"<{k}Q", wire, pos + hl + 12) if k else ()
+        if 0 in lms:
+            return None
+        occ = sum(w.bit_count() for w in lms); end_p = vp + (occ << s16)
+        if end_p > n - 2 or occ == 0:
+            return None
+        tiles.append((pos, hl, s16, vp, end_p, occ)); pos = end_p
+    if pos != n - 2:
+        return None
+    pk_h = struct.Struct("<H").pack; ws_ba = bytearray(n * 2)
+    sc_mag, sc_b1, kr0 = _sc_before(0, 1, 0, 1), _sc_before(0, 2, 0, 1), _sc_child(0, 7, 2)
+    sc_re, sc_rs, kr1 = _sc_before(kr0, 3, 0, 2), _sc_before(kr0, 4, 0, 2), _sc_spec(kr0, 12)
+    sc_rml, sc_rm, kr2 = _sc_before(kr1, 5, 12, 2), _sc_before(kr1, 6, 12, 2), _sc_meta(kr1, wire[9:21])
+    sc_b2 = _sc_before(kr2, 2, 12, 2)
+    ws_ba[:8] = pk_h(sc_mag) * 4; ws_ba[8:10] = pk_h(sc_b1); ws_ba[10:14] = pk_h(sc_re) * 2
+    ws_ba[14:16] = pk_h(sc_rs); ws_ba[16:18] = pk_h(sc_rml); ws_ba[18:42] = pk_h(sc_rm) * 12
+    ws_ba[(n - 2) * 2:(n - 1) * 2] = pk_h(sc_b2); ws_ba[(n - 1) * 2:n * 2] = pk_h(sc_b1)
+    spans = [CCASpan(0xFFFFFFFF, 0, SPAN_STREAM, 0, 0, 0, n, 0), CCASpan(0, 0, SPAN_HEADER, 0, 0, 0, 4, sc_mag),
+             CCASpan(0, 0, SPAN_ENCLOSURE, 12, 7, 4, 21, sc_b1), CCASpan(2, 0, SPAN_HEADER, 12, 7, 4, 9, sc_b1), CCASpan(2, 0, SPAN_META, 12, 7, 9, 21, sc_rm)]
+    encs = [CCAEnclosure(0xFFFFFFFF, 2, 7, 12, 4096, 4, n - 1, 9, 21, 21, 21, 21, 21, 0, False, True)]
+    if tiles:
+        m = len(tiles); kt0_0, kt0_1 = _sc_child(kr2, 0x3C, 3), _sc_child(kr2, 0x3E, 3); kts_1 = _sc_spec(kt0_1, 13)
+        hdr0 = pk_h(sc_b2) + pk_h(_sc_before(kt0_0, 5, 12, 3)) + pk_h(_sc_before(kt0_0, 6, 12, 3)) * 4
+        hdr1 = pk_h(sc_b2) + pk_h(_sc_before(kt0_1, 4, 12, 3)) + pk_h(_sc_before(kts_1, 5, 13, 3)) + pk_h(_sc_before(kts_1, 6, 13, 3)) * 4
+        sc_tm0, sc_tm1 = _sc_before(kt0_0, 6, 12, 3), _sc_before(kts_1, 6, 13, 3)
+        meta_t = torch.frombuffer(bytearray(b"".join(wire[p + hl:p + hl + 4] for p, hl, *_ in tiles)), dtype=torch.uint8).reshape(m, 4).to(torch.int64)
+        mh = torch.full((m,), 0x4D4554415F534350, dtype=torch.int64)
+        for col in range(4):
+            mh = _smix_i64(mh ^ meta_t[:, col])
+        s16_t = torch.tensor([t[2] for t in tiles], dtype=torch.int64)
+        u2i = lambda v: v if v < (1 << 63) else v - (1 << 64)
+        kt1 = _smix_i64(torch.where(s16_t == 1, u2i(kts_1), u2i(kt0_0)) ^ mh); spb = 12 + s16_t
+        s7, s8 = _smix_i64(kt1 ^ (7 << 40) ^ (spb << 32) ^ 3), _smix_i64(kt1 ^ (8 << 40) ^ (spb << 32) ^ 3)
+        sup_l = ((s7 ^ (s7 >> 16) ^ (s7 >> 32) ^ (s7 >> 48)) & 0xFFFF).tolist()
+        val_l = ((s8 ^ (s8 >> 16) ^ (s8 >> 32) ^ (s8 >> 48)) & 0xFFFF).tolist()
+        sp_mk, enc_mk = CCASpan._make, CCAEnclosure._make
+        for idx, ((p, hl, s16, vp, ep, occ), sc_s, sc_v) in enumerate(zip(tiles, sup_l, val_l), 1):
+            mp, sp_p, vs, bm = p + hl, p + hl + 4, 12 + s16, 0x3C + (s16 << 1)
+            ws_ba[p * 2:sp_p * 2] = hdr1 if s16 else hdr0
+            ws_ba[sp_p * 2:vp * 2] = pk_h(sc_s) * (vp - sp_p); ws_ba[vp * 2:ep * 2] = pk_h(sc_v) * (ep - vp)
+            esp = len(spans)
+            spans.extend((sp_mk((2, idx, SPAN_ENCLOSURE, vs, bm, p, sp_p, sc_b2)), sp_mk((esp, idx, SPAN_HEADER, vs, bm, p, mp, sc_b2)),
+                          sp_mk((esp, idx, SPAN_META, vs, bm, mp, sp_p, sc_tm1 if s16 else sc_tm0)), sp_mk((esp, idx, SPAN_SUPPORT, vs, bm, sp_p, vp, sc_s)), sp_mk((esp, idx, SPAN_VALUES, vs, bm, vp, ep, sc_v))))
+            encs.append(enc_mk((0, esp, bm, vs, 4096, p, ep, mp, sp_p, sp_p, vp, vp, ep, occ, True, True)))
+    spans.extend((CCASpan(2, 0, SPAN_CLOSE, 12, 0, n - 2, n - 1, sc_b2), CCASpan(0, 0, SPAN_CLOSE, 0, 0, n - 1, n, sc_b1)))
+    return CCAForest(wire, tuple(spans), tuple(encs), torch.frombuffer(ws_ba, dtype=torch.uint16), True, True, 0)
+
+
 def detokenize(wire_in: bytes | bytearray | memoryview) -> CCAForest:
-    wire = bytes(wire_in); n = len(wire); pk_h = struct.Struct("<H").pack; up_h = struct.Struct("<H").unpack_from
+    wire = bytes(wire_in); fast = _detokenize_hc01(wire)
+    if fast is not None:
+        return fast
+    n = len(wire); pk_h = struct.Struct("<H").pack
     ws_ba = bytearray(n * 2)
     if n < 4 or wire[:4] != CCA3_MAGIC:
         return CCAForest(wire, (CCASpan(0xFFFFFFFF, 0, SPAN_LITERAL, 0, 0, 0, n, 0),) if n else (), (), torch.frombuffer(ws_ba, dtype=torch.uint16) if n else torch.empty(0, dtype=torch.uint16), False, False, 1 if n else 0)

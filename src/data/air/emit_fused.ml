@@ -252,10 +252,12 @@ let build_haar_cca3 () =
         wg_barrier f 2; [lv >>: !%1; dst; src] | _ -> failwith "lv")) 1 in
       if_ f (lane ==: !%0) (fun () -> st f dpool cb (cast f 0 ty_i16 (ld f sm fsrc))); if c < 3 then wg_barrier f 2
     done; wg_barrier f 1;
-    let leaf_scan widx mz0 = let base = db +: (widx <<: !%6) in while_ f [!%0; !%%0L; mz0] (fun bl -> List.hd bl <: !%64) (fun bl -> match bl with [st_i; msk; mz] ->
-      let b = (st_i +: lane) &: !%63 in let v = cast f 2 ty_i32 (ld f dpool (base +: b)) in let nz = v <>: !%0 and zz = zz_nz v in [st_i +: !%1; msk |: sel f nz (!%%1L <<: u64 b) !%%0L; sel f (nz &: (zz >: mz)) zz mz] | _ -> failwith "b") in
-    let r0 = leaf_scan lane !%0 in let lm0 = List.nth r0 1 in let r1 = leaf_scan (lane +: !%32) (List.nth r0 2) in let lm1 = List.nth r1 1 in
-    let has0, has1 = lm0 <>: !%%0L, lm1 <>: !%%0L and max_zz = simd_max f (List.nth r1 2) and bbit = !%1 <<: lane in
+    let bbit = !%1 <<: lane in let mzl = List.nth (while_ f [!%0; !%0] (fun wl -> List.hd wl <: !%64) (fun wl -> let w, mz = List.hd wl, List.nth wl 1 in
+      let b = db +: (w <<: !%6) +: lane in let v0, v1 = cast f 2 ty_i32 (ld f dpool b), cast f 2 ty_i32 (ld f dpool (b +: !%32)) in let n0, n1 = v0 <>: !%0, v1 <>: !%0 and z0, z1 = zz_nz v0, zz_nz v1 in
+      let m0, m1 = simd_or f (sel f n0 bbit !%0), simd_or f (sel f n1 bbit !%0) in if_ f (lane ==: !%0) (fun () -> st f sm (w <<: !%1) m0; st f sm ((w <<: !%1) +: !%1) m1);
+      let mz1 = sel f (n0 &: (z0 >: mz)) z0 mz in [w +: !%1; sel f (n1 &: (z1 >: mz1)) z1 mz1])) 1 in
+    wg_barrier f 2; let lm0 = u64 (ld f sm (lane <<: !%1)) |: (u64 (ld f sm ((lane <<: !%1) +: !%1)) <<: !%%32L) and lm1 = u64 (ld f sm (!%64 +: (lane <<: !%1))) |: (u64 (ld f sm (!%65 +: (lane <<: !%1))) <<: !%%32L) in
+    let has0, has1 = lm0 <>: !%%0L, lm1 <>: !%%0L and max_zz = simd_max f mzl in
     let c0, c1 = sel f has0 !%1 !%0, sel f has1 !%1 !%0 in let root_m = u64 (simd_or f (sel f has0 bbit !%0)) |: (u64 (simd_or f (sel f has1 bbit !%0)) <<: !%%32L) in
     let k0 = simd_sum f c0 in let k = k0 +: simd_sum f c1 and rk0 = simd_excl f c0 and rk1 = k0 +: simd_excl f c1 in
     let occ = simd_sum f (pop64 f lm0 +: pop64 f lm1) and s16 = sel f (max_zz >: !%255) !%1 !%0 in let hlen = !%2 +: s16 and slen = (!%1 +: k) <<: !%3 in let elen = sel f (occ >: !%0) (hlen +: !%4 +: slen +: (occ <<: s16)) !%0 in
@@ -321,13 +323,11 @@ let build_clodtok_viterbi () =
     let sm32 = tg_sm f 4096 ty_p3i32 and raw_id = gid f and lane = tid f and nsp = ld f smeta !%1 and mode = ld f pbuf !%0 and vsc = cast f 11 ty_gi64 vmeta in
     let pm_base = !%65798 +: (ld f vmeta !%1 <<: !%1) and aord = ld f vmeta !%65796 and maxl = ld f vmeta !%2 and zero_k = !%%0x00007FFFFFFFFFFFL and qcap = (ld f smeta !%0 >>: !%8) +: nsp +: !%64 in
     let solve w0 wlen =
-      let k0 = List.nth (while_ f [wlen -: !%1; !%0; zero_k] (fun l -> cmp f 39 (List.hd l) !%0) (fun l -> match l with [i; nxt_b; nxt_k] ->
+      let k0 = List.nth (while_ f [wlen -: !%1; !%0; !%0; zero_k] (fun l -> cmp f 39 (List.hd l) !%0) (fun l -> match l with [i; nxt_b; w_t4; nxt_k] ->
         let wi = w0 +: i in let fb = ld8u f wire wi and hn1 = (i +: !%1) <: wlen and ak = nxt_k +: !%%0x0001000000000000L in
         let hitb = hn1 &: (((ld f vmeta (!%4 +: fb) >>: (nxt_b &: !%31)) &: !%1) <>: !%0) in
         let bst = ifelse_l f hitb (fun () ->
-          let pkp = ld f vmeta (!%260 +: ((fb <<: !%8) |: nxt_b)) in let p0 = pkp &: !%0xFFFF in let p1 = p0 +: ((pkp >>: !%16) &: !%0xFFF) and rem_t = wlen -: i -: !%2 in
-          let w_t4 = ifelse f (rem_t >=: !%4) (fun () -> ld16u f wire (wi +: !%2) |: (ld16u f wire (wi +: !%4) <<: !%16))
-            (fun () -> ifelse f (rem_t >=: !%1) (fun () -> ld8u f wire (wi +: !%2)) (fun () -> !%0) |: ifelse f (rem_t >=: !%2) (fun () -> ld8u f wire (wi +: !%3) <<: !%8) (fun () -> !%0) |: ifelse f (rem_t >=: !%3) (fun () -> ld8u f wire (wi +: !%4) <<: !%16) (fun () -> !%0)) in
+          let pkp = ld f vmeta (!%260 +: ((fb <<: !%8) |: nxt_b)) in let p0 = pkp &: !%0xFFFF in let p1 = p0 +: ((pkp >>: !%16) &: !%0xFFF) in
           let r = while_ f [p0; ak; aord; fb; !%1] (fun bl -> List.hd bl <: p1) (fun bl -> match bl with [p; bk; bo; bid; bln] ->
             let pb = pm_base +: (p <<: !%2) in let id_ln, pord, tail4, poff = ld f vmeta pb, ld f vmeta (pb +: !%1), ld f vmeta (pb +: !%2), ld f vmeta (pb +: !%3) in
             let pid, pln = id_ln &: !%0xFFFF, id_ln >>: !%16 in let sh = sel f (pln >=: !%6) !%0 ((pln -: !%2) <<: !%3) in let h_ok = ((i +: pln) <=: wlen) &: (((w_t4 ^: tail4) &: sel f (pln >=: !%6) !%(-1) ((!%1 <<: sh) -: !%1)) ==: !%0) in
@@ -337,7 +337,7 @@ let build_clodtok_viterbi () =
               let ck = suf +: ld f vsc (!%32899 +: pid) in let bt = (ck <: bk) |: ((ck ==: bk) &: (pord <: bo)) in [sel f bt ck bk; sel f bt pord bo; sel f bt pid bid; sel f bt pln bln]) (fun () -> [bk; bo; bid; bln]) in
             (p +: !%1) :: nxt | _ -> failwith "b") in [List.nth r 1; List.nth r 3; List.nth r 4]) (fun () -> [ak; fb; !%1]) in
         let bk, bid, bln = List.nth bst 0, List.nth bst 1, List.nth bst 2 and rs0 = ((i &: !%15) <<: !%5) +: lane in
-        st f sm32 rs0 (cast f 0 ty_i32 bk); st f sm32 (!%512 +: rs0) (cast f 0 ty_i32 (bk >>: !%%32L)); st f dp_pk wi ((bid <<: !%16) |: bln); [i -: !%1; fb; bk] | _ -> failwith "v")) 2 in
+        st f sm32 rs0 (cast f 0 ty_i32 bk); st f sm32 (!%512 +: rs0) (cast f 0 ty_i32 (bk >>: !%%32L)); st f dp_pk wi ((bid <<: !%16) |: bln); [i -: !%1; fb; (w_t4 <<: !%8) |: nxt_b; bk] | _ -> failwith "v")) 3 in
       cast f 0 ty_i32 (k0 >>: !%%48L) in
     let push_sl sw0 swl psp = let b = sel f (swl <=: !%240) !%0 (sel f (swl <=: !%320) !%1 (sel f (swl <=: !%768) !%2 !%3)) in
       let qb = !%8 +: (((b *: qcap) +: atomic_add f squeue b !%1) *: !%3) in st f squeue qb sw0; st f squeue (qb +: !%1) swl; st f squeue (qb +: !%2) psp in

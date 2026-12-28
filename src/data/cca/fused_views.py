@@ -59,6 +59,7 @@ class VocabTables(NamedTuple):
     method: int; vocab_size: int; max_len: int; atom_order: int
     b1_bloom: torch.Tensor; pair_tab: torch.Tensor; piece_meta: torch.Tensor
     piece_deltas: torch.Tensor; id_offsets: torch.Tensor; all_bytes: torch.Tensor
+    pad_words: torch.Tensor; pad_masks: torch.Tensor
 
     @property
     def size(self) -> int:
@@ -160,16 +161,14 @@ def detokenize_ids_view(ids_u16: torch.Tensor, vocab: VocabTables, *, use_mps: b
     n = ids_u16.numel()
     if n == 0:
         return torch.empty(0, dtype=torch.uint8)
-    dev = torch.device("mps") if (use_mps and torch.backends.mps.is_available()) else ids_u16.device
-    offs, ab = vocab.id_offsets.to(device=dev, dtype=torch.int64), vocab.all_bytes.to(device=dev)
-    parts = []
-    for i in range(0, n, 4_194_304 if dev.type == "mps" else n):
-        ids = ids_u16[i:i + (4_194_304 if dev.type == "mps" else n)].view(torch.int16).to(device=dev, dtype=torch.int64) & 0xFFFF
-        starts = offs[ids]; lens = offs[ids + 1] - starts; out_starts = torch.cumsum(lens, dim=0) - lens
-        tot = int((out_starts[-1] + lens[-1]).item())
-        if tot:
-            parts.append(ab[torch.arange(tot, dtype=torch.int64, device=dev) + torch.repeat_interleave(starts - out_starts, lens)])
-    return (parts[0] if len(parts) == 1 else torch.cat(parts)).cpu() if parts else torch.empty(0, dtype=torch.uint8)
+    if use_mps and torch.backends.mps.is_available() and vocab.max_len <= 32:
+        dev = torch.device("mps"); pw, pm = vocab.pad_words.to(dev), vocab.pad_masks.to(dev)
+        parts = [pw[idx][pm[idx]] for i in range(0, n, 16_777_216) for idx in (ids_u16[i:i + 16_777_216].view(torch.int16).to(dev, torch.int64) & 0xFFFF,)]
+        return (parts[0] if len(parts) == 1 else torch.cat(parts)).cpu()
+    ids = ids_u16.view(torch.int16).to(dtype=torch.int64) & 0xFFFF
+    starts = vocab.id_offsets[ids].to(torch.int64); lens = vocab.id_offsets[ids + 1].to(torch.int64) - starts; out_starts = torch.cumsum(lens, dim=0) - lens
+    tot = int((out_starts[-1] + lens[-1]).item())
+    return vocab.all_bytes[torch.arange(tot, dtype=torch.int64) + torch.repeat_interleave(starts - out_starts, lens)] if tot else torch.empty(0, dtype=torch.uint8)
 
 
 def read_hc01_field(wire_or_forest, *, through: int = (1 << 64) - 1, key_only: bool = False) -> FieldView:
@@ -250,7 +249,12 @@ def pack_ccv1_tables(ccv1_bytes: bytes) -> VocabTables:
         pair_tab = (starts & 0xFFFF) | ((cnts & 0xFFF) << 16) | (torch.tensor(pair_ml, dtype=torch.int32) << 28)
     else:
         pmeta, pair_tab = torch.zeros((0, 4), dtype=torch.int32), torch.zeros(65536, dtype=torch.int32)
-    return VocabTables(method, count, int(id_lens.max().item()), 127, torch.tensor([v if v < (1 << 31) else v - (1 << 32) for v in bloom_l], dtype=torch.int32), pair_tab, pmeta, deltas, id_offs, all_b)
+    ml = max(1, int(id_lens.max().item()))
+    pw, pm = torch.zeros((count, ml), dtype=torch.uint8), torch.zeros((count, ml), dtype=torch.bool)
+    for i, w in enumerate(raw_words):
+        if w:
+            pw[i, :len(w)] = torch.frombuffer(bytearray(w), dtype=torch.uint8); pm[i, :len(w)] = True
+    return VocabTables(method, count, ml, 127, torch.tensor([v if v < (1 << 31) else v - (1 << 32) for v in bloom_l], dtype=torch.int32), pair_tab, pmeta, deltas, id_offs, all_b, pw, pm)
 
 
 class _MTLSize(ctypes.Structure):
