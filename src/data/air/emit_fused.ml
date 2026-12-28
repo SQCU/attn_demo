@@ -331,7 +331,7 @@ let build_clodtok_viterbi () =
             (p +: !%1) :: nxt | _ -> failwith "b") in [List.nth r 1; List.nth r 3; List.nth r 4]) (fun () -> [ak; fb; !%1]) in
         let bk, bid, bln = List.nth bst 0, List.nth bst 1, List.nth bst 2 in
         st f dp_pk wi ((bid <<: !%16) |: bln); if_ f ((maxl >: !%12) &: cmp f 39 i !%2) (fun () -> st f dp_cs wi bk);
-        [i -: !%1; fb; bk] @ List.init 11 (fun m -> ks.(m))) 2 in
+        [i -: !%1; fb; bk] @ List.init 11 (fun m -> ks.(m)))) 2 in
       st f spans (sb +: !%2) (cast f 0 ty_i32 (k0 >>: !%%48L)) in
     if_ f (mode ==: !%0) (fun () -> if_ f (raw_id <: nsp) (fun () ->
       let wl0 = ld f spans ((raw_id <<: !%2) +: !%1) in
