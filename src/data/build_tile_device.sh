@@ -10,7 +10,8 @@ if [ "$(uname -sm)" != "Darwin arm64" ]; then
 fi
 ocamlopt_bin=${OCAMLOPT:-$(command -v /opt/homebrew/bin/ocamlopt || command -v ocamlopt)}
 if [ ! -f emit_fused ] || [ "$src/air/emit_fused.ml" -nt emit_fused ]; then
-    "$ocamlopt_bin" -O3 "$src/air/emit_fused.ml" -o emit_fused
+    cp "$src/air/emit_fused.ml" emit_fused.ml
+    "$ocamlopt_bin" -O3 emit_fused.ml -o emit_fused
 fi
 if [ ! -f ccctok_fused.metallib ] || [ emit_fused -nt ccctok_fused.metallib ]; then
     ./emit_fused ccctok_fused.metallib
