@@ -1431,7 +1431,12 @@ struct Panel {
         }
         auto done=[=](Worker& q){send(q,Interval{visible,end,true});};
         if(!n) {done(w);return;}
-        RowPool::offer_tiled(w,Kernel::Endpoint,endpoint,maps,n,work,sizeof(EndpointMap)*n+40*work,work*20,done);
+        const Size bytes=sizeof(EndpointMap)*n+40*work;
+        if(bytes<=hardware().l1) {
+            for(Size i=0;i<n;++i) endpoint(slab,borrow(slab,maps+i,1,sizeof(EndpointMap)/8,8),{});
+            done(w);return;
+        }
+        RowPool::offer_tiled(w,Kernel::Endpoint,endpoint,maps,n,work,bytes,work*20,done);
     }
     static void emit_row(const Pages& slab,BufferView view,BufferView) {
         const auto& a=*tiles::row<TimelineMap>(slab,view,0);
@@ -1503,7 +1508,12 @@ struct Panel {
                 shown.mask,shown.starts,shown.colour,pass.mask,pass.starts,pass.colour,
                 offset(plane.rows[y]),offset(values),offset(&plane.band[y])};
         }
-        RowPool::offer_tiled(w,Kernel::Timeline,emit_row,maps,n,work,n*sizeof(TimelineMap)+work*20,work*24,done);
+        const Size bytes=n*sizeof(TimelineMap)+work*20;
+        if(bytes<=hardware().l1) {
+            for(Size i=0;i<n;++i) emit_row(slab,borrow(slab,maps+i,1,sizeof(TimelineMap)/8,8),{});
+            done(w);return;
+        }
+        RowPool::offer_tiled(w,Kernel::Timeline,emit_row,maps,n,work,bytes,work*24,done);
     }
 };
 
@@ -1588,7 +1598,13 @@ inline void low_band(const Pages& s,BufferView x,BufferView) {
 template<class Done>
 inline void low_bands(Worker& w,LowBand* rows,Size size,Size lanes,Done done) {
     if(!lanes) {done(w);return;}
-    RowPool::offer_tiled(w,Kernel::LowBand,low_band,rows,size,lanes,size*sizeof(LowBand)+lanes*24,12*lanes,done);
+    const Size bytes=size*sizeof(LowBand)+lanes*24;
+    if(bytes<=hardware().l1) {
+        auto& slab=w.team->pages();
+        for(Size i=0;i<size;++i) low_band(slab,borrow(slab,rows+i,1,sizeof(LowBand)/8,8),{});
+        done(w);return;
+    }
+    RowPool::offer_tiled(w,Kernel::LowBand,low_band,rows,size,lanes,bytes,12*lanes,done);
 }
 
 // A pair of 32-column rows contracts into 16 support lanes. All ranks
@@ -1766,6 +1782,10 @@ template<class Done> struct Spatial {
         auto publish=[this](Worker& r){consume(r);};
         if(!ng) {publish(w);return;}
         auto bytes=ng*sizeof(tiles::Support)+slots*sizeof(SiteRun)+work*(sizeof(LiftSite)+4);
+        if(bytes<=hardware().l1) {
+            for(Size i=0;i<ng;++i) support_row(slab,borrow(slab,rows+i,1,sizeof(tiles::Support)/8,8),{});
+            consume(w);return;
+        }
         RowPool::offer_tiled(w,Kernel::Support,support_row,rows,ng,work,bytes,64*work,publish);
     }
 
@@ -2555,23 +2575,37 @@ struct Disclosure {
         key.metadata(meta);
     }
     void payload(Worker& w,std::span<U8> b) {
-        OctetsMap bytes{w.output.make<OctetRow>()};
-        bytes.append(w.output,b.data(),b.size());
-        std::atomic_ref<Size>(pending).fetch_add(1,std::memory_order_relaxed);
-        bytes.run(w,[=,this](Worker& q) {
-            const auto& entry=*bytes.rows;
-            const Size n=ceil_div(b.size(),64),used=entry.used;
-            auto* bits=q.team->pages().data()+entry.masks;
+        auto& slab=w.team->pages();
+        OctetRow entry{};
+        auto* bitmap=w.output.array<Slot64>(ceil_div(b.size(),64));
+        entry={byte_offset(slab,b.data()),b.size(),byte_offset(slab,bitmap),0,0};
+        auto emit=[=,this](Worker& r,const OctetRow& row) {
+            const Size n=ceil_div(b.size(),64),used=row.used;
+            auto* bits=r.team->pages().data()+row.masks;
             auto h=pyramid_height(b.size());
-            MaskProjection op{q.output.array<MaskColumn>(h)};
-            op.append(q.output,b.size(),h,n,ClaimSource::Words,0,n);
-            op.run(q,{bits,n*8},[=,this](Worker& r) {
-                auto mask=Placement{op.first,h}.release(Plain{r.output});
-                append(r,SPAN_SUPPORT,mask.expose(Plain{r.output},b.size(),used!=0));
-                put(r,SPAN_VALUES,b.first(used));
-                commit(r);
-            });
-        });
+            MaskProjection op{r.output.array<MaskColumn>(h)};
+            op.append(r.output,b.size(),h,n,ClaimSource::Words,0,n);
+            auto finish=[=,this](Worker& t) {
+                auto mask=Placement{op.first,h}.release(Plain{t.output});
+                append(t,SPAN_SUPPORT,mask.expose(Plain{t.output},b.size(),used!=0));
+                put(t,SPAN_VALUES,b.first(used));
+                commit(t);
+            };
+            if(b.size()<=hardware().l1) {
+                for(Size i=0;i<op.count;++i) MaskProjection::project(bits,r.team->pages(),op.first[i]);
+                finish(r);
+            } else op.run(r,{bits,n*8},finish);
+        };
+        std::atomic_ref<Size>(pending).fetch_add(1,std::memory_order_relaxed);
+        if(b.size()<=hardware().l1) {
+            auto* row=w.output.make<OctetRow>(entry);
+            OctetsMap::apply(slab,borrow(slab,row,1,sizeof(OctetRow)/8,8));
+            emit(w,*row);
+        } else {
+            auto* row=w.output.make<OctetRow>(entry);
+            OctetsMap bytes{row};bytes.count=1;bytes.bytes=b.size();bytes.columns=ceil_div(b.size(),1024);
+            bytes.run(w,[emit,row](Worker& q){emit(q,*row);});
+        }
     }
     void close(Worker& w) {put(w,SPAN_CLOSE,{&kClose,1});}
 };
@@ -2967,8 +3001,13 @@ inline void Neighbourhood::group(Worker& w,Ranked* items,Size live,const Size* s
         pitch+=12*ceil_div(count,16);
         result.first[j]={items[start].tick,{}};
     }
+    const Size count_bytes=live*(sizeof(Ranked)+sizeof(RankWord))+entries*sizeof(Columns);
+    if(count_bytes<=hardware().l1) {
+        for(Size j=0;j<entries;++j) inventory(slab,borrow(slab,columns+j,1,sizeof(Columns)/8,8),{});
+        combine(w,live);return;
+    }
     RowPool::offer_tiled(w,Kernel::ChannelCount,inventory,columns,entries,live,
-                   live*(sizeof(Ranked)+sizeof(RankWord))+entries*sizeof(Columns),12*live,
+                   count_bytes,12*live,
                    [this,live](Worker& q){combine(q,live);},nullptr,pitch);
 }
 static inline U32 level_height(const Geometry& g,U32 d,U32 key) {
@@ -3017,10 +3056,18 @@ inline void Neighbourhood::combine(Worker& w,Size live) {
                          ClaimSource::Channel,p.input-start,p.count,base+c*width,c,span);
         }
     }
+    const Size place_bytes=live*(sizeof(Ranked)+sizeof(RankWord))+result.size*sizeof(Columns)+2*total;
+    if(place_bytes<=hardware().l1) {
+        const auto* raw=slab.data()+start;
+        for(Size i=0;i<result.size;++i) weave(slab,borrow(slab,columns+i,1,sizeof(Columns)/8,8),{});
+        for(Size i=0;i<parts;++i) OctetsMap::apply(slab,borrow(slab,extra.rows+i,1,sizeof(OctetRow)/8,8));
+        for(Size i=0;i<masks.count;++i) MaskProjection::project(raw,slab,masks.first[i]);
+        publish(w);return;
+    }
     pending=2;
     auto done=[this](Worker& q){q.arrived(pending,[this](Worker& r){publish(r);});};
     RowPool::offer_tiled(w,Kernel::ChannelPlace,weave,columns,result.size,total,
-                   live*(sizeof(Ranked)+sizeof(RankWord))+result.size*sizeof(Columns)+2*total,
+                   place_bytes,
                    16*live+2*total,[this,done](Worker& q){extra.run(q,done);},nullptr,pitch);
     masks.run(w,{slab.data()+start,live*sizeof(Ranked)},done);
 }

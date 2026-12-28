@@ -1690,6 +1690,11 @@ template<bool R> struct Partition {
                 const Range span{p->start,p->stop};
                 tiles::descend(q,p,pos,divide,
                     select,To<Size>::bind(q,[=,&grid](Worker& r,Size n) {
+                        if(span.hi-span.lo<=grid.grain) {
+                            op.emit(r,span,dst);
+                            end(r,n);
+                            return;
+                        }
                         Sequence::route(r,grid,kind,span,
                             [op,dst,n,origin=span.lo](Worker& lane,Sequence::Delivery d,To<Size> emit) {
                                 auto span=d.span;
