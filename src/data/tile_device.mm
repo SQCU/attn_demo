@@ -167,7 +167,6 @@ struct Endpoint {
     Launch *current=nullptr,*last=nullptr;
     Stream* pipe;
     Command out;
-    MTL4CommitOptions* options;
     MTL4CommitFeedbackHandler finish;
     uint64_t since=0,issued=0;
     bool mixed=false;
@@ -193,12 +192,20 @@ struct Endpoint {
         if(mixed) {++pipe->mixed;pipe->mixed_ns+=ns;}
         pipe->complete(*current,*last,ok,mixed?0:ns);
     }
-    void submit_commands(){issued=st_tile::now_ns();out.commit(options);}
+    // macOS 26 consumes feedback handlers from MTL4CommitOptions on commit;
+    // build a fresh options instance per commit while reusing the block.
+    void commit_output() {
+        @autoreleasepool {
+            auto* opts=[MTL4CommitOptions new];
+            [opts addFeedbackHandler:finish];
+            out.commit(opts);
+        }
+    }
+    void submit_commands(){issued=st_tile::now_ns();commit_output();}
     template<class T>
     void open(Archive& a,Queue queue,Stream& stream,T* op) {
         library=&a;pipe=&stream;
         out.open(a.device,queue);
-        options=[MTL4CommitOptions new];
         auto* self=op;
         finish=^(id<MTL4CommitFeedback> info) {
             auto elapsed=info.GPUEndTime-info.GPUStartTime;
@@ -209,7 +216,6 @@ struct Endpoint {
             self->out.discharge();
             self->landed(!info.error,ns);
         };
-        [options addFeedbackHandler:finish];
         stream.state=op;
         stream.issue=[](Stream& s,Launch& l) {
             auto& t=*static_cast<T*>(s.state);
@@ -475,7 +481,6 @@ struct Transform:Endpoint {
     Command in;
     Allocation x,y;
     id mapping_request,consumed,request;
-    MTL4CommitOptions* acquired;
     MTL4CommitFeedbackHandler publish;
     std::atomic<unsigned> finished{0};
     std::atomic<uint64_t> awaiting{0};
@@ -498,7 +503,6 @@ struct Transform:Endpoint {
         x.attach(source.mtl_buf);y.attach(dest.mtl_buf);
         x.retain_pages();y.retain_pages();
         input=@[source.ane_obj];output=@[dest.ane_obj];index=@[@0];
-        acquired=[MTL4CommitOptions new];
         auto* self=this;
         publish=^(id<MTL4CommitFeedback> info) {
             auto elapsed=info.GPUEndTime-info.GPUStartTime;
@@ -512,7 +516,6 @@ struct Transform:Endpoint {
                 self->pipe->complete(*self->current,*self->last,false,st_tile::now_ns()-self->since);
             } else self->program->post(self->slot);
         };
-        [acquired addFeedbackHandler:publish];
         consumed=message(ring.consumed_ev,"IOSurfaceSharedEvent");
         signal_cls=NSClassFromString(@"_ANESharedSignalEvent");
         bundle_cls=NSClassFromString(@"_ANESharedEvents");
@@ -535,8 +538,12 @@ struct Transform:Endpoint {
     void submit_commands() {
         // The input completion supplies only ready work to the program.
         // Output commands are pre-encoded and issued by the ANE reply.
-        since=st_tile::now_ns();
-        in.commit(acquired);
+        @autoreleasepool {
+            auto* opts=[MTL4CommitOptions new];
+            [opts addFeedbackHandler:publish];
+            since=st_tile::now_ns();
+            in.commit(opts);
+        }
     }
     // Firmware completion and CPU return from processRequest may race.
     // Either event can release the surface, but only after seeing both.
@@ -569,7 +576,7 @@ struct Transform:Endpoint {
             NSLog(@"ANE contraction %@",error);
         }
         if(!ok || current->op.kind==Kernel::Basis) landed(ok,now-since);
-        else out.commit(options);
+        else commit_output();
     }
     void prepare_request() {
         id sk=message(signal_cls,"signalEventWithValue:symbolIndex:eventType:sharedEvent:",
