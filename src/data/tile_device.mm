@@ -330,7 +330,7 @@ struct Endpoint {
         const auto layout=signature(l.op.kind).layout;
         const auto k=unsigned(l.op.kind);
         auto base=slab.memory.gpuAddress;
-        if(layout==GeometryABI::Dictionary) return dictionary(l,slab,cb,plane,gather);
+        if(layout==GeometryABI::Dictionary) return dictionary(l,slab,cb,plane,!plane || gather);
         if(layout==GeometryABI::Spatial || (plane && signature(l.op.kind).contract==Contract::Haar))
             return planes(l,slab,cb,plane,gather);
         if(plane) {l.shape[0]=Slot32(pitch);cb.use(*plane);}
