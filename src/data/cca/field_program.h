@@ -98,14 +98,10 @@ struct Geometry {
         auto* f=a.make<Kernel>(known,length,contrast,a.array<I64>(length));
         filter_words+=length-1-contrast;
         const U32 split=contrast?length/2:0;
-        auto sinusoid=[&](U32 j) {
-            const auto u=(j+.5)/length-.5;
-            constexpr auto turn=2*std::numbers::pi;
-            return std::pair{std::cos(turn*u*u),std::sin(turn*(u-u*u))};
-        };
+        constexpr auto turn=2*std::numbers::pi;
         double dc=0,ac=0,d=0,e=0;
         for(U32 j=0;j<length;++j) {
-            const auto [g,h]=sinusoid(j);
+            const auto [g,h]=tiles::chirp_sinusoid(turn,(j+.5)/length-.5);
             dc+=g;ac+=h;
             if(j>=split) {d+=g;e+=h;}
         }
@@ -114,7 +110,7 @@ struct Geometry {
         double integral=0;
         __int128 magnitude=0;
         for(U32 j=length;j-->1;) {
-            const auto [g,h]=sinusoid(j);
+            const auto [g,h]=tiles::chirp_sinusoid(turn,(j+.5)/length-.5);
             integral+=contrast?h-g*mean:g;
             auto& k=f->coefficient[j];
             k=j==split?0:std::llround(unit*(integral/norm));

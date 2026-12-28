@@ -6,7 +6,10 @@ import torch
 import triton
 import triton.language as tl
 
+from .finite_schedule import TAU
 from .ragged_search_triton import find_ragged_segment
+
+_TAU_TL = tl.constexpr(TAU)
 
 
 @triton.jit
@@ -59,9 +62,9 @@ def render_scene_coordinate(
     period_z = tl.load(
         trajectory_periods + parameter + 2, mask=live, other=1.0
     )
-    angle_x = 6.283185307179586 * time / period_x + phase_x
-    angle_y = 6.283185307179586 * time / period_y + phase_y
-    angle_z = 6.283185307179586 * time / period_z + phase_z
+    angle_x = _TAU_TL * time / period_x + phase_x
+    angle_y = _TAU_TL * time / period_y + phase_y
+    angle_z = _TAU_TL * time / period_z + phase_z
     sine_x = tl.sin(angle_x)
     sine_y = tl.sin(angle_y)
     sine_z = tl.sin(angle_z)

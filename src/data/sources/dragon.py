@@ -16,7 +16,11 @@ from src.data.header import (
     packed_sampled_field_geometry,
     select_packed_haar_analysis_schedule_documents,
 )
-from src.data.source_sampling import mix_uint64_scalar
+from src.data.source_sampling import (
+    SPLITMIX64_GAMMA,
+    SPLITMIX64_STREAM_GAMMA,
+    mix_uint64_scalar,
+)
 from src.data.task_basis_types import namedtuple_from_exact_mapping
 from src.literal_numeric import literal_integer, literal_real
 
@@ -703,8 +707,8 @@ def _dragon_haar_document_authority(
 def _stream_seed(base: int, sample_index: int, stream: int) -> int:
     raw = (
         int(base)
-        + 0x9E3779B97F4A7C15 * int(sample_index)
-        + 0xD1B54A32D192ED03 * (int(stream) + 1)
+        + SPLITMIX64_GAMMA * int(sample_index)
+        + SPLITMIX64_STREAM_GAMMA * (int(stream) + 1)
     ) & ((1 << 64) - 1)
     return mix_uint64_scalar(raw) & ((1 << 63) - 1)
 

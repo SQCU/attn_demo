@@ -7,7 +7,8 @@ from typing import NamedTuple, TypeVar, cast
 
 import torch
 
-from .source_sampling import exclusive_prefix_offsets, packed_owner_ids
+from .finite_schedule import exclusive_prefix_offsets
+from .source_sampling import packed_owner_ids
 
 
 _TensorProduct = TypeVar("_TensorProduct", bound=tuple)

@@ -26,7 +26,8 @@ from typing import NamedTuple, TypeVar
 
 import torch
 
-from .source_sampling import exclusive_prefix_offsets, packed_owner_ids
+from .finite_schedule import exclusive_prefix_offsets
+from .source_sampling import packed_owner_ids
 from de_fault_transformer.integer_metadata_rvq import PackedIntegerDescriptorRows
 
 from . import basis_geometry as geometry_schema

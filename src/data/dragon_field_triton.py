@@ -19,7 +19,10 @@ from src.data.sources.dragon import (
     PackedDragonLatticeExecution,
     PARAM_NAMES,
 )
+from src.data.finite_schedule import TAU
 from src.data.ragged_search_triton import find_ragged_segment
+
+_TAU_TL = tl.constexpr(TAU)
 
 
 _TURNS = PARAM_NAMES.index("turns")
@@ -155,7 +158,7 @@ def _dragon_field_packed_lattice_kernel(
 
     rho = tl.sqrt(px * px + py * py)
     theta = libdevice.atan2(py, px)
-    theta = tl.where(theta < 0.0, theta + 6.283185307179586, theta)
+    theta = tl.where(theta < 0.0, theta + _TAU_TL, theta)
     vertical = tl.maximum(
         0.0,
         tl.minimum(1.0, pz / sheet_height + 0.5),
@@ -164,8 +167,8 @@ def _dragon_field_packed_lattice_kernel(
     grid_scale = crinkle_resolution - 1
     for winding in range(winding_count):
         u = (
-            theta + 6.283185307179586 * winding
-        ) / (selected_turns * 6.283185307179586)
+            theta + _TAU_TL * winding
+        ) / (selected_turns * _TAU_TL)
         winding_live = (u >= 0.0) & (u <= 1.0)
         bounded_u = tl.maximum(0.0, tl.minimum(1.0, u))
         grid_u = bounded_u * grid_scale

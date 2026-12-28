@@ -5,6 +5,53 @@ import importlib
 
 SPAN_VALUES_KIND = 6
 ROLE_NAMES = {3: "header", 4: "metadata", 5: "support", SPAN_VALUES_KIND: "values", 7: "close"}
+_UINT64_MASK = (1 << 64) - 1
+
+
+def encode_varint(value: int) -> bytes:
+    """Encode one unsigned int64 as canonical LEB128 varint bytes."""
+
+    remaining = int(value)
+    if remaining < 0 or remaining > _UINT64_MASK:
+        raise ValueError(f"varint value out of uint64 range: {value}")
+    out = bytearray()
+    while True:
+        byte = remaining & 0x7F
+        remaining >>= 7
+        if remaining:
+            out.append(byte | 0x80)
+        else:
+            out.append(byte)
+            return bytes(out)
+
+
+def read_varint(stream, *, max_val: int = _UINT64_MASK) -> int:
+    """Decode one canonical unsigned LEB128 varint from a binary stream."""
+
+    value = 0
+    shift = 0
+    while True:
+        raw = stream.read(1)
+        if not raw:
+            raise EOFError("truncated varint")
+        byte = raw[0]
+        if shift > 63 or (shift == 63 and byte > 1):
+            raise ValueError("varint exceeds uint64 range")
+        value |= (byte & 0x7F) << shift
+        if byte < 0x80:
+            if shift > 0 and byte == 0:
+                raise ValueError("non-canonical overlong varint")
+            if value > max_val:
+                raise ValueError(f"varint {value} exceeds maximum {max_val}")
+            return value
+        shift += 7
+
+
+def zigzag_decode(value: int) -> int:
+    """Decode one standard unsigned zigzag value to signed int."""
+
+    u = int(value)
+    return (u >> 1) ^ -(u & 1)
 
 
 def _native():

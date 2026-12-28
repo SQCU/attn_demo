@@ -105,52 +105,41 @@ struct Haar2D {
       const U32 hw = (cw + 1) / 2, dw = cw / 2;
       const U32 hh = (ch + 1) / 2, dh = ch / 2;
       std::vector<I64> row_l(size_t(hw) * ch * 3), row_h(size_t(dw) * ch * 3);
-      for (U32 c = 0; c < 3; ++c) {
-        const I64* src = cur.data() + c * size_t(cw) * ch;
-        I64* lo = row_l.data() + c * size_t(hw) * ch;
-        I64* hi = row_h.data() + c * size_t(dw) * ch;
-        for (U32 y = 0; y < ch; ++y) {
-          for (U32 x = 0; x < dw; ++x) {
-            const I64 a = src[y * cw + 2 * x];
-            const I64 b = src[y * cw + 2 * x + 1];
-            const I64 d = a - b;
-            lo[y * hw + x] = b + (d >> 1);
-            hi[y * dw + x] = d;
-          }
-          if (cw & 1) lo[y * hw + dw] = src[y * cw + cw - 1];
-        }
-      }
+      tiles::map_scratch(size_t(ch) * 3, size_t(cw) * sizeof(I64), [&](tiles::Worker&, tiles::Size row_idx) {
+        const size_t c = row_idx / ch, y = row_idx % ch;
+        const I64* src = cur.data() + c * size_t(cw) * ch + y * cw;
+        I64* lo = row_l.data() + c * size_t(hw) * ch + y * hw;
+        I64* hi = row_h.data() + c * size_t(dw) * ch + y * dw;
+        for (U32 x = 0; x < dw; ++x)
+          tiles::s_transform_fwd(src[2 * x], src[2 * x + 1], lo[x], hi[x]);
+        if (cw & 1) lo[dw] = src[cw - 1];
+      });
       // Vertical pass on row_l -> LL + LH, and row_h -> HL + HH.
       std::vector<I64> ll(size_t(hw) * hh * 3);
-      std::vector<I64> det;
-      det.reserve(size_t(cw) * ch * 3 - size_t(hw) * hh * 3);
-      for (U32 c = 0; c < 3; ++c) {
+      const size_t hlhh_off = size_t(dh) * hw;
+      const size_t odd_off = hlhh_off + size_t(dh) * dw * 2;
+      const size_t det_c = odd_off + ((ch & 1) ? size_t(dw) : 0);
+      std::vector<I64> det(det_c * 3);
+      tiles::map_scratch(size_t(dh) * 3, size_t(cw) * 2 * sizeof(I64), [&](tiles::Worker&, tiles::Size row_idx) {
+        const size_t c = row_idx / dh, y = row_idx % dh;
         const I64* sl = row_l.data() + c * size_t(hw) * ch;
-        I64* dst_ll = ll.data() + c * size_t(hw) * hh;
-        for (U32 y = 0; y < dh; ++y) {
-          for (U32 x = 0; x < hw; ++x) {
-            const I64 a = sl[(2 * y) * hw + x];
-            const I64 b = sl[(2 * y + 1) * hw + x];
-            const I64 d = a - b;
-            dst_ll[y * hw + x] = b + (d >> 1);
-            det.push_back(d); // LH
-          }
-        }
-        if (ch & 1) {
-          for (U32 x = 0; x < hw; ++x) dst_ll[dh * hw + x] = sl[(ch - 1) * hw + x];
-        }
         const I64* sh = row_h.data() + c * size_t(dw) * ch;
-        for (U32 y = 0; y < dh; ++y) {
-          for (U32 x = 0; x < dw; ++x) {
-            const I64 a = sh[(2 * y) * dw + x];
-            const I64 b = sh[(2 * y + 1) * dw + x];
-            const I64 d = a - b;
-            det.push_back(b + (d >> 1)); // HL
-            det.push_back(d);            // HH
-          }
-        }
-        if (ch & 1) {
-          for (U32 x = 0; x < dw; ++x) det.push_back(sh[(ch - 1) * dw + x]);
+        I64* dst_ll = ll.data() + c * size_t(hw) * hh;
+        I64* dc = det.data() + c * det_c;
+        for (U32 x = 0; x < hw; ++x)
+          tiles::s_transform_fwd(sl[(2 * y) * hw + x], sl[(2 * y + 1) * hw + x],
+                                 dst_ll[y * hw + x], dc[y * hw + x]);
+        I64* dhlhh = dc + hlhh_off + y * size_t(dw) * 2;
+        for (U32 x = 0; x < dw; ++x)
+          tiles::s_transform_fwd(sh[(2 * y) * dw + x], sh[(2 * y + 1) * dw + x],
+                                 dhlhh[2 * x], dhlhh[2 * x + 1]);
+      });
+      if (ch & 1) {
+        for (size_t c = 0; c < 3; ++c) {
+          std::copy_n(row_l.data() + c * size_t(hw) * ch + size_t(ch - 1) * hw,
+                      hw, ll.data() + c * size_t(hw) * hh + size_t(dh) * hw);
+          std::copy_n(row_h.data() + c * size_t(dw) * ch + size_t(ch - 1) * dw,
+                      dw, det.data() + c * det_c + odd_off);
         }
       }
       details.push_back(std::move(det));
@@ -172,52 +161,41 @@ struct Haar2D {
       const U32 hh = (ch + 1) / 2, dh = ch / 2;
       const auto& det = st[idx + 1];
       std::vector<I64> row_l(size_t(hw) * ch * 3), row_h(size_t(dw) * ch * 3);
-      size_t dp = 0;
-      for (U32 c = 0; c < 3; ++c) {
+      const size_t hlhh_off = size_t(dh) * hw;
+      const size_t odd_off = hlhh_off + size_t(dh) * dw * 2;
+      const size_t det_c = odd_off + ((ch & 1) ? size_t(dw) : 0);
+      tiles::map_scratch(size_t(dh) * 3, size_t(cw) * 2 * sizeof(I64), [&](tiles::Worker&, tiles::Size row_idx) {
+        const size_t c = row_idx / dh, y = row_idx % dh;
         const I64* src_ll = cur.data() + c * size_t(hw) * hh;
+        const I64* dc = det.data() + c * det_c;
         I64* dl = row_l.data() + c * size_t(hw) * ch;
-        for (U32 y = 0; y < dh; ++y) {
-          for (U32 x = 0; x < hw; ++x) {
-            const I64 a = src_ll[y * hw + x];
-            const I64 d = det[dp++];
-            const I64 b = a - (d >> 1);
-            dl[(2 * y) * hw + x]     = b + d;
-            dl[(2 * y + 1) * hw + x] = b;
-          }
-        }
-        if (ch & 1) {
-          for (U32 x = 0; x < hw; ++x) dl[(ch - 1) * hw + x] = src_ll[dh * hw + x];
-        }
+        for (U32 x = 0; x < hw; ++x)
+          tiles::s_transform_inv(src_ll[y * hw + x], dc[y * hw + x],
+                                 dl[(2 * y) * hw + x], dl[(2 * y + 1) * hw + x]);
+        const I64* dhlhh = dc + hlhh_off + y * size_t(dw) * 2;
         I64* dhp = row_h.data() + c * size_t(dw) * ch;
-        for (U32 y = 0; y < dh; ++y) {
-          for (U32 x = 0; x < dw; ++x) {
-            const I64 a = det[dp++];
-            const I64 d = det[dp++];
-            const I64 b = a - (d >> 1);
-            dhp[(2 * y) * dw + x]     = b + d;
-            dhp[(2 * y + 1) * dw + x] = b;
-          }
-        }
-        if (ch & 1) {
-          for (U32 x = 0; x < dw; ++x) dhp[(ch - 1) * dw + x] = det[dp++];
+        for (U32 x = 0; x < dw; ++x)
+          tiles::s_transform_inv(dhlhh[2 * x], dhlhh[2 * x + 1],
+                                 dhp[(2 * y) * dw + x], dhp[(2 * y + 1) * dw + x]);
+      });
+      if (ch & 1) {
+        for (size_t c = 0; c < 3; ++c) {
+          std::copy_n(cur.data() + c * size_t(hw) * hh + size_t(dh) * hw,
+                      hw, row_l.data() + c * size_t(hw) * ch + size_t(ch - 1) * hw);
+          std::copy_n(det.data() + c * det_c + odd_off,
+                      dw, row_h.data() + c * size_t(dw) * ch + size_t(ch - 1) * dw);
         }
       }
       std::vector<I64> next(size_t(cw) * ch * 3);
-      for (U32 c = 0; c < 3; ++c) {
-        const I64* sl = row_l.data() + c * size_t(hw) * ch;
-        const I64* sh = row_h.data() + c * size_t(dw) * ch;
-        I64* dst = next.data() + c * size_t(cw) * ch;
-        for (U32 y = 0; y < ch; ++y) {
-          for (U32 x = 0; x < dw; ++x) {
-            const I64 a = sl[y * hw + x];
-            const I64 d = sh[y * dw + x];
-            const I64 b = a - (d >> 1);
-            dst[y * cw + 2 * x]     = b + d;
-            dst[y * cw + 2 * x + 1] = b;
-          }
-          if (cw & 1) dst[y * cw + cw - 1] = sl[y * hw + dw];
-        }
-      }
+      tiles::map_scratch(size_t(ch) * 3, size_t(cw) * sizeof(I64), [&](tiles::Worker&, tiles::Size row_idx) {
+        const size_t c = row_idx / ch, y = row_idx % ch;
+        const I64* sl = row_l.data() + c * size_t(hw) * ch + y * hw;
+        const I64* sh = row_h.data() + c * size_t(dw) * ch + y * dw;
+        I64* dst = next.data() + c * size_t(cw) * ch + y * cw;
+        for (U32 x = 0; x < dw; ++x)
+          tiles::s_transform_inv(sl[x], sh[x], dst[2 * x], dst[2 * x + 1]);
+        if (cw & 1) dst[cw - 1] = sl[dw];
+      });
       cur.swap(next);
     }
     std::vector<U8> rgb(size_t(width) * height * 3);

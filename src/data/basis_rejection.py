@@ -25,8 +25,8 @@ from .product_refinement import (
     reindex_product_refinement,
 )
 from .ragged_search_triton import find_lower_bound, find_ragged_segment
+from .finite_schedule import exclusive_prefix_offsets
 from .source_sampling import (
-    exclusive_prefix_offsets,
     mix_uint64,
     mix_uint64_tl,
     packed_owner_ids,

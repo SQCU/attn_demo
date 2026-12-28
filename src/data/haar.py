@@ -7,8 +7,8 @@ import triton
 import triton.language as tl
 
 from .sampled_fields import PackedSampledFields
-from .finite_schedule import INVERSE_SQRT2
-from .source_sampling import exclusive_prefix_offsets
+from .finite_schedule import INVERSE_SQRT2, exclusive_prefix_offsets
+from .ragged_search_triton import find_ragged_segment
 
 
 _INVERSE_SQRT2_TL = tl.constexpr(INVERSE_SQRT2)
@@ -247,27 +247,6 @@ def select_packed_haar_analysis_schedule_documents(
 
 
 @triton.jit
-def _packed_haar_offset_owner_tl(
-    positions,
-    document_offsets,
-    document_count,
-    document_search_steps,
-):
-    lower = tl.zeros(positions.shape, tl.int64)
-    upper = tl.zeros(positions.shape, tl.int64) + document_count
-    step = 0
-    while step < document_search_steps:
-        middle = (lower + upper) // 2
-        safe_middle = tl.minimum(middle, document_count - 1)
-        ends = tl.load(document_offsets + safe_middle + 1)
-        advances = positions >= ends
-        lower = tl.where(advances, middle + 1, lower)
-        upper = tl.where(advances, upper, middle)
-        step += 1
-    return tl.minimum(lower, document_count - 1)
-
-
-@triton.jit
 def _haar_rectangle_child_tl(
     row,
     column,
@@ -311,7 +290,7 @@ def _haar_rectangle_child_tl(
 
 
 @triton.jit(
-    do_not_specialize=["document_count", "document_search_steps"],
+    do_not_specialize=["document_count"],
 )
 def _packed_haar_low_low_kernel(
     native_values,
@@ -328,7 +307,6 @@ def _packed_haar_low_low_kernel(
     INVERSE_SQRT2_TL: tl.constexpr,
     INPUT_IS_NATIVE: tl.constexpr,
     document_count,
-    document_search_steps,
     SCALAR_CAPACITY: tl.constexpr,
     BLOCK_ROWS: tl.constexpr,
     BLOCK_SCALARS: tl.constexpr,
@@ -338,11 +316,14 @@ def _packed_haar_low_low_kernel(
     live_rows = output_positions < output_value_count
     live_scalars = scalar_positions < SCALAR_CAPACITY
     next_offsets = layer_document_offsets + next_document_offset
-    documents = _packed_haar_offset_owner_tl(
-        output_positions,
-        next_offsets,
-        document_count,
-        document_search_steps,
+    documents = tl.minimum(
+        find_ragged_segment(
+            next_offsets,
+            document_count,
+            output_positions,
+            live_rows,
+        ),
+        document_count - 1,
     )
     next_origins = tl.load(next_offsets + documents)
     local_positions = output_positions - next_origins
@@ -554,7 +535,6 @@ def _analyze_packed_haar_sampled_fields(
     block_rows = 64
     block_scalars = triton.next_power_of_2(scalar_capacity)
     document_count = schedule.level_counts.shape[0]
-    document_search_steps = max(1, document_count.bit_length())
     pyramid_values = values.new_empty(
         (max(1, schedule.arena_value_count), scalar_capacity)
     )
@@ -580,7 +560,6 @@ def _analyze_packed_haar_sampled_fields(
             INVERSE_SQRT2_TL=INVERSE_SQRT2,
             INPUT_IS_NATIVE=analysis_step == 0,
             document_count=document_count,
-            document_search_steps=document_search_steps,
             SCALAR_CAPACITY=scalar_capacity,
             BLOCK_ROWS=block_rows,
             BLOCK_SCALARS=block_scalars,
@@ -797,7 +776,7 @@ def accumulate_packed_haar_coefficients_(
 
 
 @triton.jit(
-    do_not_specialize=["document_count", "document_search_steps"],
+    do_not_specialize=["document_count"],
 )
 def _unfold_packed_haar_layer_kernel(
     native_values,
@@ -811,7 +790,6 @@ def _unfold_packed_haar_layer_kernel(
     INVERSE_SQRT2_TL: tl.constexpr,
     OUTPUT_IS_NATIVE: tl.constexpr,
     document_count,
-    document_search_steps,
     SCALAR_CAPACITY: tl.constexpr,
     BLOCK_ROWS: tl.constexpr,
     BLOCK_SCALARS: tl.constexpr,
@@ -825,11 +803,14 @@ def _unfold_packed_haar_layer_kernel(
     output_offsets = layer_document_offsets + output_layer_step * (
         document_count + 1
     )
-    documents = _packed_haar_offset_owner_tl(
-        output_positions,
-        output_offsets,
-        document_count,
-        document_search_steps,
+    documents = tl.minimum(
+        find_ragged_segment(
+            output_offsets,
+            document_count,
+            output_positions,
+            live_rows,
+        ),
+        document_count - 1,
     )
     levels = tl.load(level_counts + documents, mask=live_rows, other=0)
     refined = levels > output_layer_step
@@ -941,7 +922,6 @@ def synthesize_packed_haar_coefficients_(
     block_rows = 64
     block_scalars = triton.next_power_of_2(scalar_capacity)
     document_count = schedule.level_counts.shape[0]
-    document_search_steps = max(1, document_count.bit_length())
     for output_layer_step in range(schedule.maximum_level_count - 1, -1, -1):
         output_value_count = schedule.layer_value_counts[output_layer_step]
         _unfold_packed_haar_layer_kernel[
@@ -958,7 +938,6 @@ def synthesize_packed_haar_coefficients_(
             INVERSE_SQRT2_TL=INVERSE_SQRT2,
             OUTPUT_IS_NATIVE=output_layer_step == 0,
             document_count=document_count,
-            document_search_steps=document_search_steps,
             SCALAR_CAPACITY=scalar_capacity,
             BLOCK_ROWS=block_rows,
             BLOCK_SCALARS=block_scalars,

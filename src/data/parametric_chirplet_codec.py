@@ -16,6 +16,7 @@ from typing import NamedTuple
 import torch
 
 from .dataset_service import cpu_tensor_byte_view
+from .finite_schedule import chirp_quadratures
 
 
 class ChirpletParameterChart(NamedTuple):
@@ -106,10 +107,10 @@ def _chirplet_atom_quadratures(coordinates, atoms):
     delta = coordinates[:, None, :] - atoms.fields.center[None, :, :]
     whitened = torch.einsum("nkr,ksr->nks", delta * atoms.inverse_scale[None], atoms.shear)
     envelope = (-0.5 * whitened.square().sum(-1)).exp()
-    phase = 2 * math.pi * (
+    phase = (
         (delta * atoms.fields.frequency[None]).sum(-1)
         + 0.5 * torch.einsum("nkr,krs,nks->nk", delta, atoms.phase_matrix, delta))
-    return envelope * phase.cos(), -envelope * phase.sin()
+    return chirp_quadratures(phase, envelope)
 
 
 def evaluate_parametric_chirplets(coordinates, parameters, chart, *, span=4096):

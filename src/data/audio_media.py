@@ -21,8 +21,8 @@ from .sampled_fields import (
     PackedSampledFields,
     packed_sampled_field_geometry,
 )
+from .finite_schedule import exclusive_prefix_offsets
 from .source_sampling import (
-    exclusive_prefix_offsets,
     mix_uint64,
     unsigned_remainder,
 )

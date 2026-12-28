@@ -532,7 +532,7 @@ struct Overlaps {
     }
     template<class F> U64 lookup(const U8* p,U32 n,Traffic* t,F compute) {
         auto k=key(p,n);
-        U32 i=U32(((k.a^std::rotl(k.b,17)^n)*0x9e3779b97f4a7c15ULL)>>56);
+        U32 i=U32(((k.a^std::rotl(k.b,17)^n)*tiles::SPLITMIX64_GAMMA)>>56);
         U64 bit=U64(1)<<(i&63);
         auto& slot=row[i];
         if((occupied[i>>6]&bit) && slot.span==n && slot.key.a==k.a && slot.key.b==k.b) {

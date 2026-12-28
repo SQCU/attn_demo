@@ -18,6 +18,7 @@ from dc_attention.sparse_keyed_segmented_reduce import (
 )
 from triton.language.extra.cuda import libdevice
 
+from .finite_schedule import exclusive_prefix_offsets
 from .ragged_search_triton import find_inclusive_prefix, find_ragged_segment
 from .sparse_renderers.text import AuthoredTextScene
 from .text_sparse_scene import TextSceneArtifact
@@ -368,9 +369,8 @@ def count_authored_text_native_coverage(
         BLOCK=128,
         num_warps=4,
     )
-    torch.cumsum(glyph_offsets[1:], dim=0, out=glyph_offsets[1:])
+    exclusive_prefix_offsets(glyph_offsets[1:], out=glyph_offsets)
     candidate_counts = arena.glyph_candidate_counts[:glyph_capacity]
-    candidate_prefix = arena.glyph_candidate_prefix[:glyph_capacity]
     _count_glyph_coverage_kernel[(triton.cdiv(glyph_capacity, 128),)](
         scene.integer_values,
         scene.integer_offsets,
@@ -383,8 +383,8 @@ def count_authored_text_native_coverage(
         BLOCK=128,
         num_warps=4,
     )
-    torch.cumsum(candidate_counts, dim=0, out=candidate_prefix)
-    candidate_offsets = torch.cat((candidate_prefix.new_zeros(1), candidate_prefix))
+    candidate_offsets = exclusive_prefix_offsets(candidate_counts)
+    candidate_prefix = candidate_offsets[1:]
     document_candidates = candidate_offsets.index_select(0, glyph_offsets)
     offsets = torch.stack((glyph_offsets, document_candidates), dim=1).to(device="cpu").tolist()
     return TextNativeCoveragePlan(

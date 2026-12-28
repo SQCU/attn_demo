@@ -33,7 +33,8 @@ from .raster_catalog_source import (
     RasterCatalogQueryDepth,
     target_coarsest_minimum_level_depths,
 )
-from .source_sampling import exclusive_prefix_offsets, mix_uint64, unsigned_remainder
+from .finite_schedule import exclusive_prefix_offsets
+from .source_sampling import mix_uint64, unsigned_remainder
 from .task_basis_types import namedtuple_from_exact_mapping, positive_real
 
 if TYPE_CHECKING:

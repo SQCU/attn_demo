@@ -19,8 +19,14 @@ if _with_triton:
         find_lower_bound,
     )
 
-from .finite_schedule import ProductRefinementSchedule, dyadic_product_schedule, schedule_morton_ranks
-from .source_sampling import exclusive_prefix_offsets, packed_owner_ids
+from .finite_schedule import (
+    ProductRefinementSchedule,
+    dyadic_product_schedule,
+    exclusive_prefix_offsets,
+    run_group_ids,
+    schedule_morton_ranks,
+)
+from .source_sampling import packed_owner_ids
 
 _RAGGED_ORDER_BLOCK = 256
 _DIGIT_RUNTIME_OPERANDS = ("count", "COLUMN", "CAPACITY", "STAGES", "EVENTS")
@@ -243,52 +249,6 @@ if _with_triton:
         tl.store(destination_ties + dst, tie, mask=live)
         tl.store(destination_positions + dst, payload, mask=live)
 
-    @triton.jit
-    def _dyadic_product_morton_ranks_kernel(
-        coordinates, axis_extents, ranks, row_count,
-        coordinate_row_stride: tl.constexpr, coordinate_axis_stride: tl.constexpr,
-        extent_row_stride: tl.constexpr, extent_axis_stride: tl.constexpr,
-        ROW_EXTENTS: tl.constexpr, AXIS_COUNT: tl.constexpr, AXIS_BLOCK: tl.constexpr, BLOCK: tl.constexpr,
-    ):
-        rows = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
-        live_rows = rows < row_count
-        axes = tl.arange(0, AXIS_BLOCK)
-        live_axes = axes < AXIS_COUNT
-        coords = tl.load(coordinates + rows[:, None] * coordinate_row_stride + axes[None, :] * coordinate_axis_stride,
-                         mask=live_rows[:, None] & live_axes[None, :], other=0).to(tl.int64)
-        ext_off = rows[:, None] * extent_row_stride if ROW_EXTENTS else 0
-        extents = tl.load(axis_extents + ext_off + axes[None, :] * extent_axis_stride,
-                          mask=live_rows[:, None] & live_axes[None, :], other=1).to(tl.int64)
-        clz = tl.inline_asm_elementwise("clz.b64 $0, $1;", constraints="=r,l",
-                                        args=[extents - 1], dtype=tl.int32, is_pure=True, pack=1)
-        digit_counts = (64 - clz).to(tl.int64)
-        max_digits = tl.max(tl.max(digit_counts, 1), 0)
-        prefix_lo = tl.zeros((BLOCK, AXIS_BLOCK), tl.int64)
-        compat_axis = extents
-        compat_prod = tl.full((BLOCK,), 1, tl.int64)
-        for axis in range(AXIS_COUNT):
-            compat_prod *= tl.sum(tl.where(axes[None, :] == axis, extents, 0), axis=1)
-        morton_ranks = tl.zeros((BLOCK,), tl.int64)
-        for digit_ordinal in range(max_digits):
-            for axis in range(AXIS_COUNT):
-                sel = axes[None, :] == axis
-                ext = tl.sum(tl.where(sel, extents, 0), axis=1)
-                coord = tl.sum(tl.where(sel, coords, 0), axis=1)
-                dc = tl.sum(tl.where(sel, digit_counts, 0), axis=1)
-                active = digit_ordinal < dc
-                child_ext = 1 << tl.maximum(dc - digit_ordinal - 1, 0)
-                digit = (coord // child_ext) & 1
-                parent_lo = tl.sum(tl.where(sel, prefix_lo, 0), axis=1)
-                child_lo = parent_lo + digit * child_ext
-                smaller = tl.maximum(tl.minimum(ext, child_lo) - parent_lo, 0)
-                other_prod = compat_prod // tl.sum(tl.where(sel, compat_axis, 0), axis=1)
-                morton_ranks += tl.where(active, smaller * other_prod, 0)
-                child_axis = tl.maximum(tl.minimum(ext, child_lo + child_ext) - child_lo, 0)
-                compat_axis = tl.where(sel & active[:, None], child_axis[:, None], compat_axis)
-                prefix_lo = tl.where(sel & active[:, None], child_lo[:, None], prefix_lo)
-                compat_prod = tl.where(active, other_prod * child_axis, compat_prod)
-        tl.store(ranks + rows, morton_ranks, mask=live_rows)
-
 
 def refinement_subtree_maximum(values: torch.Tensor, index: ProductRefinementIndex) -> torch.Tensor:
     """Inclusive descendant maximum over the present forest, one visit per edge."""
@@ -488,7 +448,7 @@ def _occupied_coordinate_prefix_runs(
         ord_d = _coordinate_prefix_column(*operands, col).index_select(0, order)
         changed[1:].logical_or_(ord_d[1:].ne(ord_d[:-1]))
     starts = changed.nonzero().flatten()
-    return _OccupiedStageRuns(coefficient_positions.index_select(0, order.index_select(0, starts)), order, changed.to(torch.int64).cumsum(0) - 1)
+    return _OccupiedStageRuns(coefficient_positions.index_select(0, order.index_select(0, starts)), order, run_group_ids(changed))
 
 
 def _stable_ragged_lexicographic_order(values, offsets, row_ids, order) -> torch.Tensor:
@@ -632,30 +592,6 @@ def refinement_schedule_event_rows(schedule: ProductRefinementSchedule) -> torch
     return torch.stack((stage_ids, ordinals, schedule.stage_event_axis_ids, schedule.stage_event_axis_digit_ordinals, schedule.stage_event_radices), dim=1)
 
 
-def dyadic_product_morton_ranks(coordinates: torch.Tensor, axis_extents: torch.Tensor) -> torch.Tensor:
-    """Rank rows in row-varying rectangular dyadic product schedules."""
-    values = torch.as_tensor(coordinates, dtype=torch.int64)
-    extents = torch.as_tensor(axis_extents, dtype=torch.int64, device=values.device)
-    if values.ndim != 2 or values.shape[1] == 0:
-        raise TypeError("dyadic product coordinates must have shape [N, R>0]")
-    match extents.ndim:
-        case 1 if extents.shape == (values.shape[1],): row_ext, ext_rs = False, 0
-        case 2 if extents.shape == values.shape: row_ext, ext_rs = True, extents.stride(0)
-        case _: raise TypeError("dyadic product extents must have shape [R] or [N, R]")
-    ranks = values.new_empty(values.shape[0])
-    if values.shape[0] == 0:
-        return ranks
-    block = 128
-    _dyadic_product_morton_ranks_kernel[(triton.cdiv(values.shape[0], block),)](
-        values, extents, ranks, values.shape[0],
-        coordinate_row_stride=values.stride(0), coordinate_axis_stride=values.stride(1),
-        extent_row_stride=ext_rs, extent_axis_stride=extents.stride(-1),
-        ROW_EXTENTS=row_ext, AXIS_COUNT=values.shape[1],
-        AXIS_BLOCK=triton.next_power_of_2(values.shape[1]), BLOCK=block, num_warps=4,
-    )
-    return ranks
-
-
 def construct_product_refinement_index(
     coefficient_root_span_positions, root_spans, refinement_coordinate_values,
     refinement_coordinate_offsets, coefficient_stages, schedules,
@@ -773,7 +709,7 @@ def construct_product_refinement_index(
 __all__ = [
     "PackedCausalRootSpans", "PackedProductRefinementSchedules", "ProductRefinementIndex",
     "ProductRefinementSchedule", "close_product_refinement_nodes", "concatenate_offsets",
-    "construct_product_refinement_index", "dyadic_product_morton_ranks", "dyadic_product_schedule",
+    "construct_product_refinement_index", "dyadic_product_schedule",
     "leading_bases", "lexicographic_relation_order", "mixed_radix_coordinates", "mixed_radix_ordinals",
     "pack_product_refinement_indices", "refinement_schedule_event_rows", "refinement_subtree_maximum",
     "reindex_product_refinement", "schedule_morton_ranks", "select_ragged_rows",

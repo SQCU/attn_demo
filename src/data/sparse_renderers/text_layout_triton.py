@@ -3,10 +3,13 @@
 import triton
 import triton.language as tl
 
+from src.data.finite_schedule import TAU
 from src.data.source_sampling import mix_uint64_tl, right_closed_counter_uniforms_tl
 from src.data.tinystories_source import TINYSTORIES_DRAW_STREAM_STRIDE
 
 from ..ragged_search_triton import find_lower_bound, find_ragged_segment
+
+_TAU_TL = tl.constexpr(TAU)
 
 
 @triton.jit
@@ -320,7 +323,7 @@ def prepare_text_documents_out(
     delay = tl.load(chromatic_delays + delay_index, mask=apply_chromatic, other=0.0)
     angle = right_closed_counter_uniforms_tl(
         identity, sampling_seed, tl.full(identity.shape, 12, tl.int64), tl.zeros(identity.shape, tl.uint64)
-    ).to(tl.float32) * 6.283185307179586
+    ).to(tl.float32) * _TAU_TL
     shift_x = tl.where(apply_chromatic, delay * tl.cos(angle), 0.0)
     shift_y = tl.where(apply_chromatic, delay * tl.sin(angle), 0.0)
 

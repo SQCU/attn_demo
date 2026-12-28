@@ -9,7 +9,6 @@ import glob
 import gzip
 from heapq import nsmallest
 from itertools import islice
-import json
 import mimetypes
 import os
 from pathlib import Path
@@ -22,11 +21,11 @@ from typing import NamedTuple
 
 import torch
 
-from src.artifact_publication import bytes_sha256
+from src.artifact_publication import bytes_sha256, canonical_json_dumps
 from src.literal_json import literal_json_loads
 
 from ..header import ccctok, clodtok
-from ..source_sampling import mix_uint64_scalar
+from ..source_sampling import SPLITMIX64_GAMMA, mix_uint64_scalar
 from .refinement_bridge import _i64_array, dyadic_analyze_hierarchy
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -171,7 +170,7 @@ def choose(counter: int, extent: int) -> int:
         product = splitmix64(counter) * extent
         if (product & _MASK) >= threshold:
             return product >> 64
-        counter += 0x9E3779B97F4A7C15
+        counter += SPLITMIX64_GAMMA
 
 
 def _parent_split(name: str, modulus: int) -> str:
@@ -241,38 +240,30 @@ def extend_config(cfg, extra_sources):
         return cfg
     extras = tuple(_spec(dict(s)) if isinstance(s, Mapping) else s for s in extra_sources)
     sources = bind_sources(cfg.sources + extras, cfg.base_dir)
+    serializable_sources = tuple(
+        tuple(str(v) if isinstance(v, Path) else v for v in s) for s in sources
+    )
     digest = bytes_sha256(
         bytes.fromhex(cfg.input_sha256)
-        + json.dumps((cfg.base_dir, sources), default=str, sort_keys=True).encode()
+        + canonical_json_dumps((str(cfg.base_dir), serializable_sources)).encode()
     )
     return cfg._replace(sources=sources, input_sha256=digest)
 
 
 # Minimal PAR1 reader/writer for PLAIN BYTE_ARRAY columns (uncompressed or GZIP).
-def _varint(stream) -> int:
-    value = shift = 0
-    while True:
-        byte = stream.read(1)[0]
-        value |= (byte & 127) << shift
-        if byte < 128:
-            return value
-        shift += 7
-
-
 def _compact(stream, tag=12):
     match tag:
         case 1 | 2: return tag == 1
         case 3: return stream.read(1)[0]
         case 4 | 5 | 6:
-            n = _varint(stream)
-            return (n >> 1) ^ -(n & 1)
+            return ccctok.zigzag_decode(ccctok.read_varint(stream))
         case 7: return struct.unpack("<d", stream.read(8))[0]
-        case 8: return stream.read(_varint(stream))
+        case 8: return stream.read(ccctok.read_varint(stream))
         case 9 | 10:
             n, elem = divmod(stream.read(1)[0], 16)
-            return [_compact(stream, elem) for _ in range(_varint(stream) if n == 15 else n)]
+            return [_compact(stream, elem) for _ in range(ccctok.read_varint(stream) if n == 15 else n)]
         case 11:
-            n = _varint(stream)
+            n = ccctok.read_varint(stream)
             if not n:
                 return {}
             k, v = divmod(stream.read(1)[0], 16)
@@ -287,23 +278,19 @@ def _compact(stream, tag=12):
         case _: raise ValueError(f"Unknown compact type {tag}")
 
 
-def _uv(n: int) -> bytes:
-    return bytes([128 | n & 127]) + _uv(n >> 7) if n >= 128 else bytes([n])
-
-
 def _field_bytes(*fields) -> bytes:
     out, last = bytearray(), 0
     for number, kind, value in fields:
         out.append(((number - last) << 4) | kind)
         last = number
         match kind:
-            case 5 | 6: out.extend(_uv(value << 1))
-            case 8: out.extend(_uv(len(value)) + value)
+            case 5 | 6: out.extend(ccctok.encode_varint(value << 1))
+            case 8: out.extend(ccctok.encode_varint(len(value)) + value)
             case 9:
                 elem, items = value
                 out.append((min(15, len(items)) << 4) | elem)
                 if len(items) >= 15:
-                    out.extend(_uv(len(items)))
+                    out.extend(ccctok.encode_varint(len(items)))
                 out.extend(b"".join(items))
             case 12: out.extend(value)
     out.append(0)
@@ -326,7 +313,7 @@ def encode_parquet_columns(columns: dict[str, list[bytes]], compress: bool = Fal
         offset, size = len(data), len(header) + len(plain)
         data.extend(header + payload)
         total += size
-        meta = _field_bytes((1, 5, 6), (2, 9, (5, [b"\0"])), (3, 9, (8, [_uv(len(key)) + key])),
+        meta = _field_bytes((1, 5, 6), (2, 9, (5, [b"\0"])), (3, 9, (8, [ccctok.encode_varint(len(key)) + key])),
                             (4, 5, 2 if compress else 0), (5, 6, count), (6, 6, size),
                             (7, 6, len(data) - offset), (9, 6, offset))
         chunks.append(_field_bytes((2, 6, offset), (3, 12, meta)))

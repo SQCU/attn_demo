@@ -9,7 +9,8 @@ import torch
 from typing import TYPE_CHECKING
 
 from .product_refinement import concatenate_offsets, ProductRefinementIndex
-from .source_sampling import exclusive_prefix_offsets, packed_owner_ids
+from .finite_schedule import exclusive_prefix_offsets, run_group_ids
+from .source_sampling import packed_owner_ids
 
 match TYPE_CHECKING:
     case True:
@@ -111,7 +112,7 @@ def prepare_coefficient_patches(
         | (refinement_stages[1:] != refinement_stages[:-1]),
     ))
     starts = beginnings.nonzero().flatten()
-    row_patches = beginnings.to(torch.int64).cumsum(0) - 1
+    row_patches = run_group_ids(beginnings)
     owners = document_ids.index_select(0, starts)
     return PackedCoefficientPatches(
         row_patches,

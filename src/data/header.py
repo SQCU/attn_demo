@@ -133,7 +133,7 @@ _MODULE_EXPORTS: dict[str, tuple[str, ...]] = {
         "select_compact_finite_product_task_basis_layout",
         "unrank_finite_product_rows",
     ),
-    ".finite_schedule": ("dyadic_product_schedule",),
+    ".finite_schedule": ("dyadic_product_schedule", "exclusive_prefix_offsets"),
     ".frozen_epsilon_ztc_model_artifact": (
         "FrozenEpsilonZTCModelArtifactCatalog",
         "FrozenEpsilonZTCModelArtifactReference",
@@ -193,7 +193,7 @@ _MODULE_EXPORTS: dict[str, tuple[str, ...]] = {
     ),
     ".source_sampling": (
         "box_muller_normal", "coordinate_uniforms", "counter_uniforms",
-        "exclusive_prefix_offsets", "float_range", "integer_range",
+        "float_range", "integer_range",
         "mix_uint64", "mixed_stream_seed", "packed_owner_ids",
         "packed_owner_local_positions", "unsigned_remainder",
     ),

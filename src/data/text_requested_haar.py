@@ -18,9 +18,9 @@ import triton
 import triton.language as tl
 from triton.language.extra.cuda import libdevice
 
+from .finite_schedule import exclusive_prefix_offsets, run_group_ids
 from .haar import haar_axis_interval_weight_sum_tl, haar_axis_weight_piece_tl
 from .haar_coefficient_source import HaarTaskBasisValueRequest
-from .source_sampling import exclusive_prefix_offsets
 from .ragged_search_triton import (
     binary_search_advance,
     binary_search_bounds,
@@ -464,7 +464,7 @@ def _index_text_native_cells(
         BLOCK=block,
         num_warps=8,
     )
-    row_group_positions = torch.cumsum(row_start_flags, dim=0).sub_(1)
+    row_group_positions = run_group_ids(row_start_flags)
     document_row_counts = torch.zeros(
         document_count,
         dtype=torch.int64,
@@ -550,7 +550,7 @@ def materialize_requested_text_haar_values(
         analysis.query_grid_sizes, analysis.level_counts, row_ranges, tile_prefix, values,
         SELECTED=128, CHANNELS=4, ROWS=8, num_warps=8,
     )
-    torch.cumsum(tile_prefix[1:], dim=0, out=tile_prefix[1:])
+    exclusive_prefix_offsets(tile_prefix[1:], out=tile_prefix)
     _text_haar_row_tiles_kernel[(1024,)](
         request.document_ids, request.addresses, count, row_ranges, tile_prefix,
         analysis.native_cell_index.row_coordinates,

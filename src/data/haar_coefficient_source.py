@@ -42,7 +42,6 @@ from .haar import (
 )
 from .product_refinement import (
     PackedCausalRootSpans,
-    dyadic_product_morton_ranks,
     dyadic_product_schedule,
     leading_bases,
     lexicographic_relation_order,
@@ -58,7 +57,11 @@ from .sampled_fields import (
     PackedScalarLaneToRGBPresentation,
     packed_sampled_field_geometry,
 )
-from .source_sampling import exclusive_prefix_offsets, packed_owner_ids
+from .finite_schedule import (
+    dyadic_product_morton_ranks,
+    exclusive_prefix_offsets,
+)
+from .source_sampling import packed_owner_ids
 
 
 HAAR_SYNTHESIS_LEVEL_COUNT_RECORD = 7100

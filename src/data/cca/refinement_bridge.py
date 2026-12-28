@@ -9,7 +9,12 @@ from typing import NamedTuple
 
 import torch
 
-from ..finite_schedule import butterfly_fold, butterfly_unfold
+from ..finite_schedule import (
+    dyadic_shapes,
+    exclusive_prefix_offsets,
+    nd_haar_level_forward,
+    nd_haar_level_inverse,
+)
 from ..header import detokenize, stream_writer, tokenize_bitplanes
 
 _FGD_HDR = struct.Struct("<4sBBBHd")
@@ -153,66 +158,6 @@ def _decode_status(forest) -> str:
     return "partial_lifted" if forest.lifted_count else ("pending" if forest.pending else "ok")
 
 
-def _haar1d_fwd(x: torch.Tensor, axis: int) -> tuple[torch.Tensor, torch.Tensor]:
-    if x.shape[axis] & 1:
-        x = torch.cat((x, x.select(axis, -1).unsqueeze(axis)), dim=axis)
-    s0 = [slice(None)] * x.ndim
-    s1 = s0.copy()
-    s0[axis], s1[axis] = slice(0, None, 2), slice(1, None, 2)
-    return butterfly_fold(x[tuple(s0)], x[tuple(s1)])
-
-
-def _haar1d_inv(lo: torch.Tensor, hi: torch.Tensor, axis: int, target_len: int) -> torch.Tensor:
-    even, odd = butterfly_unfold(lo, hi)
-    shape = list(even.shape)
-    shape[axis] *= 2
-    out = torch.stack((even, odd), dim=axis + 1).reshape(shape)
-    return out.narrow(axis, 0, target_len) if shape[axis] > target_len else out
-
-
-def _nd_haar_level_fwd(x: torch.Tensor, n_spatial: int) -> tuple[torch.Tensor, torch.Tensor, tuple[int, ...]]:
-    orig_shape = tuple(x.shape[:n_spatial])
-    bands: list[tuple[int, torch.Tensor]] = [(0, x)]
-    for ax in range(n_spatial):
-        if x.shape[ax] <= 1:
-            continue
-        bands = [pair for mask, arr in bands for pair in zip((mask, mask | (1 << ax)), _haar1d_fwd(arr, ax))]
-    bands.sort(key=lambda pair: pair[0])
-    approx = bands[0][1]
-    details = (
-        torch.stack([b for _, b in bands[1:]], dim=n_spatial)
-        if len(bands) > 1
-        else approx.new_empty((*approx.shape[:n_spatial], 0, x.shape[-1]))
-    )
-    return approx, details, orig_shape
-
-
-def _nd_haar_level_inv(approx: torch.Tensor, details: torch.Tensor, orig_shape: tuple[int, ...]) -> torch.Tensor:
-    n_spatial = len(orig_shape)
-    active_axes = [ax for ax in range(n_spatial) if orig_shape[ax] > 1]
-    if not active_axes:
-        return approx
-    band_map: dict[int, torch.Tensor] = {0: approx}
-    sub_idx = 0
-    for m in range(1, 1 << n_spatial):
-        if any((m & (1 << ax)) and orig_shape[ax] <= 1 for ax in range(n_spatial)):
-            continue
-        band_map[m] = details.select(n_spatial, sub_idx)
-        sub_idx += 1
-    for ax in reversed(active_axes):
-        bit = 1 << ax
-        band_map = {m: _haar1d_inv(lo, band_map[m | bit], ax, orig_shape[ax]) for m, lo in band_map.items() if not (m & bit)}
-    return band_map[0]
-
-
-def _dyadic_shapes(spatial_shape: tuple[int, ...], max_levels: int | None) -> tuple[list[tuple[int, ...]], tuple[int, ...]]:
-    shapes, cur = [], spatial_shape
-    while max(cur) > 1 and (max_levels is None or len(shapes) < max_levels):
-        shapes.append(cur)
-        cur = tuple((d + 1) // 2 if d > 1 else 1 for d in cur)
-    return shapes, cur
-
-
 def dyadic_analyze_hierarchy(
     slice_field,
     quant_scale: float = 256.0,
@@ -224,7 +169,7 @@ def dyadic_analyze_hierarchy(
     spatial_shape = tuple(arr.shape[:n_spatial])
     cur, fine_to_coarse = arr, []
     while max(cur.shape[:n_spatial]) > 1 and (max_levels is None or len(fine_to_coarse) < max_levels):
-        approx, details, _orig = _nd_haar_level_fwd(cur, n_spatial)
+        approx, details, _orig = nd_haar_level_forward(cur, n_spatial)
         if details.shape[n_spatial] == 0:
             break
         fine_to_coarse.append(details)
@@ -262,7 +207,7 @@ def dyadic_synthesize_hierarchy(
     max_levels: int | None = None,
 ) -> torch.Tensor:
     """Invert coarse-to-fine quantized stages back to dense (*spatial_shape, channels) float64."""
-    shapes, coarsest = _dyadic_shapes(spatial_shape, max_levels)
+    shapes, coarsest = dyadic_shapes(spatial_shape, max_levels)
     inv_scale = 1.0 / quant_scale
     s0 = _pad_or_trim(_as_i64(stages_q[0]), math.prod(coarsest) * channels) if len(stages_q) else torch.zeros(math.prod(coarsest) * channels, dtype=torch.int64)
     approx = s0.reshape(*coarsest, channels).to(torch.float64) * inv_scale
@@ -274,12 +219,12 @@ def dyadic_synthesize_hierarchy(
             det = _pad_or_trim(_as_i64(stages_q[idx]), det_sz).reshape(*grid_sh, n_sub, channels).to(torch.float64) * inv_scale
         else:
             det = torch.zeros((*grid_sh, n_sub, channels), dtype=torch.float64)
-        approx = _nd_haar_level_inv(approx, det, orig_sh)
+        approx = nd_haar_level_inverse(approx, det, orig_sh)
     return approx
 
 
 def _dyadic_stage_sizes(spatial_shape: tuple[int, ...], channels: int, max_levels: int | None = None) -> list[int]:
-    shapes, coarsest = _dyadic_shapes(spatial_shape, max_levels)
+    shapes, coarsest = dyadic_shapes(spatial_shape, max_levels)
     return [math.prod(coarsest) * channels] + [
         math.prod((d + 1) // 2 if d > 1 else 1 for d in orig) * ((1 << sum(1 for d in orig if d > 1)) - 1) * channels
         for orig in reversed(shapes)
@@ -608,7 +553,7 @@ def lower_product_refinement_to_cca2(
             0, node_seg, node_stages, reduce="amax", include_self=True
         ) + 1
         depths_l = win_depths.tolist()
-        win_stage_base = torch.cat((torch.zeros(1, dtype=torch.int64, device=node_stages.device), win_depths.cumsum(0)[:-1]))
+        win_stage_base = exclusive_prefix_offsets(win_depths)[:-1]
         row_seg = torch.repeat_interleave(win_ids, offsets_t.diff())
         all_row_stages = node_stages[sorted_nodes]
         all_counts = torch.bincount(win_stage_base[row_seg] + all_row_stages, minlength=sum(depths_l)).tolist()

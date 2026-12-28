@@ -5,7 +5,6 @@
 #include "cca/field_wire.h"
 #include <chrono>
 #include <map>
-#include <complex>
 #include <iomanip>
 #include <sstream>
 extern "C" {
@@ -102,9 +101,9 @@ struct Direct {
             constexpr double z=std::numbers::pi*2;
             for (U i=lo;i<hi;++i) {
                 const double u=(i-lo+.5)/(hi-lo)-.5;
-                const auto carrier=std::polar(1.,-z*u*u);
-                d+=(dc[i]=std::real(carrier));
-                a+=(ac[i]=std::imag(std::polar(1.,z*u)*carrier));
+                const auto [g,h]=cca::tiles::chirp_sinusoid(z,u);
+                d+=(dc[i]=g);
+                a+=(ac[i]=h);
             }
             double norm=0,dot=0;
             for (U i=lo;i<hi;++i) {

@@ -28,6 +28,7 @@ if _VENV_LIB.is_dir() and str(_VENV_LIB) not in sys.path:
     sys.path.insert(0, str(_VENV_LIB))
 
 from src.artifact_publication import bytes_sha256, file_sha256, write_json_atomic
+from src.data.finite_schedule import run_group_ids
 from src.data.header import DEFAULT_VOCAB_DIR, LiveCorpusLoader, LiveDocument, ccctok, clodtok
 
 SPLITS = ("pretrain_train", "pretrain_val", "chat_train", "chat_val")
@@ -322,12 +323,12 @@ def cross_draw_credit(
     u_s, k_s, y_s = u[order], k_inv[order], y[order]
     uk_change = torch.ones(n, dtype=torch.bool)
     uk_change[1:] = (u_s[1:] != u_s[:-1]) | (k_s[1:] != k_s[:-1])
-    uk_gid = uk_change.to(torch.int64).cumsum(0) - 1
+    uk_gid = run_group_ids(uk_change)
     uk_counts = torch.bincount(uk_gid).to(torch.float64)
     r_dot_c_uk = torch.zeros(uk_counts.numel(), dtype=torch.float64).index_add_(0, uk_gid, r[y_s])
     uky_change = uk_change.clone()
     uky_change[1:] |= y_s[1:] != y_s[:-1]
-    uky_counts = torch.bincount(uky_change.to(torch.int64).cumsum(0) - 1).to(torch.float64)
+    uky_counts = torch.bincount(run_group_ids(uky_change)).to(torch.float64)
     within_norm_sq = float(uk_counts.square().sum()) * r_norm2 - 2.0 * float((uk_counts * r_dot_c_uk).sum()) + float(uky_counts.square().sum())
 
     a_cross = (total_norm_sq - within_norm_sq) / m_cross

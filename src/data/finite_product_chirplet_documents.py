@@ -83,10 +83,10 @@ from .sampled_fields import (
     packed_sampled_field_geometry,
     sum_byte_terms,
 )
+from .finite_schedule import exclusive_prefix_offsets
 from .source_sampling import (
     box_muller_normal,
     counter_uniforms,
-    exclusive_prefix_offsets,
     integer_range,
     packed_owner_ids,
     packed_owner_local_positions,

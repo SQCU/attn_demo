@@ -3,7 +3,10 @@
 #pragma once
 #include <array>
 #include <bit>
+#include <cmath>
 #include <cstdint>
+#include <string_view>
+#include <utility>
 
 namespace cca { namespace tiles {
 enum class GeometryABI : uint8_t { Dictionary, Rows16, Spatial, BorrowedRows, Ranks32, Ranks16, Arrays, Paths, Probe };
@@ -47,11 +50,24 @@ using Slot16=uint16_t;
 using Slot32=uint32_t;
 using Slot64=uint64_t;
 
+inline constexpr uint64_t SPLITMIX64_GAMMA = 0x9e3779b97f4a7c15ULL;
+inline constexpr uint64_t SPLITMIX64_MUL1  = 0xbf58476d1ce4e5b9ULL;
+inline constexpr uint64_t SPLITMIX64_MUL2  = 0x94d049bb133111ebULL;
+
 template<class T> inline T scramble(T x) {
-    x=x+0x9e3779b97f4a7c15ULL;
-    x=(x^(x>>30))*0xbf58476d1ce4e5b9ULL;
-    x=(x^(x>>27))*0x94d049bb133111ebULL;
+    x=x+SPLITMIX64_GAMMA;
+    x=(x^(x>>30))*SPLITMIX64_MUL1;
+    x=(x^(x>>27))*SPLITMIX64_MUL2;
     return x^(x>>31);
+}
+
+inline uint64_t hash_bytes(std::string_view bytes,uint64_t seed=0) {
+    for(char b:bytes) seed=scramble(seed^uint8_t(b));
+    return seed;
+}
+
+inline std::pair<double,double> chirp_sinusoid(double turn,double u) {
+    return {std::cos(turn*u*u),std::sin(turn*(u-u*u))};
 }
 
 template<class T, unsigned N> struct Planes {
@@ -118,6 +134,14 @@ struct DisplayDelta {Slot64 source,cell,prior;};
 template<class T> inline T half_floor(T x) {return (x>>1)|(x&0x80000000u);}
 template<class T> inline T haar_side(T delta,T odd) {
     return (delta&(odd-1))-half_floor(delta);
+}
+inline void s_transform_fwd(int64_t a,int64_t b,int64_t& lo,int64_t& hi) {
+    hi=a-b;
+    lo=b+(hi>>1);
+}
+inline void s_transform_inv(int64_t lo,int64_t hi,int64_t& a,int64_t& b) {
+    b=lo-(hi>>1);
+    a=b+hi;
 }
 template<class T> inline std::array<T,4> opponent(std::array<T,4> c) {
     return {c[1]+c[0],c[0],c[2]+c[0],c[3]};

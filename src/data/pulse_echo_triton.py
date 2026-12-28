@@ -6,7 +6,10 @@ import torch
 import triton
 import triton.language as tl
 
+from .finite_schedule import TAU
 from .parametric_scenegraph_triton import render_scene_coordinate
+
+_TAU_TL = tl.constexpr(TAU)
 
 
 @triton.jit(do_not_specialize=["trace_count"])
@@ -229,7 +232,7 @@ def _packed_pulse_echo_trace_kernel(
     )
     reflectivity = red * SENSOR_RED + green * SENSOR_GREEN + blue * SENSOR_BLUE
     propagation = (
-        tl.cos(6.283185307179586 * CARRIER_CYCLES * propagation_range)
+        tl.cos(_TAU_TL * CARRIER_CYCLES * propagation_range)
         / (propagation_range * propagation_range + 0.05)
         / voxel_count
     )

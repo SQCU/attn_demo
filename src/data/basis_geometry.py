@@ -13,8 +13,8 @@ from __future__ import annotations
 
 import torch
 
+from .finite_schedule import exclusive_prefix_offsets
 from .source_sampling import (
-    exclusive_prefix_offsets,
     packed_owner_ids,
     packed_owner_local_positions,
 )

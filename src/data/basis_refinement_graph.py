@@ -27,7 +27,8 @@ from .product_refinement import (
     refinement_subtree_maximum,
     ProductRefinementIndex,
 )
-from .source_sampling import exclusive_prefix_offsets, packed_owner_ids
+from .finite_schedule import exclusive_prefix_offsets, run_group_ids
+from .source_sampling import packed_owner_ids
 
 
 class PackedRefinementLogEpsilonRateCoordinates(NamedTuple):
@@ -187,7 +188,7 @@ def log_epsilon_rate_curve(
     ) | ordered_critical.ne(
         ordered_critical.index_select(0, previous_positions)
     )
-    level_ids = level_starts.to(torch.int64).cumsum(0) - 1
+    level_ids = run_group_ids(level_starts)
     level_id_positions = level_ids[level_starts]
     level_cost_storage = torch.zeros_like(ordered_costs)
     level_cost_storage.index_add_(0, level_ids, ordered_costs)

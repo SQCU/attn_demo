@@ -38,6 +38,7 @@ from .finite_schedule import (
     analyze_blocks,
     butterfly_fold,
     butterfly_unfold,
+    exclusive_prefix_offsets,
     synthesize_blocks,
 )
 from .product_refinement import (
@@ -47,7 +48,7 @@ from .product_refinement import (
     mixed_radix_ordinals,
 )
 from .ragged_search_triton import find_ragged_segment
-from .source_sampling import exclusive_prefix_offsets, packed_owner_ids
+from .source_sampling import packed_owner_ids
 
 
 FINITE_PRODUCT_CHIRPLET_ALGEBRA_RECORD = 7200

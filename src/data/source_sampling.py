@@ -8,7 +8,6 @@ import math
 import torch
 
 from src.literal_numeric import literal_integer, literal_real
-from .finite_schedule import exclusive_prefix_offsets
 
 
 def _signed64(value: int) -> int:
@@ -20,27 +19,30 @@ def _logical_right_shift(values: torch.Tensor, bits: int) -> torch.Tensor:
 
 
 _UINT64_MASK = (1 << 64) - 1
+SPLITMIX64_GAMMA = 0x9E3779B97F4A7C15
+SPLITMIX64_MUL1 = 0xBF58476D1CE4E5B9
+SPLITMIX64_MUL2 = 0x94D049BB133111EB
+SPLITMIX64_STREAM_GAMMA = 0xD1B54A32D192ED03
+_SPLITMIX64_GAMMA_I64 = _signed64(SPLITMIX64_GAMMA)
+_SPLITMIX64_MUL1_I64 = _signed64(SPLITMIX64_MUL1)
+_SPLITMIX64_MUL2_I64 = _signed64(SPLITMIX64_MUL2)
 
 
 def mix_uint64_scalar(value: int) -> int:
     """Mix one scalar integer with SplitMix64 without allocating a tensor."""
 
-    z = (int(value) + 0x9E3779B97F4A7C15) & _UINT64_MASK
-    z = ((z ^ (z >> 30)) * 0xBF58476D1CE4E5B9) & _UINT64_MASK
-    z = ((z ^ (z >> 27)) * 0x94D049BB133111EB) & _UINT64_MASK
+    z = (int(value) + SPLITMIX64_GAMMA) & _UINT64_MASK
+    z = ((z ^ (z >> 30)) * SPLITMIX64_MUL1) & _UINT64_MASK
+    z = ((z ^ (z >> 27)) * SPLITMIX64_MUL2) & _UINT64_MASK
     return (z ^ (z >> 31)) & _UINT64_MASK
 
 
 def mix_uint64(values: torch.Tensor) -> torch.Tensor:
     """Mix signed int64 storage as unsigned 64-bit source identities."""
 
-    values = values + _signed64(0x9E3779B97F4A7C15)
-    values = (values ^ _logical_right_shift(values, 30)) * _signed64(
-        0xBF58476D1CE4E5B9
-    )
-    values = (values ^ _logical_right_shift(values, 27)) * _signed64(
-        0x94D049BB133111EB
-    )
+    values = values + _SPLITMIX64_GAMMA_I64
+    values = (values ^ _logical_right_shift(values, 30)) * _SPLITMIX64_MUL1_I64
+    values = (values ^ _logical_right_shift(values, 27)) * _SPLITMIX64_MUL2_I64
     return values ^ _logical_right_shift(values, 31)
 
 
@@ -49,16 +51,20 @@ if _with_triton:
     import triton
     import triton.language as tl
 
+    _SPLITMIX64_GAMMA_TL = tl.constexpr(_SPLITMIX64_GAMMA_I64)
+    _SPLITMIX64_MUL1_TL = tl.constexpr(_SPLITMIX64_MUL1_I64)
+    _SPLITMIX64_MUL2_TL = tl.constexpr(_SPLITMIX64_MUL2_I64)
+
     @triton.jit
     def mix_uint64_tl(values):
         additive = tl.full(
-            values.shape, -7046029254386353131, tl.int64
+            values.shape, _SPLITMIX64_GAMMA_TL, tl.int64
         ).to(tl.uint64)
         multiplier_a = tl.full(
-            values.shape, -4658895280553007687, tl.int64
+            values.shape, _SPLITMIX64_MUL1_TL, tl.int64
         ).to(tl.uint64)
         multiplier_b = tl.full(
-            values.shape, -7723592293110705685, tl.int64
+            values.shape, _SPLITMIX64_MUL2_TL, tl.int64
         ).to(tl.uint64)
         values += additive
         values = (values ^ (values >> 30)) * multiplier_a
@@ -306,10 +312,13 @@ def float_range(values: object) -> tuple[float, float]:
 
 
 __all__ = [
+    "SPLITMIX64_GAMMA",
+    "SPLITMIX64_MUL1",
+    "SPLITMIX64_MUL2",
+    "SPLITMIX64_STREAM_GAMMA",
     "box_muller_normal",
     "coordinate_uniforms",
     "counter_uniforms",
-    "exclusive_prefix_offsets",
     "float_range",
     "integer_range",
     "mix_uint64",

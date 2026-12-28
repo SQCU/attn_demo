@@ -20,6 +20,8 @@
 #include <llvm/Support/MemoryBuffer.h>
 #include <llvm/Support/TargetSelect.h>
 
+#include "../tile_bits.h"
+
 #include <algorithm>
 #include <cstdint>
 #include <cstring>
@@ -36,12 +38,6 @@ using namespace llvm;
 namespace {
 
 static constexpr uint32_t kRootParent = UINT32_MAX;
-
-uint32_t fnv_tag4(std::string_view name) {
-  uint32_t h = 2166136261u;
-  for (unsigned char c : name) h = (h ^ c) * 16777619u;
-  return h;
-}
 
 void ensure_llvm_init() {
   static bool done = [] {
@@ -108,7 +104,7 @@ struct TraceState {
     if (new_pos > max_len) new_pos = max_len;
     if (new_pos <= cursor) return;
     uint32_t fid = stack.empty() ? 0 : stack.back().func_id;
-    uint32_t tag = (fid < func_names.size()) ? fnv_tag4(func_names[fid]) : fid;
+    uint32_t tag = (fid < func_names.size()) ? uint32_t(cca::tiles::hash_bytes(func_names[fid])) : fid;
 
     if (!stack.empty() && stack.back().span_id >= 0 &&
         size_t(stack.back().span_id) + 1 == spans.size()) {
@@ -328,7 +324,7 @@ std::vector<std::tuple<uint64_t, uint64_t, uint32_t, uint32_t>> strip_llvm_bc_by
   std::optional<BitstreamBlockInfo> info;
   std::vector<Blk> stk{{0, 0, blen}};
   size_t first = base + 4;
-  out.emplace_back(0, first, kRootParent, fnv_tag4("BC_HDR"));
+  out.emplace_back(0, first, kRootParent, uint32_t(cca::tiles::hash_bytes("BC_HDR")));
 
   auto emit = [&](uint64_t stop, uint32_t par, uint32_t tag) -> uint32_t {
     if (stop <= first) return par;
@@ -350,32 +346,32 @@ std::vector<std::tuple<uint64_t, uint64_t, uint32_t, uint32_t>> strip_llvm_bc_by
         if (!s) throw std::runtime_error(toString(s.takeError()));
       }
     } else if (entry->Kind == BitstreamEntry::SubBlock) {
-      stk.back().par = emit(boundary, stk.back().par, fnv_tag4("REC_" + std::to_string(stk.back().id)));
+      stk.back().par = emit(boundary, stk.back().par, uint32_t(cca::tiles::hash_bytes("REC_" + std::to_string(stk.back().id))));
       uint32_t par = stk.back().par;
       if (entry->ID == bitc::BLOCKINFO_BLOCK_ID) {
         auto bi = cursor.ReadBlockInfoBlock();
         if (!bi || !*bi) throw std::runtime_error("bad BLOCKINFO");
         info = std::move(*bi);
         cursor.setBlockInfo(&*info);
-        emit(base + cursor.getCurrentByteNo(), par, fnv_tag4("BLKINFO"));
+        emit(base + cursor.getCurrentByteNo(), par, uint32_t(cca::tiles::hash_bytes("BLKINFO")));
       } else {
         unsigned words = 0;
         if (auto e = cursor.EnterSubBlock(entry->ID, &words)) throw std::runtime_error(toString(std::move(e)));
         auto at = cursor.getCurrentByteNo();
-        uint32_t id = emit(base + at, par, fnv_tag4("BLK_" + std::to_string(entry->ID)));
+        uint32_t id = emit(base + at, par, uint32_t(cca::tiles::hash_bytes("BLK_" + std::to_string(entry->ID))));
         stk.push_back({entry->ID, id, at + 4ULL * words});
       }
     } else if (entry->Kind == BitstreamEntry::EndBlock && stk.size() > 1 &&
                cursor.getCurrentByteNo() == stk.back().end) {
-      emit(base + cursor.getCurrentByteNo(), stk.back().par, fnv_tag4("REC_" + std::to_string(stk.back().id)));
+      emit(base + cursor.getCurrentByteNo(), stk.back().par, uint32_t(cca::tiles::hash_bytes("REC_" + std::to_string(stk.back().id))));
       stk.pop_back();
     } else {
       throw std::runtime_error("malformed bitcode block nesting");
     }
   }
   if (stk.size() != 1) throw std::runtime_error("unterminated LLVM bitcode block");
-  emit(base + blen, stk.back().par, fnv_tag4("BC_END"));
-  if (first < len) emit(len, 0, fnv_tag4("BC_TAIL"));
+  emit(base + blen, stk.back().par, uint32_t(cca::tiles::hash_bytes("BC_END")));
+  if (first < len) emit(len, 0, uint32_t(cca::tiles::hash_bytes("BC_TAIL")));
   return out;
 }
 

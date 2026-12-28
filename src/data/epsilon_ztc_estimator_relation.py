@@ -16,7 +16,8 @@ from typing import NamedTuple
 import torch
 
 from .basis_rows import PackedBasisGraphField, PackedBasisRows, PackedBasisRateObservations
-from .source_sampling import exclusive_prefix_offsets, packed_owner_ids
+from .finite_schedule import exclusive_prefix_offsets
+from .source_sampling import packed_owner_ids
 from .product_refinement import (
     ProductRefinementIndex,
     concatenate_offsets,
