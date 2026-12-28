@@ -2056,21 +2056,24 @@ struct Disclosure {
         r.scope=key.before(kind==SPAN_SUPPORT?FR_SUPPORT:kind==SPAN_VALUES?FR_VALUES:
                            kind==SPAN_META?FR_META:kind==SPAN_CLOSE?FR_BODY:FR_MAGIC);
         if(!dictionary) return;
-        std::atomic_ref<Size>(pending).fetch_add(1,std::memory_order_relaxed);
-        auto begin=[this,&r](Worker& q,Size) {
-            clodtok::build(q,*dictionary,r.words,{this,[](void* p,Worker& lane,Size) {
-                static_cast<Disclosure*>(p)->commit(lane);
-            }});
-        };
         if(source.leaves()==1) {
             r.words.input=source.root->item.bytes;
-            begin(w,source.size);
         } else {
+            std::atomic_ref<Size>(pending).fetch_add(1,std::memory_order_relaxed);
             auto* input=r.words.indexed=w.output.make<clodtok::Input>();
-            input->index(w,source,To<Size>::bind(w,begin));
+            input->index(w,source,To<Size>::bind(w,[this](Worker& q,Size){commit(q);}));
         }
     }
     void put(Worker& w,SpanKind kind,Bytes data) {
+        if(!data.empty() && dictionary) {
+            const auto& slab=w.team->pages();
+            const auto base=uintptr_t(slab.data()),addr=uintptr_t(data.data());
+            if(addr<base || addr-base>=slab.reserved()) {
+                auto* copy=w.output.array<U8>(data.size());
+                std::memcpy(copy,data.data(),data.size());
+                data={copy,data.size()};
+            }
+        }
         append(w,kind,ByteRun::published(w.output,{data}));
     }
     void header(Worker& w,U64 extent,U64 parent,Bytes meta,bool leaf,bool valued) {
@@ -2226,8 +2229,9 @@ struct Sink {
 struct Publication {
     Disclosure root,end;
     Layer* layer;
-    Size n,wire_bytes,id_count;
+    Size n,wire_bytes,id_count,awaiting=0;
     Sink sink;
+    const Vocab* vocab=nullptr;
     Arena table;
     Disclosure& at(Size i) {return i==0?root:i==n+1?end:layer[i-1].out;}
     const Disclosure& at(Size i) const {return i==0?root:i==n+1?end:layer[i-1].out;}
@@ -2242,11 +2246,46 @@ struct Publication {
         }
         if(index==n+1) {wire_bytes=start.bytes;id_count=start.ids;}
     }
+    void ready(Worker& w) {
+        w.arrived(awaiting,[this](Worker& q) {
+            Size total=0;
+            for(Size i=0;i<n+2;++i) total+=at(i).length;
+            auto* items=q.output.array<clodtok::Interval*>(total);
+            Size k=0;
+            for(Size i=0;i<n+2;++i) {
+                auto& d=at(i);
+                for(Size j=0;j<d.length;++j) items[k++]=&d.spans[j].words;
+            }
+            clodtok::build_batch(q,*vocab,{items,total},To<Size>::bind(q,[this](Worker& r,Size) {
+                Extents start{};
+                for(Size i=0;i<n+2;++i) {
+                    publish(r,i,start);
+                    auto& d=at(i);
+                    for(Size j=0;j<d.length;++j) {
+                        start.bytes+=d.spans[j].source.size;
+                        start.ids+=d.spans[j].words.count;
+                    }
+                }
+                table.retire(r.output);
+            }));
+        });
+    }
     void open(Worker& w,Size layers,const Vocab* v,Sink target) {
-        n=layers;sink=target;
+        n=layers;sink=target;vocab=sink.spelling()?v:nullptr;
         if(sink.kind==Sink::TrainingWindow) sink.window->open(Disclosure::capacity*(n+2));
         layer=zeros<Layer>(w.output,n);
         table.enter(w.output);
+        if(vocab) {
+            awaiting=n+2;
+            for(Size i=0;i<n+2;++i) {
+                auto& d=at(i);
+                d.index=i;d.owner=this;d.dictionary=vocab;
+                d.counted=[](void* p,Worker& q,Size,Extents) {
+                    static_cast<Publication*>(p)->ready(q);
+                };
+            }
+            return;
+        }
         auto* offsets=ordered_scan(table,w,n+2,Extents{},
             [](Worker& r,Arena&,Extents x,Extents y,auto publish) {
                 publish(r,Extents{x.bytes+y.bytes,x.ids+y.ids});
@@ -2256,7 +2295,7 @@ struct Publication {
         for(Size i=0;i<n+2;++i) {
             auto& d=at(i);
             d.index=i;d.owner=offsets;
-            d.dictionary=sink.spelling()?v:nullptr;
+            d.dictionary=nullptr;
             d.counted=[](void* p,Worker& q,Size index,Extents e) {
                 static_cast<decltype(offsets)>(p)->supply(q,index,e);
             };

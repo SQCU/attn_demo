@@ -1717,6 +1717,73 @@ inline void build(Worker& w,const Vocab& v,Interval& x,To<Size> done) {
     if(v.method==1) Partition<true>{v,x}.build(w,done);
     else Partition<false>{v,x}.build(w,done);
 }
+template<bool R> inline void build_batch_typed(Worker& w,const Vocab& v,std::span<Interval*> items,To<Size> done) {
+    using Kind=tiles::Kernel;
+    constexpr auto kind=Kind::Match;
+    const Size limit=Sequence::band(1024)*1024;
+    const Size count_limit=std::max<Size>(1,tiles::hardware().l1/(sizeof(tiles::Stripe)+sizeof(Sequence::Piece)));
+    const auto& pages=w.team->pages();
+    auto on_page=[&](const void* p){return !p || tiles::byte_offset(pages,p)<pages.reserved();};
+    Size live=0;
+    for(auto* ptr:items) if(ptr->size()) ++live;
+    if(!live) {done(w,0);return;}
+    auto* pending=w.output.make<Size>(live);
+    auto* total=w.output.make<std::atomic<Size>>(0);
+    auto each_done=To<Size>::bind(w,[pending,total,done](Worker& q,Size n) {
+        total->fetch_add(n,std::memory_order_relaxed);
+        q.arrived(*pending,[total,done](Worker& r){done(r,total->load(std::memory_order_relaxed));});
+    });
+    Sequence::Batch batch{};
+    auto flush=[&]() {
+        if(!batch.first) return;
+        Sequence::submit(w,batch,kind);
+        batch={};
+    };
+    for(auto* ptr:items) {
+        auto& interval=*ptr;
+        Partition<R> op{v,interval};
+        const auto x=op.source();
+        const auto n=tiles::ceil_div(x.size,v.grain);
+        if(!n) continue;
+        auto& g=*(interval.grid=w.output.make<tiles::BitGrid>());
+        g.table=v.device.get();g.source=x.linear.data();g.size=x.size;
+        g.parts=x.parts;g.index=x.slot;g.reverse=R;g.grain=v.grain;
+        g.planes=tiles::relation_width(v.max_len);
+        g.entries=v.size;g.extended=v.extended;g.longest=v.method?v.max_len:1;
+        g.offsets=w.output.array<Size>(n);
+        g.selection=w.output.array<tiles::Selection>(tiles::ceil_div(x.size,64));
+        const bool internal=(g.index || on_page(g.source)) && on_page(g.dst) && on_page(g.offsets);
+        if(!internal || !g.table || n>Sequence::band(g.grain)) {
+            op.build(w,each_done);
+            continue;
+        }
+        auto finish=[op,each_done](Worker& q,Node* root) {
+            op.interval.plan=root;
+            op.interval.count=root->summary.only;
+            each_done(q,op.interval.count);
+        };
+        auto middle=[op](Worker& q,Node* l,Node* r,To<Node*> p){op.product(q,l,r,p);};
+        auto run=[op,&g,middle](Worker& lane,Sequence::Delivery d,To<Node*> out) {
+            Range jobs{d.span.lo/g.grain,tiles::ceil_div(d.span.hi,g.grain)};
+            tiles::adjacent(lane,jobs,1,
+                [op,mapped=d.mapped(),origin=jobs.lo*op.book.grain,limit=jobs.hi](Worker& q,Range r,To<Node*> emit) {
+                    op.leaf(q,emit,r.lo,mapped,origin,limit);
+                },middle,out);
+        };
+        using Receiver=Sequence::Listener<decltype(run),Node*,decltype(middle)>;
+        auto fire=To<Sequence::Delivery>::bind(w,Receiver{run,To<Node*>::bind(w,finish),middle});
+        auto* piece=w.output.make<Sequence::Piece>(&g,Range{0,x.size},fire,&Receiver::cut);
+        auto part=Sequence::extent(kind,piece,Sequence::units(kind,*piece),true);
+        if(batch.first && (batch.threads+part.threads>limit || batch.count>=count_limit)) flush();
+        if(!batch.first) batch=part;
+        else Sequence::Batch::merge(batch,part);
+    }
+    flush();
+}
+inline void build_batch(Worker& w,const Vocab& v,std::span<Interval*> items,To<Size> done) {
+    if(v.method==1) build_batch_typed<true>(w,v,items,done);
+    else build_batch_typed<false>(w,v,items,done);
+}
 inline void place(Worker& w,const Vocab& v,Interval& x,U16* dst,To<Size> done) {
     if(v.method==1) Partition<true>{v,x}.place(w,dst,done);
     else Partition<false>{v,x}.place(w,dst,done);
