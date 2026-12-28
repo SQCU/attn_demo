@@ -64,7 +64,7 @@ struct Cost {
                  d.cpu_wide_lanes,d.gpu_products,d.gpu_lanes,d.gpu_calls,d.gpu_ns,retired,reused,
                  ids_read,bytes_read,scopes_read,scope_errors,pair_errors,mask_errors,coverage_errors,expanded,expansion_errors,affected_roles,changed_roles,mapped,placed,match_ns,select_ns,bit_tiles,d.air_color,d.ane_submit_ns,d.q32_slots,d.q32_rows,d.q32_inputs,d.q32_outputs,representatives}) out<<'\t'<<v;
     }
-    void compare(const pipe::ClosureTable& pub,const Vocab& v,Output& out,const IDs& saved) {
+    void compare(const pipe::ClosureTable& pub,const Vocab& v,Output& out,std::span<const U16> saved) {
         using S=pipe::Sink;
         reference=saved.size();
         const auto delta=[](U a,U b){return a>b?a-b:b-a;};
@@ -172,13 +172,13 @@ struct Cost {
     }
 };
 struct Active {
-    IDs saved;
+    std::span<const U16> saved;
     tiles::Bytes raw;
     std::optional<Output> output;
     const pipe::Graph* graph;
-    void issue(tiles::Team& team,Cost& c,const Vocab& v,const std::string& path,tiles::Bytes bytes,
-               const fs::path& tapes,std::string_view mode) {
-        if(tapes!="-") saved=recover(tapes/(path+".u16.zst"));
+    void issue(tiles::Team& team,Cost& c,const Vocab& v,tiles::Bytes bytes,
+               std::span<const U16> ref,std::string_view mode) {
+        saved=ref;
         output.emplace(mode,v,saved);
         c={};
         c.start=Stamp::now();
@@ -230,6 +230,7 @@ struct Run {
     tiles::Requests requests;
     std::unique_ptr<Active[]> active;
     std::vector<tape::Mapping> source;
+    std::vector<IDs> saved;
     field_counters::Controller bus;
     Timer::time_point cold,acquisition;
     double mapped,before;
@@ -249,7 +250,8 @@ struct Run {
         // pages. No drain or output formatting between wraps.
         requests.feed(results.size(),[this](tiles::Team& team,size_t slot,size_t j) {
             const auto doc=j%names.size();
-            active[slot].issue(team,results[j],v,names[doc],source[doc].bytes(),tapes,mode);
+            const std::span<const U16> ref=tapes=="-"?std::span<const U16>{}:std::span<const U16>(saved[doc]);
+            active[slot].issue(team,results[j],v,source[doc].bytes(),ref,mode);
         },[this](tiles::Team& team,size_t slot,size_t j,std::exception_ptr failure) {
             if(failure) std::rethrow_exception(failure);
             observe(results[j],v,team,active[slot],tapes!="-");
@@ -395,10 +397,12 @@ struct Run {
     void run(U rounds) {
         results.resize(names.size()*rounds);
         source.resize(names.size());
+        if(tapes!="-") saved.resize(names.size());
         acquisition=Timer::now();
         requests.prepare(names.size(),[this](size_t j) {
             source[j].open(names[j]);
             source[j].prefetch();
+            if(tapes!="-") saved[j]=recover(tapes/(names[j]+".u16.zst"));
         }).notify([this](std::exception_ptr error){check(error);admit();});
     }
 };

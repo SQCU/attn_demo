@@ -24,8 +24,10 @@ git -C "$mesh" archive "$revision" compiler/ocaml compiler/mesh_compiler/csrc \
     compiler/mesh_compiler/term_schema.py 'rdma/*.h' | tar -xf - -C "$emitter"
 python3 "$emitter/compiler/mesh_compiler/term_schema.py" mfx > "$emitter/mfx_wire.h"
 csrc="$emitter/compiler/mesh_compiler/csrc"
-cc -std=c17 -O2 -c "$csrc/mesh_air_emitter.c" -o air_archive.o
-cc -std=c17 -O2 -I"$emitter/compiler/ocaml" -I"$emitter" -I"$csrc" -c "$src/air/mesh.c" -o air_instructions.o
+cc -std=c17 -O2 -c "$csrc/mesh_air_emitter.c" -o air_archive.o & p_arc=$!
+cc -std=c17 -O2 -I"$emitter/compiler/ocaml" -I"$emitter" -I"$csrc" -c "$src/air/mesh.c" -o air_instructions.o & p_ins=$!
+wait "$p_arc"
+wait "$p_ins"
 c++ -std=c++20 -O2 -I"$csrc" -I"$src" "$src/air/emit.cc" air_archive.o air_instructions.o -o emit_air
 ./emit_air > ccctok_air.inc
 c++ -std=c++20 -O3 -mcpu=native -fobjc-arc -fPIC -mmacosx-version-min=26.0 \

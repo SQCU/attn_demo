@@ -255,12 +255,19 @@ cmd_measure() {
       "$cxx" -std=c++20 -O3 -mcpu=native -pthread -Isrc/data "$SCRIPT_DIR/homestuck_$tool.cc" "$@" "@$native/tile/tile_device.rsp" -o "$native/$tool"
     }
     native_flags
-    swiftc -O "$SCRIPT_DIR/homestuck_index.swift" -o "$native/index"
-    build_native text
-    build_native replay $zstd
-    build_native reference -fPIC -fvisibility=hidden -bundle -undefined dynamic_lookup -I"$include" -I"$bind"
-    mv "$native/reference" "$native/_hs_reference$suffix"
-    build_native media $av
+    swiftc -O "$SCRIPT_DIR/homestuck_index.swift" -o "$native/index" & pid_idx=$!
+    build_native text & pid_txt=$!
+    build_native replay $zstd & pid_rep=$!
+    (
+      build_native reference -fPIC -fvisibility=hidden -bundle -undefined dynamic_lookup -I"$include" -I"$bind"
+      mv "$native/reference" "$native/_hs_reference$suffix"
+    ) & pid_ref=$!
+    build_native media $av & pid_med=$!
+    wait "$pid_idx"
+    wait "$pid_txt"
+    wait "$pid_rep"
+    wait "$pid_ref"
+    wait "$pid_med"
     "$native/index" "$pack" "$index"
     for group in views unicode unicode-blocks unicode-locations cue markup colors entities spellings digits digit-cost; do
       cp "$index/$group.tsv" "$stats/"

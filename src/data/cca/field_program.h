@@ -438,17 +438,14 @@ inline void decode_frame(const Pages& slab,BufferView view,BufferView src_port) 
     const U32 num_tiles=(t.stop-t.start)*cols;
 
     Byte* scr=base+t.scratch;
-    auto* pal_rgba=reinterpret_cast<U32*>(scr);
-    auto* prefix=reinterpret_cast<U16*>(scr+1024);
-    auto* plen=reinterpret_cast<U16*>(scr+9216);
-    auto* suffix=reinterpret_cast<U8*>(scr+17408);
-    auto* first_tbl=reinterpret_cast<U8*>(scr+21504);
-    auto* stack=reinterpret_cast<U8*>(scr+25600);
+    U32 pal_rgba[256];
+    U16 prefix[4096],plen[4096];
+    U8 suffix[4096],first_tbl[4096],stack[4096];
+    U64 fast8[4096];
     auto* slots=reinterpret_cast<U64*>(scr+29696);
     auto* tcounts=reinterpret_cast<U32*>(scr+29696+Size(num_tiles)*256);
     const Size rbuf_off=align(Size(29696)+Size(num_tiles)*272,Size(8));
     auto* row_buf=reinterpret_cast<U8*>(scr+rbuf_off);
-    auto* fast8=reinterpret_cast<U64*>(scr+rbuf_off+align(Size(t.width)+32,Size(8)));
     const U8* lengths=reinterpret_cast<const U8*>(base+len_off);
     const bool count_only=(t.pool==0);
     auto* pool32=count_only?nullptr:reinterpret_cast<U32*>(base+t.pool);
@@ -1439,15 +1436,17 @@ struct Graph {
 
     static void launch_decode(Worker& w,Exec& ex) {
         auto& self=*ex.self;
+        const auto& slab=w.team->pages();
         const U32 F=self.source.size;
         ex.decode_scratch.enter(w.output);
         ex.decode_arena.enter(w.output);
         ex.pipe_arena.enter(w.output);
 
+        auto* tasks=ex.decode_scratch.array<FrameTask>(F);
         ex.frame_claims=zeros<FrameClaim*>(ex.pipe_arena,F);
         auto* all_stats=ex.pipe_arena.array<U64>(Size(F)*3);
         ex.frame_stats=ex.pipe_arena.array<U64*>(F);
-        Size total_ntiles=0;
+        Size total_ntiles=0,total_scr=0,total_pixels=0,total_encoded=0;
         for(U32 t=0;t<F;++t) {
             ex.frame_stats[t]=all_stats+Size(t)*3;
             const auto& f=self.source.frames[t];
@@ -1456,62 +1455,29 @@ struct Graph {
             if(!cap) throw std::invalid_argument("short index plane");
             const U32 lo=f.x/side,hi=U32(ceil_div(f.right,side));
             const U32 cols=f.start<f.stop?(hi-lo):0;
-            total_ntiles+=(f.stop-f.start)*cols;
+            const U32 ntiles=(f.stop-f.start)*cols;
+            const Size rbuf_off=align(Size(29696)+Size(ntiles)*272,Size(8));
+            total_scr+=align(ntiles?rbuf_off+align(Size(f.width)+32,Size(8)):Size(8),Size(8));
+            total_ntiles+=ntiles;
+            total_pixels+=extent;
+            total_encoded+=f.encoded;
         }
         auto* all_clm=total_ntiles?ex.decode_arena.array<FrameClaim>(total_ntiles):nullptr;
-        Size clm_pos=0;
+        auto* all_scr=static_cast<Byte*>(ex.decode_scratch.get(total_scr,8));
+        Size clm_pos=0,scr_pos=0;
         for(U32 t=0;t<F;++t) {
             const auto& f=self.source.frames[t];
             const U32 lo=f.x/side,hi=U32(ceil_div(f.right,side));
             const U32 cols=f.start<f.stop?(hi-lo):0;
             const U32 ntiles=(f.stop-f.start)*cols;
             if(ntiles) {ex.frame_claims[t]=all_clm+clm_pos;clm_pos+=ntiles;}
-        }
-        step_decode_window(w,ex,0);
-    }
-
-    static void step_decode_window(Worker& w,Exec& ex,U32 t0) {
-        auto& self=*ex.self;
-        const U32 F=self.source.size;
-        if(t0>=F) {after_decode(w,ex);return;}
-        const auto& slab=w.team->pages();
-        ex.decode_scratch.enter(w.output);
-        ex.decode_scratch.rewind();
-
-        constexpr U32 kMaxWin=32;
-        constexpr Size kMaxScrBytes=Size(1536)<<10;
-        U32 t1=t0;
-        Size total_scr=0,total_pixels=0,total_encoded=0;
-        while(t1<F && t1-t0<kMaxWin) {
-            const auto& f=self.source.frames[t1];
-            const U32 lo=f.x/side,hi=U32(ceil_div(f.right,side));
-            const U32 cols=f.start<f.stop?(hi-lo):0;
-            const U32 ntiles=(f.stop-f.start)*cols;
             const Size rbuf_off=align(Size(29696)+Size(ntiles)*272,Size(8));
-            const Size sb=align(ntiles?rbuf_off+align(Size(f.width)+32,Size(8))+4096*sizeof(U64):Size(8),Size(8));
-            if(t1>t0 && total_scr+sb>kMaxScrBytes) break;
-            total_scr+=sb;
-            total_pixels+=Size(f.width)*f.height;
-            total_encoded+=f.encoded;
-            ++t1;
-        }
-        const U32 wn=t1-t0;
-        auto* tasks=ex.decode_scratch.array<FrameTask>(wn);
-        auto* all_scr=static_cast<Byte*>(ex.decode_scratch.get(total_scr,8));
-        Size scr_pos=0;
-        for(U32 i=0;i<wn;++i) {
-            const U32 t=t0+i;
-            const auto& f=self.source.frames[t];
-            const U32 lo=f.x/side,hi=U32(ceil_div(f.right,side));
-            const U32 cols=f.start<f.stop?(hi-lo):0;
-            const U32 ntiles=(f.stop-f.start)*cols;
-            const Size rbuf_off=align(Size(29696)+Size(ntiles)*272,Size(8));
-            const Size sb=align(ntiles?rbuf_off+align(Size(f.width)+32,Size(8))+4096*sizeof(U64):Size(8),Size(8));
+            const Size sb=align(ntiles?rbuf_off+align(Size(f.width)+32,Size(8)):Size(8),Size(8));
             auto* scr=all_scr+scr_pos;
             scr_pos+=sb;
             const Size pal_off=f.colors.count?Size(f.colors.base-ex.release.source.data()):0;
             const U32 flags=f.code_bits|(f.dispose<<8)|(f.transparent<<16)|(U32(f.interlaced)<<28);
-            tasks[i]={
+            tasks[t]={
                 f.data_off,
                 (f.num_blocks?byte_offset(slab,f.lengths):0)|(U64(f.num_blocks)<<40),
                 pal_off|(U64(f.colors.count)<<48),
@@ -1519,37 +1485,34 @@ struct Graph {
                 t,f.x,f.y,f.width,f.height,f.right,f.bottom,f.start,f.stop,flags
             };
         }
-        xla::map(w,Kernel::DecodeFrame,lower::decode_frame,tasks,wn,
-                 total_pixels,total_encoded+wn*sizeof(FrameTask),total_pixels*8,
-                 [&ex,tasks,t0,t1,wn,total_pixels,total_encoded](Worker& q) {
+        xla::map(w,Kernel::DecodeFrame,lower::decode_frame,tasks,F,
+                 total_pixels,total_encoded+F*sizeof(FrameTask),total_pixels*8,
+                 [&ex,tasks,F,total_ntiles,total_pixels,total_encoded](Worker& q) {
                      auto& self=*ex.self;
                      const auto& s=q.team->pages();
                      ex.decode_arena.enter(q.output);
                      U32 bad=0;
-                     Size win_u64=0;
-                     bool any_tiles=false;
-                     for(U32 t=t0;t<t1;++t) {
+                     Size total_u64=0;
+                     for(U32 t=0;t<F;++t) {
                          const U64 st2=ex.frame_stats[t][2];
                          bad|=U32(st2);
-                         win_u64+=ceil_div(Size(st2>>32),2);
-                         any_tiles|=ex.frame_claims[t]!=nullptr;
+                         total_u64+=ceil_div(Size(st2>>32),2);
                      }
                      if(bad&2) {ex.decode_scratch.retire(q.output);throw std::invalid_argument("absent indexed colour");}
                      if(bad&1) {ex.decode_scratch.retire(q.output);throw std::invalid_argument("short index plane");}
-                     auto* win_pool=any_tiles?ex.decode_arena.array<U64>(win_u64+1):nullptr;
+                     auto* all_pool=total_ntiles?ex.decode_arena.array<U64>(total_u64+1):nullptr;
                      Size pool_pos=0;
-                     for(U32 i=0;i<wn;++i) {
-                         const U32 t=t0+i;
+                     for(U32 t=0;t<F;++t) {
                          auto* clm=ex.frame_claims[t];
                          if(!clm) continue;
-                         auto* pool=win_pool+pool_pos;
+                         auto* pool=all_pool+pool_pos;
                          pool_pos+=ceil_div(Size(ex.frame_stats[t][2]>>32),2);
-                         tasks[i].claims=byte_offset(s,clm);
-                         tasks[i].pool=byte_offset(s,pool);
+                         tasks[t].claims=byte_offset(s,clm);
+                         tasks[t].pool=byte_offset(s,pool);
                      }
-                     xla::map(q,Kernel::DecodeFrame,lower::decode_frame,tasks,wn,
-                              total_pixels,total_encoded+win_u64*8,total_pixels*12,
-                              [&ex,t1](Worker& r){step_decode_window(r,ex,t1);},self.source.raw_port);
+                     xla::map(q,Kernel::DecodeFrame,lower::decode_frame,tasks,F,
+                              total_pixels,total_encoded+total_u64*8,total_pixels*12,
+                              [&ex](Worker& r){after_decode(r,ex);},self.source.raw_port);
                  },self.source.raw_port);
     }
 
@@ -2201,11 +2164,17 @@ struct Graph {
                             cflags[i]=(i==0 || (prev>>10)!=(k>>10));
                             lflags[i]=(i==0 || (prev>>5)!=(k>>5));
                         },[&ex,sorted,cflags,lflags,n](Worker& s) {
-                            xla::associative_scan(s,n,cflags,[&ex,sorted,cflags,lflags,n](Worker& t,Size n_claims) {
-                                xla::associative_scan(t,n,lflags,[&ex,sorted,cflags,lflags,n,n_claims](Worker& u,Size n_lines) {
-                                    emit_promoted_claims(u,ex,sorted,cflags,lflags,n,n_claims,n_lines);
+                            struct ScanJoin2 { Size left,nc,nl; };
+                            auto* st=s.output.make<ScanJoin2>(Size(2),Size(0),Size(0));
+                            auto finish=[&ex,sorted,cflags,lflags,n,st](Worker& u) {
+                                u.arrived(st->left,[&ex,sorted,cflags,lflags,n,st](Worker& z) {
+                                    emit_promoted_claims(z,ex,sorted,cflags,lflags,n,st->nc,st->nl);
                                 });
+                            };
+                            s.submit(s.near(1),[cflags,n,st,finish](Worker& t) {
+                                xla::associative_scan(t,n,cflags,[st,finish](Worker& u,Size nc){st->nc=nc;finish(u);});
                             });
+                            xla::associative_scan(s,n,lflags,[st,finish](Worker& u,Size nl){st->nl=nl;finish(u);});
                         });
                 });
             });
@@ -2653,13 +2622,20 @@ struct Graph {
                         U64 air_b=0;
                         for(Size g=0;g<num_g;++g) air_b+=e_off[total_ch+1+g];
                         ex.self->closure.air_payload=air_b;
-                        xla::associative_scan(r,total_ch,p_off,[&ex,sorted,n_live,glo,ghi,p_off,d_off,e_off,num_g,total_ch](Worker& s1,Size n_pairs) {
-                            xla::associative_scan(s1,total_ch,d_off,[&ex,sorted,n_live,glo,ghi,p_off,d_off,e_off,num_g,total_ch,n_pairs](Worker& s2,Size n_digits) {
-                                xla::associative_scan(s2,total_ch,e_off,[&ex,sorted,n_live,glo,ghi,p_off,d_off,e_off,num_g,total_ch,n_pairs,n_digits](Worker& s3,Size n_carry) {
-                                    pack_channel_slices(s3,ex,sorted,n_live,glo,ghi,p_off,d_off,e_off,num_g,total_ch,n_pairs,n_digits,n_carry);
-                                });
+                        struct ScanJoin3 { Size left,np,nd,nc; };
+                        auto* st=r.output.make<ScanJoin3>(Size(3),Size(0),Size(0),Size(0));
+                        auto finish=[&ex,sorted,n_live,glo,ghi,p_off,d_off,e_off,num_g,total_ch,st](Worker& u) {
+                            u.arrived(st->left,[&ex,sorted,n_live,glo,ghi,p_off,d_off,e_off,num_g,total_ch,st](Worker& z) {
+                                pack_channel_slices(z,ex,sorted,n_live,glo,ghi,p_off,d_off,e_off,num_g,total_ch,st->np,st->nd,st->nc);
                             });
+                        };
+                        r.submit(r.near(1),[p_off,total_ch,st,finish](Worker& s1) {
+                            xla::associative_scan(s1,total_ch,p_off,[st,finish](Worker& u,Size np){st->np=np;finish(u);});
                         });
+                        r.submit(r.near(2),[d_off,total_ch,st,finish](Worker& s2) {
+                            xla::associative_scan(s2,total_ch,d_off,[st,finish](Worker& u,Size nd){st->nd=nd;finish(u);});
+                        });
+                        xla::associative_scan(r,total_ch,e_off,[st,finish](Worker& u,Size nc){st->nc=nc;finish(u);});
                     });
             });
     }
@@ -2927,9 +2903,11 @@ struct Graph {
             if(sink.kind==Sink::ByteDestination && !sink.bytes.empty()) {
                 if(sink.bytes.size()<self.closure.wire_bytes)
                     throw std::length_error("CCC byte destination");
-                for(Size i=0;i<ns;++i)
-                    tiles::transfer(w,spans[i].data,
-                        sink.bytes.subspan(spans[i].wire_offset,spans[i].data.size()),{},0,[](Worker&){});
+                map_tiles(w,{ns},[spans,sink](Worker& q,Size i) {
+                    if(!spans[i].data.empty())
+                        tiles::transfer(q,spans[i].data,
+                            sink.bytes.subspan(spans[i].wire_offset,spans[i].data.size()),{},0,[](Worker&){});
+                },[](Worker&){});
             }
             return;
         }
@@ -2976,21 +2954,26 @@ struct Graph {
                 clodtok::place_batch(q,*self.closure.vocab,{items,ns},dsts,
                     To<Size>::bind(q,[&self,spans,ns,sink](Worker& r,Size) {
                         self.closure.placed_ids=true;
-                        for(Size i=0;i<ns;++i) {
-                            const auto& s=spans[i];
-                            if(sink.kind==Sink::Replay)
-                                clodtok::Expansion{s.words.encoded,self.closure.vocab}.into(r,s.decoded);
-                            if(sink.kind==Sink::TrainingWindow) {
+                        if(sink.kind==Sink::TrainingWindow) {
+                            for(Size i=0;i<ns;++i) {
+                                const auto& s=spans[i];
                                 const Size depth=s.layer_id==SIZE_MAX?SIZE_MAX:s.layer_id/2;
                                 s.scoped(*self.closure.vocab,[&](auto z,U16 sc) {
                                     sink.window->add(r,i,depth,s.kind,z,sc);
                                 });
-                            } else if(!sink.scopes.empty()) {
-                                s.scoped(*self.closure.vocab,[&](auto z,U16 sc) {
-                                    tiles::transfer(r,{},{},sink.scopes.subspan(z.rank,z.items.size()),
-                                                    sc,[](Worker&){});
-                                });
                             }
+                        } else if(sink.kind==Sink::Replay || !sink.scopes.empty()) {
+                            map_tiles(r,{ns},[&self,spans,sink](Worker& u,Size i) {
+                                const auto& s=spans[i];
+                                if(sink.kind==Sink::Replay)
+                                    clodtok::Expansion{s.words.encoded,self.closure.vocab}.into(u,s.decoded);
+                                if(!sink.scopes.empty()) {
+                                    s.scoped(*self.closure.vocab,[&](auto z,U16 sc) {
+                                        tiles::transfer(u,{},{},sink.scopes.subspan(z.rank,z.items.size()),
+                                                        sc,[](Worker&){});
+                                    });
+                                }
+                            },[](Worker&){});
                         }
                     }));
             }));

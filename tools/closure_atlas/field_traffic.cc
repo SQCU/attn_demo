@@ -8,6 +8,7 @@
 #include "cca/field_wire.h"
 #include <bitset>
 #include <numeric>
+#include <sstream>
 #include <string_view>
 
 namespace {
@@ -16,8 +17,9 @@ using namespace cca::field;
 using Size=tiles::Size;
 struct Meter {
     const char* name;
+    std::ostream& out=std::cout;
     void add(std::string_view group,std::string_view key,U value) const {
-        std::cout<<name<<'\t'<<group<<'\t'<<key<<'\t'<<value<<'\n';
+        out<<name<<'\t'<<group<<'\t'<<key<<'\t'<<value<<'\n';
     }
     void dictionary(const program::ClosureTable& pub,const Vocab& v) const {
         U n=0,total=0,longest=0,marked=0,body=0,support=0,pairs=0,dp=0;
@@ -346,5 +348,14 @@ int main(int argc,char** argv) {
         return 0;
     }
     std::cout<<"input\toperator\tquantity\tvalue\n";
-    for(int i=2;i<argc;++i) Meter{argv[i]}.run(v);
+    const Size count=Size(argc-2);
+    if(count==1) {Meter{argv[2]}.run(v);return 0;}
+    std::vector<std::string> lines(count);
+    tiles::Requests pool(std::min<Size>(count,tiles::hardware().workers));
+    pool.prepare(count,[&](size_t idx) {
+        std::ostringstream buf;
+        Meter{argv[idx+2],buf}.run(v);
+        lines[idx]=std::move(buf).str();
+    }).finish();
+    for(const auto& s:lines) std::cout<<s;
 }

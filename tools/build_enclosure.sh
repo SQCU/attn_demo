@@ -43,11 +43,14 @@ fi
 build=$(mktemp -d)
 trap 'rm -rf -- "$build"' EXIT
 sh "$root/src/data/build_tile_device.sh" "$build"
-set -- "$@" "@$build/tile_device.rsp"
-${CXX:-c++} -std=c++20 -O3 ${CCC_CPU_FLAGS:-} -fPIC -fvisibility=hidden $link \
-    -I"$binding" -I"$includes" "$root/src/data/enclosure_module.cc" "$@" -o "$build/_enclosure$suffix"
-mv "$build/_enclosure$suffix" "$out/_enclosure$suffix"
-if [ "$core" -ne 0 ]; then exit 0; fi
+(
+    set -- "$@" "@$build/tile_device.rsp"
+    ${CXX:-c++} -std=c++20 -O3 ${CCC_CPU_FLAGS:-} -fPIC -fvisibility=hidden $link \
+        -I"$binding" -I"$includes" "$root/src/data/enclosure_module.cc" "$@" -o "$build/_enclosure$suffix"
+    mv "$build/_enclosure$suffix" "$out/_enclosure$suffix"
+) & pid_core=$!
+if [ "$core" -ne 0 ]; then wait "$pid_core"; exit 0; fi
+pid_media=
 set --
 if [ -n "${AV_PREFIX:-}" ]; then
     set -- "-I$AV_PREFIX/include" "-L$AV_PREFIX/lib" -lavformat -lavcodec -lswscale -lswresample -lavutil -lz -lm
@@ -59,17 +62,25 @@ elif command -v pkg-config >/dev/null 2>&1 && pkg-config --exists libavformat li
     set -- $(pkg-config --cflags --libs libavformat libavcodec libswscale libswresample libavutil)
 fi
 if [ "$#" -gt 0 ]; then
-    ${CXX:-c++} -std=c++20 -O3 ${CCC_CPU_FLAGS:-} -fPIC -fvisibility=hidden $link \
-        -I"$binding" -I"$includes" "$root/src/data/cca/media_io.cc" "$@" -o "$build/_cca_media$suffix"
-    mv "$build/_cca_media$suffix" "$out/_cca_media$suffix"
+    (
+        ${CXX:-c++} -std=c++20 -O3 ${CCC_CPU_FLAGS:-} -fPIC -fvisibility=hidden $link \
+            -I"$binding" -I"$includes" "$root/src/data/cca/media_io.cc" "$@" -o "$build/_cca_media$suffix"
+        mv "$build/_cca_media$suffix" "$out/_cca_media$suffix"
+    ) & pid_media=$!
 fi
+pid_llvm=
 llvm_cfg=${LLVM_CONFIG:-$(command -v /opt/homebrew/opt/llvm@21/bin/llvm-config || command -v llvm-config || true)}
 if [ -n "$llvm_cfg" ]; then
-    llvm_inc=$("$llvm_cfg" --includedir)
-    llvm_lib=$("$llvm_cfg" --libdir)
-    llvm_libs=$("$llvm_cfg" --link-shared --libs)
-    ${CXX:-c++} -std=c++20 -O3 ${CCC_CPU_FLAGS:-} -fPIC -fvisibility=hidden $link \
-        -I"$binding" -I"$includes" -I"$llvm_inc" "$root/src/data/cca/llvm_stripper.cc" \
-        -L"$llvm_lib" -Wl,-rpath,"$llvm_lib" $llvm_libs -o "$build/_cca_llvm$suffix"
-    mv "$build/_cca_llvm$suffix" "$out/_cca_llvm$suffix"
+    (
+        llvm_inc=$("$llvm_cfg" --includedir)
+        llvm_lib=$("$llvm_cfg" --libdir)
+        llvm_libs=$("$llvm_cfg" --link-shared --libs)
+        ${CXX:-c++} -std=c++20 -O3 ${CCC_CPU_FLAGS:-} -fPIC -fvisibility=hidden $link \
+            -I"$binding" -I"$includes" -I"$llvm_inc" "$root/src/data/cca/llvm_stripper.cc" \
+            -L"$llvm_lib" -Wl,-rpath,"$llvm_lib" $llvm_libs -o "$build/_cca_llvm$suffix"
+        mv "$build/_cca_llvm$suffix" "$out/_cca_llvm$suffix"
+    ) & pid_llvm=$!
 fi
+wait "$pid_core"
+if [ -n "$pid_media" ]; then wait "$pid_media"; fi
+if [ -n "$pid_llvm" ]; then wait "$pid_llvm"; fi
