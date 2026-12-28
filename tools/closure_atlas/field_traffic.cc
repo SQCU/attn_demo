@@ -348,10 +348,10 @@ int main(int argc,char** argv) {
         return 0;
     }
     std::cout<<"input\toperator\tquantity\tvalue\n";
-    const Size count=Size(argc-2);
+    const tiles::Size count=tiles::Size(argc-2);
     if(count==1) {Meter{argv[2]}.run(v);return 0;}
     std::vector<std::string> lines(count);
-    tiles::Requests pool(std::min<Size>(count,tiles::hardware().workers));
+    tiles::Requests pool(std::min<tiles::Size>(count,tiles::hardware().workers));
     pool.prepare(count,[&](size_t idx) {
         std::ostringstream buf;
         Meter{argv[idx+2],buf}.run(v);
