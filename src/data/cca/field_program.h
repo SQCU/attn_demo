@@ -907,11 +907,142 @@ inline void index_rows(const Pages& slab,BufferView view,BufferView y,Range rows
     }
 }
 
+inline U32 interlace_row(U32 l,U32 h) {
+    const U32 p0=(h+7)/8,p1=p0+(h+3)/8,p2=p1+(h+1)/4;
+    if(l<p0) return l*8;
+    if(l<p1) return (l-p0)*8+4;
+    if(l<p2) return (l-p1)*4+2;
+    return (l-p2)*2+1;
+}
+
 template<class Submit> inline void Frame::expand_present(Worker& w,Submit submit) {
     grammar.enter(w.output);
     auto& slab=w.team->pages();
-    const Size capacity=std::min(Size(width)*height,8*encoded/(code_bits+1));
+    const Size extent=Size(width)*height;
+    const Size capacity=std::min(extent,8*encoded/(code_bits+1));
     if(!capacity) throw std::invalid_argument("short index plane");
+    // Fused L1 streaming LZW -> 32x32 strip decoder for frames <= 128 KB.
+    // Eliminates CodeWindow, links, IndexedWord, up16, starts, hints,
+    // IndexShape, IndexRuns, and PaintIndex allocations and routed bounces.
+    if(encoded<=131072 && start<stop) {
+        const U32 lo=x/side,hi=U32(ceil_div(right,side)),cols=hi-lo;
+        const U32 clear=1u<<code_bits,eoi=clear+1,min_bits=code_bits+1;
+        U16* prefix=grammar.array<U16>(4096);
+        U8* suffix=grammar.array<U8>(4096);
+        U8* stack=grammar.array<U8>(4096);
+        U8* row_buf=grammar.array<U8>(width);
+        U64** slots=zeros<U64*>(grammar,Size(stop-start)*cols);
+        const U8* blk=static_cast<const U8*>(payload->pointer)+data;
+        Size bidx=0,brem=lengths.size()?lengths.data[0]:0;
+        U64 bits=0;
+        U32 have=0,bits_w=min_bits,epoch=0,next=clear+2,prev=4096,first_b=0;
+        auto next_code=[&]() -> U32 {
+            while(have<bits_w) {
+                if(!brem) {
+                    if(++bidx>=lengths.size()) return eoi;
+                    brem=lengths.data[bidx];++blk;
+                }
+                if(brem>=4 && have<=32) {
+                    U32 chunk;std::memcpy(&chunk,blk,4);
+                    bits|=U64(chunk)<<have;have+=32;blk+=4;brem-=4;
+                } else {
+                    bits|=U64(*blk++)<<have;have+=8;--brem;
+                }
+            }
+            const U32 sym=U32(bits)&((1u<<bits_w)-1);
+            bits>>=bits_w;have-=bits_w;
+            return sym;
+        };
+        Size emitted=0;
+        U64 skip_count=0;
+        U32 l=0,rx=0;
+        auto flush_row=[&]() {
+            const U32 py=y+(interlaced?interlace_row(l,height):l);
+            ++l;rx=0;
+            if(py>=bottom) return;
+            const U32 sr=py/side,sy=py&31;
+            for(U32 col=lo;col<hi;++col) {
+                const U32 px0=std::max(x,col*side)-x;
+                const U32 px1=std::min(right,(col+1)*side)-x;
+                const U32 x0=std::max(x,col*side)&31;
+                U32 draw=0,heads=0,pal_n=0,row_runs=0,last=256,pal[32];
+                for(U32 k=px0;k<px1;++k) {
+                    const U32 c=row_buf[k];
+                    if(c!=transparent) {
+                        if(c>=colors.count) throw std::invalid_argument("absent indexed colour");
+                        const U32 bx=x0+(k-px0),bit=1u<<bx;
+                        draw|=bit;
+                        if(c!=last) {heads|=bit;pal[pal_n++]=colors.at(c);++row_runs;}
+                    }
+                    last=c;
+                }
+                if(!draw) continue;
+                auto* p=activate(w,col,sr);
+                const Size sidx=Size(sr-start)*cols+(col-lo);
+                if(!slots[sidx]) slots[sidx]=zeros<U64>(grammar,32);
+                auto* rec=p->owner->pages.array<U32>(2+pal_n);
+                rec[0]=draw;rec[1]=heads;
+                std::memcpy(rec+2,pal,pal_n*sizeof(U32));
+                slots[sidx][sy]=byte_offset(slab,rec);
+                p->counts.rows|=1u<<sy;
+                p->counts.sites+=std::popcount(draw);
+                p->counts.runs+=row_runs;
+            }
+        };
+        while(emitted<extent) {
+            const U32 sym=next_code();
+            if(sym==clear) {bits_w=min_bits;epoch=0;next=clear+2;prev=4096;continue;}
+            if(sym==eoi || sym>=clear+2+epoch) break;
+            if(sym<clear) {
+                if(prev<4096 && next<4096) {
+                    prefix[next]=U16(prev);suffix[next]=U8(sym);++next;
+                }
+                prev=sym;first_b=sym;
+                skip_count+=sym==transparent;
+                row_buf[rx++]=U8(sym);++emitted;
+                if(rx==width) flush_row();
+            } else {
+                if(prev>=4096 || sym>next || sym>=4096) break;
+                U32 sp=0,c=sym;
+                if(c==next) {stack[sp++]=U8(first_b);c=prev;}
+                while(c>=clear && c<next && sp<4096) {stack[sp++]=suffix[c];c=prefix[c];}
+                if(c>=clear || sp>=4096) break;
+                first_b=c;stack[sp++]=U8(c);
+                if(next<4096) {prefix[next]=U16(prev);suffix[next]=U8(c);++next;}
+                prev=sym;
+                while(sp && emitted<extent) {
+                    const U8 px=stack[--sp];
+                    skip_count+=px==transparent;
+                    row_buf[rx++]=px;++emitted;
+                    if(rx==width) flush_row();
+                }
+            }
+            if(++epoch>=std::max(2u,width_change(bits_w,clear)) && bits_w<12) ++bits_w;
+        }
+        if(emitted<extent) throw std::invalid_argument("short index plane");
+        skipped=skip_count;
+        if(dispose==2) for(U32 j=start;j<stop;++j)
+            for(U32 i=lo;i<hi;++i) activate(w,i,j);
+        for(U32 j=start;j<stop;++j) {
+            auto& s=slices[j-start];
+            if(s.lookup) {
+                for(U32 i=0;i<cols;++i) if(auto* p=s.lookup[i]) {
+                    const Size k=std::popcount(p->counts.rows);
+                    if(k) {
+                        p->offsets=s.pages.array<U64>(k);
+                        const auto* sl=slots[Size(j-start)*cols+i];
+                        U32 out=0;
+                        for(auto m=p->counts.rows;m;m&=m-1) p->offsets[out++]=sl[std::countr_zero(m)];
+                        runs+=p->counts.runs;
+                    } else if(dispose!=2) {s.lookup[i]=nullptr;--s.readers;}
+                }
+                if(!s.readers) s.pages.retire(w.output);
+            }
+            for(U32 i=lo;i<hi;++i) submit(w,i,j,s.lookup?s.lookup[i-lo]:nullptr);
+        }
+        grammar.retire(w.output);
+        return;
+    }
     auto links=byte_offset(slab,grammar.array<U32>(capacity));
     auto* packet=grammar.make<CodeWindow>(byte_offset(slab,lengths.data),data,links,
         lengths.size(),code_bits+1,code_bits+1,0u,0u,U32(capacity),0u,0u,0u);
