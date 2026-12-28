@@ -719,14 +719,14 @@ struct Phrases {
         plan->n=U32(n);plan->rounds=rounds;
         const Size total_bytes=n*(100+68*rounds),total_ops=n*(46+22*rounds);
         Demand d{Kernel::Phrases,n,total_bytes,total_ops,n<=UINT32_MAX,
-                 std::min(grid_for(w,n,8).groups(),w.team->size())};
+                 std::min(ExpandState<Done>::grid_for(w,n,8).groups(),w.team->size())};
         devices().pool.map(w,d,[st](Worker& q,auto ready) {
             st->run_cpu(q,[ready](Worker& r){ready(r);});
         },[st,plan,n](Worker& q,Engine e,auto ready) {
             Operation op{Kernel::Phrases,nullptr,0,n};
             op.phrases=plan;op.rows=n;op.engine=e;
             devices().apply(q,{},{},op,[st,ready](Worker& r,const Operation&) {
-                map_tiles(r,grid_for(r,st->n,24),[st](Worker&,Size i) {
+                map_tiles(r,ExpandState<Done>::grid_for(r,st->n,24),[st](Worker&,Size i) {
                     st->len_sz[i]=Size((st->words[i].term>>12)&4095)+1;
                     st->run_sz[i]=st->run.at(st->rounds)[i];
                     st->hold_sz[i]=st->hold.at(st->rounds)[i];
