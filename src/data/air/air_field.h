@@ -369,7 +369,7 @@ inline void decode_frame(Region& r) {
                                     V chunk=min(rem,r.u32(32));
                                     r.when(lane<chunk,[&]{
                                         V b=choose(cur<clear,cur.u8(),tail32.load(cur.u64()*32+lane.u64()));
-                                        dst_buf.store(dst_off+(rem-chunk+lane).u64(),b);
+                                        dst_buf.store(dst_off+(rem-chunk+lane),b);
                                     });
                                     V n0=r.where((lane==0)&(rem>32),zero32,[&]{
                                         return up.load(r.u32(20480)+cur).u32();
