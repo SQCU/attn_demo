@@ -122,22 +122,21 @@ let build_scan_counts () =
       let tb = ns <<: !%3 and ftot = List.nth tot 1 in for k = 0 to 3 do st f counts (tb +: !%k) (List.nth tot (k + 1)) done;
       st f ft !%1 (!%16 +: (ftot *: !%12)); st f ft !%2 !%1; st f ft !%3 ftot))
 let build_lzw_batch () =
-  with_ops "lzw_batch" [ty_gi8; ty_gi32; ty_gi32; ty_gi32] 2 32 (fun f (!%) _ _ (+:) (-:) ( *: ) _ _ (<<:) (>>:) _ (&:) (|:) (^:) (==:) (<>:) (>:) (>=:) (<:) (<=:) _ _ _ _ ->
-    let raw, ft, pix, scr = arg f 0, arg f 1, arg f 2, arg f 3 in let sm = tg_sm f 25600 ty_p3i32 and fid = tgid f and lane = tid f in
+  with_ops "lzw_batch" [ty_gi8; ty_gi32; ty_gi32] 2 32 (fun f (!%) _ _ (+:) (-:) ( *: ) _ _ (<<:) (>>:) _ (&:) (|:) _ (==:) (<>:) (>:) (>=:) (<:) _ _ _ _ _ ->
+    let raw, ft, pix = arg f 0, arg f 1, arg f 2 in let sm = tg_sm f 16384 ty_p3i32 and fid = tgid f and lane = tid f in
     let fb = !%16 +: (fid *: !%12) in let fwh = ld f ft (fb +: !%4) in let fpix = (fwh &: !%0xFFFF) *: (fwh >>: !%16) in
     let poff, m6, loff, lend, pbase = ld f ft (fb +: !%5), ld f ft (fb +: !%6), ld f ft (fb +: !%7), ld f ft (fb +: !%8), ld f ft (fb +: !%9) in
-    let pcnt = m6 &: !%0xFFFF and tr_idx = (m6 >>: !%16) &: !%0xFF and has_tr = ((m6 >>: !%24) &: !%1) <>: !%0 and pb_s = fid <<: !%12 and big_f = fpix >: !%1048576 in
-    let get_fe c = (ld f sm (!%4352 +: (c >>: !%1)) >>: ((c &: !%1) <<: !%4)) &: !%0xFFFF in
-    let put_fe c fe = let ix = !%4352 +: (c >>: !%1) and sh = (c &: !%1) <<: !%4 in st f sm ix ((ld f sm ix &: ((!%0xFFFF <<: sh) ^: !%(-1))) |: (fe <<: sh)) in
+    let pcnt = m6 &: !%0xFFFF and tr_idx = (m6 >>: !%16) &: !%0xFF and has_tr = ((m6 >>: !%24) &: !%1) <>: !%0 in
+    let mcs_r = ld8u f raw loff in let mcs = sel f (mcs_r <: !%2) !%2 (sel f (mcs_r >: !%8) !%8 mcs_r) in let clr = !%1 <<: mcs in let eoi = clr +: !%1 in
     if_ f (fpix >: !%0) (fun () ->
-      ignore (while_ f [lane] (fun l -> List.hd l <: !%256) (fun l ->
+      ignore (while_ f [lane] (fun l -> List.hd l <: clr) (fun l ->
         let c = List.hd l in let o = poff +: (c *: !%3) in
         let v = ifelse f ((c <: pcnt) &: ((has_tr ==: i1 f false) |: (c <>: tr_idx))) (fun () -> ld8u f raw (o +: !%2) |: (ld8u f raw (o +: !%1) <<: !%8) |: (ld8u f raw o <<: !%16) |: !%0xFF000000) (fun () -> !%0) in
-        st f sm c v; [c +: !%32]));
-      let mcs_r = ld8u f raw loff in let mcs = sel f (mcs_r <: !%2) !%2 mcs_r in let clr = !%1 <<: mcs in let eoi = clr +: !%1 in wg_barrier f 2;
-      let finp = List.nth (while_ f [loff +: !%1; !%0; !%0; !%0; mcs +: !%1; clr +: !%2; !%0xFFFF; !%0; !%0; !%0; !%0; !%0] (fun l -> (List.nth l 7 <: fpix) &: (List.nth l 11 ==: !%0))
-        (fun l -> match l with [bp; brem; bbuf; bbits; cs; av; oldc; outp; oldf; oldp; oldl; _] ->
-          let s0 = ifelse_l f (lane ==: !%0) (fun () ->
+        st f sm c v; [c +: !%32])); wg_barrier f 2;
+      if_ f (lane ==: !%0) (fun () ->
+        let dlen c = ifelse f (c <: clr) (fun () -> !%1) (fun () -> ((ld f sm c >>: !%8) &: !%0xFFF) +: !%1) in
+        let finp = List.nth (while_ f [loff +: !%1; !%0; !%0; !%0; mcs +: !%1; clr +: !%2; !%0xFFFF; !%0; !%0; !%0] (fun l -> (List.nth l 7 <: fpix) &: (List.nth l 9 ==: !%0))
+          (fun l -> match l with [bp; brem; bbuf; bbits; cs; av; oldc; outp; oldf; _] ->
             let f2 = (bbits <: cs) &: (brem >=: !%2) &: ((bp +: !%1) <: lend) in
             let bp0, rm0, bf0, bb0 = ifelse f f2 (fun () -> bp +: !%2) (fun () -> bp), sel f f2 (brem -: !%2) brem,
               ifelse f f2 (fun () -> bbuf |: (ld16u f raw bp <<: bbits)) (fun () -> bbuf), sel f f2 (bbits +: !%16) bbits in
@@ -148,28 +147,16 @@ let build_lzw_batch () =
             let bp2, brem2, bbuf2, bbits2, eof = List.nth r 0, List.nth r 1, List.nth r 2, List.nth r 3, List.nth r 4 in
             let code = bbuf2 &: ((!%1 <<: cs) -: !%1) in let stop = (eof <>: !%0) |: (code ==: eoi) in
             let is_clr = (stop ==: i1 f false) &: (code ==: clr) in let is_sym = (stop ==: i1 f false) &: (is_clr ==: i1 f false) in
-            let kwk = is_sym &: (code ==: av) &: (oldc <>: !%0xFFFF) and is_lit = is_sym &: (code <: clr) and is_cmp = is_sym &: (code >: eoi) &: (code <: av) in
-            let valid = is_lit |: is_cmp |: kwk in
-            let tup = ifelse_l f is_cmp (fun () -> let m = ld f sm (!%256 +: code) and fe = get_fe code in
-              [ (m >>: !%20) +: !%1; fe >>: !%8; fe &: !%255; ifelse f big_f (fun () -> ld f scr (pb_s +: code)) (fun () -> m &: !%0xFFFFF) ])
-              (fun () -> [sel f is_lit !%1 (sel f kwk (oldl +: !%1) !%0); sel f is_lit code oldf; sel f is_lit code oldf; oldp]) in
-            let plen, fbo, ebo, psrc = List.nth tup 0, List.nth tup 1, List.nth tup 2, List.nth tup 3 in
-            if_ f (kwk &: (av <: !%4096)) (fun () -> st f sm (!%256 +: av) ((oldl <<: !%20) |: (oldp &: !%0xFFFFF)); put_fe av ((oldf <<: !%8) |: oldf); if_ f big_f (fun () -> st f scr (pb_s +: av) oldp));
-            let av1 = sel f (kwk &: (av <: !%4096)) (av +: !%1) av in
-            let addn = valid &: (kwk ==: i1 f false) &: (oldc <>: !%0xFFFF) &: (av1 <: !%4096) in
-            if_ f addn (fun () -> st f sm (!%256 +: av1) ((oldl <<: !%20) |: (oldp &: !%0xFFFFF)); put_fe av1 ((oldf <<: !%8) |: fbo); if_ f big_f (fun () -> st f scr (pb_s +: av1) oldp));
-            let av2 = sel f addn (av1 +: !%1) av1 and ebgra = ifelse f valid (fun () -> ld f sm ebo) (fun () -> !%0) in
+            let kwk = is_sym &: (code ==: av) &: (oldc <>: !%0xFFFF) in
+            let av1 = ifelse f kwk (fun () -> if_ f (av <: !%4096) (fun () -> st f sm av ((oldc <<: !%20) |: ((dlen oldc &: !%0xFFF) <<: !%8) |: oldf)); sel f (av <: !%4096) (av +: !%1) av) (fun () -> av) in
+            let valid = is_sym &: ((code <: clr) |: ((code >: eoi) &: (code <: av1))) in let plen = ifelse f valid (fun () -> dlen code) (fun () -> !%0) in
+            let fbo = ifelse f valid (fun () -> List.nth (while_ f [code; plen -: !%1; !%0] (fun wl -> cmp f 39 (List.nth wl 1) !%0) (fun wl -> match wl with [cur; k; _] ->
+              let ir = cur <: clr in let ent = ifelse f ir (fun () -> cur) (fun () -> ld f sm cur) in let sym = ent &: !%255 and pos = outp +: k in
+              if_ f (pos <: fpix) (fun () -> st f pix (pbase +: pos) (ld f sm sym)); [sel f ir !%0 (ent >>: !%20); k -: !%1; sym] | _ -> failwith "w")) 2) (fun () -> oldf) in
+            let av2 = ifelse f (valid &: (kwk ==: i1 f false) &: (oldc <>: !%0xFFFF) &: (av1 <: !%4096)) (fun () -> st f sm av1 ((oldc <<: !%20) |: ((dlen oldc &: !%0xFFF) <<: !%8) |: fbo); av1 +: !%1) (fun () -> av1) in
             let cs2 = sel f is_clr (mcs +: !%1) (sel f (valid &: (av2 >=: (!%1 <<: cs)) &: (cs <: !%12)) (cs +: !%1) cs) in
-            let ctl = sel f (stop |: (is_sym &: (valid ==: i1 f false))) !%1 !%0 |: sel f valid !%4 !%0 in
-            [bp2; brem2; bbuf2 >>: cs; bbits2 -: cs; cs2; sel f is_clr (clr +: !%2) av2; sel f is_clr !%0xFFFF (sel f valid code oldc); sel f valid fbo oldf; sel f valid outp oldp; sel f valid plen oldl; plen; psrc; ebgra; ctl])
-            (fun () -> [!%0;!%0;!%0;!%0;!%0;!%0;!%0;!%0;!%0;!%0;!%0;!%0;!%0;!%0]) in
-          let b_pl, b_ps, b_eb, b_ct = simd_or f (List.nth s0 10), simd_or f (List.nth s0 11), simd_or f (List.nth s0 12), simd_or f (List.nth s0 13) in
-          if_ f ((b_ct &: !%4) <>: !%0) (fun () ->
-            let pl1 = b_pl -: !%1 in if_ f (pl1 >: !%0) (fun () -> let lim = sel f ((outp +: pl1) <: fpix) pl1 (fpix -: outp) in
-              ignore (while_ f [lane] (fun cl -> List.hd cl <: lim) (fun cl -> let k = List.hd cl in st f pix (pbase +: outp +: k) (ld f pix (pbase +: b_ps +: k)); [k +: !%32])));
-            if_ f ((lane ==: !%0) &: ((outp +: pl1) <: fpix)) (fun () -> st f pix (pbase +: outp +: pl1) b_eb));
-          [List.nth s0 0; List.nth s0 1; List.nth s0 2; List.nth s0 3; List.nth s0 4; List.nth s0 5; List.nth s0 6; outp +: b_pl; List.nth s0 7; List.nth s0 8; List.nth s0 9; b_ct &: !%1] | _ -> failwith "l")) 7 in
-      ignore (while_ f [finp +: lane] (fun tl -> List.hd tl <: fpix) (fun tl -> let p = List.hd tl in st f pix (pbase +: p) !%0; [p +: !%32]))))
+            [bp2; brem2; bbuf2 >>: cs; bbits2 -: cs; cs2; sel f is_clr (clr +: !%2) av2; sel f is_clr !%0xFFFF (sel f valid code oldc); sel f valid (outp +: plen) outp; fbo; sel f (stop |: (is_sym &: (valid ==: i1 f false))) !%1 !%0] | _ -> failwith "l")) 7 in
+        ignore (while_ f [finp] (fun tl -> List.hd tl <: fpix) (fun tl -> let p = List.hd tl in st f pix (pbase +: p) !%0; [p +: !%1])))))
 let build_canvas_roll () =
   with_ops "canvas_roll" [ty_gi32; ty_gi32; ty_gi32; ty_gi32; ty_gi16; ty_gi32] 3 32 (fun f (!%) _ _ (+:) (-:) ( *: ) _ _ (<<:) (>>:) (>>~) (&:) (|:) (^:) (==:) (<>:) (>:) (>=:) (<:) _ _ _ _ _ ->
     let ft, pix, counts, work, dpool, tout = arg f 0, arg f 1, arg f 2, arg f 3, arg f 4, arg f 5 in let tidg = tgid f and lane = tid f in
@@ -319,11 +306,12 @@ let build_pack_streams () =
 let build_clodtok_viterbi () =
   with_ops "clodtok_viterbi" [ty_gi8; ty_gi32; ty_gi32; ty_gi8; ty_gi32; ty_gi32; ty_gi32; ty_gi32; ty_gi64] 5 32 (fun f (!%) (!%%) _ (+:) (-:) ( *: ) _ _ (<<:) (>>:) _ (&:) (|:) _ (==:) (<>:) (>:) _ (<:) (<=:) _ _ _ _ ->
     let wire, smeta, vmeta, vpool, pbuf, spans, squeue, dp_pk, dp_cs = arg f 0, arg f 1, arg f 2, arg f 3, arg f 4, arg f 5, arg f 6, arg f 7, arg f 8 in
-    let sm64 = tg_sm f 4096 ty_p3i64 and raw_id = gid f and lane = tid f and nsp = ld f smeta !%1 and mode = ld f pbuf !%0 and vsc = cast f 11 ty_gi64 vmeta in
+    let raw_id = gid f and lane = tid f and nsp = ld f smeta !%1 and mode = ld f pbuf !%0 and vsc = cast f 11 ty_gi64 vmeta in
     let pm_base = !%65798 +: (ld f vmeta !%1 <<: !%1) and aord = ld f vmeta !%65796 and maxl = ld f vmeta !%2 and zero_k = !%%0x00007FFFFFFFFFFFL in
     let solve sp = let sb = sp <<: !%2 in let w0, wlen = ld f spans sb, ld f spans (sb +: !%1) in
-      let k0 = List.nth (while_ f [wlen -: !%1; !%0; zero_k] (fun l -> cmp f 39 (List.hd l) !%0) (fun l -> match l with [i; nxt_b; nxt_k] ->
-        let wi = w0 +: i in let fb = ld8u f wire wi and hn1 = (i +: !%1) <: wlen and ak = nxt_k +: !%%0x0001000000000000L in
+      let k0 = List.nth (while_ f ([wlen -: !%1; !%0] @ List.init 12 (fun _ -> zero_k)) (fun l -> cmp f 39 (List.hd l) !%0) (fun l ->
+        let i, nxt_b = List.nth l 0, List.nth l 1 and ks = Array.init 12 (fun m -> List.nth l (2 + m)) in
+        let wi = w0 +: i in let fb = ld8u f wire wi and hn1 = (i +: !%1) <: wlen and ak = ks.(0) +: !%%0x0001000000000000L in
         let hitb = hn1 &: (((ld f vmeta (!%4 +: fb) >>: (nxt_b &: !%31)) &: !%1) <>: !%0) in
         let bst = ifelse_l f hitb (fun () ->
           let pkp = ld f vmeta (!%260 +: ((fb <<: !%8) |: nxt_b)) in let p0 = pkp &: !%0xFFFF in let p1 = p0 +: (pkp >>: !%16) in
@@ -336,13 +324,14 @@ let build_clodtok_viterbi () =
               ifelse f (h_ok &: (pln >: !%6)) (fun () -> List.nth (while_ f [!%6; !%1] (fun ml -> (List.hd ml <: pln) &: (List.nth ml 1 ==: !%1))
                 (fun ml -> let k = List.hd ml in [k +: !%1; sel f (ld8u f wire (wi +: k) ==: ld8u f vpool (poff +: k)) !%1 !%0])) 1 ==: !%1) (fun () -> h_ok)) (fun () -> i1 f false) in
             let nxt = ifelse_l f mok (fun () ->
-              let ip = i +: pln in let suf = ifelse f (ip <: wlen) (fun () -> ifelse f (pln <=: !%16) (fun () -> ld f sm64 (((ip &: !%15) <<: !%5) +: lane)) (fun () -> ld f dp_cs (wi +: pln))) (fun () -> zero_k) in
+              let rk = ref ks.(11) in for m = 10 downto 1 do rk := sel f (pln ==: !%(m + 1)) ks.(m) !rk done;
+              let suf = ifelse f ((i +: pln) <: wlen) (fun () -> ifelse f (pln <=: !%12) (fun () -> !rk) (fun () -> ld f dp_cs (wi +: pln))) (fun () -> zero_k) in
               let ck = suf +: ld f vsc (!%32899 +: pid) in let bt = (ck <: bk) |: ((ck ==: bk) &: (pord <: bo)) in
               [sel f bt ck bk; sel f bt pord bo; sel f bt pid bid; sel f bt pln bln]) (fun () -> [bk; bo; bid; bln]) in
             (p +: !%1) :: nxt | _ -> failwith "b") in [List.nth r 1; List.nth r 3; List.nth r 4]) (fun () -> [ak; fb; !%1]) in
         let bk, bid, bln = List.nth bst 0, List.nth bst 1, List.nth bst 2 in
-        st f sm64 (((i &: !%15) <<: !%5) +: lane) bk; st f dp_pk wi ((bid <<: !%16) |: bln);
-        if_ f ((maxl >: !%16) &: cmp f 39 i !%2) (fun () -> st f dp_cs wi bk); [i -: !%1; fb; bk] | _ -> failwith "v")) 2 in
+        st f dp_pk wi ((bid <<: !%16) |: bln); if_ f ((maxl >: !%12) &: cmp f 39 i !%2) (fun () -> st f dp_cs wi bk);
+        [i -: !%1; fb; bk] @ List.init 11 (fun m -> ks.(m))) 2 in
       st f spans (sb +: !%2) (cast f 0 ty_i32 (k0 >>: !%%48L)) in
     if_ f (mode ==: !%0) (fun () -> if_ f (raw_id <: nsp) (fun () ->
       let wl0 = ld f spans ((raw_id <<: !%2) +: !%1) in
