@@ -330,6 +330,19 @@ class AppleTileEngine:
         cstr = self._call(ctypes.c_char_p, self._call(ctypes.c_void_p, err_ptr.value, b"localizedDescription"), b"UTF8String")
         return cstr.decode("utf-8", errors="replace") if cstr else "error"
 
+    def _ns_dict(self, pairs: list[tuple[int, int]]) -> int:
+        cls = self._objc.objc_getClass(b"NSDictionary")
+        n = len(pairs)
+        if n == 0:
+            return self._call(ctypes.c_void_p, cls, b"dictionary")
+        vals = (ctypes.c_void_p * n)(*(v for _, v in pairs))
+        keys = (ctypes.c_void_p * n)(*(k for k, _ in pairs))
+        return self._call(
+            ctypes.c_void_p, cls, b"dictionaryWithObjects:forKeys:count:",
+            (ctypes.c_void_p, ctypes.c_void_p, ctypes.c_ulong),
+            ctypes.addressof(vals), ctypes.addressof(keys), n,
+        )
+
     def _init_ane_prefix(self, cols: int) -> tuple[int, int, int, int, int]:
         ane_desc_cls = self._objc.objc_getClass(b"_ANEInMemoryModelDescriptor")
         ane_model_cls = self._objc.objc_getClass(b"_ANEInMemoryModel")
@@ -355,8 +368,8 @@ class AppleTileEngine:
         mil_d = self._call(ctypes.c_void_p, ns_data, b"dataWithBytes:length:", (ctypes.c_char_p, ctypes.c_ulong), mil, len(mil))
         w_d = self._call(ctypes.c_void_p, ns_data, b"dataWithBytes:length:", (ctypes.c_char_p, ctypes.c_ulong), bytes(blob), len(blob))
         zero_n = self._call(ctypes.c_void_p, ns_num, b"numberWithInt:", (ctypes.c_int,), 0)
-        inner = self._call(ctypes.c_void_p, ns_dict, b"dictionaryWithObjectsAndKeys:", (ctypes.c_void_p,) * 5, zero_n, self._ns_str("offset"), w_d, self._ns_str("data"), None)
-        w_dict = self._call(ctypes.c_void_p, ns_dict, b"dictionaryWithObject:forKey:", (ctypes.c_void_p, ctypes.c_void_p), inner, self._ns_str("@model_path/weights/p.bin"))
+        inner = self._ns_dict([(self._ns_str("offset"), zero_n), (self._ns_str("data"), w_d)])
+        w_dict = self._ns_dict([(self._ns_str("@model_path/weights/p.bin"), inner)])
         desc = self._call(ctypes.c_void_p, ane_desc_cls, b"modelWithMILText:weights:optionsPlist:", (ctypes.c_void_p,) * 3, mil_d, w_dict, None)
         if not desc:
             return 0, 0, 0, 0, cols
@@ -368,13 +381,14 @@ class AppleTileEngine:
         surf_bytes = 16 * cols * 2
         ios_lib = ctypes.CDLL("/System/Library/Frameworks/IOSurface.framework/IOSurface")
         ios_lib.IOSurfaceCreate.argtypes, ios_lib.IOSurfaceCreate.restype = [ctypes.c_void_p], ctypes.c_void_p
-        sdict = self._call(
-            ctypes.c_void_p, ns_dict, b"dictionaryWithObjectsAndKeys:", (ctypes.c_void_p,) * 9,
-            self._call(ctypes.c_void_p, ns_num, b"numberWithInt:", (ctypes.c_int,), surf_bytes), self._ns_str("IOSurfaceWidth"),
-            self._call(ctypes.c_void_p, ns_num, b"numberWithInt:", (ctypes.c_int,), 1), self._ns_str("IOSurfaceHeight"),
-            self._call(ctypes.c_void_p, ns_num, b"numberWithInt:", (ctypes.c_int,), 1), self._ns_str("IOSurfaceBytesPerElement"),
-            self._call(ctypes.c_void_p, ns_num, b"numberWithInt:", (ctypes.c_int,), surf_bytes), self._ns_str("IOSurfaceAllocSize"), None,
-        )
+        n_sb = self._call(ctypes.c_void_p, ns_num, b"numberWithInt:", (ctypes.c_int,), surf_bytes)
+        n_one = self._call(ctypes.c_void_p, ns_num, b"numberWithInt:", (ctypes.c_int,), 1)
+        sdict = self._ns_dict([
+            (self._ns_str("IOSurfaceWidth"), n_sb),
+            (self._ns_str("IOSurfaceHeight"), n_one),
+            (self._ns_str("IOSurfaceBytesPerElement"), n_one),
+            (self._ns_str("IOSurfaceAllocSize"), n_sb),
+        ])
         s_in, s_out = ios_lib.IOSurfaceCreate(sdict), ios_lib.IOSurfaceCreate(sdict)
         if not (s_in and s_out):
             return 0, 0, 0, 0, cols
