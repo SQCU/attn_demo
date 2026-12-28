@@ -47,6 +47,11 @@ from .product_refinement import (
     leading_bases,
     lexicographic_relation_order,
 )
+from .ragged_search_triton import (
+    binary_search_advance,
+    binary_search_bounds,
+    binary_search_midpoint,
+)
 from .sampled_fields import (
     PackedSampledFieldGeometry,
     PackedSampledFields,
@@ -650,20 +655,15 @@ def _haar_row_roots(
 
 @triton.jit
 def _find_haar_owner(document_offsets, owner_docs, origins, sizes_a, sizes_b, global_position, count, live, IS_PLANE: tl.constexpr, BLOCK: tl.constexpr):
-    low = tl.zeros((BLOCK,), tl.int64)
-    high = tl.full((BLOCK,), count, tl.int64)
-    searching = live & (low < high)
-    while tl.sum(searching.to(tl.int32), 0) > 0:
-        middle = (low + high) // 2
+    low, high, searching = binary_search_bounds(0, count, live)
+    while tl.sum(searching.to(tl.int32)) > 0:
+        middle = binary_search_midpoint(low, high)
         owner = tl.load(owner_docs + middle, searching, other=0)
         size = tl.load(sizes_a + middle, searching, other=0)
         if IS_PLANE:
             size = size * tl.load(sizes_b + middle, searching, other=0)
         end = tl.load(document_offsets + owner, searching, other=0) + tl.load(origins + middle, searching, other=0) + size
-        advance = end <= global_position
-        low = tl.where(searching & advance, middle + 1, low)
-        high = tl.where(searching & ~advance, middle, high)
-        searching = live & (low < high)
+        low, high, searching = binary_search_advance(low, high, middle, searching, end <= global_position, live)
     return low
 
 
@@ -776,16 +776,11 @@ def _haar_ancestor_paths_kernel(
     distance = row - tl.load(offsets + owner, live, other=0) + 1
     document = tl.load(seed_documents + owner, live, other=0)
     key = document * KEY_STRIDE + (tl.load(seed_addresses + owner * 4, live, other=0) - distance) * 4 + tl.load(seed_addresses + owner * 4 + 3, live, other=0)
-    low = tl.zeros((BLOCK,), tl.int64)
-    high = tl.full((BLOCK,), plane_count, tl.int64)
-    searching = live & (low < high)
-    while tl.sum(searching.to(tl.int32), 0) > 0:
-        middle = (low + high) // 2
+    low, high, searching = binary_search_bounds(0, plane_count, live)
+    while tl.sum(searching.to(tl.int32)) > 0:
+        middle = binary_search_midpoint(low, high)
         middle_key = tl.load(plane_documents + middle, searching, other=0) * KEY_STRIDE + tl.load(plane_rounds + middle, searching, other=0) * 4 + tl.load(plane_orientations + middle, searching, other=0)
-        advance = middle_key < key
-        low = tl.where(searching & advance, middle + 1, low)
-        high = tl.where(searching & ~advance, middle, high)
-        searching = live & (low < high)
+        low, high, searching = binary_search_advance(low, high, middle, searching, middle_key < key, live)
     position = (
         tl.load(plane_origins + low, live, other=0)
         + (tl.load(seed_addresses + owner * 4 + 1, live, other=0) >> distance) * tl.load(plane_widths + low, live, other=0)

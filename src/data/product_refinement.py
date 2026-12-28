@@ -12,6 +12,13 @@ if _with_triton:
     import triton
     import triton.language as tl
 
+    from .ragged_search_triton import (
+        binary_search_advance,
+        binary_search_bounds,
+        binary_search_midpoint,
+        find_lower_bound,
+    )
+
 from .finite_schedule import ProductRefinementSchedule, dyadic_product_schedule, schedule_morton_ranks
 from .source_sampling import exclusive_prefix_offsets, packed_owner_ids
 
@@ -179,15 +186,11 @@ if _with_triton:
         live = row < count
         child = tl.load(requested_children + row * STRIDES[3], live, other=0)
         parent = tl.load(parents + child * STRIDES[0], live, other=0)
-        low = tl.load(child_offsets + parent * STRIDES[1], live, other=0)
-        high = tl.load(child_offsets + (parent + 1) * STRIDES[1], live, other=0)
-        searching = live & (low < high)
-        while tl.sum(searching.to(tl.int32), 0) > 0:
-            middle = (low + high) // 2
-            before = tl.load(children + middle * STRIDES[2], searching, other=0) < child
-            low = tl.where(searching & before, middle + 1, low)
-            high = tl.where(searching & ~before, middle, high)
-            searching = live & (low < high)
+        begin = tl.load(child_offsets + parent * STRIDES[1], live, other=0)
+        limit = tl.load(child_offsets + (parent + 1) * STRIDES[1], live, other=0)
+        low = find_lower_bound(
+            children, begin, limit, child, live, stride=STRIDES[2],
+        )
         tl.store(edge_rows + row, low, live)
 
     @triton.jit(do_not_specialize=["count"], do_not_specialize_on_alignment=["count"])
@@ -228,16 +231,13 @@ if _with_triton:
         arrival = tl.load(source_arrivals + positions, mask=live, other=0.0)
         tie = tl.load(source_ties + positions, mask=live, other=0)
         payload = tl.load(source_positions + positions, mask=live, other=0)
-        low, high = other_begin, other_end
-        searching = live & (low < high)
-        while tl.sum(searching.to(tl.int32), axis=0) > 0:
-            probe = (low + high) // 2
+        low, high, searching = binary_search_bounds(other_begin, other_end, live)
+        while tl.sum(searching.to(tl.int32)) > 0:
+            probe = binary_search_midpoint(low, high)
             other_arr = tl.load(source_arrivals + probe, mask=searching, other=0.0)
             other_tie = tl.load(source_ties + probe, mask=searching, other=0)
             precedes = (other_arr < arrival) | ((other_arr == arrival) & ((other_tie < tie) | ((other_tie == tie) & ~is_left)))
-            low = tl.where(searching & precedes, probe + 1, low)
-            high = tl.where(searching & ~precedes, probe, high)
-            searching = live & (low < high)
+            low, high, searching = binary_search_advance(low, high, probe, searching, precedes, live)
         dst = pair_begin + (positions - own_begin) + (low - other_begin)
         tl.store(destination_arrivals + dst, arrival, mask=live)
         tl.store(destination_ties + dst, tie, mask=live)

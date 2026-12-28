@@ -10,35 +10,37 @@ from typing import NamedTuple
 
 import torch
 
-from codec.document_presentation import (
+from codec.metrics import (
+    SampledFieldSourceFormFunctional,
+    TaskBasisInterpretation,
+    image_source_form_interpretation,
+    packed_field_source_form_interpretation,
+    selected_representative_packed_field_pairs,
+)
+from codec.presentation import (
+    IMAGE_DIFFERENCE_COLOR,
     SourceFormArtifactArrival,
     SourceFormAudioPresentation,
     SourceFormImagePresentation,
     SourceFormVideoPresentation,
+    TEMPORAL_DIFFERENCE_COLOR,
     publish_source_form_evaluation_artifacts,
 )
-from codec.field_temporal_metric_relation import (
-    SampledFieldSourceFormFunctional,
-    TaskBasisInterpretation,
-    packed_field_source_form_interpretation,
-    selected_representative_packed_field_pairs,
-)
-from codec.image_source_form_metrics import image_source_form_interpretation
-from codec.task_basis_formats import IMAGE_DIFFERENCE_COLOR, TEMPORAL_DIFFERENCE_COLOR
-from src.data.audio_chirplet_autoencoding import (
+from codec.runtime import FrozenEpsilonZTCOnlineRuntime
+from src.data.audio_chirplet import (
     audio_chirplet_coefficient_row_boundary,
     materialize_audio_clip_rows,
     materialize_audio_source_rows,
     open_audio_chirplet_source,
     plan_audio_chirplet_source,
 )
-from src.data.audio_chirplet_rate_authority import (
+from src.data.audio_chirplet import (
     AudioRatePopulation,
     AudioRateSelection,
     audio_chirplet_prior,
     sample_audio_chirplet_source_clips,
 )
-from src.data.audio_chirplet_types import AudioChirpletConfig
+from src.data.audio_chirplet import AudioChirpletConfig
 from src.data.dataset_service import DecodedTensorCache
 from src.data.header import (
     AudioChirpletSynthesisAccumulator,
@@ -148,7 +150,7 @@ from src.data.header import (
     task_basis_encoder_packet,
     task_basis_microbatch_source_groups,
 )
-from src.data.motion_chirplet_source_documents import (
+from src.data.finite_product_chirplet_documents import (
     MotionChirpletConfig,
     acquire_requested_motion_source_values,
     materialize_motion_evaluation_sampled_fields,
@@ -724,8 +726,6 @@ def _resolved_epsilon_ztc_authority(
     estimator: object,
     members: tuple[TaskBasisSourceMember, ...],
 ) -> tuple[TaskBasisSpectralTokenizer, tuple[CoefficientPopulationPreconditioning, ...]]:
-    from codec.frozen_epsilon_ztc_online_runtime import FrozenEpsilonZTCOnlineRuntime
-
     match estimator:
         case TaskBasisSpectralTokenizer() as model:
             return model, tuple(m.coefficient_preconditioning for m in members)

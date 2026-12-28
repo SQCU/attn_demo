@@ -15,10 +15,10 @@ import time
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from codec.sit_configuration_io import LoadedConfiguration, load_configuration
-from codec.task_basis_checkpoint_state import task_basis_checkpoint_policy
+from codec.experiment import LoadedConfiguration, load_configuration
+from codec.experiment import task_basis_checkpoint_policy
 from src.artifact_publication import write_json_atomic
-from tools.eval_sit_task_basis_training_series import evaluate_training_series
+from tools.eval_sit_task_basis import evaluate_training_series
 from tools.train_sit_task_basis import train as train_autoencoder
 from tools.train_sit_task_basis_autoembedding import (
     train as train_autoembedding,

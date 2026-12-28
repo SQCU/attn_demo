@@ -9,8 +9,8 @@ import torch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from codec.repository_paths import repository_revision
-from codec.sit_configuration_io import load_configuration
+from codec.experiment import repository_revision
+from codec.experiment import load_configuration
 from src.artifact_publication import bytes_sha256, canonical_json_dumps, file_sha256, write_json_atomic
 from src.literal_json import literal_json_loads
 from src.data.header import (

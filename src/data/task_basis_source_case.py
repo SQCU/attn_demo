@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import NamedTuple, TypeAlias
 
-from .audio_chirplet_types import (
+from .audio_chirplet import (
     AudioChirpletConfig,
     audio_chirplet_config_from_mapping,
 )
@@ -17,7 +17,7 @@ from .header import (
     HaarTaskBasisConfig,
     haar_task_basis_config_from_mapping,
 )
-from .motion_chirplet_source_documents import (
+from .finite_product_chirplet_documents import (
     MotionChirpletConfig,
     motion_chirplet_config_from_mapping,
 )

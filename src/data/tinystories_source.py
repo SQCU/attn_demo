@@ -1,74 +1,156 @@
-"""Pure-data configuration, opening, and schedules for TinyStories fields."""
+"""Pure-data configuration, corpus/glyph loading, and schedules for TinyStories."""
 
 from __future__ import annotations
 
 from collections.abc import Mapping
+import hashlib
 import math
-from typing import NamedTuple, TypeAlias
+import re
+from typing import TYPE_CHECKING, NamedTuple, TypeAlias
 
 import torch
 
+from src.literal_json import literal_json_loads
 from src.literal_numeric import literal_integer, literal_real, literal_string
 
 from .dataset_service import (
+    DatasetBlobDescriptor,
+    DatasetByteRange,
     DatasetClient,
-    DecodedTensorCache,
     DatasetDescriptor,
     DatasetDiscoveryConfig,
+    DatasetMemberKey,
+    DecodedTensorCache,
     content_addressed_dataset_descriptor_from_mapping,
+    cpu_tensor_byte_view,
     dataset_discovery_config_from_mapping,
+    exact_blob,
     open_dataset_client,
+    read_dataset_blob,
+    read_dataset_ranges,
 )
 from .raster_catalog_source import (
     RasterCatalogQueryDepth,
     target_coarsest_minimum_level_depths,
 )
-from .source_sampling import mix_uint64, unsigned_remainder
+from .source_sampling import exclusive_prefix_offsets, mix_uint64, unsigned_remainder
 from .task_basis_types import namedtuple_from_exact_mapping, positive_real
-from .header import TextHaarTransform
-from .text_sparse_scene import (
-    TextSceneArtifact,
-    TextSceneAuthority,
-    lower_text_scene_artifact,
-)
-from .text_requested_haar import (
-    compile_text_haar_analysis_plan,
-)
-from .text_native_coverage_triton import (
-    TextNativeCoverageArena,
-    TextNativeCoveragePlan,
-    count_authored_text_native_coverage,
-    select_text_native_coverage_interval,
-)
-from .sparse_renderers.text import (
-    AuthoredTextScene,
-    PackedTextRecords,
-    TextAuthoringArena,
-    TextSceneAuthoringContext,
-    author_text_scene,
-)
-from .text_sparse_scene import (
-    TextLayoutDistribution,
-    layout_distribution_from_configuration,
-)
-from .tinystories_corpus import (
-    compile_uniform_tinystories_record_schedule,
-    load_tinystories_corpus_artifact,
-    TINYSTORIES_DRAW_STREAM_STRIDE,
-    TinyStoriesCorpusArtifact,
-    TinyStoriesRecordSchedule,
-    read_tinystories_records,
-)
-from .tinystories_glyph_coverage import (
-    load_tinystories_glyph_coverage,
-)
 
+if TYPE_CHECKING:
+    from .header import TextHaarTransform
+    from .sparse_renderers.text import AuthoredTextScene, TextAuthoringArena
+    from .text_native_coverage_triton import (
+        TextNativeCoverageArena,
+        TextNativeCoveragePlan,
+    )
+    from .text_sparse_scene import TextLayoutDistribution, TextSceneArtifact
+
+
+TINYSTORIES_CORPUS_MANIFEST_BLOB = (
+    "tinystories_train_byte_spans_v4_manifest.json"
+)
+TINYSTORIES_CORPUS_MANIFEST_IDENTITY = (
+    "b3749368b3789ec78299758ceb21dd8603591e69c143bf3d13e3b4399137dc2d"
+)
+TINYSTORIES_MIRROR_BLOB = "TinyStories-train.txt"
+TINYSTORIES_REWRITE_BLOB = "scheherazade.jsonl"
+MAXIMUM_TINYSTORIES_CORPUS_MANIFEST_BYTES = 1 << 20
+TINYSTORIES_DRAW_STREAM_STRIDE = -3335678366873096957
+
+TINYSTORIES_GLYPH_COVERAGE_FORMAT = (
+    "attn_demo_tinystories_sparse_glyph_coverage_v1"
+)
+TINYSTORIES_GLYPH_COVERAGE_IDENTITY = (
+    "a1e0d71d2214981f9e43cd1b81f188c6e01a7a57883cd8c9cfda3a0aa206d402"
+)
+TINYSTORIES_GLYPH_MANIFEST_BLOB = (
+    "tinystories_glyph_coverage_pillow_basic_v1_manifest.json"
+)
+TINYSTORIES_GLYPH_MANIFEST_IDENTITY = (
+    "8f3ba451dd0416efd831f123fff4d3065d40156c10fbde13a815cb3552e8453d"
+)
+MAXIMUM_TINYSTORIES_GLYPH_MANIFEST_BYTES = 1 << 20
 
 _UINT64_CARDINALITY = 1 << 64
 _UINT64_SIGN_BOUNDARY = 1 << 63
 
-
 RGB: TypeAlias = tuple[int, int, int]
+
+
+class TinyStoriesManifest(NamedTuple):
+    blob: DatasetBlobDescriptor
+    values: Mapping[str, object]
+
+
+class TinyStoriesTensorSlab(NamedTuple):
+    name: str
+    blob: DatasetBlobDescriptor
+    dtype: torch.dtype
+    shape: tuple[int, ...]
+
+
+class PackedGlyphCoverageSlabs(NamedTuple):
+    """Exact BASIC-shaping and sparse-coverage tensors from one artifact."""
+
+    font_sizes: torch.Tensor
+    glyph_advances_q6: torch.Tensor
+    pair_advances_q6: torch.Tensor
+    glyph_layout_boxes: torch.Tensor
+    glyph_phase_boxes: torch.Tensor
+    glyph_phase_coverage_offsets: torch.Tensor
+    coverage_y: torch.Tensor
+    coverage_x: torch.Tensor
+    coverage_alpha: torch.Tensor
+    face_count: int
+    size_count: int
+    codepoint_start: int
+    codepoint_count: int
+    phase_count: int
+    artifact_identity: str
+
+
+class PlainTextRecordEncoding(NamedTuple):
+    pass
+
+
+class JsonStringRecordEncoding(NamedTuple):
+    pass
+
+
+TinyStoriesRecordEncoding: TypeAlias = (
+    PlainTextRecordEncoding | JsonStringRecordEncoding
+)
+
+
+class TinyStoriesCorpusFamilyIndex(NamedTuple):
+    source: DatasetBlobDescriptor
+    spans: torch.Tensor
+    identities: torch.Tensor
+    variants: torch.Tensor
+    depths: torch.Tensor
+    encoding: TinyStoriesRecordEncoding
+
+
+class TinyStoriesCorpusArtifact(NamedTuple):
+    manifest: DatasetBlobDescriptor
+    families: tuple[TinyStoriesCorpusFamilyIndex, TinyStoriesCorpusFamilyIndex]
+
+
+class TinyStoriesRecordSchedule(NamedTuple):
+    sample_ids: torch.Tensor
+    family_ids: torch.Tensor
+    family_indices: torch.Tensor
+    byte_starts: torch.Tensor
+    byte_stops: torch.Tensor
+    rewrite_variants: torch.Tensor
+    rewrite_depths: torch.Tensor
+    content_identities: torch.Tensor
+
+
+class PackedTinyStoriesRecordBatch(NamedTuple):
+    values: torch.Tensor
+    offsets: torch.Tensor
+    schedule: TinyStoriesRecordSchedule
 
 
 class TinyStoriesCorpusReference(NamedTuple):
@@ -163,6 +245,583 @@ class TinyStoriesHaarSourcePlan(NamedTuple):
     acquisition_byte_counts: torch.Tensor
 
 
+def _require_cpu_int64(tensor: torch.Tensor, scope: str) -> None:
+    match (tensor.device.type, tensor.dtype):
+        case ("cpu", torch.int64):
+            return
+        case unsupported:
+            raise TypeError(
+                f"{scope} require CPU int64 identities, got {unsupported!r}"
+            )
+
+
+def _verify_sha256_digest(
+    payload: bytes,
+    expected_sha256: str,
+    message: str,
+) -> None:
+    if hashlib.sha256(payload).hexdigest() != expected_sha256:
+        raise ValueError(message)
+
+
+def _verify_exact_blob(
+    dataset: DatasetClient,
+    name: str,
+    *,
+    expected_byte_length: int,
+    expected_sha256: str,
+    message: str,
+) -> DatasetBlobDescriptor:
+    blob = exact_blob(dataset, name, scope="TinyStories dataset")
+    if blob.byte_length != expected_byte_length or blob.sha256 != expected_sha256:
+        raise ValueError(message)
+    return blob
+
+
+def read_exact_tinystories_manifest(
+    dataset: DatasetClient,
+    name: str,
+    *,
+    expected_sha256: str,
+    maximum_byte_length: int,
+) -> TinyStoriesManifest:
+    """Read one fixed historical manifest through the dataset service."""
+
+    blob = exact_blob(dataset, name, scope="TinyStories dataset")
+    if blob.sha256 != expected_sha256:
+        raise ValueError(f"TinyStories manifest {name!r} identity differs")
+    payload = read_dataset_blob(
+        dataset,
+        name,
+        maximum_byte_length=maximum_byte_length,
+    )
+    _verify_sha256_digest(
+        payload,
+        expected_sha256,
+        f"TinyStories manifest {name!r} transport identity differs",
+    )
+    match literal_json_loads(payload):
+        case Mapping() as values:
+            return TinyStoriesManifest(blob, values)
+        case malformed:
+            raise TypeError(f"malformed TinyStories manifest {malformed!r}")
+
+
+def fetch_tinystories_tensor_slabs(
+    dataset: DatasetClient,
+    slabs: tuple[TinyStoriesTensorSlab, ...],
+    *,
+    pin_memory: bool,
+) -> tuple[torch.Tensor, ...]:
+    """Fetch fixed-width declared slabs into their sole owned tensor pack."""
+
+    tensors = tuple(
+        torch.empty(slab.shape, dtype=slab.dtype, pin_memory=pin_memory)
+        for slab in slabs
+    )
+    read_dataset_ranges(
+        dataset,
+        tuple(
+            DatasetByteRange(slab.blob.name, 0, slab.blob.byte_length)
+            for slab in slabs
+        ),
+        tuple(tensor.view(torch.uint8).reshape(-1) for tensor in tensors),
+    )
+    return tensors
+
+
+def _validate_slab_descriptor(
+    dataset: DatasetClient,
+    name: str,
+    blob_name: str,
+    byte_length: int,
+    sha256: str,
+    dtype: torch.dtype,
+    shape: tuple[int, ...],
+    *,
+    scope: str,
+) -> TinyStoriesTensorSlab:
+    expected_bytes = math.prod(shape) * dtype.itemsize
+    if byte_length != expected_bytes:
+        raise ValueError(
+            f"TinyStories {scope} {name!r} differs from its dataset blob"
+        )
+    blob = _verify_exact_blob(
+        dataset,
+        blob_name,
+        expected_byte_length=expected_bytes,
+        expected_sha256=sha256,
+        message=f"TinyStories {scope} {name!r} differs from its dataset blob",
+    )
+    return TinyStoriesTensorSlab(name, blob, dtype, shape)
+
+
+def _dtype(name: str) -> torch.dtype:
+    match name:
+        case "int16":
+            return torch.int16
+        case "int32":
+            return torch.int32
+        case "int64":
+            return torch.int64
+        case "uint8":
+            return torch.uint8
+        case unsupported:
+            raise ValueError(f"unsupported TinyStories glyph dtype {unsupported!r}")
+
+
+def _slab_descriptor(
+    dataset: DatasetClient,
+    name: str,
+    values: object,
+) -> TinyStoriesTensorSlab:
+    match values:
+        case {
+            "byte_size": int() as byte_size,
+            "dtype": str() as dtype_name,
+            "file": str() as blob_name,
+            "sha256": str() as sha256,
+            "shape": list() as dimensions,
+            **remaining,
+        } if not remaining and type(byte_size) is int:
+            dtype = _dtype(dtype_name)
+            shape = tuple(dimensions)
+        case malformed:
+            raise TypeError(f"malformed TinyStories glyph slab {name!r}: {malformed!r}")
+    if (
+        not shape
+        or any(type(dimension) is not int or dimension <= 0 for dimension in shape)
+    ):
+        raise ValueError(f"invalid TinyStories glyph slab shape {name!r}: {shape!r}")
+    return _validate_slab_descriptor(
+        dataset, name, blob_name, byte_size, sha256, dtype, shape,
+        scope="glyph slab",
+    )
+
+
+def _font_identity(values: object) -> tuple[str, str]:
+    match values:
+        case {
+            "source_name": str() as source_name,
+            "source_sha256": str() as source_sha256,
+            **remaining,
+        } if not remaining:
+            return source_name, source_sha256
+        case malformed:
+            raise TypeError(f"malformed TinyStories glyph font identity {malformed!r}")
+
+
+def load_tinystories_glyph_coverage(
+    dataset: DatasetClient,
+    manifest_blob: str,
+    *,
+    pin_memory: bool,
+) -> PackedGlyphCoverageSlabs:
+    """Fetch the exact historical glyph slabs from any immutable replica."""
+
+    manifest = read_exact_tinystories_manifest(
+        dataset,
+        manifest_blob,
+        expected_sha256=TINYSTORIES_GLYPH_MANIFEST_IDENTITY,
+        maximum_byte_length=MAXIMUM_TINYSTORIES_GLYPH_MANIFEST_BYTES,
+    )
+    match manifest.values:
+        case {
+            "arrays": Mapping() as arrays,
+            "artifact_identity": str() as artifact_identity,
+            "codepoint_count": int() as codepoint_count,
+            "codepoint_start": int() as codepoint_start,
+            "face_count": int() as face_count,
+            "font_sizes_px": list() as font_sizes_px,
+            "fonts": list() as font_values,
+            "format": "attn_demo_tinystories_sparse_glyph_coverage_v1",
+            "freetype_version": str() as freetype_version,
+            "layout_engine": "Pillow.ImageFont.Layout.BASIC",
+            "phase_count": int() as phase_count,
+            "pillow_version": str() as pillow_version,
+            "raqm_available_at_build": False,
+            "size_count": int() as size_count,
+            "validation_candidate_count": 4096,
+            **remaining,
+        } if not remaining:
+            pass
+        case malformed:
+            raise TypeError(
+                f"unsupported TinyStories glyph manifest {malformed!r}"
+            )
+    fonts = tuple(_font_identity(values) for values in font_values)
+    if (
+        not all(
+            type(value) is int
+            for value in (
+                face_count,
+                size_count,
+                codepoint_start,
+                codepoint_count,
+                phase_count,
+            )
+        )
+        or (face_count, size_count, codepoint_start, codepoint_count, phase_count)
+        != (4, 3, 32, 95, 64)
+        or tuple(font_sizes_px) != (28, 32, 36)
+        or tuple(name for name, _ in fonts)
+        != ("Arial.ttf", "Verdana.ttf", "Courier New.ttf", "Avenir Next.ttc")
+    ):
+        raise ValueError("TinyStories glyph manifest geometry is not the proven artifact")
+    expected_names = tuple(PackedGlyphCoverageSlabs._fields[:9])
+    if frozenset(arrays) != frozenset(expected_names):
+        raise ValueError(
+            f"TinyStories glyph manifest has different slabs: {tuple(arrays)!r}"
+        )
+    descriptors = tuple(
+        _slab_descriptor(dataset, name, arrays[name]) for name in expected_names
+    )
+    identity = hashlib.sha256()
+    identity.update(TINYSTORIES_GLYPH_COVERAGE_FORMAT.encode())
+    identity.update(pillow_version.encode())
+    identity.update(freetype_version.encode())
+    for _, sha256 in fonts:
+        identity.update(bytes.fromhex(sha256))
+    by_name = {item.name: item for item in descriptors}
+    for name in sorted(by_name):
+        identity.update(bytes.fromhex(by_name[name].blob.sha256))
+    if (
+        artifact_identity != TINYSTORIES_GLYPH_COVERAGE_IDENTITY
+        or identity.hexdigest() != artifact_identity
+    ):
+        raise ValueError("TinyStories glyph artifact identity disagrees")
+    tensors = fetch_tinystories_tensor_slabs(
+        dataset,
+        descriptors,
+        pin_memory=pin_memory,
+    )
+    return PackedGlyphCoverageSlabs(
+        *tensors,
+        face_count,
+        size_count,
+        codepoint_start,
+        codepoint_count,
+        phase_count,
+        artifact_identity,
+    )
+
+
+def sanitize_tinystories_text(text: str) -> str:
+    """Canonicalize exactly the codepoints accepted by the proven corpus."""
+
+    text = (
+        text.replace("\u201c", '"')
+        .replace("\u201d", '"')
+        .replace("\u2018", "'")
+        .replace("\u2019", "'")
+        .replace("\u2014", "-")
+        .replace("\u2013", "-")
+    )
+    printable = "".join(
+        character if 32 <= ord(character) < 127 else " " for character in text
+    )
+    return re.sub(r"\s+", " ", printable).strip()
+
+
+def _index_slab_descriptor(
+    dataset: DatasetClient,
+    values: Mapping[str, object],
+    field: str,
+    *,
+    entry_count: int,
+    dtype: torch.dtype,
+    width: int,
+) -> TinyStoriesTensorSlab:
+    name = values[f"{field}_file"]
+    byte_length = values[f"{field}_byte_size"]
+    sha256 = values[f"{field}_sha256"]
+    if (
+        type(name) is not str
+        or type(byte_length) is not int
+        or type(sha256) is not str
+    ):
+        raise TypeError(f"malformed TinyStories {field!r} index descriptor")
+    shape = (entry_count,) if width == 1 else (entry_count, width)
+    return _validate_slab_descriptor(
+        dataset, field, name, byte_length, sha256, dtype, shape,
+        scope="index",
+    )
+
+
+def _load_family_index(
+    dataset: DatasetClient,
+    values: object,
+    source_blob: str,
+    *,
+    content_identity: str,
+    encoding: TinyStoriesRecordEncoding,
+    pin_memory: bool,
+) -> TinyStoriesCorpusFamilyIndex:
+    if not isinstance(values, Mapping):
+        raise TypeError(f"malformed TinyStories corpus family {values!r}")
+    common_fields = {
+        "content_identity",
+        "entry_count",
+        "source_byte_size",
+        "source_sha256",
+        *(
+            f"{field}_{suffix}"
+            for field in ("spans", "identities", "variants", "depths")
+            for suffix in ("file", "byte_size", "sha256")
+        ),
+    }
+    match encoding:
+        case PlainTextRecordEncoding():
+            expected_fields = common_fields
+            expected_span_semantics = None
+        case JsonStringRecordEncoding():
+            expected_fields = common_fields | {"span_semantics"}
+            expected_span_semantics = "structural_levels_text_json_string_bytes"
+    if frozenset(values) != frozenset(expected_fields):
+        raise TypeError(
+            f"TinyStories corpus family has different members: {tuple(values)!r}"
+        )
+    entry_count = values["entry_count"]
+    source_byte_size = values["source_byte_size"]
+    source_sha256 = values["source_sha256"]
+    if (
+        type(entry_count) is not int
+        or entry_count <= 0
+        or type(source_byte_size) is not int
+        or type(source_sha256) is not str
+        or values["content_identity"] != content_identity
+        or (
+            expected_span_semantics is not None
+            and values["span_semantics"] != expected_span_semantics
+        )
+    ):
+        raise ValueError("TinyStories corpus family semantics differ")
+    source = _verify_exact_blob(
+        dataset,
+        source_blob,
+        expected_byte_length=source_byte_size,
+        expected_sha256=source_sha256,
+        message="TinyStories source blob differs from its corpus index",
+    )
+    descriptors = (
+        _index_slab_descriptor(
+            dataset, values, "spans", entry_count=entry_count, dtype=torch.int64, width=2,
+        ),
+        _index_slab_descriptor(
+            dataset, values, "identities", entry_count=entry_count, dtype=torch.uint8, width=32,
+        ),
+        _index_slab_descriptor(
+            dataset, values, "variants", entry_count=entry_count, dtype=torch.int32, width=1,
+        ),
+        _index_slab_descriptor(
+            dataset, values, "depths", entry_count=entry_count, dtype=torch.int32, width=1,
+        ),
+    )
+    tensors = fetch_tinystories_tensor_slabs(
+        dataset,
+        descriptors,
+        pin_memory=pin_memory,
+    )
+    return TinyStoriesCorpusFamilyIndex(source, *tensors, encoding)
+
+
+def load_tinystories_corpus_artifact(
+    dataset: DatasetClient,
+    manifest_blob: str,
+    *,
+    mirror_blob: str,
+    rewrite_blob: str,
+    pin_memory: bool,
+) -> TinyStoriesCorpusArtifact:
+    """Fetch and verify the exact v4 index while leaving source bytes remote."""
+
+    manifest = read_exact_tinystories_manifest(
+        dataset,
+        manifest_blob,
+        expected_sha256=TINYSTORIES_CORPUS_MANIFEST_IDENTITY,
+        maximum_byte_length=MAXIMUM_TINYSTORIES_CORPUS_MANIFEST_BYTES,
+    )
+    match manifest.values:
+        case {
+            "family_sampling": "uniform_then_uniform_within_family",
+            "format": "attn_demo_tinystories_corpus_index_v4",
+            "mirror": mirror_values,
+            "rewrite": rewrite_values,
+            **remaining,
+        } if not remaining:
+            pass
+        case malformed:
+            raise TypeError(f"unsupported TinyStories corpus manifest {malformed!r}")
+    mirror = _load_family_index(
+        dataset,
+        mirror_values,
+        mirror_blob,
+        content_identity="sha256_canonical_text",
+        encoding=PlainTextRecordEncoding(),
+        pin_memory=pin_memory,
+    )
+    rewrite = _load_family_index(
+        dataset,
+        rewrite_values,
+        rewrite_blob,
+        content_identity="sha256_canonical_selected_level_text",
+        encoding=JsonStringRecordEncoding(),
+        pin_memory=pin_memory,
+    )
+    return TinyStoriesCorpusArtifact(manifest.blob, (mirror, rewrite))
+
+
+def _source_draws(
+    sample_ids: torch.Tensor,
+    sampling_seed: int,
+    stream_ordinals: torch.Tensor | int,
+) -> torch.Tensor:
+    return mix_uint64(
+        sample_ids
+        ^ sample_ids.new_tensor(sampling_seed)
+        ^ stream_ordinals * TINYSTORIES_DRAW_STREAM_STRIDE
+    )
+
+
+def compile_uniform_tinystories_record_schedule(
+    sample_ids: torch.Tensor,
+    artifact: TinyStoriesCorpusArtifact,
+    *,
+    sampling_seed: int,
+) -> TinyStoriesRecordSchedule:
+    """Apply the historical uniform-family, uniform-record sampling law."""
+
+    _require_cpu_int64(sample_ids, "TinyStories schedules")
+    flat = sample_ids.reshape(-1)
+    family_ids = torch.bitwise_and(_source_draws(flat, sampling_seed, 0), 1)
+    family_indices = torch.empty_like(flat)
+    byte_starts = torch.empty_like(flat)
+    byte_stops = torch.empty_like(flat)
+    rewrite_variants = torch.empty(flat.shape, dtype=torch.int32)
+    rewrite_depths = torch.empty(flat.shape, dtype=torch.int32)
+    content_identities = torch.empty(flat.shape[0], 32, dtype=torch.uint8)
+    record_draws = _source_draws(flat, sampling_seed, 1)
+    for family_id, family in enumerate(artifact.families):
+        selected = family_ids.eq(family_id)
+        indices = unsigned_remainder(
+            record_draws[selected],
+            torch.full_like(record_draws[selected], family.spans.shape[0]),
+        )
+        family_indices[selected] = indices
+        byte_starts[selected] = family.spans[indices, 0]
+        byte_stops[selected] = family.spans[indices, 1]
+        rewrite_variants[selected] = family.variants[indices]
+        rewrite_depths[selected] = family.depths[indices]
+        content_identities[selected] = family.identities[indices]
+    return TinyStoriesRecordSchedule(
+        flat,
+        family_ids,
+        family_indices,
+        byte_starts,
+        byte_stops,
+        rewrite_variants,
+        rewrite_depths,
+        content_identities,
+    )
+
+
+def _decode_record(raw: bytes, encoding: TinyStoriesRecordEncoding) -> bytes:
+    match encoding:
+        case JsonStringRecordEncoding():
+            decoded = literal_json_loads(b'"' + raw + b'"')
+            if type(decoded) is not str:
+                raise TypeError("TinyStories rewrite span is not a JSON string")
+        case PlainTextRecordEncoding():
+            decoded = raw.decode("utf-8", errors="replace")
+    return sanitize_tinystories_text(decoded).encode("ascii")
+
+
+def _fetch_decoded_records(
+    dataset: DatasetClient,
+    decoded_cache: DecodedTensorCache,
+    missing: list[tuple[DatasetMemberKey, TinyStoriesRecordEncoding]],
+    records: dict[DatasetMemberKey, torch.Tensor | None],
+    *,
+    pin_memory: bool,
+) -> None:
+    if not missing:
+        return
+    payload_counts = torch.tensor(
+        tuple(key.byte_length for key, _ in missing),
+        dtype=torch.int64,
+    )
+    raw_offsets = exclusive_prefix_offsets(payload_counts)
+    raw_values = torch.empty(
+        int(raw_offsets[-1]),
+        dtype=torch.uint8,
+        pin_memory=pin_memory,
+    )
+    destinations = tuple(
+        raw_values[raw_offsets[position] : raw_offsets[position + 1]]
+        for position in range(len(missing))
+    )
+    read_dataset_ranges(
+        dataset,
+        tuple(
+            DatasetByteRange(key.blob.name, key.byte_offset, key.byte_length)
+            for key, _ in missing
+        ),
+        destinations,
+    )
+    for (key, encoding), destination in zip(missing, destinations, strict=True):
+        record = _decode_record(bytes(cpu_tensor_byte_view(destination).view), encoding)
+        _verify_sha256_digest(
+            record,
+            key.member_sha256,
+            "TinyStories selected text differs from its indexed content identity",
+        )
+        decoded = torch.empty(len(record), dtype=torch.uint8)
+        cpu_tensor_byte_view(decoded).view[:] = record
+        records[key] = decoded_cache.retain(key, decoded)
+
+
+def read_tinystories_records(
+    dataset: DatasetClient,
+    artifact: TinyStoriesCorpusArtifact,
+    schedule: TinyStoriesRecordSchedule,
+    decoded_cache: DecodedTensorCache,
+    *,
+    pin_memory: bool,
+) -> PackedTinyStoriesRecordBatch:
+    """Read selected spans and publish their canonical ragged text bytes."""
+
+    raw_counts = schedule.byte_stops - schedule.byte_starts
+    if torch.any(raw_counts < 0):
+        raise ValueError("TinyStories schedule contains an inverted source span")
+    keys = []
+    records: dict[DatasetMemberKey, torch.Tensor | None] = {}
+    missing: list[tuple[DatasetMemberKey, TinyStoriesRecordEncoding]] = []
+    for document in range(schedule.sample_ids.shape[0]):
+        family = artifact.families[int(schedule.family_ids[document])]
+        identity = bytes(cpu_tensor_byte_view(schedule.content_identities[document]).view).hex()
+        key = DatasetMemberKey(
+            dataset.descriptor,
+            family.source,
+            int(schedule.byte_starts[document]),
+            int(raw_counts[document]),
+            identity,
+            ("canonical_ascii_v1", artifact.manifest.sha256),
+        )
+        keys.append(key)
+        if key not in records:
+            records[key] = decoded_cache.find(key)
+            if records[key] is None:
+                missing.append((key, family.encoding))
+    _fetch_decoded_records(
+        dataset, decoded_cache, missing, records, pin_memory=pin_memory,
+    )
+    counts = torch.tensor(tuple(records[key].numel() for key in keys), dtype=torch.int64)
+    offsets = exclusive_prefix_offsets(counts)
+    values = torch.empty(int(offsets[-1]), dtype=torch.uint8, pin_memory=pin_memory)
+    torch.cat(tuple(records[key] for key in keys), out=values)
+    return PackedTinyStoriesRecordBatch(values, offsets, schedule)
+
+
 class TinyStoriesAcquisitionWorkspace:
     """The active selected schedule's authored scene and counted coverage."""
 
@@ -181,6 +840,8 @@ class TinyStoriesAcquisitionWorkspace:
     ) -> None:
         if self.plan is plan:
             return
+        from .text_native_coverage_triton import count_authored_text_native_coverage
+
         self.plan = None
         self.scene = _author_tinystories_text(source, plan.schedule, device)
         self.coverage = count_authored_text_native_coverage(
@@ -344,6 +1005,8 @@ def tinystories_source_configuration_from_mapping(
 ) -> TinyStoriesSourceConfiguration:
     """Realize the sole pure-data TinyStories source configuration."""
 
+    from .text_sparse_scene import layout_distribution_from_configuration
+
     match source_values:
         case {
             "case": "tinystories_text_source_v1",
@@ -421,6 +1084,10 @@ def open_tinystories_source(
 ) -> TinyStoriesSource:
     """Open one dataset client and acquire each immutable artifact once."""
 
+    from .sparse_renderers.text import TextAuthoringArena
+    from .text_native_coverage_triton import TextNativeCoverageArena
+    from .text_sparse_scene import TextSceneAuthority, lower_text_scene_artifact
+
     dataset = open_dataset_client(
         configuration.dataset,
         configuration.discovery,
@@ -476,18 +1143,6 @@ def _unsigned_less_than(values: torch.Tensor, threshold: int) -> torch.Tensor:
     return values.ge(0) | values.lt(threshold - _UINT64_CARDINALITY)
 
 
-def _source_draws(
-    sample_ids: torch.Tensor,
-    sampling_seed: int,
-    stream_ordinals: torch.Tensor,
-) -> torch.Tensor:
-    return mix_uint64(
-        sample_ids
-        ^ sample_ids.new_tensor(sampling_seed)
-        ^ stream_ordinals * TINYSTORIES_DRAW_STREAM_STRIDE
-    )
-
-
 def tinystories_query_depths(
     query_grid_sizes: torch.Tensor,
     law: RasterCatalogQueryDepth,
@@ -516,13 +1171,7 @@ def compile_tinystories_geometry_schedule(
 ) -> TinyStoriesGeometrySchedule:
     """Draw the historical open-dyadic constant-budget image geometry."""
 
-    match (sample_ids.device.type, sample_ids.dtype):
-        case ("cpu", torch.int64):
-            pass
-        case malformed:
-            raise TypeError(
-                f"TinyStories geometry requires CPU int64 identities, got {malformed!r}"
-            )
+    _require_cpu_int64(sample_ids, "TinyStories geometry")
     law = configuration.query_depth
     flat = sample_ids.reshape(-1)
     geometry = configuration.geometry
@@ -650,6 +1299,12 @@ def _author_tinystories_text(
 ) -> AuthoredTextScene:
     """Read and author text after the shared coefficient selection."""
 
+    from .sparse_renderers.text import (
+        PackedTextRecords,
+        TextSceneAuthoringContext,
+        author_text_scene,
+    )
+
     selected = read_tinystories_records(
         source.dataset,
         source.corpus,
@@ -701,10 +1356,14 @@ def acquire_tinystories_haar_transform(
 ) -> TextHaarTransform:
     """Author and analyze one selected coefficient-native interval once."""
 
+    from .header import TextHaarTransform
+    from .text_native_coverage_triton import select_text_native_coverage_interval
+    from .text_requested_haar import compile_text_haar_analysis_plan
+
     begin, limit = document_interval
     source.acquisition.prepare(source, plan, device)
     scene = source.acquisition.scene._replace(
-        integer_offsets=source.acquisition.scene.integer_offsets[begin:limit + 1],
+        integer_offsets=source.acquisition.scene.integer_offsets[begin : limit + 1],
     )
     coverage = select_text_native_coverage_interval(
         source.acquisition.coverage, begin, limit,
@@ -726,25 +1385,51 @@ def acquire_tinystories_haar_transform(
 
 
 __all__ = [
-    "prepare_tinystories_haar_acquisition",
     "acquire_tinystories_haar_transform",
     "compile_tinystories_geometry_schedule",
     "compile_tinystories_source_schedule",
+    "compile_uniform_tinystories_record_schedule",
+    "fetch_tinystories_tensor_slabs",
+    "JsonStringRecordEncoding",
+    "load_tinystories_corpus_artifact",
+    "load_tinystories_glyph_coverage",
     "OpenDyadicConstantBudgetGeometry",
     "open_tinystories_source",
+    "PackedGlyphCoverageSlabs",
+    "PackedTinyStoriesRecordBatch",
     "plan_tinystories_haar_source",
+    "PlainTextRecordEncoding",
+    "prepare_tinystories_haar_acquisition",
+    "read_exact_tinystories_manifest",
+    "read_tinystories_records",
+    "sanitize_tinystories_text",
     "SolidTextBackground",
-    "tinystories_solid_background_rgb",
+    "TINYSTORIES_CORPUS_MANIFEST_BLOB",
+    "TINYSTORIES_CORPUS_MANIFEST_IDENTITY",
+    "TINYSTORIES_DRAW_STREAM_STRIDE",
+    "TINYSTORIES_GLYPH_COVERAGE_FORMAT",
+    "TINYSTORIES_GLYPH_COVERAGE_IDENTITY",
+    "TINYSTORIES_GLYPH_MANIFEST_BLOB",
+    "TINYSTORIES_GLYPH_MANIFEST_IDENTITY",
+    "TINYSTORIES_MIRROR_BLOB",
+    "TINYSTORIES_REWRITE_BLOB",
     "tinystories_query_depths",
+    "tinystories_solid_background_rgb",
     "tinystories_source_configuration_from_mapping",
     "TinyStoriesAuthoredSceneSchedule",
     "TinyStoriesChromaticPolicy",
+    "TinyStoriesCorpusArtifact",
+    "TinyStoriesCorpusFamilyIndex",
     "TinyStoriesCorpusReference",
     "TinyStoriesGeometrySchedule",
-    "TinyStoriesHaarSourcePlan",
     "TinyStoriesGlyphReference",
+    "TinyStoriesHaarSourcePlan",
+    "TinyStoriesManifest",
     "TinyStoriesQueryGridSchedule",
+    "TinyStoriesRecordEncoding",
+    "TinyStoriesRecordSchedule",
     "TinyStoriesSource",
     "TinyStoriesSourceConfiguration",
     "TinyStoriesSourceSchedule",
+    "TinyStoriesTensorSlab",
 ]

@@ -15,15 +15,15 @@ import torch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from codec.task_basis_experiment import open_task_basis_training_experiment
-from codec.sit_configuration_io import LoadedConfiguration
-from codec.repository_paths import repository_reference
-from codec.task_basis_checkpoint_state import (
+from codec.experiment import open_task_basis_training_experiment
+from codec.experiment import LoadedConfiguration
+from codec.experiment import repository_reference
+from codec.experiment import (
     TaskBasisCheckpointTensorState,
     TaskBasisCheckpointSnapshot,
     publish_task_basis_checkpoint,
 )
-from codec.task_basis_formats import (
+from codec.presentation import (
     TASK_BASIS_CHECKPOINT_FORMAT,
     TASK_BASIS_MODEL_STATE_SCOPE,
     TASK_BASIS_TRAINING_TELEMETRY_RECORD_FORMAT,

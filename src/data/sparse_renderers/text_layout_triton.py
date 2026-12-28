@@ -1,10 +1,12 @@
-"""Document policy and ordered word packing for segmented text layout."""
+"""Parallel byte, word, glyph, and policy relations for sparse text layout."""
 
 import triton
 import triton.language as tl
 
 from src.data.source_sampling import mix_uint64_tl, right_closed_counter_uniforms_tl
-from src.data.tinystories_corpus import TINYSTORIES_DRAW_STREAM_STRIDE
+from src.data.tinystories_source import TINYSTORIES_DRAW_STREAM_STRIDE
+
+from ..ragged_search_triton import find_lower_bound, find_ragged_segment
 
 
 @triton.jit
@@ -14,29 +16,96 @@ def _draw(identity, seed, stream):
 
 
 @triton.jit
+def _active_document_bytes(
+    source_offsets,
+    active_documents,
+    record_capacity,
+    documents,
+    BLOCK: tl.constexpr,
+):
+    byte = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
+    physical = byte < record_capacity
+    logical_stop = tl.load(source_offsets + documents)
+    live = physical & (byte < logical_stop)
+    document = find_ragged_segment(source_offsets, documents, byte, live)
+    active = live & (
+        tl.load(active_documents + document, mask=live, other=0) != 0
+    )
+    return byte, physical, document, active
+
+
+@triton.jit
+def _ascii_glyph_code(codepoint):
+    return tl.maximum(0, tl.minimum(codepoint.to(tl.int64) - 32, 94))
+
+
+@triton.jit
+def _q6_to_pixels(value_q6):
+    return (value_q6 + 32) // 64
+
+
+@triton.jit
+def _line_height(font_size, line_spacing):
+    return tl.maximum(
+        font_size + 2,
+        tl.floor(font_size.to(tl.float32) * line_spacing + 0.5).to(tl.int64),
+    )
+
+
+@triton.jit
+def _glyph_pair_advance_q6(
+    source_bytes,
+    glyph_advances_q6,
+    pair_advances_q6,
+    byte,
+    stop,
+    style,
+    active,
+):
+    codepoint = tl.load(source_bytes + byte, mask=active, other=32).to(tl.int64)
+    glyph = style * 95 + _ascii_glyph_code(codepoint)
+    following = byte + 1
+    has_next = active & (following < stop)
+    next_code = _ascii_glyph_code(
+        tl.load(source_bytes + following, mask=has_next, other=32)
+    )
+    advance_q6 = tl.where(
+        has_next,
+        tl.load(pair_advances_q6 + glyph * 95 + next_code, mask=active, other=0),
+        tl.load(glyph_advances_q6 + glyph, mask=active, other=0),
+    ).to(tl.int64)
+    return codepoint, advance_q6
+
+
+@triton.jit
+def _phase_glyph_index(source_bytes, styles, byte, document, x_q6, mask):
+    code = _ascii_glyph_code(tl.load(source_bytes + byte, mask=mask, other=32))
+    style = tl.load(styles + document, mask=mask, other=0)
+    return (style * 95 + code) * 64 + (x_q6 & 63)
+
+
+@triton.jit
+def _character_line_x_q6(prefix, byte, line_start, active):
+    """Subtract global prefixes at the same boundary, including line starts."""
+
+    before_byte = tl.load(prefix + byte - 1, active & (byte > 0), other=0)
+    before_line = tl.load(prefix + line_start - 1, active & (line_start > 0), other=0)
+    return before_byte - before_line
+
+
+@triton.jit
 def _word_width(source, start, stop, style, advances, pairs, active):
     cursor = start
     width_q6 = tl.zeros(start.shape, tl.int64)
     running = active & (cursor < stop)
     while tl.sum(running.to(tl.int32), axis=0) > 0:
-        code = tl.load(source + cursor, mask=running, other=32).to(tl.int64) - 32
-        code = tl.maximum(0, tl.minimum(code, 94))
-        glyph = style * 95 + code
-        following = cursor + 1
-        has_next = running & (following < stop)
-        next_code = tl.load(source + following, mask=has_next, other=32).to(
-            tl.int64
-        ) - 32
-        next_code = tl.maximum(0, tl.minimum(next_code, 94))
-        advance = tl.where(
-            has_next,
-            tl.load(pairs + glyph * 95 + next_code, mask=running, other=0),
-            tl.load(advances + glyph, mask=running, other=0),
+        _codepoint, advance_q6 = _glyph_pair_advance_q6(
+            source, advances, pairs, cursor, stop, style, running,
         )
-        width_q6 += tl.where(running, advance.to(tl.int64), 0)
-        cursor = following
+        width_q6 += tl.where(running, advance_q6, 0)
+        cursor += 1
         running = active & (cursor < stop)
-    return (width_q6 + 32) // 64
+    return _q6_to_pixels(width_q6)
 
 
 @triton.jit
@@ -44,9 +113,7 @@ def _font_size_index(font_sizes, size_count, candidate_size, active):
     index = tl.zeros(candidate_size.shape, tl.int64)
     searching = active & (index + 1 < size_count)
     while tl.sum(searching.to(tl.int32), axis=0) > 0:
-        present = tl.load(font_sizes + index, mask=searching, other=0).to(
-            tl.int64
-        )
+        present = tl.load(font_sizes + index, mask=searching, other=0).to(tl.int64)
         advance = searching & (present != candidate_size)
         index += advance.to(tl.int64)
         searching = advance & (index + 1 < size_count)
@@ -198,17 +265,15 @@ def prepare_text_documents_out(
     policy_uniform = right_closed_counter_uniforms_tl(
         identity, sampling_seed, tl.full(identity.shape, 13, tl.int64), tl.zeros(identity.shape, tl.uint64)
     ).to(tl.float32)
-    policy = tl.zeros(document.shape, tl.int64)
-    selecting_policy = active & (policy + 1 < policy_count)
-    while tl.sum(selecting_policy.to(tl.int32), axis=0) > 0:
-        threshold = tl.load(
-            policy_floats + policy * policy_float_width,
-            mask=selecting_policy,
-            other=1.0,
-        )
-        advance = selecting_policy & (policy_uniform >= threshold)
-        policy += advance.to(tl.int64)
-        selecting_policy = advance & (policy + 1 < policy_count)
+    policy = find_lower_bound(
+        policy_floats,
+        0,
+        tl.maximum(policy_count - 1, 0),
+        policy_uniform,
+        active,
+        stride=policy_float_width,
+        INCLUSIVE=True,
+    )
     policy_integer = policy_integers + policy * policy_integer_width
     policy_float = policy_floats + policy * policy_float_width
     origin_policy = tl.load(policy_integer, mask=active, other=0)
@@ -237,8 +302,6 @@ def prepare_text_documents_out(
     blue = tl.load(foreground_rgb + foreground_index * 3 + 2, mask=active, other=0)
     foreground = red | (green << 8) | (blue << 16)
 
-    shift_x = tl.zeros(document.shape, tl.float32)
-    shift_y = tl.zeros(document.shape, tl.float32)
     probability = tl.load(
         chromatic_probability,
         mask=chromatic_delay_count > 0,
@@ -254,23 +317,15 @@ def prepare_text_documents_out(
         _draw(identity, sampling_seed, tl.full(identity.shape, 11, tl.int64))
         % tl.maximum(chromatic_delay_count, 1).to(tl.uint64)
     ).to(tl.int64)
-    delay = tl.load(
-        chromatic_delays + delay_index,
-        mask=apply_chromatic,
-        other=0.0,
-    )
+    delay = tl.load(chromatic_delays + delay_index, mask=apply_chromatic, other=0.0)
     angle = right_closed_counter_uniforms_tl(
         identity, sampling_seed, tl.full(identity.shape, 12, tl.int64), tl.zeros(identity.shape, tl.uint64)
     ).to(tl.float32) * 6.283185307179586
     shift_x = tl.where(apply_chromatic, delay * tl.cos(angle), 0.0)
     shift_y = tl.where(apply_chromatic, delay * tl.sin(angle), 0.0)
 
-    record_start = tl.load(source_offsets + document, mask=active, other=0).to(
-        tl.int64
-    )
-    record_stop = tl.load(source_offsets + document + 1, mask=active, other=0).to(
-        tl.int64
-    )
+    record_start = tl.load(source_offsets + document, mask=active, other=0).to(tl.int64)
+    record_stop = tl.load(source_offsets + document + 1, mask=active, other=0).to(tl.int64)
     authored_height = tl.load(scene_sizes + document * 2, mask=active, other=1)
     authored_width = tl.load(scene_sizes + document * 2 + 1, mask=active, other=1)
     domain_height = tl.full(document.shape, 65536, tl.int64)
@@ -339,13 +394,10 @@ def prepare_text_documents_out(
         ).to(tl.int64)
         trial_index = _font_size_index(font_sizes, size_count, trial_size, selecting)
         trial_style = face * size_count + trial_index
-        trial_height = tl.maximum(
-            trial_size + 2,
-            tl.floor(trial_size.to(tl.float32) * line_spacing + 0.5).to(tl.int64),
+        trial_height = _line_height(trial_size, line_spacing)
+        trial_space = _q6_to_pixels(
+            tl.load(glyph_advances_q6 + trial_style * 95, mask=selecting, other=64)
         )
-        trial_space = (
-            tl.load(glyph_advances_q6 + trial_style * 95, mask=selecting, other=64) + 32
-        ) // 64
         fits = _complete_story_fits(
             source_bytes,
             record_start,
@@ -372,13 +424,10 @@ def prepare_text_documents_out(
         )
     style = face * size_count + size_index
     font_size = tl.load(font_sizes + size_index, mask=active, other=1).to(tl.int64)
-    line_height = tl.maximum(
-        font_size + 2,
-        tl.floor(font_size.to(tl.float32) * line_spacing + 0.5).to(tl.int64),
+    line_height = _line_height(font_size, line_spacing)
+    space_width = _q6_to_pixels(
+        tl.load(glyph_advances_q6 + style * 95, mask=active, other=64).to(tl.int64)
     )
-    space_width = (
-        tl.load(glyph_advances_q6 + style * 95, mask=active, other=64).to(tl.int64) + 32
-    ) // 64
     tl.store(active_documents + document, active.to(tl.int64), mask=live)
     tl.store(styles + document, style, mask=live)
     tl.store(line_heights + document, line_height, mask=live)
@@ -404,6 +453,165 @@ def prepare_text_documents_out(
     tl.store(record_stops + document, record_stop, mask=live)
 
 
+@triton.jit(
+    do_not_specialize=["record_capacity", "documents"],
+    do_not_specialize_on_alignment=["record_capacity"],
+)
+def measure_text_characters_out(
+    source_bytes,
+    source_offsets,
+    glyph_advances_q6,
+    pair_advances_q6,
+    active_documents,
+    styles,
+    record_starts,
+    record_stops,
+    character_advance_q6,
+    character_pixel_advance,
+    character_word_flags,
+    record_capacity,
+    documents,
+    BLOCK: tl.constexpr,
+):
+    byte, physical, document, active = _active_document_bytes(
+        source_offsets, active_documents, record_capacity, documents, BLOCK,
+    )
+    record_start = tl.load(record_starts + document, mask=active, other=0)
+    record_stop = tl.load(record_stops + document, mask=active, other=0)
+    active &= (byte >= record_start) & (byte < record_stop)
+    style = tl.load(styles + document, mask=active, other=0)
+    codepoint, advance_q6 = _glyph_pair_advance_q6(
+        source_bytes, glyph_advances_q6, pair_advances_q6,
+        byte, record_stop, style, active,
+    )
+    previous_is_space = (byte == record_start) | (
+        tl.load(
+            source_bytes + byte - 1,
+            mask=active & (byte > record_start),
+            other=32,
+        ) == 32
+    )
+    word_start = active & (codepoint != 32) & previous_is_space
+    tl.store(character_advance_q6 + byte, tl.where(active, advance_q6, 0), mask=physical)
+    tl.store(
+        character_pixel_advance + byte,
+        tl.where(active, _q6_to_pixels(advance_q6), 0),
+        mask=physical,
+    )
+    tl.store(character_word_flags + byte, word_start.to(tl.int64), mask=physical)
+
+
+@triton.jit(
+    do_not_specialize=["record_capacity", "word_capacity", "documents"],
+    do_not_specialize_on_alignment=["record_capacity", "word_capacity"],
+)
+def publish_text_word_starts_out(
+    source_offsets,
+    active_documents,
+    record_starts,
+    record_stops,
+    character_word_prefix,
+    word_starts,
+    record_capacity,
+    word_capacity,
+    documents,
+    BLOCK: tl.constexpr,
+):
+    byte, _physical, document, active = _active_document_bytes(
+        source_offsets, active_documents, record_capacity, documents, BLOCK,
+    )
+    record_start = tl.load(record_starts + document, mask=active, other=0)
+    record_stop = tl.load(record_stops + document, mask=active, other=0)
+    active &= (byte >= record_start) & (byte < record_stop)
+    prefix = tl.load(character_word_prefix + byte, mask=active, other=0)
+    previous = tl.load(
+        character_word_prefix + byte - 1,
+        mask=active & (byte > 0),
+        other=0,
+    )
+    starts = active & (prefix > previous)
+    word = prefix - 1
+    tl.store(word_starts + word, byte, mask=starts & (word < word_capacity))
+
+
+@triton.jit(
+    do_not_specialize=["record_capacity", "word_capacity", "documents"],
+    do_not_specialize_on_alignment=["record_capacity", "word_capacity"],
+)
+def publish_text_word_stops_out(
+    source_bytes,
+    source_offsets,
+    active_documents,
+    record_starts,
+    record_stops,
+    character_advance_prefix_q6,
+    character_word_prefix,
+    word_starts,
+    word_stops,
+    word_widths,
+    record_capacity,
+    word_capacity,
+    documents,
+    BLOCK: tl.constexpr,
+):
+    byte, _physical, document, active = _active_document_bytes(
+        source_offsets, active_documents, record_capacity, documents, BLOCK,
+    )
+    record_start = tl.load(record_starts + document, mask=active, other=0)
+    record_stop = tl.load(record_stops + document, mask=active, other=0)
+    active &= (byte >= record_start) & (byte < record_stop)
+    codepoint = tl.load(source_bytes + byte, mask=active, other=32)
+    following_is_space = (byte + 1 == record_stop) | (
+        tl.load(
+            source_bytes + byte + 1,
+            mask=active & (byte + 1 < record_stop),
+            other=32,
+        ) == 32
+    )
+    stops = active & (codepoint != 32) & following_is_space
+    prefix = tl.load(character_word_prefix + byte, mask=stops, other=0)
+    word = prefix - 1
+    valid = stops & (word >= 0) & (word < word_capacity)
+    start = tl.load(word_starts + word, mask=valid, other=0)
+    before_start = tl.load(
+        character_advance_prefix_q6 + start - 1,
+        mask=valid & (start > 0),
+        other=0,
+    )
+    through_stop = tl.load(character_advance_prefix_q6 + byte, mask=valid, other=0)
+    tl.store(word_stops + word, byte + 1, mask=valid)
+    tl.store(word_widths + word, _q6_to_pixels(through_stop - before_start), mask=valid)
+
+
+@triton.jit(do_not_specialize=["documents"])
+def publish_document_word_ranges_out(
+    source_offsets,
+    active_documents,
+    character_word_prefix,
+    document_word_starts,
+    document_word_stops,
+    documents,
+    BLOCK: tl.constexpr,
+):
+    document = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
+    live = document < documents
+    active = live & (tl.load(active_documents + document, mask=live, other=0) != 0)
+    start = tl.load(source_offsets + document, mask=active, other=0)
+    stop = tl.load(source_offsets + document + 1, mask=active, other=0)
+    word_start = tl.load(
+        character_word_prefix + start - 1,
+        mask=active & (start > 0),
+        other=0,
+    )
+    word_stop = tl.load(
+        character_word_prefix + stop - 1,
+        mask=active & (stop > start),
+        other=word_start,
+    )
+    tl.store(document_word_starts + document, word_start, mask=live)
+    tl.store(document_word_stops + document, word_stop, mask=live)
+
+
 @triton.jit(do_not_specialize=["documents"])
 def finalize_text_target_widths_out(
     character_pixel_prefix,
@@ -420,9 +628,7 @@ def finalize_text_target_widths_out(
 ):
     document = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
     live = document < documents
-    active = live & (
-        tl.load(active_documents + document, mask=live, other=0) != 0
-    )
+    active = live & (tl.load(active_documents + document, mask=live, other=0) != 0)
     start = tl.load(record_starts + document, mask=active, other=0)
     stop = tl.load(record_stops + document, mask=active, other=0)
     through = tl.load(
@@ -537,9 +743,7 @@ def pack_text_lines_out(
     tl.store(document_word_stops + document, admitted_word_stop, mask=live)
 
 
-@triton.jit(
-    do_not_specialize=["documents", "sampling_seed"]
-)
+@triton.jit(do_not_specialize=["documents", "sampling_seed"])
 def finalize_text_documents_out(
     sample_ids,
     active_documents,
@@ -579,22 +783,14 @@ def finalize_text_documents_out(
     div_width = tl.load(div_widths + document, mask=active, other=1)
     div_height = tl.load(div_heights + document, mask=active, other=1)
     text_height = tl.maximum(line_count, 1) * line_height
-    width_scale = div_width.to(tl.float32) / tl.maximum(
-        maximum_line_width, 1
-    ).to(tl.float32)
-    height_scale = div_height.to(tl.float32) / tl.maximum(
-        text_height, 1
-    ).to(tl.float32)
+    width_scale = div_width.to(tl.float32) / tl.maximum(maximum_line_width, 1).to(tl.float32)
+    height_scale = div_height.to(tl.float32) / tl.maximum(text_height, 1).to(tl.float32)
     coordinate_basis = tl.load(coordinate_bases + document, mask=active, other=0)
     glyph_scale = tl.where(
         coordinate_basis == 1, 1.0, tl.minimum(width_scale, height_scale)
     )
-    rendered_width = tl.ceil(
-        maximum_line_width.to(tl.float32) * glyph_scale
-    ).to(tl.int64)
-    rendered_height = tl.ceil(text_height.to(tl.float32) * glyph_scale).to(
-        tl.int64
-    )
+    rendered_width = tl.ceil(maximum_line_width.to(tl.float32) * glyph_scale).to(tl.int64)
+    rendered_height = tl.ceil(text_height.to(tl.float32) * glyph_scale).to(tl.int64)
     margin = tl.load(margins + document, mask=active, other=0)
     width = tl.load(widths + document, mask=active, other=1)
     height = tl.load(heights + document, mask=active, other=1)
@@ -647,6 +843,124 @@ def finalize_text_documents_out(
     tl.store(output_integers + base + 14, text_y * 65536, mask=active)
 
 
+@triton.jit(
+    do_not_specialize=["record_capacity", "documents"],
+    do_not_specialize_on_alignment=["record_capacity"],
+)
+def measure_text_glyphs_out(
+    source_bytes,
+    source_offsets,
+    glyph_phase_boxes,
+    active_documents,
+    styles,
+    record_starts,
+    consumed_terminals,
+    document_word_starts,
+    document_word_stops,
+    character_advance_prefix_q6,
+    character_word_prefix,
+    character_glyph_flags,
+    word_lines,
+    line_starts,
+    record_capacity,
+    documents,
+    BLOCK: tl.constexpr,
+):
+    byte, physical, document, active = _active_document_bytes(
+        source_offsets, active_documents, record_capacity, documents, BLOCK,
+    )
+    record_start = tl.load(record_starts + document, mask=active, other=0)
+    consumed = tl.load(consumed_terminals + document, mask=active, other=0)
+    active &= (byte >= record_start) & (byte < consumed)
+    word = tl.load(character_word_prefix + byte, mask=active, other=0) - 1
+    word_start = tl.load(document_word_starts + document, mask=active, other=0)
+    word_stop = tl.load(document_word_stops + document, mask=active, other=0)
+    active &= (word >= word_start) & (word < word_stop)
+    line = tl.load(word_lines + word, mask=active, other=0)
+    line_start = tl.load(line_starts + word_start + line, mask=active, other=0)
+    x_q6 = _character_line_x_q6(
+        character_advance_prefix_q6, byte, line_start, active,
+    )
+    phase_glyph = _phase_glyph_index(
+        source_bytes, styles, byte, document, x_q6, active,
+    )
+    phase_box = glyph_phase_boxes + phase_glyph * 6
+    emit = active & (tl.load(phase_box + 4, mask=active, other=0) > 0) & (
+        tl.load(phase_box + 5, mask=active, other=0) > 0
+    )
+    tl.store(character_glyph_flags + byte, emit.to(tl.int64), mask=physical)
+
+
+@triton.jit(
+    do_not_specialize=["record_capacity", "documents"],
+    do_not_specialize_on_alignment=["record_capacity"],
+)
+def publish_text_glyphs_out(
+    source_bytes,
+    source_offsets,
+    glyph_phase_boxes,
+    active_documents,
+    styles,
+    line_heights,
+    record_starts,
+    consumed_terminals,
+    document_word_starts,
+    character_advance_prefix_q6,
+    character_word_prefix,
+    character_glyph_prefix,
+    word_lines,
+    line_starts,
+    output_integers,
+    output_offsets,
+    record_capacity,
+    documents,
+    BLOCK: tl.constexpr,
+):
+    byte, _physical, document, active = _active_document_bytes(
+        source_offsets, active_documents, record_capacity, documents, BLOCK,
+    )
+    record_start = tl.load(record_starts + document, mask=active, other=0)
+    consumed = tl.load(consumed_terminals + document, mask=active, other=0)
+    prefix = tl.load(character_glyph_prefix + byte, mask=active, other=0)
+    previous = tl.load(
+        character_glyph_prefix + byte - 1,
+        mask=active & (byte > 0),
+        other=0,
+    )
+    emit = active & (byte >= record_start) & (byte < consumed) & (prefix > previous)
+    document_prefix = tl.load(
+        character_glyph_prefix + record_start - 1,
+        mask=emit & (record_start > 0),
+        other=0,
+    )
+    glyph_index = prefix - document_prefix - 1
+    word = tl.load(character_word_prefix + byte, mask=emit, other=0) - 1
+    word_start = tl.load(document_word_starts + document, mask=emit, other=0)
+    line = tl.load(word_lines + word, mask=emit, other=0)
+    line_start = tl.load(line_starts + word_start + line, mask=emit, other=0)
+    x_q6 = _character_line_x_q6(
+        character_advance_prefix_q6, byte, line_start, emit,
+    )
+    phase_glyph = _phase_glyph_index(
+        source_bytes, styles, byte, document, x_q6, emit,
+    )
+    phase_box = glyph_phase_boxes + phase_glyph * 6
+    base = tl.load(output_offsets + document, mask=emit, other=0)
+    record = base + 15 + glyph_index * 3
+    tl.store(output_integers + record, phase_glyph, mask=emit)
+    tl.store(
+        output_integers + record + 1,
+        x_q6 // 64 + tl.load(phase_box, mask=emit, other=0),
+        mask=emit,
+    )
+    tl.store(
+        output_integers + record + 2,
+        line * tl.load(line_heights + document, mask=emit, other=0)
+        + tl.load(phase_box + 1, mask=emit, other=0),
+        mask=emit,
+    )
+
+
 @triton.jit(do_not_specialize=["documents"])
 def publish_text_glyph_counts_out(
     character_glyph_prefix,
@@ -696,7 +1010,13 @@ def publish_text_glyph_counts_out(
 __all__ = [
     "finalize_text_documents_out",
     "finalize_text_target_widths_out",
+    "measure_text_characters_out",
+    "measure_text_glyphs_out",
     "pack_text_lines_out",
     "prepare_text_documents_out",
+    "publish_document_word_ranges_out",
     "publish_text_glyph_counts_out",
+    "publish_text_glyphs_out",
+    "publish_text_word_starts_out",
+    "publish_text_word_stops_out",
 ]

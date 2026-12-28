@@ -13,7 +13,6 @@ from importlib.util import find_spec
 from . import ccctok, clodtok
 
 _TRITON_ONLY_MODULES = frozenset({
-    ".audio_chirplet_synthesis",
     ".basis_rejection",
     ".finite_product_chirplet",
     ".finite_product_chirplet_documents",
@@ -53,7 +52,7 @@ _MODULE_EXPORTS: dict[str, tuple[str, ...]] = {
         "MODALITY_ORDER", "LiveCorpusLoader", "LiveDocument", "PackedBatch",
         "OctetRecord", "SampledDocument",
     ),
-    ".audio_chirplet_synthesis": (
+    ".audio_chirplet": (
         "AudioChirpletSynthesisAccumulator", "PackedAudioChirpletSynthesis",
         "accumulate_audio_chirplet_synthesis_span_",
         "allocate_audio_chirplet_synthesis_accumulator",

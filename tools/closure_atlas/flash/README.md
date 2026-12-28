@@ -83,7 +83,7 @@ git clone --filter=blob:none --no-checkout https://github.com/ruffle-rs/ruffle.g
   (cd web && npm ci --ignore-scripts --workspace=ruffle-core --workspace=ruffle-selfhosted)
   sh "$src/ruffle.sh"
 )
-sh "$src/install.sh" "$work/ruffle/web/packages/selfhosted/dist" "$archive"
+sh "$src/ruffle.sh" --install "$work/ruffle/web/packages/selfhosted/dist" "$archive"
 ```
 
 ## Reproduce the observations

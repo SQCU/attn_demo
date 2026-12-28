@@ -11,10 +11,10 @@ import time
 
 import mlx.core as mx
 
-from codec.repository_paths import repository_revision
-from codec.sit_configuration_io import load_configuration
+from codec.experiment import repository_revision
+from codec.experiment import load_configuration
 from src.artifact_publication import write_json_atomic
-from src.dnn.modules.tensor_fabric import Fabric
+from src.dnn.modules.task_basis_modules import Fabric
 
 
 def inventory():

@@ -7,7 +7,7 @@ import triton
 import triton.language as tl
 from triton.language.extra.cuda import libdevice
 
-from src.data.sources.dragonviews import (
+from src.data.sources.dragon import (
     DRAGON_FIELD_RASTER_BLOCK,
     DRAGON_ICOSAHEDRON_INRADIUS,
     DRAGON_ROLL_INNER_RADIUS,

@@ -24,8 +24,8 @@ import torch.nn.functional as F
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from codec.repository_paths import repository_revision
-from codec.sit_configuration_io import load_configuration
+from codec.experiment import repository_revision
+from codec.experiment import load_configuration
 from src.artifact_publication import (
     atomic_path_publication,
     bytes_sha256,

@@ -21,7 +21,12 @@ from triton.language.extra.cuda import libdevice
 from .haar import haar_axis_interval_weight_sum_tl, haar_axis_weight_piece_tl
 from .haar_coefficient_source import HaarTaskBasisValueRequest
 from .source_sampling import exclusive_prefix_offsets
-from .ragged_search_triton import find_ragged_segment
+from .ragged_search_triton import (
+    binary_search_advance,
+    binary_search_bounds,
+    binary_search_midpoint,
+    find_ragged_segment,
+)
 from .sparse_renderers.text import AuthoredTextScene
 from .text_native_coverage_triton import (
     reduce_authored_text_native_cell_densities,
@@ -197,12 +202,9 @@ def _native_interval_lower_bound_tl(
 ):
     """Lower bound monotone query starts, or first stop above a boundary."""
 
-    integer_zeros = tl.zeros(channel_offset.shape, tl.int64)
-    low = begin.to(tl.int64) + integer_zeros
-    high = limit.to(tl.int64) + integer_zeros
-    searching = active & (low < high)
+    low, high, searching = binary_search_bounds(begin, limit, active)
     while tl.sum(searching.to(tl.int32)) > 0:
-        middle = (low + high) // 2
+        middle = binary_search_midpoint(low, high)
         native_coordinate = tl.load(
             native_coordinates + middle,
             mask=searching,
@@ -221,9 +223,9 @@ def _native_interval_lower_bound_tl(
             advances = query_stop <= support_boundary
         else:
             advances = query_start < support_boundary
-        low = tl.where(searching & advances, middle + 1, low)
-        high = tl.where(searching & ~advances, middle, high)
-        searching = active & (low < high)
+        low, high, searching = binary_search_advance(
+            low, high, middle, searching, advances, active,
+        )
     return low
 
 

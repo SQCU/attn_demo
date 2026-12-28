@@ -60,18 +60,16 @@ from .packed_causal_transformer import (
     packed_causal_document_span,
     reset_packed_causal_transformer_expert_load_counts_,
 )
-from .packed_literal_prefix import (
-    PackedLiteralPrefixSpanPositions,
-    packed_literal_prefix_span_positions,
-    packed_sorted_relation_intersection,
-)
-from .task_basis_graph_field_rvq import PackedTokenDocuments
 from .task_basis_modules import (
+    PackedLiteralPrefixSpanPositions,
     PackedTaskBasisMetadataTokens,
+    PackedTokenDocuments,
     PreparedEpsilonZTCEncoding,
     PreparedTaskBasisEncoding,
     TaskBasisDecoderSpanOutput,
     TaskBasisEncoding,
+    packed_literal_prefix_span_positions,
+    packed_sorted_relation_intersection,
 )
 
 if TYPE_CHECKING:

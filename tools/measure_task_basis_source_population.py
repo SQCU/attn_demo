@@ -18,7 +18,7 @@ from codec.coefficient_resolution_band_population import (  # noqa: E402
     coefficient_population_measurement_receipt,
     measure_task_basis_source_coefficient_population,
 )
-from codec.sit_configuration_io import load_configuration  # noqa: E402
+from codec.experiment import load_configuration  # noqa: E402
 from src.literal_numeric import literal_integer  # noqa: E402
 from codec.task_basis_source_operations import (  # noqa: E402
     open_task_basis_source,

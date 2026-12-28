@@ -24,7 +24,7 @@ from .product_refinement import (
     close_product_refinement_nodes,
     reindex_product_refinement,
 )
-from .ragged_search_triton import find_ragged_segment
+from .ragged_search_triton import find_lower_bound, find_ragged_segment
 from .source_sampling import (
     exclusive_prefix_offsets,
     mix_uint64,
@@ -437,14 +437,17 @@ def _accepted_activation_prefix_kernel(offsets, cumulative, floor_costs, budgets
     begin, limit = tl.load(offsets + doc, live, other=0), tl.load(offsets + doc + 1, live, other=0)
     origin = tl.load(cumulative + begin, live, other=0)
     allowance = tl.maximum(tl.load(budgets + doc, live, other=0) - tl.load(floor_costs + doc, live, other=0), 0)
-    low, high = begin, limit
-    searching = live & (low < high)
-    while tl.sum(searching.to(tl.int32), 0) > 0:
-        mid = (low + high) // 2
-        ok = tl.load(cumulative + mid + 1, searching, other=0) - origin <= allowance
-        low = tl.where(searching & ok, mid + 1, low)
-        high = tl.where(searching & ~ok, mid, high)
-        searching = live & (low < high)
+    low = find_lower_bound(
+        cumulative,
+        begin,
+        limit,
+        allowance,
+        live,
+        index_offset=1,
+        baseline=origin,
+        HAS_BASELINE=True,
+        INCLUSIVE=True,
+    )
     tl.store(lengths + doc, low - begin, live)
 
 

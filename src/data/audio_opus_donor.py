@@ -9,19 +9,30 @@ coefficient/model boundary.
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
+import hashlib
+import json
+from pathlib import Path
 import shutil
 import subprocess
 from typing import NamedTuple
 
 import torch
 
-from src.artifact_publication import bytes_sha256, file_sha256
+from src.artifact_publication import (
+    atomic_binary_publication,
+    bytes_sha256,
+    file_sha256,
+    write_bytes_atomic,
+)
 from src.literal_json import literal_json_loads
 
 from .audio_media import (
+    AUDIO_MEDIA_SCALAR_FORMAT,
     AudioClipSchedule,
     AudioMediaPopulation,
     PackedAudioClips,
+    pack_audio_clips,
+    resolve_audio_population_starts,
 )
 from .header import (
     PackedSampledFields,
@@ -31,13 +42,17 @@ from .header import (
     unsigned_remainder,
 )
 from .dataset_service import (
+    DatasetBlobDescriptor,
     DatasetByteRange,
     DatasetClient,
     DatasetDiscoveryConfig,
+    PublishedDatasetReplica,
     content_addressed_dataset_descriptor_from_mapping,
     cpu_tensor_byte_view,
     exact_blob,
+    make_dataset_descriptor,
     open_dataset_client,
+    publish_dataset_descriptor,
     read_dataset_blob,
     read_dataset_ranges,
 )
@@ -49,6 +64,9 @@ from .task_basis_types import (
 
 
 AUDIO_OPUS_DONOR_MANIFEST_FORMAT = "audio_opus_rate_donor_v1"
+OPUS_DONOR_MANIFEST_BLOB = "opus_donor_manifest.json"
+OPUS_DONOR_PACKET_BLOB = "opus_donor_packets.bin"
+OPUS_DONOR_DESCRIPTOR_FILE = "dataset_descriptor.json"
 
 
 class FFmpegLibopusEncoderLaw(NamedTuple):
@@ -141,6 +159,50 @@ class FFmpegRuntime(NamedTuple):
     encoder_law: FFmpegLibopusEncoderLaw
 
 
+def _require_ffmpeg_executable(context: str) -> str:
+    executable = shutil.which("ffmpeg")
+    match executable:
+        case str() as resolved:
+            return resolved
+        case _:
+            raise RuntimeError(f"ffmpeg is unavailable for {context}")
+
+
+def _run_ffmpeg_pipe(
+    command: tuple[str, ...],
+    payload: bytes,
+    timeout_seconds: float,
+) -> subprocess.CompletedProcess[bytes]:
+    return subprocess.run(
+        command,
+        input=payload,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        timeout=timeout_seconds,
+        check=False,
+    )
+
+
+def _ffmpeg_filter(
+    command: tuple[str, ...],
+    payload: bytes,
+    timeout_seconds: float,
+) -> bytes:
+    completed = _run_ffmpeg_pipe(
+        command,
+        payload,
+        timeout_seconds,
+    )
+    match completed.returncode:
+        case 0:
+            return completed.stdout
+        case _:
+            raise RuntimeError(
+                "ffmpeg donor construction failed: "
+                f"{completed.stderr.decode(errors='replace')}"
+            )
+
+
 def inspect_ffmpeg_libopus_runtime(
     *,
     application: str,
@@ -150,12 +212,7 @@ def inspect_ffmpeg_libopus_runtime(
 ) -> FFmpegRuntime:
     """Capture exact encoder runtime evidence for artifact construction."""
 
-    executable = shutil.which("ffmpeg")
-    match executable:
-        case str() as resolved:
-            pass
-        case _:
-            raise RuntimeError("ffmpeg is unavailable for Opus donor export")
+    resolved = _require_ffmpeg_executable("Opus donor export")
     version = subprocess.run(
         (resolved, "-version"),
         stdout=subprocess.PIPE,
@@ -242,9 +299,9 @@ def ffmpeg_opus_decoder_command(
 
     match law:
         case FFmpegOpusDecoderLaw(
-            output_scalar_format="float32_le_interleaved",
+            output_scalar_format=str() as output_scalar_format,
             channel_order="source_order",
-        ):
+        ) if output_scalar_format == AUDIO_MEDIA_SCALAR_FORMAT:
             return (
                 executable,
                 "-loglevel",
@@ -316,10 +373,10 @@ def _decoder_law_from_mapping(
     match values:
         case {
             "case": "ffmpeg_ogg_opus_to_f32le_v1",
-            "output_scalar_format": "float32_le_interleaved" as scalar_format,
+            "output_scalar_format": str() as scalar_format,
             "channel_order": "source_order" as channel_order,
             **remaining,
-        } if not remaining:
+        } if not remaining and scalar_format == AUDIO_MEDIA_SCALAR_FORMAT:
             return FFmpegOpusDecoderLaw(scalar_format, channel_order)
         case _:
             raise TypeError(f"unsupported Opus decoder law {values!r}")
@@ -344,7 +401,7 @@ def audio_opus_donor_manifest_from_mapping(
 
     match values:
         case {
-            "format": "audio_opus_rate_donor_v1",
+            "format": str() as manifest_format,
             "source_dataset": {
                 "identity": str() as source_identity,
                 "digest": str() as source_digest,
@@ -368,6 +425,7 @@ def audio_opus_donor_manifest_from_mapping(
             not remaining
             and not source_remaining
             and not packet_remaining
+            and manifest_format == AUDIO_OPUS_DONOR_MANIFEST_FORMAT
             and type(packet_byte_length) is int
             and type(sample_rate) is int
             and type(channel_count) is int
@@ -886,9 +944,7 @@ def _decode_opus_tile(
 ) -> torch.Tensor:
     """Apply the manifest-declared decoder and verify its exact PCM digest."""
 
-    executable = shutil.which("ffmpeg")
-    if executable is None:
-        raise RuntimeError("ffmpeg is unavailable for Opus donor decode")
+    executable = _require_ffmpeg_executable("Opus donor decode")
     command = ffmpeg_opus_decoder_command(
         executable,
         sample_rate=manifest.sample_rate,
@@ -896,13 +952,10 @@ def _decode_opus_tile(
         law=manifest.decoder_law,
     )
     container_view = cpu_tensor_byte_view(container)
-    completed = subprocess.run(
+    completed = _run_ffmpeg_pipe(
         command,
-        input=bytes(container_view.view),
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        timeout=timeout_seconds,
-        check=False,
+        bytes(container_view.view),
+        timeout_seconds,
     )
     decoded = completed.stdout
     expected_bytes = (
@@ -1032,8 +1085,287 @@ def decode_audio_opus_donor_selection(
     )
 
 
+class AudioOpusDonorBuildConfig(NamedTuple):
+    dataset_identity: str
+    duration_classes_seconds: tuple[int, ...]
+    source_intervals_per_duration: int
+    configured_bitrates_bits_per_second: tuple[int, ...]
+    application: str
+    vbr_mode: str
+    frame_duration_milliseconds: int
+    compression_level: int
+    ffmpeg_timeout_seconds: float
+    maximum_pcm_bytes: int
+    maximum_packet_bytes: int
+
+
+class _AudioOpusSourceInterval(NamedTuple):
+    media_index: int
+    media_start_sample: int
+
+
+def _one_tile_schedule(
+    population: AudioMediaPopulation,
+    *,
+    tile_identity: int,
+    duration_index: int,
+    media_index: int,
+    media_start_sample: int,
+    sample_count: int,
+) -> AudioClipSchedule:
+    return AudioClipSchedule(
+        sample_ids=torch.tensor((tile_identity,), dtype=torch.int64),
+        duration_indices=torch.tensor((duration_index,), dtype=torch.int64),
+        duration_samples=torch.tensor((sample_count,), dtype=torch.int64),
+        media_indices=torch.tensor((media_index,), dtype=torch.int64),
+        media_start_samples=torch.tensor(
+            (media_start_sample,),
+            dtype=torch.int64,
+        ),
+        corpus_start_samples=torch.tensor(
+            (
+                int(population.media_sample_offsets[media_index])
+                + media_start_sample,
+            ),
+            dtype=torch.int64,
+        ),
+    )
+
+
+def _stratified_source_intervals(
+    population: AudioMediaPopulation,
+    *,
+    sample_count: int,
+    interval_count: int,
+) -> tuple[_AudioOpusSourceInterval, ...]:
+    """Choose deterministic stratum midpoints from every valid corpus start."""
+
+    if interval_count <= 0:
+        raise ValueError("source intervals per duration must be a positive finite count")
+
+    def _midpoints(total: torch.Tensor) -> torch.Tensor:
+        total_valid = int(total)
+        if total_valid < interval_count:
+            raise ValueError(
+                "source intervals per duration exceeds the number of distinct "
+                f"valid starts for {sample_count} samples: requested "
+                f"{interval_count}, available {total_valid}"
+            )
+        return (
+            (2 * torch.arange(interval_count, dtype=torch.int64) + 1)
+            * total_valid
+            // (2 * interval_count)
+        )
+
+    media_indices, start_samples = resolve_audio_population_starts(
+        population, sample_count, position_fn=_midpoints
+    )
+    return tuple(
+        _AudioOpusSourceInterval(int(media_index), int(start_sample))
+        for media_index, start_sample in zip(
+            media_indices.tolist(),
+            start_samples.tolist(),
+            strict=True,
+        )
+    )
+
+
+def build_audio_opus_donor_population(
+    population: AudioMediaPopulation,
+    output_directory: str | Path,
+    config: AudioOpusDonorBuildConfig,
+) -> PublishedDatasetReplica:
+    """Stream, encode, verify, and publish one fresh donor replica directory."""
+
+    directory = Path(output_directory)
+    match directory.exists():
+        case True:
+            raise FileExistsError(
+                f"Opus donor output directory already exists: {directory}"
+            )
+        case False:
+            directory.mkdir(parents=True)
+    runtime = inspect_ffmpeg_libopus_runtime(
+        application=config.application,
+        vbr_mode=config.vbr_mode,
+        frame_duration_milliseconds=config.frame_duration_milliseconds,
+        compression_level=config.compression_level,
+    )
+    decoder_law = FFmpegOpusDecoderLaw(
+        AUDIO_MEDIA_SCALAR_FORMAT,
+        "source_order",
+    )
+    packet_path = directory / OPUS_DONOR_PACKET_BLOB
+    packet_digest = hashlib.sha256()
+    packet_byte_offset = 0
+    tile_identity = 0
+    records: list[AudioOpusDonorTile] = []
+    with atomic_binary_publication(packet_path) as packets:
+        for duration_index, duration_seconds in enumerate(
+            config.duration_classes_seconds
+        ):
+            sample_count = duration_seconds * population.sample_rate
+            pcm_byte_count = (
+                sample_count
+                * population.channel_count
+                * torch.float32.itemsize
+            )
+            match pcm_byte_count <= config.maximum_pcm_bytes:
+                case True:
+                    pass
+                case False:
+                    raise ValueError(
+                        "configured Opus tile exceeds the declared PCM buffer"
+                    )
+            source_intervals = _stratified_source_intervals(
+                population,
+                sample_count=sample_count,
+                interval_count=config.source_intervals_per_duration,
+            )
+            for source_interval in source_intervals:
+                media_index = source_interval.media_index
+                media_start = source_interval.media_start_sample
+                media = population.records[media_index]
+                schedule = _one_tile_schedule(
+                    population,
+                    tile_identity=tile_identity,
+                    duration_index=duration_index,
+                    media_index=media_index,
+                    media_start_sample=media_start,
+                    sample_count=sample_count,
+                )
+                clips = pack_audio_clips(
+                    population,
+                    schedule,
+                    device="cpu",
+                )
+                pcm_values = clips.samples.values.contiguous()
+                pcm_view = cpu_tensor_byte_view(pcm_values)
+                pcm = bytes(pcm_view.view)
+                for bitrate in config.configured_bitrates_bits_per_second:
+                    encoded = _ffmpeg_filter(
+                        ffmpeg_libopus_encoder_command(
+                            runtime.executable,
+                            sample_rate=population.sample_rate,
+                            channel_count=population.channel_count,
+                            configured_bitrate_bits_per_second=bitrate,
+                            law=runtime.encoder_law,
+                        ),
+                        pcm,
+                        config.ffmpeg_timeout_seconds,
+                    )
+                    match len(encoded) <= config.maximum_packet_bytes:
+                        case True:
+                            pass
+                        case False:
+                            raise ValueError(
+                                "encoded Opus tile exceeds declared packet "
+                                "buffer"
+                            )
+                    decoded = _ffmpeg_filter(
+                        ffmpeg_opus_decoder_command(
+                            runtime.executable,
+                            sample_rate=population.sample_rate,
+                            channel_count=population.channel_count,
+                            law=decoder_law,
+                        ),
+                        encoded,
+                        config.ffmpeg_timeout_seconds,
+                    )
+                    decoded_sample_count = len(decoded) // (
+                        population.channel_count * torch.float32.itemsize
+                    )
+                    match (
+                        len(decoded)
+                        == decoded_sample_count
+                        * population.channel_count
+                        * torch.float32.itemsize,
+                        decoded_sample_count == sample_count,
+                    ):
+                        case (True, True):
+                            pass
+                        case _:
+                            raise ValueError(
+                                "Opus roundtrip did not preserve the exact "
+                                "tile sample relation"
+                            )
+                    packets.write(encoded)
+                    packet_digest.update(encoded)
+                    records.append(
+                        AudioOpusDonorTile(
+                            tile_identity=tile_identity,
+                            source_artifact_id=media.artifact_id,
+                            source_media_index=media_index,
+                            source_media_start_sample=media_start,
+                            source_corpus_start_sample=(
+                                media.corpus_sample_offset + media_start
+                            ),
+                            source_sample_count=sample_count,
+                            duration_class_samples=sample_count,
+                            configured_bitrate_bits_per_second=bitrate,
+                            container_byte_offset=packet_byte_offset,
+                            container_byte_length=len(encoded),
+                            container_sha256=bytes_sha256(encoded),
+                            decoded_sample_count=decoded_sample_count,
+                            decoded_f32le_sha256=bytes_sha256(decoded),
+                        )
+                    )
+                    packet_byte_offset += len(encoded)
+                tile_identity += 1
+    match len(records):
+        case 0:
+            raise ValueError("configured donor construction produced no tiles")
+        case _:
+            pass
+    packet_sha256 = packet_digest.hexdigest()
+    manifest = AudioOpusDonorManifest(
+        source_dataset_identity=population.dataset.descriptor.identity,
+        source_dataset_digest=population.dataset.descriptor.digest,
+        source_manifest_blob=population.manifest_blob,
+        source_pcm_blob=population.corpus_blob,
+        packet_blob=OPUS_DONOR_PACKET_BLOB,
+        packet_blob_sha256=packet_sha256,
+        packet_blob_byte_length=packet_byte_offset,
+        sample_rate=population.sample_rate,
+        channel_count=population.channel_count,
+        encoder_law=runtime.encoder_law,
+        decoder_law=decoder_law,
+        tiles=tuple(records),
+    )
+    manifest_bytes = (
+        json.dumps(
+            audio_opus_donor_manifest_mapping(manifest),
+            indent=2,
+        )
+        + "\n"
+    ).encode()
+    manifest_path = directory / OPUS_DONOR_MANIFEST_BLOB
+    write_bytes_atomic(manifest_path, manifest_bytes)
+    descriptor = make_dataset_descriptor(
+        config.dataset_identity,
+        (
+            DatasetBlobDescriptor(
+                OPUS_DONOR_MANIFEST_BLOB,
+                bytes_sha256(manifest_bytes),
+                len(manifest_bytes),
+            ),
+            DatasetBlobDescriptor(
+                OPUS_DONOR_PACKET_BLOB,
+                packet_sha256,
+                packet_byte_offset,
+            ),
+        ),
+    )
+    return publish_dataset_descriptor(
+        directory,
+        descriptor,
+        filename=OPUS_DONOR_DESCRIPTOR_FILE,
+    )
+
+
 __all__ = [
     "AUDIO_OPUS_DONOR_MANIFEST_FORMAT",
+    "AudioOpusDonorBuildConfig",
     "AudioOpusDonorIndex",
     "AudioOpusDonorManifest",
     "AudioOpusDonorPopulation",
@@ -1042,10 +1374,14 @@ __all__ = [
     "FFmpegLibopusEncoderLaw",
     "FFmpegOpusDecoderLaw",
     "FFmpegRuntime",
+    "OPUS_DONOR_DESCRIPTOR_FILE",
+    "OPUS_DONOR_MANIFEST_BLOB",
+    "OPUS_DONOR_PACKET_BLOB",
     "PackedAudioOpusDonorSelection",
     "audio_opus_donor_rate_selection",
     "audio_opus_donor_manifest_mapping",
     "audio_opus_donor_manifest_from_mapping",
+    "build_audio_opus_donor_population",
     "decode_audio_opus_donor_selection",
     "ffmpeg_libopus_encoder_command",
     "ffmpeg_opus_decoder_command",

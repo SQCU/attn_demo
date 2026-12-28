@@ -21,10 +21,10 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 import torch
-from codec.sit_configuration_io import load_configuration
-from codec.task_basis_checkpoint_state import load_task_basis_checkpoint, task_basis_checkpoint_policy
+from codec.experiment import load_configuration
+from codec.experiment import load_task_basis_checkpoint, task_basis_checkpoint_policy
 from codec.sit_task_basis_checkpoint_evaluation import open_task_basis_checkpoint_evaluation_session
-from codec.task_basis_experiment import resolve_pdf_runtime
+from codec.experiment import resolve_pdf_runtime
 from codec.task_basis_source_operations import (
     prepare_task_basis_sources, pack_task_basis_sources,
     task_basis_acquisition_workspace, materialize_task_basis_values,

@@ -13,7 +13,7 @@ import triton
 
 from ..finite_schedule import exclusive_prefix_offsets
 from ..text_sparse_scene import TextSceneArtifact
-from .text_layout_segments_triton import (
+from .text_layout_triton import (
     measure_text_characters_out,
     measure_text_glyphs_out,
     publish_document_word_ranges_out,

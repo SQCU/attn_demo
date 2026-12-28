@@ -22,13 +22,13 @@ from src.data.dataset_service import (  # noqa: E402
     make_dataset_descriptor,
     publish_dataset_descriptor,
 )
-from src.data.tinystories_corpus import (  # noqa: E402
+from src.data.tinystories_source import (  # noqa: E402
     TINYSTORIES_CORPUS_MANIFEST_BLOB,
     TINYSTORIES_CORPUS_MANIFEST_IDENTITY,
     TINYSTORIES_MIRROR_BLOB,
     TINYSTORIES_REWRITE_BLOB,
 )
-from src.data.tinystories_glyph_coverage import (  # noqa: E402
+from src.data.tinystories_source import (  # noqa: E402
     TINYSTORIES_GLYPH_MANIFEST_BLOB,
     TINYSTORIES_GLYPH_MANIFEST_IDENTITY,
 )

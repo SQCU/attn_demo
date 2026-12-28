@@ -1,39 +1,19 @@
-"""Evaluate initial, middle, and final task-basis checkpoints."""
+"""Evaluate one task-basis checkpoint or an initial/middle/final series."""
 
 from __future__ import annotations
 
 import argparse
 from pathlib import Path
 import sys
+from typing import TYPE_CHECKING
 
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from codec.sit_task_basis_checkpoint_evaluation import (
-    evaluate_checkpoint_in_session,
-    open_task_basis_checkpoint_evaluation_session,
-)
-from codec.sit_configuration_io import LoadedConfiguration, load_configuration
-from codec.task_basis_checkpoint_state import (
-    load_task_basis_checkpoint,
-    task_basis_checkpoint_policy,
-    task_basis_telemetry_record_format,
-)
-from codec.task_basis_evaluation_reports import (
-    EVALUATION_SERIES_CHECKPOINT_NAMES,
-    EvaluationAggregateReport,
-    bind_evaluation_aggregate_reports,
-    load_evaluation_aggregate_report,
-)
-from codec.task_basis_formats import (
-    TASK_BASIS_EVALUATION_SERIES_FORMAT,
-)
-from codec.repository_paths import repository_reference
-from codec.task_basis_training_trajectory import (
-    write_task_basis_training_trajectory,
-)
-from src.artifact_publication import write_json_atomic
+if TYPE_CHECKING:
+    from codec.experiment import LoadedConfiguration
+    from codec.evaluation import EvaluationAggregateReport
 
 
 def _evaluation_series_scope(
@@ -57,6 +37,27 @@ def evaluate_training_series(
     device_name: str,
 ) -> Path:
     """Publish one initial/middle/final evaluation into its configured mapping."""
+
+    from codec.experiment import repository_reference
+    from codec.sit_task_basis_checkpoint_evaluation import (
+        evaluate_checkpoint_in_session,
+        open_task_basis_checkpoint_evaluation_session,
+    )
+    from codec.experiment import (
+        load_task_basis_checkpoint,
+        task_basis_checkpoint_policy,
+        task_basis_telemetry_record_format,
+    )
+    from codec.evaluation import (
+        EVALUATION_SERIES_CHECKPOINT_NAMES,
+        bind_evaluation_aggregate_reports,
+        load_evaluation_aggregate_report,
+    )
+    from codec.presentation import TASK_BASIS_EVALUATION_SERIES_FORMAT
+    from codec.evaluation import (
+        write_task_basis_training_trajectory,
+    )
+    from src.artifact_publication import write_json_atomic
 
     configuration = loaded_configuration.values
     policy = task_basis_checkpoint_policy(configuration)
@@ -149,20 +150,87 @@ def evaluate_training_series(
     return manifest
 
 
-def main() -> None:
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--checkpoint-directory", type=Path, required=True)
+def _evaluate_single_checkpoint(arguments: argparse.Namespace) -> Path:
+    from codec.experiment import load_configuration, merge_configuration
+    from codec.sit_task_basis_checkpoint_evaluation import evaluate_checkpoint
+
+    loaded_configuration = load_configuration(arguments.configuration)
+    match (arguments.source_member, arguments.source_identity):
+        case (None, None):
+            pass
+        case (str() as source_member, list() as source_identities):
+            loaded_configuration = loaded_configuration._replace(
+                values=merge_configuration(
+                    loaded_configuration.values,
+                    {
+                        "population": {
+                            "evaluation": {
+                                "members": {
+                                    source_member: {
+                                        "source_identities": source_identities,
+                                    }
+                                },
+                            },
+                        },
+                    },
+                ),
+            )
+        case malformed:
+            raise ValueError(
+                "--source-member and --source-identity must be supplied together: "
+                f"{malformed!r}"
+            )
+    return evaluate_checkpoint(
+        arguments.checkpoint,
+        loaded_configuration.values,
+        device_name=arguments.device,
+        output_suffix=arguments.output_suffix,
+        publish_artifacts=not arguments.omit_artifacts,
+    )
+
+
+def _add_common_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--configuration", type=Path, required=True)
     parser.add_argument("--device", default="cuda:0")
-    arguments = parser.parse_args()
-    loaded_configuration = load_configuration(arguments.configuration)
-    print(
-        evaluate_training_series(
-            arguments.checkpoint_directory,
-            loaded_configuration,
-            arguments.device,
-        )
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    subparsers = parser.add_subparsers(dest="mode", required=True)
+
+    checkpoint_parser = subparsers.add_parser(
+        "checkpoint",
+        help="Evaluate the configured task-basis row-PDF selection from one checkpoint.",
     )
+    checkpoint_parser.add_argument("--checkpoint", type=Path, required=True)
+    _add_common_arguments(checkpoint_parser)
+    checkpoint_parser.add_argument("--output-suffix")
+    checkpoint_parser.add_argument("--source-member")
+    checkpoint_parser.add_argument("--source-identity", action="append", type=int)
+    checkpoint_parser.add_argument("--omit-artifacts", action="store_true")
+
+    series_parser = subparsers.add_parser(
+        "series",
+        help="Evaluate initial, middle, and final task-basis checkpoints.",
+    )
+    series_parser.add_argument("--checkpoint-directory", type=Path, required=True)
+    _add_common_arguments(series_parser)
+
+    arguments = parser.parse_args()
+    match arguments.mode:
+        case "checkpoint":
+            print(_evaluate_single_checkpoint(arguments))
+        case "series":
+            from codec.experiment import load_configuration
+
+            loaded_configuration = load_configuration(arguments.configuration)
+            print(
+                evaluate_training_series(
+                    arguments.checkpoint_directory,
+                    loaded_configuration,
+                    arguments.device,
+                )
+            )
 
 
 match __name__:

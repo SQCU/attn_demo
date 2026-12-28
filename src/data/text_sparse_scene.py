@@ -253,7 +253,7 @@ def pack_layout_distribution(
     )
 
 
-from .tinystories_glyph_coverage import PackedGlyphCoverageSlabs
+from .tinystories_source import PackedGlyphCoverageSlabs
 
 
 class TextSceneAuthority(NamedTuple):

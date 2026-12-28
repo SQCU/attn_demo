@@ -9,49 +9,44 @@ from typing import NamedTuple
 import torch
 
 from src.artifact_publication import write_json_atomic
-from codec.document_presentation import consume_source_form_artifacts
-from codec.named_tensor_arrival import CudaTypedTensorArrivalQueue
-from codec.task_basis_checkpoint_state import (
-    BoundTaskBasisCheckpoint,
-    TaskBasisCheckpointPolicy,
-    load_task_basis_checkpoint,
-    task_basis_checkpoint_policy,
-    task_basis_training_contract,
-)
-from codec.task_basis_autoembedding import (
-    load_production_autoembedding_state_,
-    production_autoembedding_binding,
-)
-from codec.task_basis_configuration import dtype_from_name
-from codec.task_basis_experiment import (
-    build_task_basis_codec,
-    open_pdf_runtime,
-    resolve_pdf_runtime,
-)
-from codec.text_terminal_evaluation import consume_text_terminal_artifacts
-from codec.task_basis_evaluation import (
+from src.literal_numeric import literal_integer
+from codec.evaluation import (
     TaskMetricRelationHostReceipt,
     concatenate_task_metric_relation_receipts,
     consume_task_metric_relation_receipt,
     publish_task_metric_relation,
     serialize_task_basis_quality_relation,
 )
-from codec.task_basis_formats import (
+from codec.experiment import (
+    BoundTaskBasisCheckpoint,
+    ROOT,
+    TaskBasisCheckpointPolicy,
+    build_task_basis_codec,
+    dtype_from_name,
+    load_task_basis_checkpoint,
+    open_pdf_runtime,
+    repository_reference,
+    resolve_pdf_runtime,
+    selection_mapping,
+    task_basis_checkpoint_policy,
+    task_basis_training_contract,
+)
+from codec.metrics import (
+    consume_text_terminal_artifacts,
+    load_production_autoembedding_state_,
+    production_autoembedding_binding,
+)
+from codec.presentation import (
     TASK_BASIS_AUTOEMBEDDING_CHECKPOINT_FORMAT,
     TASK_BASIS_CHECKPOINT_FORMAT,
     TASK_BASIS_EVALUATION_FORMAT,
-)
-from src.literal_numeric import literal_integer
-from codec.task_basis_presentation import (
+    consume_source_form_artifacts,
+    selection_from_value,
     task_basis_member,
     task_basis_member_presentation,
     task_basis_presentation_source_identities,
-    selection_from_value,
 )
-from codec.repository_paths import ROOT, repository_reference
-from codec.task_basis_selection_serialization import (
-    selection_mapping,
-)
+from codec.runtime import CudaTypedTensorArrivalQueue
 from codec.task_basis_source_operations import (
     TaskBasisMetricResult,
     RoutedLayout,

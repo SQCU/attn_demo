@@ -23,12 +23,12 @@ from src.data.audio_media import (
 )
 from src.data.dataset_service import dataset_client_metrics, dataset_service_metrics
 from src.artifact_publication import write_json_atomic
-from codec.metric_figure_rendering import (
+from codec.presentation import (
     MetricFigureLayout,
     MetricSeries,
     write_metric_grid,
 )
-from tools.audio_rate_authority_configuration import (
+from tools.build_audio_populations import (
     load_audio_rate_authority_configurations,
 )
 

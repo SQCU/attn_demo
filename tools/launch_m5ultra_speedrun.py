@@ -31,7 +31,7 @@ if str(REPO_ROOT) not in sys.path:
 
 from src.data.header import LiveCorpusLoader
 from src.literal_json import literal_json_loads
-from tools.remote_session import (
+from tools.remote_experiment import (
     run_checked as _run_checked,
     ssh_command,
     verify_clean_git_worktree as _verify_clean_git_worktree,
