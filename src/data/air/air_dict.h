@@ -668,7 +668,7 @@ struct Cover {
         V row_limit=end_abs+choose(end_abs<d.size,r.u64(64),r.u64(0));
         V init_base=max(leaf_abs,bound.u64())-bound.u64();
         // Propagate incoming reach across any predecessor rows before row -1.
-        V prev_in=r.loop(std::array{choose(has_prev,init_base&~r.u64(31),leaf_abs),zero},
+        V prev_in=r.loop(std::array{choose(has_prev,init_base&r.u64(~uint64_t(31)),leaf_abs),zero},
             [&](auto x){return x[0]+32<leaf_abs;},[&](auto x){
                 auto pr=eval_row(x[0],r.u32(1));
                 return std::array{x[0]+32,step_in(x[1],pr[2])};
