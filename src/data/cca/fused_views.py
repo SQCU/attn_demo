@@ -530,7 +530,7 @@ class AppleTileEngine:
 
         max_wire, max_spans = max(8 << 20, s_count * 64 + slots_total * 1536), s_count * 5 + slots_total * 4
         _, b_pix = self.alloc_pinned(max(64, pix_words * 4), slot=3)
-        _, b_scr = self.alloc_pinned(max(64, f_total * 8192 * 4), slot=4)
+        _, b_scr = self.alloc_pinned(max(64, f_total * 4096 * 4), slot=4)
         _, b_work = self.alloc_pinned(max(64, k_total * 2048 * 4), slot=5)
         _, b_dpool = self.alloc_pinned(max(64, slots_total * 8192), slot=31)
         _, b_tpool = self.alloc_pinned(max_wire, slot=6)
@@ -547,7 +547,7 @@ class AppleTileEngine:
         if want_ids and vocab is not None:
             b_vmeta, b_vpool = self.pin_vocab(vocab)
             _, b_dp_pk = self.alloc_pinned(max_wire * 4, slot=13)
-            _, b_dp_cs = self.alloc_pinned(max_wire * 8, slot=14)
+            _, b_dp_cs = self.alloc_pinned(max(64, max_wire * 8 if vocab.max_len > 16 else 64), slot=14)
             t_ids, b_ids = self.alloc_pinned(max_wire * 2, slot=15)
             t_scopes, b_scopes = self.alloc_pinned(max_wire * 2, slot=16)
             t_ibounds, b_ibounds = self.alloc_pinned(max(64, s_count * 8), slot=17)
@@ -575,7 +575,7 @@ class AppleTileEngine:
                 self._barrier(enc)
                 self._dispatch_groups(enc, "clodtok_viterbi", (b_wire, b_smeta, b_vmeta, b_vpool, self._b_p0, b_spans, b_squeue, b_dp_pk, b_dp_cs), sp32_groups, 32)
                 self._barrier(enc)
-                self._dispatch_groups(enc, "clodtok_viterbi", (b_wire, b_smeta, b_vmeta, b_vpool, self._b_p1, b_spans, b_squeue, b_dp_pk, b_dp_cs), 1280, 32)
+                self._dispatch_groups(enc, "clodtok_viterbi", (b_wire, b_smeta, b_vmeta, b_vpool, self._b_p1, b_spans, b_squeue, b_dp_pk, b_dp_cs), 320, 32)
                 self._barrier(enc)
                 self._dispatch_groups(enc, "scan_spans", (self._b_p0, b_smeta, b_spans, b_ibounds, b_squeue), s_count, 32)
                 self._barrier(enc)
