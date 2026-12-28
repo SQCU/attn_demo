@@ -2536,6 +2536,7 @@ struct Projector {
             a.measures=x.offset+first*sizeof(Measurement);
             first+=a.targets;
             if(a.targets+a.direct) contrast(slab,borrow(slab,clocks+i,1,sizeof(ClockRow)/8,8),{});
+            else {a.storage=0;a.capacity=0;}
             a.column=pfirst-a.first;
             pfirst+=a.sources;
             if(a.storage) {
