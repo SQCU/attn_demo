@@ -513,8 +513,8 @@ struct Phrases {
         Done done;
         explicit ExpandState(Done d):done(d){}
         static constexpr U32 inf=UINT32_MAX;
-        static Grid grid_for(Worker& q,Size m,Size elem) {
-            return {m,0,0,std::max<Size>(1,ceil_div(m,std::max<Size>(1,q.team->size())*4)),elem};
+        static Grid grid_for(Worker&,Size m,Size elem) {
+            return {m,0,0,std::max<Size>(1,hardware().l1/std::max<Size>(1,elem*4)),elem};
         }
         void allocate(Pages& slab,Size planes) {
             scratch.bind(slab);

@@ -502,8 +502,11 @@ struct Grid {
     template<class P=Identity> Size groups(P prefix={}) const {
         if(!size) return 0;
         const auto& m=hardware();
+        const Size work=prefix(size)*element;
+        if(work<=m.l1) return 1;
         const Size available=std::max(m.line,m.share-std::min(m.share,private_bytes+shared_bytes));
-        const Size target=std::max<Size>(m.workers*3,ceil_div(prefix(size)*element,available));
+        const Size target=std::max<Size>(ceil_div(work,available),
+                                         std::min<Size>(m.workers*3,ceil_div(work,m.l1)));
         return std::min(target,ceil_div(size,group));
     }
     template<class P=Identity> Size cut(Size k,Size n,P prefix={}) const {
@@ -1654,6 +1657,7 @@ struct Router {
                 auto& record=p.service[unsigned(op.kind)];
                 if(plane && !record.capacity) continue;
                 const bool prefix=triangular(signature(op.kind).contract);
+                if(plane && prefix && occupied*2<columns) continue;
                 const Tick matrix=prefix?columns:2*op.plane;
                 const Tick rate=record.estimate(op.lanes).load(relaxed);
                 const Tick bytes=plane?64*matrix:op.bytes;
@@ -1661,14 +1665,14 @@ struct Router {
                 const Tick roof=std::max(ceil_div(bytes,p.bandwidth),ceil_div(ops,p.compute));
                 const Tick cost=std::max<Tick>(roof,(rate*op.lanes+255)/256);
                 const Tick debt=e==Engine::Vector && parallel==1?0:p.queued.load(relaxed)/p.slots;
-                const Tick overhead=std::max(p.issue,p.delivery.load(relaxed)/p.slots);
+                const Tick overhead=std::max(p.issue,p.delivery.load(relaxed));
                 const Tick ns=debt+overhead+ceil_div(cost,parallel);
                 const bool available=plane ? resource(op.kind).pending.load(relaxed)<record.capacity :
                                               p.active.load(relaxed)<p.slots;
                 // A fresh size class takes one service observation on a free
                 // eligible resource, using the original job exactly once.
                 // A tensor sample needs the real contracted plane shape.
-                const bool sample=available && !rate && (!plane || whole || (prefix && occupied*4>=columns)) &&
+                const bool sample=available && !rate && (!plane || whole || (prefix && occupied*2>=columns)) &&
                                   !(record.admitted.load(relaxed)&bin);
                 const unsigned rank=sample?2:whole && available && !prefix?1:0;
                 const Tick estimate=op.lanes==full.lanes?ns:ns*full.lanes/std::max<Tick>(1,op.lanes);
