@@ -157,16 +157,17 @@ def engram_keys_view(ids_u16: torch.Tensor, scopes_u16: torch.Tensor, num_bucket
 
 
 def detokenize_ids_view(ids_u16: torch.Tensor, vocab: VocabTables, *, use_mps: bool = False) -> torch.Tensor:
-    if ids_u16.numel() == 0:
+    n = ids_u16.numel()
+    if n == 0:
         return torch.empty(0, dtype=torch.uint8)
+    if use_mps and n > 4_194_304:
+        return torch.cat([detokenize_ids_view(ids_u16[i:i + 4_194_304], vocab, use_mps=True) for i in range(0, n, 4_194_304)])
     dev = torch.device("mps") if (use_mps and torch.backends.mps.is_available()) else ids_u16.device
     ids = ids_u16.view(torch.int16).to(device=dev, dtype=torch.int64) & 0xFFFF
     offs = vocab.id_offsets.to(device=dev, dtype=torch.int64)
     starts = offs[ids]; lens = offs[ids + 1] - starts; out_starts = torch.cumsum(lens, dim=0) - lens
     total = int((out_starts[-1] + lens[-1]).item())
-    if total == 0:
-        return torch.empty(0, dtype=torch.uint8)
-    return vocab.all_bytes.to(device=dev)[torch.arange(total, dtype=torch.int64, device=dev) + torch.repeat_interleave(starts - out_starts, lens)].cpu()
+    return vocab.all_bytes.to(device=dev)[torch.arange(total, dtype=torch.int64, device=dev) + torch.repeat_interleave(starts - out_starts, lens)].cpu() if total else torch.empty(0, dtype=torch.uint8)
 
 
 def read_hc01_field(wire_or_forest, *, through: int = (1 << 64) - 1, key_only: bool = False) -> FieldView:

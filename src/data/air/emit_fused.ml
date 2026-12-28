@@ -158,7 +158,7 @@ let build_lzw_deframe () = with_ops "lzw_deframe" [ty_gi8; ty_gi32; ty_gi8; ty_g
 let build_lzw_decode () =
   with_ops "lzw_decode" [ty_gi8; ty_gi8; ty_gi32; ty_gi32; ty_gi32; ty_gi32; ty_gi32] 5 32 (fun f (!%) _ _ (+:) (-:) ( *: ) _ _ (<<:) (>>:) _ (&:) (|:) _ (==:) (<>:) (>:) (>=:) (<:) (<=:) _ _ _ _ ->
     let raw, pay, ft, eq, pbuf, pix, scr = arg f 0, arg f 1, arg f 2, arg f 3, arg f 4, arg f 5, arg f 6 in
-    let sm = tg_sm f 16384 ty_p3i32 and wg = tgid f and lane = tid f in let neq = ld f eq !%0 and mode = ld f pbuf !%0 and mb = wg <<: !%13 in let pb_s = mb +: !%4096 and q_idx = !%1 +: mode in
+    let sm = tg_sm f 1024 ty_p3i32 and wg = tgid f and lane = tid f in let neq = ld f eq !%0 and mode = ld f pbuf !%0 and mb = wg <<: !%13 in let pb_s = mb +: !%4096 and q_idx = !%1 +: mode in
     ignore (while_ f [!%1] (fun sl -> List.hd sl ==: !%1) (fun _ ->
       let eid = simd_or f (ifelse f (lane ==: !%0) (fun () -> atomic_add f eq q_idx !%1) (fun () -> !%0)) in let has = eid <: neq in
       if_ f has (fun () ->
@@ -170,8 +170,8 @@ let build_lzw_decode () =
           let finp = List.nth (while_ f [bit_lo; mcs +: !%1; clr +: !%2; !%0xFFFF; !%0; !%0; !%0] (fun l -> ((List.hd l +: List.nth l 1) <=: bit_hi) &: (List.nth l 5 <: fpix_f) &: (List.nth l 6 ==: !%0)) (fun l -> match l with [bit; cs; av; oldc; oldl; outp; _] ->
             let code = (ld24u f pay (p0 +: (bit >>: !%3)) >>: (bit &: !%7)) &: ((!%1 <<: cs) -: !%1) in let stop = code ==: eoi and is_clr = code ==: clr in let is_sym = (stop ==: i1 f false) &: (is_clr ==: i1 f false) in
             let is_lit = is_sym &: (code <: clr) and is_cmp = is_sym &: (code >: eoi) &: (code <: av) and kwk = is_sym &: (code ==: av) &: (oldc <>: !%0xFFFF) in
-            let valid = is_lit |: is_cmp |: kwk in let plen = ifelse f is_cmp (fun () -> ld f sm code) (fun () -> sel f is_lit !%1 (sel f kwk (oldl +: !%1) !%0)) in
-            let add_e = valid &: (oldc <>: !%0xFFFF) &: (av <: !%4096) in if_ f add_e (fun () -> st f sm av (oldl +: !%1)); let av2 = sel f add_e (av +: !%1) av in
+            let valid = is_lit |: is_cmp |: kwk in let plen = ifelse f is_cmp (fun () -> ld f scr (mb +: code)) (fun () -> sel f is_lit !%1 (sel f kwk (oldl +: !%1) !%0)) in
+            let add_e = valid &: (oldc <>: !%0xFFFF) &: (av <: !%4096) in if_ f add_e (fun () -> st f scr (mb +: av) (oldl +: !%1)); let av2 = sel f add_e (av +: !%1) av in
             let cs2 = sel f is_clr (mcs +: !%1) (sel f (valid &: (av2 >=: (!%1 <<: cs)) &: (cs <: !%12)) (cs +: !%1) cs) in
             [bit +: cs; cs2; sel f is_clr (clr +: !%2) av2; sel f is_clr !%0xFFFF (sel f valid code oldc); sel f is_clr !%0 (sel f valid plen oldl); sel f valid (outp +: plen) outp; sel f (stop |: (is_sym &: (valid ==: i1 f false))) !%1 !%0] | _ -> failwith "c")) 5 in
           st f eq (eb +: !%5) finp);
