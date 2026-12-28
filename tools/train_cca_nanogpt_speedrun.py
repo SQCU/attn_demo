@@ -31,6 +31,7 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from src.data.header import MODALITY_ORDER, LiveCorpusLoader, ccctok, clodtok
+from src.literal_json import literal_json_loads
 from src.models.cca_nanogpt_mlx import (
     CCANanoGPT,
     CCANanoGPTConfig,
@@ -1008,7 +1009,7 @@ def main() -> None:
     ap.add_argument("--rlaif-steps", type=int, default=None)
     args = ap.parse_args()
 
-    cfg = json.loads(args.config.read_text(encoding="utf-8"))
+    cfg = literal_json_loads(args.config.read_text(encoding="utf-8"))
     if args.run_name:
         cfg["run_name"] = args.run_name
     if args.vocab_name:

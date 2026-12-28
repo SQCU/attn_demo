@@ -171,34 +171,61 @@ inline void cca::Vocab::compile_powers() {
     powers.clear();
     repeated.fill({});
     if(!method) return;
-    tiles::Arena scratch;
-    for(U32 c=0;c<256;++c) {
-        U16 id[kMaxPieceLen]={U16(c)};
-        U32 width=1;
-        auto p=U32(pairs[pair_key(c,c)]);
-        for(U32 i=1;p && i<max_len;++i,p=extend(p,c)) {
-            if((id[i]=arcs[p].id)) width=i+1;
-        }
-        if(width==1) continue;
-        auto& run=repeated[c];
-        run={U32(powers.size()),width};
-        powers.resize(run.offset+64*width);
-        std::vector<Path> edges(width*width,{0,0,absent,0});
-        Product step{edges.data(),0,U16(width),U16(width),0};
-        for(U32 k=0;k<width;++k) {
-            if(k) edges[k*width+k-1]={};
-            if(!k || id[k]) edges[k]={method==1?0:credit[id[k]],1,
-                U16(k && method>=3 && numeric[id[k]]?kMaxPieceLen+k+1:kMaxPieceLen-k-1),0};
-        }
-        step.ordinal(0);
-        auto* dst=powers.data()+run.offset;
-        std::copy_n(edges.data(),width,dst);
-        Product row{dst,0,1,U16(width),0};
-        for(U32 i=1;i<64;++i) {
-            for(U32 k=0;k<width;++k) edges[k].value=U64(1)<<i;
-            dst+=width;
-            row=join<true>(scratch,row,step,nullptr,dst);
-        }
+    struct Symbol {U32 width=0;Path* data=nullptr;};
+    std::array<Symbol,256> built{};
+    std::array<tiles::Arena,256> arenas;
+    auto& team=tiles::Team::local();
+    {
+        tiles::Team::Scratch scratch(team);
+        auto& w=team.resume();
+        const tiles::Grid grid{256,0,0,1,64*16*sizeof(Path)};
+        tiles::map_tiles(w,grid,[&](tiles::Worker& lane,tiles::Size c) {
+            U16 id[kMaxPieceLen]={U16(c)};
+            U32 width=1;
+            auto p=U32(pairs[pair_key(U8(c),U8(c))]);
+            for(U32 i=1;p && i<max_len;++i,p=extend(p,U8(c))) {
+                if((id[i]=arcs[p].id)) width=i+1;
+            }
+            if(width==1) return;
+            auto& local=arenas[c];
+            auto* edges=local.array<Path>(width*width);
+            std::fill_n(edges,width*width,Path{0,0,absent,0});
+            Product step{edges,0,U16(width),U16(width),0};
+            for(U32 k=0;k<width;++k) {
+                if(k) edges[k*width+k-1]={};
+                if(!k || id[k]) edges[k]={method==1?0:credit[id[k]],1,
+                    U16(k && method>=3 && numeric[id[k]]?kMaxPieceLen+k+1:kMaxPieceLen-k-1),0};
+            }
+            step.ordinal(0);
+            auto* dst=local.array<Path>(64*width);
+            std::copy_n(edges,width,dst);
+            Product row{dst,0,1,U16(width),0};
+            auto* cur=dst;
+            for(U32 i=1;i<64;++i) {
+                for(U32 k=0;k<width;++k) edges[k].value=U64(1)<<i;
+                cur+=width;
+                row=join<true>(local,row,step,nullptr,cur);
+            }
+            built[c]={width,dst};
+            (void)lane;
+        },[](tiles::Worker&){});
+        team.finish();
+    }
+    size_t total=0;
+    for(U32 c=0;c<256;++c) if(built[c].width) {
+        repeated[c]={U32(total),built[c].width};
+        total+=64*built[c].width;
+    }
+    powers.resize(total);
+    if(total) {
+        tiles::Team::Scratch scratch(team);
+        auto& w=team.resume();
+        const tiles::Grid grid{256,0,0,std::max<tiles::Size>(1,256/std::max<tiles::Size>(1,team.size())),64};
+        tiles::map_tiles(w,grid,[&](tiles::Worker&,tiles::Size c) {
+            if(built[c].width)
+                std::copy_n(built[c].data,64*built[c].width,powers.data()+repeated[c].offset);
+        },[](tiles::Worker&){});
+        team.finish();
     }
 }
 namespace cca::clodtok {

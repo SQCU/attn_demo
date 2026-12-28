@@ -218,8 +218,9 @@ struct RowPool {
         Size offset=0;
         auto price=[&](Window v) {
             auto op=total.section(offset,offset+v.rows,b.rows);
-            op.parallelism=std::max<Size>(1,std::min({product?v.parts:v.rows,w.team->size(),
-                                                     ceil_div(op.bytes,hardware().l1)}));
+            op.parallelism=std::max<Size>(1,std::min(product?v.parts:v.rows,
+                std::min(w.team->size(),std::max(ceil_div(op.bytes,hardware().l1),
+                                                 ceil_div(op.ops,Size(4096))))));
             op.columns=v.columns;op.filled=v.used;
             return op;
         };

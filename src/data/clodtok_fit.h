@@ -131,15 +131,35 @@ struct Counts {
   Counts(size_t n, size_t groups): width(n), bins(n*groups) {}
   U64* row(size_t s) { return bins.data()+s*width; }
 
-  void score(Book& book, const Corpus& c, double floor) {
-    std::vector<double> mass(book.size(),0);
-    for (size_t g = 0; g < c.sources.size(); ++g) {
+  void reduce_from(const Counts& local, size_t lanes, size_t g, tiles::Team& team) {
+    auto* dst = row(g);
+    tiles::Team::Scratch scratch(team);
+    auto& w = team.resume();
+    const tiles::Grid vgrid{width, 0, 0, std::max<size_t>(1, tiles::ceil_div(width, std::max<size_t>(1, lanes) * 4)), 64};
+    tiles::map_tiles(w, vgrid, [&](tiles::Worker&, tiles::Size i) {
+      U64 sum = 0;
+      for (size_t l = 0; l < lanes; ++l) sum += local.bins[l * width + i];
+      dst[i] = sum;
+    }, [](tiles::Worker&) {});
+    team.finish();
+  }
+  void score(Book& book, const Corpus& c, double floor, tiles::Team& team) {
+    const size_t V = book.size(), G = c.sources.size();
+    std::vector<double> inv_totals(G, 0.0);
+    for (size_t g = 0; g < G; ++g) {
       const auto* histogram = row(g);
-      const U64 total = std::accumulate(histogram,histogram+book.size(),U64(0));
-      const double scale = c.sources[g].weight / double(total);
-      for (size_t i=0; i<book.size(); ++i) mass[i] += scale * double(histogram[i]);
+      const U64 total = std::accumulate(histogram, histogram + V, U64(0));
+      inv_totals[g] = c.sources[g].weight / double(total);
     }
-    for (size_t i=0; i<book.size(); ++i) book[i].score = std::log(mass[i] > 0 ? mass[i] : floor);
+    tiles::Team::Scratch scratch(team);
+    auto& w = team.resume();
+    const tiles::Grid grid{V, 0, 0, std::max<size_t>(1, tiles::ceil_div(V, std::max<size_t>(1, team.size()) * 4)), 64};
+    tiles::map_tiles(w, grid, [&](tiles::Worker&, tiles::Size i) {
+      double m = 0.0;
+      for (size_t g = 0; g < G; ++g) m += inv_totals[g] * double(row(g)[i]);
+      book[i].score = std::log(m > 0 ? m : floor);
+    }, [](tiles::Worker&) {});
+    team.finish();
   }
 };
 
@@ -298,13 +318,30 @@ public:
     }
   }
 
-  Book finish() && {
-    Counts result(book.size(),groups);
-    for (const Sample& s : c.samples) {
-      U64* histogram = result.row(s.source);
-      for (U32 k=s.offset; k!=none; k=row[k].right) ++histogram[row[k].id];
+  Book finish(tiles::Team& team, bool score_seed) && {
+    if (!score_seed) return std::move(book);
+    const size_t V = book.size(), lanes = team.size();
+    Counts result(V, groups);
+    Counts local(V, lanes);
+    for (size_t g = 0; g < groups; ++g) {
+      const auto& source = c.sources[g];
+      const size_t n = source.end - source.first;
+      if (!n) continue;
+      std::fill(local.bins.begin(), local.bins.end(), 0);
+      {
+        tiles::Team::Scratch scratch(team);
+        auto& w = team.resume();
+        const tiles::Grid grid{n, 0, 0, std::max<size_t>(1, tiles::ceil_div(n, lanes * 4)), 64};
+        tiles::map_tiles(w, grid, [&](tiles::Worker& lane, tiles::Size idx) {
+          const Sample& s = c.samples[source.first + idx];
+          U64* histogram = local.row(lane.id);
+          for (U32 k = s.offset; k != none; k = row[k].right) ++histogram[row[k].id];
+        }, [](tiles::Worker&) {});
+        team.finish();
+      }
+      result.reduce_from(local, lanes, g, team);
     }
-    result.score(book,c,opt.floor);
+    result.score(book, c, opt.floor, team);
     return std::move(book);
   }
 };
@@ -381,24 +418,35 @@ static inline void recount(Corpus& c, const FitOptions& opt, Book& book, FitResu
         }
       },team);
     }
-    auto* row=counts.row(g);
-    for(size_t l=0;l<lanes;++l)
-      for(size_t i=0;i<book.size();++i) row[i]+=local.row(l)[i];
-    source.tokens=std::accumulate(row,row+book.size(),U64(0));
+    counts.reduce_from(local, lanes, g, team);
+    source.tokens = std::accumulate(counts.row(g), counts.row(g) + book.size(), U64(0));
   }
   if (!report) {
-    counts.score(book,c,opt.floor);
+    counts.score(book,c,opt.floor,team);
     return;
   }
-  for (const auto& row : stats)
-    for (size_t k=0; k<row.size(); ++k) report->by_role[k].add(row[k]);
+  for (const auto& r : stats)
+    for (size_t k=0; k<r.size(); ++k) report->by_role[k].add(r[k]);
   constexpr unsigned values = 1u<<SPAN_VALUES;
-  for (size_t id=256; id<book.size(); ++id) {
-    U16 kinds = 0;
-    for (size_t g=0; g<lanes; ++g) kinds |= roles[g*book.size()+id];
-    report->unique_controls += (kinds & ~values) != 0;
-    report->shared_controls += (kinds & ~values) != 0 && (kinds & values);
+  std::atomic<U32> uniq{0}, shared{0};
+  {
+    tiles::Team::Scratch scratch(team);
+    auto& w=team.resume();
+    const size_t span=book.size()-256;
+    const tiles::Grid grid{span,0,0,std::max<size_t>(1,tiles::ceil_div(span,std::max<size_t>(1,lanes)*4)),64};
+    tiles::map_tiles(w,grid,[&](tiles::Worker&,tiles::Size idx){
+      const size_t id=idx+256;
+      U16 kinds=0;
+      for(size_t g=0;g<lanes;++g) kinds|=roles[g*book.size()+id];
+      if(kinds & ~values) {
+        uniq.fetch_add(1,std::memory_order_relaxed);
+        if(kinds & values) shared.fetch_add(1,std::memory_order_relaxed);
+      }
+    },[](tiles::Worker&){});
+    team.finish();
   }
+  report->unique_controls += uniq.load(std::memory_order_relaxed);
+  report->shared_controls += shared.load(std::memory_order_relaxed);
   report->ccv = serialize(book, opt.method);
   report->sources = c.sources;
   report->wire_by_role = c.wire_by_role;
@@ -415,10 +463,10 @@ static inline FitResult fit(std::span<const Source> sources, const FitOptions& o
     throw std::invalid_argument("invalid clodtok fit configuration");
   Corpus data(sources,opt);
   const U32 target = U32(std::min(65536.,std::ceil(opt.size*opt.overshoot)));
-  Book book = Seed(data,opt,target).finish();
+  tiles::Team team(opt.workers);
+  Book book = Seed(data,opt,target).finish(team, opt.iterations == 0);
   FitResult result;
   result.seed_size = U32(book.size());
-  tiles::Team team(opt.workers);
   for (U32 i=0; i<opt.iterations; ++i) recount(data,opt,book,nullptr,team);
   if (book.size() > opt.size) {
     std::vector<U32> order(book.size()-256);

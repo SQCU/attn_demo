@@ -64,6 +64,7 @@ std::vector<uint8_t> encode_ram(const uint8_t* rgb, size_t nf, int h, int w,
     if (c == "mpeg") { ve->bit_rate = 1800000; ve->max_b_frames = 2; }
     else { av_opt_set(ve->priv_data, "preset", "veryfast", 0); av_opt_set(ve->priv_data, "crf", "24", 0); }
     if (out.fmt->oformat->flags & AVFMT_GLOBALHEADER) ve->flags |= AV_CODEC_FLAG_GLOBAL_HEADER;
+    ve->thread_count = 0;
     if (avcodec_open2(ve, vc, nullptr) < 0) throw std::runtime_error("open video enc failed");
     avcodec_parameters_from_context(vst->codecpar, ve); vst->time_base = ve->time_base;
   }
@@ -74,6 +75,7 @@ std::vector<uint8_t> encode_ram(const uint8_t* rgb, size_t nf, int h, int w,
     ae->sample_rate = sr; av_channel_layout_default(&ae->ch_layout, ch); ae->bit_rate = 128000;
     ae->sample_fmt = c == "mpeg" ? AV_SAMPLE_FMT_S16 : AV_SAMPLE_FMT_FLTP; ae->time_base = {1, sr};
     if (out.fmt->oformat->flags & AVFMT_GLOBALHEADER) ae->flags |= AV_CODEC_FLAG_GLOBAL_HEADER;
+    ae->thread_count = 0;
     if (avcodec_open2(ae, ac, nullptr) < 0) throw std::runtime_error("open audio enc failed");
     avcodec_parameters_from_context(ast->codecpar, ae); ast->time_base = ae->time_base;
   }
@@ -125,6 +127,7 @@ std::tuple<std::vector<uint8_t>, int, int> decode_audio_ram(const uint8_t* p, si
   const AVCodec* dc = avcodec_find_decoder(in.fmt->streams[ai]->codecpar->codec_id);
   AVCodecContext* dec = avcodec_alloc_context3(dc);
   avcodec_parameters_to_context(dec, in.fmt->streams[ai]->codecpar); dec->err_recognition = AV_EF_IGNORE_ERR;
+  dec->thread_count = 0;
   avcodec_open2(dec, dc, nullptr);
   std::vector<float> pcm; int sr = 48000, ch = 2; SwrContext* swr = nullptr;
   AVPacket* pkt = av_packet_alloc(); AVFrame* fr = av_frame_alloc();

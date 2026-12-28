@@ -2249,14 +2249,31 @@ static inline std::vector<U8> beam_enclosures(
       }
     }
   }
-  std::vector<U8> out;
-  out.reserve(f.wire.size());
-  U64 cur = 0;
+  std::vector<std::pair<U64, U64>> keep;
+  U64 cur = 0, total = 0;
   for (auto [lo, hi] : drops) {
-    if (lo > cur) out.insert(out.end(), f.wire.begin() + cur, f.wire.begin() + lo);
+    if (lo > cur) { keep.emplace_back(cur, lo); total += lo - cur; }
     cur = std::max(cur, hi);
   }
-  if (cur < f.wire.size()) out.insert(out.end(), f.wire.begin() + cur, f.wire.end());
+  if (cur < f.wire.size()) { keep.emplace_back(cur, f.wire.size()); total += f.wire.size() - cur; }
+  std::vector<U8> out(size_t(total));
+  if (keep.empty()) return out;
+  if (keep.size() == 1) {
+    auto [lo, hi] = keep[0];
+    std::memcpy(out.data(), f.wire.data() + lo, size_t(hi - lo));
+    return out;
+  }
+  std::vector<size_t> off(keep.size() + 1, 0);
+  for (size_t i = 0; i < keep.size(); ++i) off[i + 1] = off[i] + size_t(keep[i].second - keep[i].first);
+  auto& team = tiles::Team::local();
+  tiles::Team::Scratch scratch(team);
+  auto& w = team.resume();
+  const tiles::Grid grid{keep.size(), 0, 0, std::max<size_t>(1, keep.size() / std::max<size_t>(1, team.size())), 64};
+  tiles::map_tiles(w, grid, [&](tiles::Worker&, size_t i) {
+    auto [lo, hi] = keep[i];
+    std::memcpy(out.data() + off[i], f.wire.data() + lo, size_t(hi - lo));
+  }, [](tiles::Worker&) {});
+  team.finish();
   return out;
 }
 

@@ -98,14 +98,24 @@ struct Vocab {
     // CCV1 stores IEEE binary64 bits. Extract sign, exponent and significand
     // once. The largest magnitude needs at most 62 bits, so adding any
     // addressable number of these integer weights fits a signed 128-bit sum.
-    for(U32 i=0;i<n;++i) {
+    auto& team=tiles::Team::local();
+    auto par=[&](size_t count,auto&& fn) {
+      if(!count) return;
+      tiles::Team::Scratch scratch(team);
+      auto& w=team.resume();
+      const auto workers=std::max<size_t>(1,team.size());
+      const tiles::Grid grid{count,0,0,std::max<size_t>(1,tiles::ceil_div(count,workers*4)),64};
+      tiles::map_tiles(w,grid,[&fn](tiles::Worker&,tiles::Size i){fn(size_t(i));},[](tiles::Worker&){});
+      team.finish();
+    };
+    par(n,[&](size_t i) {
       const U64 bits=saved[i];
       const U32 e=U32((bits>>52)&2047);
       const U32 shift=scale-std::max<U32>(1,e);
       const U64 mantissa=(bits&((U64(1)<<52)-1))|(U64(e!=0)<<52);
       const I64 weight=shift>=64?0:I64((mantissa<<9)>>shift);
       new_scores[i]=(bits>>63)?-weight:weight;
-    }
+    });
     // Number the two-byte roots before any descendants. At most n-256
     // roots exist, even in a book with 65,536 entries.
     std::vector<U16> starts(tiles::pair_entries);
@@ -166,8 +176,9 @@ struct Vocab {
       arcs[j]=out;
     }
     thirds.resize(extended);
-    for(U32 j=1;j<=extended;++j) {
-      auto& row=thirds[j-1];
+    par(extended,[&](size_t idx) {
+      const U32 j=U32(idx+1);
+      auto& row=thirds[idx];
       std::fill_n(row.word,8,arcs[j].id?0x5555555555555555ULL:0ULL);
       // Only an actual deeper path changes the prefix outcome.
       const auto a=arcs[j];
@@ -181,11 +192,12 @@ struct Vocab {
           bits=(bits&~(U64(3)<<shift))|(code<<shift);
         }
       }
-    }
+    });
     const auto replicas=tiles::hardware().groups(tiles::hardware().workers)-1;
     cache_pairs.resize(replicas*pairs.size());
-    for(size_t j=0;j<replicas;++j)
+    par(replicas,[&](size_t j) {
       std::copy(pairs.begin(),pairs.end(),cache_pairs.begin()+j*pairs.size());
+    });
 
     method      = m;
     size        = n;
@@ -195,11 +207,12 @@ struct Vocab {
     scores      = std::move(new_scores);
     numeric     = std::move(new_numeric);
     credit.assign(size,0);
-    for(U32 id=256;id<size;++id) {
+    par(size-256,[&](size_t idx) {
+      const U32 id=U32(idx+256);
       __int128 diff=scores[id];
       for(U8 b:word(id)) diff-=scores[b];
       credit[id]=diff;
-    }
+    });
     compile_powers();
     // Preserve comparisons of the exact signed credit, including the
     // numeric tie convention, in a single ordinal for two-edge covers.
