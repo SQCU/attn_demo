@@ -276,8 +276,8 @@ class _ObjCGlobalBlock(ctypes.Structure):
 
 _OFF_RAW, _OFF_PAY, _OFF_META, _OFF_EQ, _OFF_SCR = 0x000000000, 0x008000000, 0x010000000, 0x012000000, 0x013000000
 _OFF_PIX, _OFF_WORK, _OFF_DPOOL, _OFF_DIRTY, _OFF_TOUT = 0x017000000, 0x02B000000, 0x04B000000, 0x113000000, 0x114000000
-_OFF_TPOOL, _OFF_WIRE, _OFF_WSCOPE, _OFF_SPANS, _OFF_SQUEUE = 0x116000000, 0x12E000000, 0x146000000, 0x176000000, 0x17A000000
-_OFF_DP_PK, _OFF_IDS, _OFF_SCOPES, _OFF_VMETA, _OFF_VPOOL, _ARENA_BYTES = 0x182000000, 0x1C2000000, 0x1E2000000, 0x202000000, 0x203000000, 0x204000000
+_OFF_TPOOL, _OFF_WIRE, _OFF_WSCOPE, _OFF_SPANS, _OFF_SQUEUE = 0x116000000, 0x12E000000, 0x15E000000, 0x1BE000000, 0x1C6000000
+_OFF_DP_PK, _OFF_IDS, _OFF_SCOPES, _OFF_VMETA, _OFF_VPOOL, _ARENA_BYTES = 0x1CE000000, 0x20E000000, 0x22E000000, 0x24E000000, 0x24F000000, 0x250000000
 _M_STREAMS, _M_COUNTS, _M_FT, _M_SMETA = _OFF_META, _OFF_META + 0x0100000, _OFF_META + 0x0200000, _OFF_META + 0x0E00000
 _M_IBOUNDS, _M_KR2, _M_SMAP, _M_IND, _M_P0, _M_P1 = _OFF_META + 0x0F00000, _OFF_META + 0x1000000, _OFF_META + 0x1100000, _OFF_META + 0x1D00000, _OFF_META + 0x1D10000, _OFF_META + 0x1D14000
 
@@ -491,30 +491,39 @@ class AppleTileEngine:
         if want_ids and vocab is not None:
             self.pin_vocab(vocab)
         self.arena.slab_u8[_M_FT:_M_FT + 16].view(torch.int32).copy_(torch.tensor([s_count, 16, 0, 0], dtype=torch.int32))
-        self.arena.slab_u8[_M_SMETA:_M_SMETA + 16].view(torch.int32).copy_(torch.tensor([0, 0, s_count, 0], dtype=torch.int32))
-        lzw_warps, cbs, mapped_reqs, ane_planes = min(1280, max(32, s_count * 16)), [], [], 0
+        hdr_sm = torch.tensor([0, 0, s_count, 0], dtype=torch.int32)
+        self.arena.slab_u8[_M_SMETA:_M_SMETA + 16].view(torch.int32).copy_(hdr_sm)
+        self.arena.slab_u8[_M_SMETA + 0x80000:_M_SMETA + 0x80010].view(torch.int32).copy_(hdr_sm)
+        self.arena.slab_u8[_OFF_SQUEUE:_OFF_SQUEUE + 32].zero_()
+        lzw_warps, cbs, mapped_reqs, ane_planes, ev_a, ev_b = min(1280, max(32, s_count * 16)), [], [], 0, [], []
         t0 = time.perf_counter()
         for r_idx in range(rounds):
+            sl = r_idx & 1
+            w_o, ws_o, sp_o, sm_o, isp_o = _OFF_WIRE + sl * 0x18000000, _OFF_WSCOPE + sl * 0x30000000, _OFF_SPANS + sl * 0x04000000, _M_SMETA + sl * 0x80000, _M_IND + 24 + sl * 16
             cb0 = self._call(ctypes.c_void_p, self.queue, b"commandBuffer")
             if r_idx > 0:
+                self._call(None, cb0, b"encodeWaitForEvent:value:", (ctypes.c_void_p, ctypes.c_uint64), self.shared_ev, ev_a[r_idx - 1])
+            elif self._ev_counter > 0:
                 self._call(None, cb0, b"encodeWaitForEvent:value:", (ctypes.c_void_p, ctypes.c_uint64), self.shared_ev, self._ev_counter)
+            if r_idx >= 2 and ev_b:
+                self._call(None, cb0, b"encodeWaitForEvent:value:", (ctypes.c_void_p, ctypes.c_uint64), self.shared_ev, ev_b[r_idx - 2])
             enc0 = self._call(ctypes.c_void_p, cb0, b"computeCommandEncoder")
             if r_idx == 0:
                 self._dispatch(enc0, "gif_scan", ((ab, _OFF_RAW), (ab, _M_STREAMS), (ab, _M_COUNTS), (ab, _M_FT)), (s_count + 63) // 64, 64); self._barrier(enc0)
                 self._dispatch(enc0, "scan_counts", ((ab, _M_COUNTS), (ab, _M_FT), (ab, _M_IND)), 1, 32); self._barrier(enc0)
                 self._dispatch(enc0, "gif_scan", ((ab, _OFF_RAW), (ab, _M_STREAMS), (ab, _M_COUNTS), (ab, _M_FT)), (s_count + 63) // 64, 64); self._barrier(enc0)
-            self._dispatch(enc0, "round_reset", ((ab, _OFF_TOUT), (ab, _OFF_EQ), (ab, _OFF_SQUEUE)), 1, 32); self._barrier(enc0)
+            self._dispatch(enc0, "round_reset", ((ab, _OFF_TOUT), (ab, _OFF_EQ)), 1, 32); self._barrier(enc0)
             self._dispatch_indirect(enc0, "lzw_deframe", ((ab, _OFF_RAW), (ab, _M_FT), (ab, _OFF_PAY), (ab, _OFF_EQ)), ab, _M_IND, 32); self._barrier(enc0)
             self._dispatch(enc0, "lzw_decode", ((ab, _OFF_RAW), (ab, _OFF_PAY), (ab, _M_FT), (ab, _OFF_EQ), (ab, _M_P0), (ab, _OFF_PIX), (ab, _OFF_SCR)), lzw_warps, 32); self._barrier(enc0)
             self._dispatch(enc0, "lzw_decode", ((ab, _OFF_RAW), (ab, _OFF_PAY), (ab, _M_FT), (ab, _OFF_EQ), (ab, _M_P1), (ab, _OFF_PIX), (ab, _OFF_SCR)), lzw_warps, 32); self._barrier(enc0)
             self._dispatch_indirect(enc0, "canvas_roll", ((ab, _OFF_RAW), (ab, _M_FT), (ab, _OFF_PIX), (ab, _M_COUNTS), (ab, _OFF_WORK), (ab, _OFF_DPOOL), (ab, _OFF_DIRTY), (ab, _OFF_TOUT)), ab, _M_IND + 12, 32); self._barrier(enc0)
             self._dispatch_indirect(enc0, "haar_cca3", ((ab, _OFF_DPOOL), (ab, _OFF_DIRTY), (ab, _OFF_TPOOL), (ab, _OFF_TOUT)), ab, _OFF_TOUT + 4, 32); self._barrier(enc0)
-            self._dispatch(enc0, "stream_layout", ((ab, _M_COUNTS), (ab, _M_FT), (ab, _M_P0), (ab, _OFF_TOUT), (ab, _M_SMETA), (ab, _M_SMAP), (ab, _M_KR2), (ab, _OFF_WIRE), (ab, _OFF_WSCOPE), (ab, _OFF_SPANS), (ab, _M_IND)), s_count, 32); self._barrier(enc0)
-            self._dispatch(enc0, "stream_layout", ((ab, _M_COUNTS), (ab, _M_FT), (ab, _M_P1), (ab, _OFF_TOUT), (ab, _M_SMETA), (ab, _M_SMAP), (ab, _M_KR2), (ab, _OFF_WIRE), (ab, _OFF_WSCOPE), (ab, _OFF_SPANS), (ab, _M_IND)), 1, 32); self._barrier(enc0)
-            self._dispatch_indirect(enc0, "pack_streams", ((ab, _OFF_TOUT), (ab, _OFF_DIRTY), (ab, _OFF_TPOOL), (ab, _M_SMETA), (ab, _M_SMAP), (ab, _M_KR2), (ab, _OFF_WIRE), (ab, _OFF_WSCOPE), (ab, _OFF_SPANS), (ane_in_b, ane_in_o)), ab, _OFF_TOUT + 4, 32)
+            self._dispatch(enc0, "stream_layout", ((ab, _M_COUNTS), (ab, _M_FT), (ab, _M_P0), (ab, _OFF_TOUT), (ab, sm_o), (ab, _M_SMAP), (ab, _M_KR2), (ab, w_o), (ab, ws_o), (ab, sp_o), (ab, isp_o)), s_count, 32); self._barrier(enc0)
+            self._dispatch(enc0, "stream_layout", ((ab, _M_COUNTS), (ab, _M_FT), (ab, _M_P1), (ab, _OFF_TOUT), (ab, sm_o), (ab, _M_SMAP), (ab, _M_KR2), (ab, w_o), (ab, ws_o), (ab, sp_o), (ab, isp_o)), 1, 32); self._barrier(enc0)
+            self._dispatch_indirect(enc0, "pack_streams", ((ab, _OFF_TOUT), (ab, _OFF_DIRTY), (ab, _OFF_TPOOL), (ab, sm_o), (ab, _M_SMAP), (ab, _M_KR2), (ab, w_o), (ab, ws_o), (ab, sp_o), (ane_in_b, ane_in_o)), ab, _OFF_TOUT + 4, 32)
             if want_ids and vocab is not None:
                 ev0, ev1, ev2 = self._ev_counter + 1, self._ev_counter + 2, self._ev_counter + 3
-                self._call(None, enc0, b"endEncoding"); self._call(None, cb0, b"encodeSignalEvent:value:", (ctypes.c_void_p, ctypes.c_uint64), self.shared_ev, ev0); self._call(None, cb0, b"commit"); cbs.append(cb0)
+                self._call(None, enc0, b"endEncoding"); self._call(None, cb0, b"encodeSignalEvent:value:", (ctypes.c_void_p, ctypes.c_uint64), self.shared_ev, ev0); self._call(None, cb0, b"commit"); cbs.append(cb0); ev_a.append(ev0)
                 fw_ok, req_h = self._enqueue_ane_fw2fw(ev0, ev1)
                 if fw_ok:
                     ane_planes += 1; mapped_reqs.append(req_h); w_ev = ev1
@@ -525,26 +534,29 @@ class AppleTileEngine:
                         ane_planes += int(bool(self._call(ctypes.c_bool, self.ane_model, b"evaluateWithQoS:options:request:error:", (ctypes.c_uint, ctypes.c_void_p, ctypes.c_void_p, ctypes.POINTER(ctypes.c_void_p)), 21, self._empty_d, self._ane_sync_req, ctypes.byref(err))))
                 cb1 = self._call(ctypes.c_void_p, self.queue, b"commandBuffer")
                 self._call(None, cb1, b"encodeWaitForEvent:value:", (ctypes.c_void_p, ctypes.c_uint64), self.shared_ev, ev0)
+                if r_idx > 0:
+                    self._call(None, cb1, b"encodeWaitForEvent:value:", (ctypes.c_void_p, ctypes.c_uint64), self.shared_ev, ev_b[r_idx - 1])
                 enc1 = self._call(ctypes.c_void_p, cb1, b"computeCommandEncoder")
-                self._dispatch_indirect(enc1, "clodtok_viterbi", ((ab, _OFF_WIRE), (ab, _M_SMETA), (ab, _OFF_VMETA), (ab, _OFF_VPOOL), (ab, _M_P0), (ab, _OFF_SPANS), (ab, _OFF_SQUEUE), (ab, _OFF_DP_PK)), ab, _M_IND + 24, 32); self._barrier(enc1)
-                self._dispatch(enc1, "clodtok_viterbi", ((ab, _OFF_WIRE), (ab, _M_SMETA), (ab, _OFF_VMETA), (ab, _OFF_VPOOL), (ab, _M_P1), (ab, _OFF_SPANS), (ab, _OFF_SQUEUE), (ab, _OFF_DP_PK)), 640, 32); self._barrier(enc1)
-                self._dispatch(enc1, "scan_spans", ((ab, _M_P0), (ab, _M_SMETA), (ab, _OFF_SPANS), (ab, _M_IBOUNDS), (ab, _OFF_SQUEUE)), s_count, 32); self._barrier(enc1)
-                self._dispatch(enc1, "scan_spans", ((ab, _M_P1), (ab, _M_SMETA), (ab, _OFF_SPANS), (ab, _M_IBOUNDS), (ab, _OFF_SQUEUE)), 1, 32); self._barrier(enc1)
-                self._dispatch_indirect(enc1, "clodtok_emit", ((ab, _M_SMETA), (ab, _OFF_SPANS), (ab, _M_IBOUNDS), (ab, _OFF_DP_PK), (ab, _OFF_WSCOPE), (ab, _OFF_IDS), (ab, _OFF_SCOPES)), ab, _M_IND + 24, 32)
+                self._dispatch_indirect(enc1, "clodtok_viterbi", ((ab, w_o), (ab, sm_o), (ab, _OFF_VMETA), (ab, _OFF_VPOOL), (ab, _M_P0), (ab, sp_o), (ab, _OFF_SQUEUE), (ab, _OFF_DP_PK)), ab, isp_o, 32); self._barrier(enc1)
+                self._dispatch(enc1, "clodtok_viterbi", ((ab, w_o), (ab, sm_o), (ab, _OFF_VMETA), (ab, _OFF_VPOOL), (ab, _M_P1), (ab, sp_o), (ab, _OFF_SQUEUE), (ab, _OFF_DP_PK)), 640, 32); self._barrier(enc1)
+                self._dispatch(enc1, "scan_spans", ((ab, _M_P0), (ab, sm_o), (ab, sp_o), (ab, _M_IBOUNDS), (ab, _OFF_SQUEUE)), s_count, 32); self._barrier(enc1)
+                self._dispatch(enc1, "scan_spans", ((ab, _M_P1), (ab, sm_o), (ab, sp_o), (ab, _M_IBOUNDS), (ab, _OFF_SQUEUE)), 1, 32); self._barrier(enc1)
+                self._dispatch_indirect(enc1, "clodtok_emit", ((ab, sm_o), (ab, sp_o), (ab, _M_IBOUNDS), (ab, _OFF_DP_PK), (ab, ws_o), (ab, _OFF_IDS), (ab, _OFF_SCOPES)), ab, isp_o, 32)
                 self._call(None, enc1, b"endEncoding")
                 self._call(None, cb1, b"encodeWaitForEvent:value:", (ctypes.c_void_p, ctypes.c_uint64), self.shared_ev, w_ev)
                 self._call(None, cb1, b"encodeSignalEvent:value:", (ctypes.c_void_p, ctypes.c_uint64), self.shared_ev, ev2); self._call(None, cb1, b"commit")
-                cbs.append(cb1); self._ev_counter = ev2
+                cbs.append(cb1); ev_b.append(ev2); self._ev_counter = ev2
             else:
-                self._ev_counter += 1; self._call(None, enc0, b"endEncoding"); self._call(None, cb0, b"encodeSignalEvent:value:", (ctypes.c_void_p, ctypes.c_uint64), self.shared_ev, self._ev_counter); self._call(None, cb0, b"commit"); cbs.append(cb0)
+                self._ev_counter += 1; self._call(None, enc0, b"endEncoding"); self._call(None, cb0, b"encodeSignalEvent:value:", (ctypes.c_void_p, ctypes.c_uint64), self.shared_ev, self._ev_counter); self._call(None, cb0, b"commit"); cbs.append(cb0); ev_a.append(self._ev_counter)
         self._call(None, cbs[-1], b"waitUntilCompleted"); elapsed = time.perf_counter() - t0
         for req_h in mapped_reqs:
             self._call(None, self.ane_client, b"unmapIOSurfacesWithModel:request:", (ctypes.c_void_p, ctypes.c_void_p), self.ane_inner, req_h)
-        slab = self.arena.slab_u8; sm_hdr = slab[_M_SMETA:_M_SMETA + 16].view(torch.int32)
+        lsl = (rounds - 1) & 1; sm_f, sp_f, w_f = _M_SMETA + lsl * 0x80000, _OFF_SPANS + lsl * 0x04000000, _OFF_WIRE + lsl * 0x18000000
+        slab = self.arena.slab_u8; sm_hdr = slab[sm_f:sm_f + 16].view(torch.int32)
         total_wire, n_spans_out, total_toks = int(sm_hdr[0].item()), int(sm_hdr[1].item()), int(sm_hdr[3].item())
-        s_bounds = slab[_M_SMETA + 16:_M_SMETA + 16 + s_count * 16].view(torch.int32).reshape(s_count, 4)[:, :2].contiguous()
-        spans_out = slab[_OFF_SPANS:_OFF_SPANS + n_spans_out * 16].view(torch.int32).reshape(n_spans_out, 4)
-        wire_v = View(_OFF_WIRE, (total_wire,), (1,), "u8").tensor(self.arena)
+        s_bounds = slab[sm_f + 16:sm_f + 16 + s_count * 16].view(torch.int32).reshape(s_count, 4)[:, :2].contiguous()
+        spans_out = slab[sp_f:sp_f + n_spans_out * 16].view(torch.int32).reshape(n_spans_out, 4)
+        wire_v = View(w_f, (total_wire,), (1,), "u8").tensor(self.arena)
         if want_ids and vocab is not None:
             ids_v, sc_v = View(_OFF_IDS, (total_toks,), (2,), "u16").tensor(self.arena), View(_OFF_SCOPES, (total_toks,), (2,), "u16").tensor(self.arena)
             ib_v = slab[_M_IBOUNDS:_M_IBOUNDS + s_count * 8].view(torch.int32).reshape(s_count, 2)

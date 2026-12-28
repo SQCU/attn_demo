@@ -89,9 +89,9 @@ let with_ops name tys n_ro th body =
   let sc_bef h ph sp dp = let s = smix (h ^: ((u64 ph <<: !%%40L) ^: ((u64 sp <<: !%%32L) ^: u64 dp))) in cast f 0 ty_i16 ((s ^: (s >>: !%%16L)) ^: ((s >>: !%%32L) ^: (s >>: !%%48L))) in
   let sc_chd h m d = smix (h ^: ((u64 m <<: !%%8L) ^: u64 d)) and sc_spc h sp = smix (h ^: ((u64 sp <<: !%%16L) ^: !%%0x53504543L)) in
   body f (!%) (!%%) u64 (+:) (-:) ( *: ) (/:) (%:) (<<:) (>>:) (>>~) (&:) (|:) (^:) (==:) (<>:) (>:) (>=:) (<:) (<=:) smix sc_bef sc_chd sc_spc; ignore (emit_i f 10 ty_void []); f
-let build_round_reset () = with_ops "round_reset" [ty_gi32; ty_gi32; ty_gi32] 0 32 (fun f (!%) _ _ _ _ _ _ _ _ _ _ _ _ _ (==:) _ _ _ (<:) _ _ _ _ _ ->
-  let tout, eq, sq = arg f 0, arg f 1, arg f 2 and lane = tid f in if_ f (lane <: !%8) (fun () -> st f sq lane !%0);
-  if_ f (lane ==: !%0) (fun () -> List.iteri (fun i v -> st f tout !%i v) [!%0;!%0;!%1;!%1]; List.iteri (fun i v -> st f eq !%i v) [!%0;!%0;!%0]))
+let build_round_reset () = with_ops "round_reset" [ty_gi32; ty_gi32] 0 32 (fun f (!%) _ _ _ _ _ _ _ _ _ _ _ _ _ (==:) _ _ _ _ _ _ _ _ _ ->
+  let tout, eq = arg f 0, arg f 1 in
+  if_ f (tid f ==: !%0) (fun () -> List.iteri (fun i v -> st f tout !%i v) [!%0;!%0;!%1;!%1]; List.iteri (fun i v -> st f eq !%i v) [!%0;!%0;!%0]))
 let build_gif_scan () =
   with_ops "gif_scan" [ty_gi8; ty_gi32; ty_gi32; ty_gi32] 2 64 (fun f (!%) _ _ (+:) _ ( *: ) (/:) (%:) (<<:) (>>:) _ (&:) (|:) _ (==:) (<>:) _ _ (<:) (<=:) _ _ _ _ ->
     let raw, streams, counts, ft = arg f 0, arg f 1, arg f 2, arg f 3 in let s = gid f and ns = ld f ft !%0 and toff = ld f ft !%1 and pass = ld f ft !%2 in
@@ -302,7 +302,7 @@ let build_stream_layout () = with_ops "stream_layout" [ty_gi32; ty_gi32; ty_gi32
           put_sp sp0 w0 !%4 !%3 s; put_sp (sp0 +: !%1) (w0 +: !%4) !%5 !%3 s; put_sp (sp0 +: !%2) (w0 +: !%9) !%12 !%4 s;
           let we = w0 +: ws -: !%2 and spe = sp0 +: sps -: !%2 in st8 f wire we !%0; st8 f wire (we +: !%1) !%0; st f wscope we sc_b2; st f wscope (we +: !%1) sc_b1; put_sp spe we !%1 !%7 s; put_sp (spe +: !%1) (we +: !%1) !%1 !%7 s);
         [base +: !%32; wa +: simd_sum f ws; spa +: simd_sum f sps] | _ -> failwith "p") in
-      if_ f (lane ==: !%0) (fun () -> let nsp = List.nth res 2 in st f smeta !%0 (List.nth res 1); st f smeta !%1 nsp; st f ind !%6 ((nsp +: !%31) >>: !%5); st f ind !%7 !%1; st f ind !%8 !%1)))
+      if_ f (lane ==: !%0) (fun () -> let nsp = List.nth res 2 in st f smeta !%0 (List.nth res 1); st f smeta !%1 nsp; st f ind !%0 ((nsp +: !%31) >>: !%5); st f ind !%1 !%1; st f ind !%2 !%1)))
 let build_pack_streams () = with_ops "pack_streams" [ty_gi32; ty_gi32; ty_gi8; ty_gi32; ty_gi32; ty_gi64; ty_gi8; ty_gi16; ty_gi32; ty_gi16] 6 32
   (fun f (!%) (!%%) u64 (+:) (-:) _ _ _ (<<:) (>>:) _ (&:) _ (^:) (==:) _ (>:) _ (<:) _ smix sc_bef sc_chd sc_spc ->
     let tout, dirty_ids, tpool, smeta, smap, kr2b, wire, wscope, spans, ane_in = arg f 0, arg f 1, arg f 2, arg f 3, arg f 4, arg f 5, arg f 6, arg f 7, arg f 8, arg f 9 in
