@@ -1728,7 +1728,7 @@ template<bool R> inline void build_batch_typed(Worker& w,const Vocab& v,std::spa
     for(auto* ptr:items) if(ptr->size()) ++live;
     if(!live) {done(w,0);return;}
     auto* pending=w.output.make<Size>(live);
-    auto* total=w.output.make<std::atomic<Size>>(0);
+    auto* total=w.output.make<std::atomic<Size>>(Size(0));
     auto each_done=To<Size>::bind(w,[pending,total,done](Worker& q,Size n) {
         total->fetch_add(n,std::memory_order_relaxed);
         q.arrived(*pending,[total,done](Worker& r){done(r,total->load(std::memory_order_relaxed));});
