@@ -299,6 +299,7 @@ class AppleTileEngine:
         self._metal.MTLCreateSystemDefaultDevice.argtypes, self._metal.MTLCreateSystemDefaultDevice.restype = [], ctypes.c_void_p
         self.device, self._sels, self._fns = self._metal.MTLCreateSystemDefaultDevice(), {}, {}
         self.queue = self._call(ctypes.c_void_p, self.device, b"newCommandQueue")
+        self.queue_b = self._call(ctypes.c_void_p, self.device, b"newCommandQueue")
         self.shared_ev = self._call(ctypes.c_void_p, self.device, b"newSharedEvent"); self._cf.CFRetain(self.shared_ev); self._ev_counter = 0
         raw_lib = metallib_path.read_bytes(); self._lib_buf = (ctypes.c_char * len(raw_lib)).from_buffer_copy(raw_lib)
         self._sys.dispatch_data_create.argtypes, self._sys.dispatch_data_create.restype = [ctypes.c_void_p, ctypes.c_size_t, ctypes.c_void_p, ctypes.c_void_p], ctypes.c_void_p
@@ -532,7 +533,7 @@ class AppleTileEngine:
                     if self.ane_model and self._ane_sync_req:
                         err = ctypes.c_void_p(0)
                         ane_planes += int(bool(self._call(ctypes.c_bool, self.ane_model, b"evaluateWithQoS:options:request:error:", (ctypes.c_uint, ctypes.c_void_p, ctypes.c_void_p, ctypes.POINTER(ctypes.c_void_p)), 21, self._empty_d, self._ane_sync_req, ctypes.byref(err))))
-                cb1 = self._call(ctypes.c_void_p, self.queue, b"commandBuffer")
+                cb1 = self._call(ctypes.c_void_p, self.queue_b, b"commandBuffer")
                 self._call(None, cb1, b"encodeWaitForEvent:value:", (ctypes.c_void_p, ctypes.c_uint64), self.shared_ev, ev0)
                 if r_idx > 0:
                     self._call(None, cb1, b"encodeWaitForEvent:value:", (ctypes.c_void_p, ctypes.c_uint64), self.shared_ev, ev_b[r_idx - 1])
