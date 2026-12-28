@@ -240,7 +240,7 @@ let build_temporal_haar_cca3 () =
               [ifelse f (v <>: !%0) (fun () -> let zz = zz_nz v in st8 f tpool cur zz; if_ f (s16 ==: !%1) (fun () -> st8 f tpool (cur +: !%1) (zz >>: !%8)); cur +: !%1 +: s16) (fun () -> cur); idx +: !%1]))));
         wg_barrier f 2); [fi +: !%1])))
 let build_stream_layout () =
-  with_ops "stream_layout" [ty_gi32; ty_gi32; ty_gi32] 2 32 (fun f (!%) _ _ (+:) _ _ _ _ (<<:) _ _ (&:) _ _ (==:) _ (>:) _ (<:) _ _ _ _ _ ->
+  with_ops "stream_layout" [ty_gi32; ty_gi32; ty_gi32] 1 32 (fun f (!%) _ _ (+:) _ _ _ _ (<<:) _ _ (&:) _ _ (==:) _ (>:) _ (<:) _ _ _ _ _ ->
     let counts, tout, smeta = arg f 0, arg f 1, arg f 2 in let lane = tid f and ns = ld f smeta !%2 in
     let res = while_ f [!%0; !%0; !%0] (fun l -> List.hd l <: ns) (fun l -> match l with [s; wacc; spacc] ->
       let s8 = s <<: !%3 in let nsl, slb = ld f counts (s8 +: !%3), ld f counts (s8 +: !%7) in
@@ -249,7 +249,7 @@ let build_stream_layout () =
       let wsum = !%23 +: simd_sum f (List.nth sr 1) and spsum = !%5 +: (simd_sum f (List.nth sr 2) <<: !%2) in
       if_ f (lane ==: !%0) (fun () -> let mb = !%4 +: (s <<: !%2) in List.iteri (fun k v -> st f smeta (mb +: !%k) v) [wacc; wsum; spacc; spsum]);
       [s +: !%1; wacc +: wsum; spacc +: spsum] | _ -> failwith "l") in
-    if_ f (lane ==: !%0) (fun () -> st f smeta !%0 (List.nth res 1); st f smeta !%1 (List.nth res 2)))
+    if_ f (lane ==: !%0) (fun () -> st f smeta !%0 (List.nth res 1); st f smeta !%1 (List.nth res 2); st f tout !%0 !%0))
 let build_pack_streams () =
   with_ops "pack_streams" [ty_gi32; ty_gi32; ty_gi32; ty_gi8; ty_gi32; ty_gi8; ty_gi16; ty_gi32] 5 32 (fun f (!%) (!%%) u64 (+:) (-:) ( *: ) _ _ (<<:) (>>:) _ (&:) _ (^:) (==:) _ (>:) _ (<:) _ smix sc_bef sc_chd sc_spc ->
     let counts, ft, tout, tpool, smeta, wire, wscope, spans = arg f 0, arg f 1, arg f 2, arg f 3, arg f 4, arg f 5, arg f 6, arg f 7 in
@@ -325,13 +325,14 @@ let build_scan_spans () =
       let ide = ifelse f (spn <: nsp) (fun () -> ld f spans ((spn <<: !%2) +: !%2)) (fun () -> tot) in
       st f ibounds (s <<: !%1) ido; st f ibounds ((s <<: !%1) +: !%1) (ide -: ido); [s +: !%32])))
 let build_clodtok_emit () =
-  with_ops "clodtok_emit" [ty_gi32; ty_gi32; ty_gi32; ty_gi16; ty_gi16; ty_gi16] 4 64 (fun f (!%) _ _ (+:) _ _ _ _ (<<:) (>>:) _ (&:) _ _ _ _ _ _ (<:) _ _ _ _ _ ->
+  with_ops "clodtok_emit" [ty_gi32; ty_gi32; ty_gi32; ty_gi16; ty_gi16; ty_gi16] 4 64 (fun f (!%) _ _ (+:) _ _ _ _ (<<:) (>>:) _ (&:) _ _ _ _ (>:) _ (<:) _ _ _ _ _ ->
     let smeta, spans, dp_id, wscope, oids, osc = arg f 0, arg f 1, arg f 2, arg f 3, arg f 4, arg f 5 in let sp = gid f and nsp = ld f smeta !%1 in
     if_ f (sp <: nsp) (fun () ->
       let sb = sp <<: !%2 in let w0, wlen, toff = ld f spans sb, ld f spans (sb +: !%1), ld f spans (sb +: !%2) in
       ignore (while_ f [!%0; toff] (fun l -> List.hd l <: wlen) (fun l ->
         let i, op = List.nth l 0, List.nth l 1 in let wi = w0 +: i in let pk = ld f dp_id ((wi <<: !%1) +: !%1) in
-        st f oids op (cast f 0 ty_i16 (pk >>: !%16)); st f osc op (ld f wscope wi); [i +: (pk &: !%0xFFFF); op +: !%1]))))
+        let stp = sel f ((pk &: !%0xFFFF) >: !%0) (pk &: !%0xFFFF) !%1 in
+        st f oids op (cast f 0 ty_i16 (pk >>: !%16)); st f osc op (ld f wscope wi); [i +: stp; op +: !%1]))))
 let k_md_fixed = [|
   "wchar_size";"frame-pointer";"air.max_device_buffers";"air.max_constant_buffers";"air.max_threadgroup_buffers";"air.max_textures";
   "air.max_read_write_textures";"air.max_samplers";"air.compile.fast_math_disable";"Metal";"air.buffer";"air.location_index";

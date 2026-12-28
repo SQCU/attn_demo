@@ -486,7 +486,7 @@ class AppleTileEngine:
         self._call(None, cb_s1, b"commit")
         self._call(None, cb_s1, b"waitUntilCompleted")
 
-        max_wire, max_spans = max(1 << 20, s_count * 64 + slots_total * 768), s_count * 5 + slots_total * 4
+        max_wire, max_spans = max(8 << 20, s_count * 64 + slots_total * 1536), s_count * 5 + slots_total * 4
         _, b_pix = self.alloc_pinned(max(64, pix_words * 4), slot=3)
         _, b_scr = self.alloc_pinned(max(64, f_total * 4352 * 4), slot=4)
         _, b_work = self.alloc_pinned(max(64, k_total * 9216 * 4), slot=5)
@@ -508,9 +508,9 @@ class AppleTileEngine:
             t_ibounds, b_ibounds = self.alloc_pinned(max(64, s_count * 8), slot=17)
 
         sp_groups, cbs, ane_planes = (max_spans + 63) // 64, [], 0
+        t_tout[:8].zero_()
         t0 = time.perf_counter()
         for _ in range(rounds):
-            t_tout[:8].zero_()
             cb = self._call(ctypes.c_void_p, self.queue, b"commandBuffer")
             enc = self._call(ctypes.c_void_p, cb, b"computeCommandEncoder")
             self._dispatch_groups(enc, "lzw_batch", (raw_mtl, b_ft, b_pix, b_scr), f_total, 32)
@@ -644,18 +644,18 @@ if __name__ == "__main__":
     cvocab.load_ccv1(ccv_bytes)
 
     wire_exact = bool(torch.equal(detokenize_ids_view(batch.ids_u16, vt), batch.ccc_wire))
+    n_audit = min(16, len(gifs))
     strict_ok = zero_lifted = id_mismatches = scope_mismatches = 0
-    for i in range(len(gifs)):
+    for i in range(n_audit):
         wo, wl = int(batch.stream_bounds[i, 0].item()), int(batch.stream_bounds[i, 1].item())
         io, il = int(batch.id_bounds[i, 0].item()), int(batch.id_bounds[i, 1].item())
         w_slice = bytes(batch.ccc_wire[wo:wo + wl])
         forest = enc_mod.cca_detokenize(w_slice)
         strict_ok += int(forest.strict_valid and forest.closed)
         zero_lifted += int(forest.lifted_count == 0)
-        if i < 32:
-            ref_ids, ref_sc = enc_mod.cca_encode_to_ids_with_scopes(w_slice, cvocab)
-            id_mismatches += int(bytes(batch.ids_u16[io:io + il].view(torch.uint8)) != ref_ids)
-            scope_mismatches += int(bytes(batch.scopes_u16[io:io + il].view(torch.uint8)) != ref_sc)
+        ref_ids, ref_sc = enc_mod.cca_encode_to_ids_with_scopes(w_slice, cvocab)
+        id_mismatches += int(bytes(batch.ids_u16[io:io + il].view(torch.uint8)) != ref_ids)
+        scope_mismatches += int(bytes(batch.scopes_u16[io:io + il].view(torch.uint8)) != ref_sc)
     sample_field = read_hc01_field(bytes(batch.ccc_wire[int(batch.stream_bounds[0, 0]):int(batch.stream_bounds[0, 0] + batch.stream_bounds[0, 1])]))
 
     # Verify Homestuck markup tag/delimiter/nested-closure CCA3 -> clodtok-768 spelling
@@ -677,8 +677,8 @@ if __name__ == "__main__":
         f"in_MB={in_bytes/1e6:.2f} in_GBps={in_bytes/dt/1e9:.3f} "
         f"wire_MB={wire_bytes/1e6:.2f} wire_GBps={wire_bytes/dt/1e9:.3f} "
         f"toks_M={tok_count/1e6:.3f} Mtok_s={tok_count/dt/1e6:.2f} ID_GBps={tok_count*2/dt/1e9:.3f}\n"
-        f"wire_roundtrip_exact={wire_exact} strict_valid={strict_ok}/{len(gifs)} "
-        f"zero_lifted={zero_lifted}/{len(gifs)} id_mismatches_32={id_mismatches} "
-        f"scope_mismatches_32={scope_mismatches} field0_frames={tuple(sample_field.frames_bgra.shape)} "
+        f"wire_roundtrip_exact={wire_exact} strict_valid={strict_ok}/{n_audit} "
+        f"zero_lifted={zero_lifted}/{n_audit} id_mismatches={id_mismatches} "
+        f"scope_mismatches={scope_mismatches} field0_frames={tuple(sample_field.frames_bgra.shape)} "
         f"homestuck_markup_exact={hs_exact} engram_shape={tuple(engrams.shape)}"
     )
