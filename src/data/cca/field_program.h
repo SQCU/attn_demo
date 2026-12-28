@@ -2107,15 +2107,9 @@ struct Disclosure {
             } else op.run(r,{bits,n*8},finish);
         };
         std::atomic_ref<Size>(pending).fetch_add(1,std::memory_order_relaxed);
-        if(b.size()<=hardware().l1) {
-            auto* row=w.output.make<OctetRow>(entry);
-            OctetsMap::apply(slab,borrow(slab,row,1,sizeof(OctetRow)/8,8),{});
-            emit(w,*row);
-        } else {
-            auto* row=w.output.make<OctetRow>(entry);
-            OctetsMap bytes{row};bytes.count=1;bytes.bytes=b.size();bytes.columns=ceil_div(b.size(),1024);
-            bytes.run(w,[emit,row](Worker& q){emit(q,*row);});
-        }
+        auto* row=w.output.make<OctetRow>(entry);
+        OctetsMap::apply(slab,borrow(slab,row,1,sizeof(OctetRow)/8,8),{});
+        emit(w,*row);
     }
     void close(Worker& w) {put(w,SPAN_CLOSE,{&kClose,1});}
 };
