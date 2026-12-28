@@ -249,63 +249,226 @@ struct Phrases {
         a.carry=U32(bits);a.filled=have;
     }
 
-    // Single O(codes) recurrence per frame over immutable code links:
-    // no dictionary buffer and no O(pixels) root-walking passes.
-    static void expand(const Pages& s,mesh_tile x,mesh_tile) {
-        auto& p=*tiles::row<PhraseTable>(s,x,0);
-        auto* link=reinterpret_cast<const U32*>(s.data()+p.links);
-        auto* first=s.data()+p.first;
-        auto* holds=reinterpret_cast<U16*>(s.data()+p.holds);
-        auto* words=reinterpret_cast<IndexedWord*>(s.data()+p.words);
-        auto* starts=reinterpret_cast<U32*>(s.data()+p.starts);
-        auto* hints=reinterpret_cast<U32*>(s.data()+p.hints);
-        constexpr U32 quantum=1u<<IndexedShape::shift;
-        starts[0]=0;
-        U32 i=0,decoded=0,hint=0,skipped=0,active=0;
-        for(;i<p.count && decoded<p.extent;++i) {
-            const U32 ref=link[i];
-            U32 len,tail,parent,jump,col,head,run_count,hcount;
-            if(ref<256) {
-                len=tail=1;parent=jump=i;col=head=ref;
-                run_count=ref!=p.alpha;hcount=ref==p.alpha;
-            } else {
-                const U32 prev=ref-256;
-                const auto& pw=words[prev];
-                head=first[prev];
-                col=prev+1==i?head:first[prev+1];
-                len=pw.size()+1;
-                if(col==pw.index()) {
-                    tail=pw.tail()+1;parent=pw.parent;
-                    run_count=starts[prev+1]-starts[prev];
-                } else {
-                    tail=1;parent=prev;
-                    run_count=starts[prev+1]-starts[prev]+(col!=p.alpha);
-                }
-                hcount=holds[prev]+(col==p.alpha);
-                jump=prev;
-                if(len>32 && !(len&1)) {
-                    const U32 goal=std::has_single_bit(len)?len/2:(len&(len-1));
-                    while(words[jump].size()>goal) jump=words[jump].jump;
-                }
+    // Fully parallel binary-lifting phrase expansion routed via Vectors::map
+    // across Vector and AIR engines (no single-core recurrence).
+    template<class Done>
+    static void expand(Worker& w,PhraseTable* p,Done done) {
+        const Size n=p->count,extent=p->extent,alpha=p->alpha;
+        const unsigned rounds=n>1?std::min<unsigned>(12,std::bit_width(std::min<Size>(n-1,4094))):0;
+        const Size planes=std::max<Size>(1,rounds+1);
+        auto& slab=w.team->pages();
+        struct State {
+            PhraseTable* p;
+            U32* links;
+            IndexedWord* words;
+            U32* starts;
+            U32* hints;
+            U32 *up,*dist_a,*dist_b,*root_a,*root_b,*col;
+            U32 *same_a,*same_b,*sdist_a,*sdist_b,*edge_a,*edge_b;
+            U32 *run_a,*run_b,*hold_a,*hold_b;
+            Size *len_sz,*run_sz,*hold_sz;
+            Arena scratch;
+            Size n,extent,alpha;
+            unsigned rounds;
+            Done done;
+            static constexpr U32 inf=UINT32_MAX;
+            static Grid grid_for(Worker& q,Size m,Size elem) {
+                return {m,0,0,std::max<Size>(1,ceil_div(m,std::max<Size>(1,q.team->size())*4)),elem};
             }
-            const U32 end=decoded+len;
-            first[i]=U8(head);
-            holds[i]=U16(hcount);
-            words[i]={end,parent,(col<<24)|(len<<12)|tail,jump};
-            active+=run_count;
-            starts[i+1]=active;
-            skipped+=hcount;
-            const U32 cap=std::min(end,p.extent);
-            while(hint*quantum<cap) hints[hint++]=i;
-            if(end>p.extent) {
-                for(U32 j=end;j>p.extent;--j)
-                    skipped-=select_run(words,words[i],j-1-decoded).index()==p.alpha;
+            template<class F,class Next>
+            void launch(Worker& q,Slot64 mode,Size m,Slot64 extra,
+                        const std::array<std::tuple<U32*,Size,bool>,7>& bufs,
+                        Size bytes,Size ops,F fn,Next next) {
+                Vectors v{};
+                v.threads=m;
+                v.args.shape[0]=mode;v.args.shape[1]=m;
+                v.args.shape[2]=extra;v.args.shape[3]=alpha;
+                for(unsigned i=0;i<7;++i) {
+                    auto [ptr,cnt,in]=bufs[i];
+                    if(ptr && cnt) v.set(q,i,ptr,cnt,TILE_I32,in);
+                }
+                v.map(q,{Kernel::Phrases,m,bytes,ops},grid_for(q,m,8),fn,next);
             }
-            decoded=end;
-        }
-        if(decoded<p.extent) {p.used=0;p.active=active;p.skipped=skipped;return;}
-        hints[hint]=i;
-        p.used=i;p.active=active;p.skipped=skipped;
+            void step_up(Worker& q,unsigned k) {
+                if(k>=rounds) {
+                    const U32* root=(rounds&1)?root_b:root_a;
+                    launch(q,2,n,0,{{{links,n,true},{const_cast<U32*>(root),n,true},{col,n,false},{},{},{},{}}},
+                           n*12,n*6,[this,root](Worker&,Size i){
+                               const U32 ref=links[i];
+                               if(ref<256) col[i]=ref;
+                               else {const U32 prev=ref-256;col[i]=prev+1==i?root[prev]:root[prev+1];}
+                           },[this](Worker& r){init_same(r);});
+                    return;
+                }
+                U32* ui=up+Size(k)*n;
+                U32* uo=up+Size(k+1)*n;
+                U32* di=(k&1)?dist_b:dist_a;
+                U32* d_o=(k&1)?dist_a:dist_b;
+                U32* ri=(k&1)?root_b:root_a;
+                U32* ro=(k&1)?root_a:root_b;
+                launch(q,1,n,0,{{{ui,n,true},{uo,n,false},{di,n,true},{d_o,n,false},{ri,n,true},{ro,n,false},{}}},
+                       n*24,n*8,[ui,uo,di,d_o,ri,ro](Worker&,Size i){
+                           const U32 pr=ui[i];
+                           if(pr==inf) {uo[i]=inf;d_o[i]=di[i];ro[i]=ri[i];}
+                           else {uo[i]=ui[pr];d_o[i]=di[i]+di[pr];ro[i]=ri[pr];}
+                       },[this,k](Worker& r){step_up(r,k+1);});
+            }
+            void init_same(Worker& q) {
+                launch(q,3,n,0,{{{links,n,true},{col,n,true},{same_a,n,false},{sdist_a,n,false},{edge_a,n,false},{run_a,n,false},{hold_a,n,false}}},
+                       n*28,n*10,[this](Worker&,Size i){
+                           const U32 ref=links[i],c=col[i];
+                           const bool lit=ref<256;
+                           const U32 prev=lit?0:ref-256;
+                           const bool same=!lit && c==col[prev];
+                           same_a[i]=same?prev:inf;
+                           sdist_a[i]=1;edge_a[i]=U32(i);
+                           run_a[i]=!same && c!=alpha;
+                           hold_a[i]=c==alpha;
+                       },[this](Worker& r){step_same(r,0);});
+            }
+            void step_same(Worker& q,unsigned k) {
+                if(k>=rounds) {step_sums(q,0);return;}
+                U32* si=(k&1)?same_b:same_a;
+                U32* so=(k&1)?same_a:same_b;
+                U32* sdi=(k&1)?sdist_b:sdist_a;
+                U32* sdo=(k&1)?sdist_a:sdist_b;
+                U32* ei=(k&1)?edge_b:edge_a;
+                U32* eo=(k&1)?edge_a:edge_b;
+                launch(q,4,n,0,{{{si,n,true},{so,n,false},{sdi,n,true},{sdo,n,false},{ei,n,true},{eo,n,false},{}}},
+                       n*24,n*8,[si,so,sdi,sdo,ei,eo](Worker&,Size i){
+                           const U32 pr=si[i];
+                           if(pr==inf) {so[i]=inf;sdo[i]=sdi[i];eo[i]=ei[i];}
+                           else {so[i]=si[pr];sdo[i]=sdi[i]+sdi[pr];eo[i]=ei[pr];}
+                       },[this,k](Worker& r){step_same(r,k+1);});
+            }
+            void step_sums(Worker& q,unsigned k) {
+                if(k>=rounds) {finalize(q);return;}
+                U32* uk=up+Size(k)*n;
+                U32* ri=(k&1)?run_b:run_a;
+                U32* ro=(k&1)?run_a:run_b;
+                U32* hi=(k&1)?hold_b:hold_a;
+                U32* ho=(k&1)?hold_a:hold_b;
+                launch(q,5,n,0,{{{uk,n,true},{ri,n,true},{ro,n,false},{hi,n,true},{ho,n,false},{},{}}},
+                       n*20,n*6,[uk,ri,ro,hi,ho](Worker&,Size i){
+                           const U32 pr=uk[i];
+                           if(pr==inf) {ro[i]=ri[i];ho[i]=hi[i];}
+                           else {ro[i]=ri[i]+ri[pr];ho[i]=hi[i]+hi[pr];}
+                       },[this,k](Worker& r){step_sums(r,k+1);});
+            }
+            void finalize(Worker& q) {
+                U32* dist=(rounds&1)?dist_b:dist_a;
+                U32* sdist=(rounds&1)?sdist_b:sdist_a;
+                U32* edge=(rounds&1)?edge_b:edge_a;
+                U32* run=(rounds&1)?run_b:run_a;
+                U32* hold=(rounds&1)?hold_b:hold_a;
+                const Size up_elems=std::max<Size>(1,rounds)*n;
+                launch(q,6,n,0,{{{links,n,true},{dist,n,true},{col,n,true},{sdist,n,true},{edge,n,true},{up,up_elems,true},{reinterpret_cast<U32*>(words),n*4,false}}},
+                       n*44,n*24,[this,dist,sdist,edge](Worker&,Size i){
+                           const U32 len=dist[i]+1,c=col[i],tail=sdist[i];
+                           const U32 e=edge[i],er=links[e];
+                           const U32 parent=er<256?e:er-256;
+                           const U32 term=tail|(len<<12)|(c<<24);
+                           const U32 ref=links[i];
+                           U32 jump=ref<256?U32(i):ref-256;
+                           if(len>32 && !(len&1)) {
+                               const U32 goal=std::has_single_bit(len)?len/2:(len&(len-1));
+                               const U32 steps=len-goal;
+                               U32 at=U32(i);
+                               for(unsigned b=0;b<12;++b)
+                                   if(steps&(1u<<b)) at=up[Size(b)*n+at];
+                               jump=at;
+                           }
+                           words[i]={0,parent,term,jump};
+                       },[this,dist,run,hold](Worker& r){
+                           map_tiles(r,grid_for(r,n,24),[this,dist,run,hold](Worker&,Size i){
+                               len_sz[i]=Size(dist[i])+1;
+                               run_sz[i]=run[i];
+                               hold_sz[i]=hold[i];
+                           },[this](Worker& t){
+                               auto* left=t.output.make<Size>(3);
+                               auto after=[this,left](Worker& u){
+                                   u.arrived(*left,[this](Worker& v){finish_indices(v);});
+                               };
+                               ranks(t,n,len_sz,[after](Worker& u,Size){after(u);});
+                               ranks(t,n,run_sz,[after](Worker& u,Size){after(u);});
+                               ranks(t,n,hold_sz,[after](Worker& u,Size){after(u);});
+                           });
+                       });
+            }
+            void finish_indices(Worker& q) {
+                starts[0]=0;
+                map_tiles(q,grid_for(q,n,16),[this](Worker&,Size i){
+                    words[i].end=U32(len_sz[i+1]);
+                    starts[i+1]=U32(run_sz[i+1]);
+                },[this](Worker& r){
+                    if(len_sz[n]<extent) {
+                        p->used=0;p->active=U32(run_sz[n]);p->skipped=U32(hold_sz[n]);
+                        scratch.retire(r.output);
+                        done(r);
+                        return;
+                    }
+                    const Size last_idx=Size(std::lower_bound(len_sz+1,len_sz+n+1,extent)-(len_sz+1));
+                    const Size used=last_idx+1;
+                    const U32 decoded_last=U32(len_sz[last_idx]);
+                    const U32 end_last=U32(len_sz[last_idx+1]);
+                    U32 skipped=U32(hold_sz[last_idx+1]);
+                    const Size nh=ceil_div(extent,Size(1)<<IndexedShape::shift);
+                    auto build_hints=[this,used,nh,skipped](Worker& t,U32 final_skipped){
+                        p->used=U32(used);p->active=starts[used];p->skipped=final_skipped;
+                        hints[nh]=U32(used);
+                        if(!nh) {scratch.retire(t.output);done(t);return;}
+                        launch(t,7,nh,used,{{{reinterpret_cast<U32*>(words),used*4,true},{hints,nh,false},{},{},{},{},{}}},
+                               nh*8+used*16,nh*16,[this,used](Worker&,Size h){
+                                   const U32 target=U32(h<<IndexedShape::shift);
+                                   Size lo=0,hi=used;
+                                   while(lo<hi) {
+                                       const Size mid=(lo+hi)>>1;
+                                       if(words[mid].end<=target) lo=mid+1; else hi=mid;
+                                   }
+                                   hints[h]=U32(lo);
+                               },[this](Worker& u){scratch.retire(u.output);done(u);});
+                    };
+                    if(end_last<=extent) {build_hints(r,skipped);return;}
+                    const Size tail_n=end_last-extent;
+                    auto* drop=scratch.make<std::atomic<U32>>(0);
+                    const IndexedWord last_word=words[last_idx];
+                    map_tiles(r,grid_for(r,tail_n,8),[this,drop,last_word,decoded_last](Worker&,Size k){
+                        if(select_run(words,last_word,U32(extent+k)-decoded_last).index()==alpha)
+                            drop->fetch_add(1,std::memory_order_relaxed);
+                    },[build_hints,skipped,drop](Worker& t){
+                        build_hints(t,skipped-drop->load(std::memory_order_relaxed));
+                    });
+                });
+            }
+        };
+        auto* st=w.output.make<State>();
+        st->p=p;st->n=n;st->extent=extent;st->alpha=alpha;st->rounds=rounds;st->done=done;
+        st->links=reinterpret_cast<U32*>(slab.data()+p->links);
+        st->words=reinterpret_cast<IndexedWord*>(slab.data()+p->words);
+        st->starts=reinterpret_cast<U32*>(slab.data()+p->starts);
+        st->hints=reinterpret_cast<U32*>(slab.data()+p->hints);
+        st->scratch.bind(slab);
+        auto& a=st->scratch;
+        st->up=a.array<U32>(planes*n);
+        st->dist_a=a.array<U32>(n);st->dist_b=a.array<U32>(n);
+        st->root_a=a.array<U32>(n);st->root_b=a.array<U32>(n);
+        st->col=a.array<U32>(n);
+        st->same_a=a.array<U32>(n);st->same_b=a.array<U32>(n);
+        st->sdist_a=a.array<U32>(n);st->sdist_b=a.array<U32>(n);
+        st->edge_a=a.array<U32>(n);st->edge_b=a.array<U32>(n);
+        st->run_a=a.array<U32>(n);st->run_b=a.array<U32>(n);
+        st->hold_a=a.array<U32>(n);st->hold_b=a.array<U32>(n);
+        st->len_sz=a.array<Size>(n+1);
+        st->run_sz=a.array<Size>(n+1);
+        st->hold_sz=a.array<Size>(n+1);
+        st->launch(w,0,n,0,{{{st->links,n,true},{st->up,n,false},{st->dist_a,n,false},{st->root_a,n,false},{},{},{}}},
+                   n*16,n*6,[st](Worker&,Size i){
+                       const U32 ref=st->links[i];
+                       const bool lit=ref<256;
+                       st->up[i]=lit?State::inf:ref-256;
+                       st->dist_a[i]=lit?0:1;
+                       st->root_a[i]=lit?ref:0;
+                   },[st](Worker& q){st->step_up(q,0);});
     }
 };
 
@@ -428,18 +591,14 @@ template<class Submit> inline void Frame::map(Worker& w,const CodeWindow& pkt,Su
     grammar.enter(w.output);
     auto* p=grammar.make<PhraseTable>();
     p->links=pkt.links;p->count=U32(n);p->alpha=transparent;p->extent=U32(extent);
-    p->first=byte_offset(slab,grammar.array<U8>(n));
-    p->holds=byte_offset(slab,grammar.array<U16>(n));
     p->words=byte_offset(slab,grammar.array<IndexedWord>(n));
     p->starts=byte_offset(slab,grammar.array<U32>(n+1));
     p->hints=byte_offset(slab,grammar.array<U32>(ceil_div(extent,1<<IndexedShape::shift)+1));
-    auto plan=borrow(slab,p,1,sizeof(*p)/8,8,TILE_I64);
-    RowPool::offer(w,Kernel::Phrases,Phrases::expand,plan,n,27*n,8*n,
-        [this,p,submit](Worker& q) {
-            if(!p->used) throw std::invalid_argument("short index plane");
-            skipped=p->skipped;
-            project(q,*p,submit);
-        });
+    Phrases::expand(w,p,[this,p,submit](Worker& q) {
+        if(!p->used) throw std::invalid_argument("short index plane");
+        skipped=p->skipped;
+        project(q,*p,submit);
+    });
 }
 template<class Submit> inline void Frame::project(Worker& w,const PhraseTable& p,Submit submit) {
     grammar.enter(w.output);

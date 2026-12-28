@@ -76,92 +76,85 @@ struct Lzw {
         });
     }
 
-    // Single O(codes) recurrence per frame over immutable code links:
-    // no dictionary buffer and no O(pixels) root-walking passes.
-    // The last letter of phrase i referencing prev is first[prev+1]
-    // (or first[prev] for the KwKwK case prev+1 == i).
+    // Fully parallel binary-lifting phrase expansion (no lane==0 recurrence).
+    // Dispatched via Vectors::map (Arrays ABI) across Vector and AIR routes.
+    // shape[0]=mode (0..7), shape[1]=count (or num_hints), shape[2]=extent (or used), shape[3]=alpha.
     static void phrases(Region& r) {
-        Rank32<0> a(r,sizeof(tiles::PhraseTable)/8);
-        V s=a.slab,row=a.row;
-        r.when(a.lane==0,[&]{
-            V p=s.addr(row),u=s.as(TY_GI32);
-            V links=u.addr(p.load(0)>>2);
-            V first=s.as(TY_GI8).addr(p.load(1));
-            V holds=s.as(TY_GI16).addr(p.load(2)>>1);
-            V words=s.addr(p.load(3)>>3);
-            V starts=u.addr(p.load(4)>>2);
-            V hints=u.addr(p.load(5)>>2);
-            V limit=p.load(6),count=limit.u32(),extent=(limit>>32).u32();
-            V alpha=p.load(7).u32(),zero=r.u32(0),one=r.u32(1);
-            constexpr unsigned shift=tiles::IndexedShape::shift;
-            starts.store(zero,zero);
-            auto st=r.loop(std::array{zero,zero,zero,zero,zero},
-                [&](auto q){return (q[0]<count)&(q[1]<extent);},
-                [&](auto q) {
-                    V i=q[0],decoded=q[1],hint=q[2],skipped=q[3],active=q[4];
-                    V ref=links.load(i);
-                    auto entry=r.either(ref<256,[&]{
-                        return std::array{one,one,i,i,ref,ref,
-                                          (ref!=alpha).u32(),(ref==alpha).u32()};
-                    },[&]{
-                        V prev=ref-256,pw=prev.u64()*2;
-                        V pterm=words.load(pw+1).u32();
-                        V plen=(pterm>>12)&4095,ptail=pterm&4095,plast=pterm>>24;
-                        V phead=first.load(prev).u32();
-                        V col=r.where(prev+1!=i,phead,[&]{return first.load(prev+1).u32();});
-                        V len=plen+1,same=col==plast;
-                        V tail=choose(same,ptail+1,one);
-                        V parent=choose(same,(words.load(pw)>>32).u32(),prev);
-                        V pruns=starts.load(prev+1)-starts.load(prev);
-                        V run_count=pruns+((same==0)&(col!=alpha)).u32();
-                        V hcount=holds.load(prev).u32()+(col==alpha).u32();
-                        V jump=r.where((len>32)&((len&1)==0),prev,[&]{
-                            V less=len&(len-1),goal=choose(less==0,len>>1,less);
-                            return r.loop(std::array{prev},[&](auto j){
-                                return ((words.load(j[0].u64()*2+1).u32()>>12)&4095)>goal;
-                            },[&](auto j){
-                                return std::array{(words.load(j[0].u64()*2+1)>>32).u32()};
-                            })[0];
-                        });
-                        return std::array{len,tail,parent,jump,col,phead,run_count,hcount};
-                    });
-                    V len=entry[0],tail=entry[1],parent=entry[2],jump=entry[3];
-                    V col=entry[4],head=entry[5],run_count=entry[6],hcount=entry[7];
-                    V end=decoded+len,term=tail|(len<<12)|(col<<24),w=i.u64()*2;
-                    first.store(i,head.u8());
-                    holds.store(i,hcount.u16());
-                    words.store(w,end.u64()|(parent.u64()<<32));
-                    words.store(w+1,term.u64()|(jump.u64()<<32));
-                    V next_active=active+run_count;
-                    starts.store(i+1,next_active);
-                    V next_skipped=skipped+hcount;
-                    V cap=min(end,extent);
-                    V next_hint=r.loop(std::array{hint},[&](auto h){return (h[0]<<shift)<cap;},
-                        [&](auto h){hints.store(h[0],i);return std::array{h[0]+1};})[0];
-                    next_skipped=r.where(end>extent,next_skipped,[&]{
-                        return r.loop(std::array{end,next_skipped},[&](auto t){return t[0]>extent;},[&](auto t){
-                            V pos=t[0]-1-decoded;
-                            auto sel=r.loop(std::array{term,parent,jump},
-                                [&](auto b){return pos<((b[0]>>12)&4095)-(b[0]&4095);},
-                                [&](auto b){
-                                    V jw=b[2].u64()*2,jt=words.load(jw+1).u32();
-                                    V jsize=(jt>>12)&4095,cut=((b[0]>>12)&4095)-(b[0]&4095);
-                                    V take=(pos<jsize)&(jsize<cut);
-                                    V next=choose(take,b[2],b[1]).u64()*2;
-                                    return std::array{words.load(next+1).u32(),
-                                                      (words.load(next)>>32).u32(),
-                                                      (words.load(next+1)>>32).u32()};
-                                });
-                            return std::array{t[0]-1,t[1]-((sel[0]>>24)==alpha).u32()};
-                        })[1];
-                    });
-                    return std::array{i+1,end,next_hint,next_skipped,next_active};
+        r.array<0>({TY_GI64,TY_GI32,TY_GI32,TY_GI32,TY_GI32,TY_GI32,TY_GI32,TY_GI32},1);
+        V cfg=r.arg(0),mode=cfg.load(0).u32(),n=cfg.load(1),extra=cfg.load(2);
+        V alpha=cfg.load(3).u32(),i=r.gid().u64()+cfg.load(4);
+        V inf=r.u32(UINT32_MAX),zero=r.u32(0),one=r.u32(1);
+        r.when(i<n,[&]{
+            r.when(mode==zero,[&]{
+                V ref=r.arg(1).load(i),lit=ref<256;
+                r.arg(2).store(i,choose(lit,inf,ref-256));
+                r.arg(3).store(i,choose(lit,zero,one));
+                r.arg(4).store(i,choose(lit,ref,zero));
+            });
+            r.when(mode==one,[&]{
+                V p=r.arg(1).load(i),active=p!=inf,q=choose(active,p,zero).u64();
+                r.arg(2).store(i,r.where(active,inf,[&]{return r.arg(1).load(q);}));
+                r.arg(3).store(i,r.arg(3).load(i)+r.where(active,zero,[&]{return r.arg(3).load(q);}));
+                r.arg(4).store(i,r.where(active,r.arg(5).load(i),[&]{return r.arg(5).load(q);}));
+            });
+            r.when(mode==r.u32(2),[&]{
+                V ref=r.arg(1).load(i);
+                V col=r.either(ref<256,[&]{return std::array{ref};},[&]{
+                    V prev=(ref-256).u64();
+                    V at=choose(prev+1==i,prev,prev+1);
+                    return std::array{r.arg(2).load(at)};
+                })[0];
+                r.arg(3).store(i,col);
+            });
+            r.when(mode==r.u32(3),[&]{
+                V ref=r.arg(1).load(i),col=r.arg(2).load(i),nonlit=ref>=256;
+                V prev=choose(nonlit,ref-256,zero);
+                V same=nonlit&(col==r.where(nonlit,inf,[&]{return r.arg(2).load(prev.u64());}));
+                r.arg(3).store(i,choose(same,prev,inf));
+                r.arg(4).store(i,one);
+                r.arg(5).store(i,i.u32());
+                r.arg(6).store(i,((same==0)&(col!=alpha)).u32());
+                r.arg(7).store(i,(col==alpha).u32());
+            });
+            r.when(mode==r.u32(4),[&]{
+                V p=r.arg(1).load(i),active=p!=inf,q=choose(active,p,zero).u64();
+                r.arg(2).store(i,r.where(active,inf,[&]{return r.arg(1).load(q);}));
+                r.arg(4).store(i,r.arg(3).load(i)+r.where(active,zero,[&]{return r.arg(3).load(q);}));
+                r.arg(6).store(i,r.where(active,r.arg(5).load(i),[&]{return r.arg(5).load(q);}));
+            });
+            r.when(mode==r.u32(5),[&]{
+                V p=r.arg(1).load(i),active=p!=inf,q=choose(active,p,zero).u64();
+                r.arg(3).store(i,r.arg(2).load(i)+r.where(active,zero,[&]{return r.arg(2).load(q);}));
+                r.arg(5).store(i,r.arg(4).load(i)+r.where(active,zero,[&]{return r.arg(4).load(q);}));
+            });
+            r.when(mode==r.u32(6),[&]{
+                V len=r.arg(2).load(i)+one,col=r.arg(3).load(i),tail=r.arg(4).load(i);
+                V e=r.arg(5).load(i),er=r.arg(1).load(e.u64());
+                V parent=choose(er<256,e,er-256);
+                V term=tail|(len<<12)|(col<<24);
+                V ref=r.arg(1).load(i),base=choose(ref<256,i.u32(),ref-256);
+                V cur=r.where((len>32)&((len&one)==zero),base,[&]{
+                    V less=len&(len-one),goal=choose(less==zero,len>>1,less);
+                    V steps=len-goal,at=i.u32();
+                    for(unsigned b=0;b<12;++b)
+                        at=r.where((steps&(1u<<b))!=zero,at,[&]{return r.arg(6).load(n*uint64_t(b)+at.u64());});
+                    return at;
                 });
-            V ok=st[1]>=extent;
-            V used=choose(ok,st[0],zero);
-            r.when(ok,[&]{hints.store(st[2],used);});
-            u.store(2*row+15,used);
-            s.store(row+8,st[4].u64()|(st[3].u64()<<32));
+                V w=i*4;
+                r.arg(7).store(w,zero);
+                r.arg(7).store(w+1,parent);
+                r.arg(7).store(w+2,term);
+                r.arg(7).store(w+3,cur);
+            });
+            r.when(mode==r.u32(7),[&]{
+                V target=i<<tiles::IndexedShape::shift;
+                auto b=r.loop(std::array{r.u64(0),extra},[](auto x){return x[0]<x[1];},[&](auto x){
+                    V mid=(x[0]+x[1])>>1;
+                    V take=r.arg(1).load(mid*4).u64()<=target;
+                    return std::array{choose(take,mid+1,x[0]),choose(take,x[1],mid)};
+                });
+                r.arg(2).store(i,b[0].u32());
+            });
         });
     }
 };

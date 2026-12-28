@@ -11,7 +11,7 @@ CCC_TILE(Project,   project,    Rows16,     Rows,   sparse_q32,          project
 CCC_TILE(Lift,      lift,       Spatial,    Haar,   spatial_lift,        lift<Band::Temporal>)
 CCC_TILE(Directory, directory,  Ranks32,    Rows,   span_directory,      directory<0>)
 CCC_TILE(ReadCodes, read_codes, BorrowedRows, Rows,  source_codes,        (Lzw::codes<0>))
-CCC_TILE(Phrases,   phrases,    Ranks32,     None,   phrase_lengths,      Lzw::phrases)
+CCC_TILE(Phrases,   phrases,    Arrays,      None,   phrase_lengths,      Lzw::phrases)
 CCC_TILE(IndexShape,index_shape,Ranks32,    Rows,   indexed_shape,       (indexed_shape<0>))
 CCC_TILE(IndexRuns, index_runs, BorrowedRows, Rows,   indexed_runs,        (indexed_runs<0>))
 CCC_TILE(Mark,      mark,       Ranks32,    Rows,   mark_results,        (records<false,0>))

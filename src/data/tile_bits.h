@@ -247,7 +247,7 @@ struct CodeWindow {
     Slot32 bits,minimum,epoch,head,capacity,carry,filled,reserved;
 };
 struct PhraseTable {
-    Slot64 links,first,holds,words,starts,hints;
+    Slot64 links,words,starts,hints;
     Slot32 count,extent,alpha,used,active,skipped;
 };
 template<class T> inline auto width_change(T width,T clear) {
