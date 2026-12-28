@@ -955,7 +955,7 @@ template<class Submit> inline void Frame::expand_present(Worker& w,Submit submit
         const U8* blk=static_cast<const U8*>(payload->pointer)+data;
         Size bidx=0,brem=lengths.size()?lengths.data[0]:0;
         U64 bits=0;
-        U32 have=0,bits_w=min_bits,epoch=0,next=clear+2,prev=4096;
+        U32 have=0,bits_w=min_bits,bits_mask=(1u<<min_bits)-1,next_grow=std::max(2u,width_change(min_bits,clear)),epoch=0,next=clear+2,prev=4096;
         auto refill=[&]() {
             while(have<bits_w) {
                 if(!brem) {
@@ -1043,7 +1043,7 @@ template<class Submit> inline void Frame::expand_present(Worker& w,Submit submit
                 if(!slots[sidx]) slots[sidx]=zeros<U64>(grammar,32);
                 auto* rec=p->owner->pages.array<U32>(2+pal_n);
                 rec[0]=draw;rec[1]=heads;
-                std::memcpy(rec+2,pal,pal_n*sizeof(U32));
+                for(U32 k=0;k<pal_n;++k) rec[2+k]=pal[k];
                 slots[sidx][sy]=byte_offset(slab,rec);
                 p->counts.rows|=1u<<sy;
                 p->counts.sites+=std::popcount(draw);
@@ -1055,9 +1055,13 @@ template<class Submit> inline void Frame::expand_present(Worker& w,Submit submit
         };
         while(emitted<extent) {
             if(have<bits_w && !refill()) break;
-            const U32 sym=U32(bits)&((1u<<bits_w)-1);
+            const U32 sym=U32(bits)&bits_mask;
             bits>>=bits_w;have-=bits_w;
-            if(sym==clear) {bits_w=min_bits;epoch=0;next=clear+2;prev=4096;continue;}
+            if(sym==clear) {
+                bits_w=min_bits;bits_mask=(1u<<min_bits)-1;
+                next_grow=std::max(2u,width_change(min_bits,clear));
+                epoch=0;next=clear+2;prev=4096;continue;
+            }
             if(sym==eoi || sym>=clear+2+epoch) break;
             if(sym<clear) {
                 if(prev<4096 && next<4096) {
@@ -1082,7 +1086,7 @@ template<class Submit> inline void Frame::expand_present(Worker& w,Submit submit
                 }
                 prev=sym;
                 const U32 n=plen[sym];
-                if(rx+n<=width && emitted+n<=extent) {
+                if(rx+n<=width) {
                     if(n<=8) {
                         std::memcpy(row_buf+rx,&fast8[sym],8);
                     } else {
@@ -1103,7 +1107,10 @@ template<class Submit> inline void Frame::expand_present(Worker& w,Submit submit
                     }
                 }
             }
-            if(++epoch>=std::max(2u,width_change(bits_w,clear)) && bits_w<12) ++bits_w;
+            if(++epoch>=next_grow && bits_w<12) {
+                ++bits_w;bits_mask=(1u<<bits_w)-1;
+                next_grow=width_change(bits_w,clear);
+            }
         }
         if(emitted<extent) throw std::invalid_argument("short index plane");
         skipped=skip_count;
@@ -1691,31 +1698,32 @@ struct Panel {
         const auto valid=UINT64_MAX>>(64-a.count);
         const auto* bg=u32(a.background);
         U64 offset=a.values;
-        U32 active=0,starts=0,footprint=0;
+        U32 active=0,starts=0,footprint=0,ln=0;
         U64 instants=0;
         for(U32 m=a.pieces;m;m&=m-1) {
             const U32 pos=m&-m;
             const auto s=event_site(a,base,pos);
             const U32 initial=shown.read(base,pos,a.seed),carry=pass.read(base,pos,a.seed);
             const U64 candidates=change_times(s.draw,s.clear,a.restore,U64(initial!=carry),U64(valid));
+            const U64 assigned=(s.draw&a.keep)|s.clear;
             auto* values=u32(offset);
             values[0]=initial;
             U64 mask=0;
-            U32 adjacent=initial;
+            U32 adjacent=initial,k=0;
             for(U64 live=candidates;live;live&=live-1) {
                 const auto t=live&-live;
-                const auto prev=top(((s.draw&a.keep)|s.clear)&(t-1));
+                const auto prev=top(assigned&(t-1));
                 const U32 b=(s.draw&t)?s.literal(t):!prev?carry:
                       (s.clear&prev)?bg[std::countr_zero(prev)]:s.literal(prev);
-                if(adjacent!=b) {mask|=t;values[std::popcount(mask)]=b;}
+                if(adjacent!=b) {mask|=t;values[++k]=b;}
                 adjacent=b;
             }
             if(mask || initial!=a.seed) {
                 const U32 next=a.cuts&-(pos<<1);
-                lines[std::popcount(starts)]={mask,offset};
+                lines[ln++]={mask,offset};
                 const U32 span=(next&-next)-pos;
                 active|=span;starts|=pos;instants|=mask;
-                footprint+=std::popcount(span)*std::popcount(mask);
+                footprint+=U32(std::popcount(span))*k;
             }
             offset+=(1+std::popcount(candidates))*sizeof(U32);
         }
@@ -1865,7 +1873,7 @@ inline void support_row(const Pages& slab,BufferView view,BufferView) {
         U64 mask[4];
         const U32* cur[4];
         U32* target;
-        U32 span;
+        U32 span,span_n,changed_n;
         U64 changed;
     } column[16];
     U16 visits[64]{};
@@ -1875,7 +1883,7 @@ inline void support_row(const Pages& slab,BufferView view,BufferView) {
         const U32 pos=m&-m,col=std::countr_zero(m),x=col>>1;
         const U32 tail=a.cuts&-(pos<<1),end=std::countr_zero(tail)>>1;
         auto& c=column[x];
-        c.span=(1u<<end)-(1u<<x);c.changed=0;
+        c.span=(1u<<end)-(1u<<x);c.span_n=U32(end-x);c.changed_n=0;c.changed=0;
         U64 history=0;
         for(unsigned z=0;z<4;++z) {
             const U32 bit=pos<<((z&1) && col+1<a.width);
@@ -1890,7 +1898,7 @@ inline void support_row(const Pages& slab,BufferView view,BufferView) {
         *low=U32(tiles::mean_pair(tiles::mean_pair(*c.cur[0],*c.cur[2]),tiles::mean_pair(*c.cur[1],*c.cur[3])));
         const U32 count=std::popcount(history);
         low+=1+count;
-        next.lifted+=count*std::popcount(c.span);
+        next.lifted+=count*c.span_n;
         for(auto t=history;t;t&=t-1) visits[std::countr_zero(t)]|=U16(1u<<x);
     }
     for(auto rem=a.instants;rem;rem&=rem-1) {
@@ -1910,7 +1918,7 @@ inline void support_row(const Pages& slab,BufferView view,BufferView) {
             const auto [v,detail]=tiles::square(values,[](U64 a,U64 b){return tiles::mean_pair(a,b);});
             if(U32(v)!=U32(v>>32)) {
                 c.changed|=t;
-                c.target[std::popcount(c.changed)]=U32(v>>32);
+                c.target[++c.changed_n]=U32(v>>32);
             }
             if(!detail) continue;
             run.starts|=U16(m&-m);run.columns|=U16(c.span);
@@ -1935,7 +1943,7 @@ inline void support_row(const Pages& slab,BufferView view,BufferView) {
         if(!c.changed && *c.target==*empty) continue;
         *heads++={c.changed,byte_offset(slab,c.target)};
         next.starts|=1u<<x;next.active|=c.span;next.instants|=c.changed;
-        next.footprint+=std::popcount(c.changed)*std::popcount(c.span);
+        next.footprint+=c.changed_n*c.span_n;
     }
     if(a.instants) *reinterpret_cast<LiftCounts*>(slab.data()+a.runs-sizeof(LiftCounts))=sizes;
     *reinterpret_cast<BandRow*>(slab.data()+a.receipt)=next;
@@ -2704,11 +2712,13 @@ inline void weave(const Pages& slab,BufferView input,BufferView) {
             const U16 m=rw.mask[c];
             if(!m) continue;
             const Size n=Size(std::popcount(m));
-            std::memcpy(data[c],p,n);
-            data[c]+=n;p+=n;
+            auto* d=data[c];
+            for(Size k=0;k<n;++k) d[k]=p[k];
+            data[c]=d+n;p+=n;
             if(const Size ex=rw.more[c]) {
-                std::memcpy(extra[c],p,ex);
-                extra[c]+=ex;p+=ex;
+                auto* e=extra[c];
+                for(Size k=0;k<ex;++k) e[k]=p[k];
+                extra[c]=e+ex;p+=ex;
             }
         }
     }
