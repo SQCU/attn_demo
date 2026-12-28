@@ -114,7 +114,7 @@ struct Mapping {
     ~Mapping(){clear();}
     void clear(){if(buffer) drop(std::exchange(buffer,nullptr));}
 };
-inline Size workspace_pages() {return option("CCCTOK_PAGES",Size(1)<<19);}
+inline Size workspace_pages() {return option("CCCTOK_PAGES",Size(1)<<20);}
 
 // Backing storage is registered only once for the whole request pool.
 // The bitmap counts cache-sized extents, not documents. A request
@@ -1378,7 +1378,7 @@ struct Router {
         if(op.kind==Kernel::Periodic) return e==Engine::Air;
         if(op.kind==Kernel::Basis) return e==Engine::Ane;
         if(e==Engine::Vector) return true;
-        if(!op.shared || op.bytes<=hardware().l1) return false;
+        if(!op.shared) return false;
         return e==Engine::Air || (op.plane && op.lanes<=op.plane &&
             signature(op.kind).contract!=Contract::None);
     }
@@ -1443,11 +1443,19 @@ struct Router {
         for(;;) {
             Tick finish=~Tick(0);
             priority=0;
-            const bool accel_ready=(state[unsigned(Engine::Air)].slots && implements(Engine::Air,full)) ||
-                                   (state[unsigned(Engine::Ane)].slots && implements(Engine::Ane,tensor));
+            const bool air_impl=state[unsigned(Engine::Air)].slots && implements(Engine::Air,full);
+            const bool ane_impl=state[unsigned(Engine::Ane)].slots && implements(Engine::Ane,tensor);
+            const bool accel_ready=air_impl || ane_impl;
+            const bool air_free=air_impl &&
+                state[unsigned(Engine::Air)].active.load(relaxed)<state[unsigned(Engine::Air)].slots;
+            const bool ane_free=ane_impl &&
+                resource(tensor.kind).pending.load(relaxed)<
+                state[unsigned(Engine::Ane)].service[unsigned(tensor.kind)].capacity;
             for(unsigned i=0;i<count;++i) {
                 auto& p=state[i];
                 const auto e=Engine(i);
+                if(e==Engine::Vector && (air_free || ane_free || (accel_ready && full.bytes>hardware().l1)))
+                    continue;
                 const auto& op=e==Engine::Ane?tensor:full;
                 const unsigned bin=1u<<Service::bin(op.lanes);
                 if(!p.slots || !implements(e,op)) continue;
@@ -1458,7 +1466,7 @@ struct Router {
                 auto& record=p.service[unsigned(op.kind)];
                 if(plane && !record.capacity) continue;
                 const bool prefix=triangular(signature(op.kind).contract);
-                if(plane && prefix && occupied*2<columns) continue;
+                if(plane && prefix && occupied*8<columns) continue;
                 const Tick matrix=prefix?columns:2*op.plane;
                 const Tick rate=record.estimate(op.lanes).load(relaxed);
                 const Tick bytes=plane?64*matrix:op.bytes;

@@ -238,10 +238,11 @@ struct Endpoint {
             self->landed(!info.error,ns);
         };
         stream.state=op;
-        stream.issue=[](Stream& s,Launch& l) {
+        stream.issue=[](Stream& s,Launch& l)->bool {
             auto& t=*static_cast<T*>(s.state);
             t.current=t.last=&l;
             t.submit();
+            return false;
         };
     }
     template<class T> static void encode(T& t) {
@@ -287,12 +288,12 @@ struct Endpoint {
     // Borrow the original argument list in a singleton command.
     void subsequent(Allocation& first,Command& cb,Allocation* plane=nullptr) {
         for(unsigned depth=1;cb.pending;++depth) {
-            ++pipe->boundaries;
+            std::atomic_ref<Size>(pipe->boundaries).fetch_add(1,std::memory_order_relaxed);
             cb.boundary();
             for(auto* p=std::exchange(cb.pending,nullptr);p;) {
                 auto& l=*p;
                 p=l.consumer;
-                ++pipe->edges;
+                std::atomic_ref<Size>(pipe->edges).fetch_add(1,std::memory_order_relaxed);
                 auto& slab=&l==current?first:mapping(library->device,l.slab());
                 if(signature(l.op.kind).layout==GeometryABI::Dictionary) {
                     dictionary(l,slab,cb,plane,true,depth);
@@ -456,6 +457,99 @@ struct Endpoint {
         cb.encode(body,{ref(batch.shapes),src,ref(batch.rows),ref(batch.groups),lut,lut+b.arcs,
             lut+b.children,base,ranks,lut+b.off,lut+b.pool,dst,plane?plane->memory.gpuAddress+2*l.op.origin:base},
             n);
+    }
+};
+
+// Multi-slot hardware command-buffer ring per MTL4CommandQueue: eliminates
+// userspace MTL4CommitFeedbackHandler round-trip stalls between GPU batches.
+struct RingEndpoint : Endpoint {
+    static constexpr unsigned kRing=8;
+    struct Slot {
+        Command cmd;
+        MTL4CommitFeedbackHandler done;
+        std::atomic<bool> in_use{false};
+        Launch *first=nullptr,*last=nullptr;
+        uint64_t issued=0;
+        bool mixed=false;
+        Size cost_lanes=0;
+        Kernel kind=Kernel::Count;
+    } ring[kRing];
+    unsigned head=0;
+
+    void open_ring(Archive& a,Queue queue,Stream& stream) {
+        library=&a;pipe=&stream;
+        for(unsigned s=0;s<kRing;++s) {
+            auto* sl=&ring[s];
+            sl->cmd.open(a.device,queue);
+            auto* self=this;
+            sl->done=^(id<MTL4CommitFeedback> info) {
+                auto elapsed=info.GPUEndTime-info.GPUStartTime;
+                uint64_t ns=uint64_t(elapsed>0?elapsed*1e9:0);
+                if(info.error) NSLog(@"AIR dispatch %@",info.error);
+                const auto live=st_tile::now_ns()-sl->issued;
+                self->pipe->pool->handoff(Engine::Air,live,ns);
+                std::atomic_ref<uint64_t>(self->pipe->active_ns).fetch_add(live,std::memory_order_relaxed);
+                std::atomic_ref<uint64_t>(self->pipe->gpu_ns).fetch_add(ns,std::memory_order_relaxed);
+                if(!info.error && !sl->mixed)
+                    self->pipe->pool->observe(Engine::Air,sl->kind,sl->cost_lanes,ns);
+                if(sl->mixed) {
+                    std::atomic_ref<Size>(self->pipe->mixed).fetch_add(1,std::memory_order_relaxed);
+                    std::atomic_ref<uint64_t>(self->pipe->mixed_ns).fetch_add(ns,std::memory_order_relaxed);
+                }
+                auto* f=sl->first;auto* l=sl->last;
+                const bool ok=!info.error,mx=sl->mixed;
+                sl->in_use.store(false,std::memory_order_seq_cst);
+                self->pipe->publish_ring(*f,*l,ok,mx?0:ns);
+            };
+        }
+        stream.state=this;
+        stream.can_issue=[](Stream& s) {
+            auto& t=*static_cast<RingEndpoint*>(s.state);
+            return !t.ring[t.head%kRing].in_use.load(std::memory_order_acquire);
+        };
+        stream.issue=[](Stream& s,Launch& l)->bool {
+            auto& t=*static_cast<RingEndpoint*>(s.state);
+            t.current=t.last=&l;
+            t.submit_slot();
+            return true;
+        };
+    }
+    void submit_slot() {
+        @autoreleasepool {
+            auto& sl=ring[head%kRing];
+            sl.in_use.store(true,std::memory_order_relaxed);
+            ++head;
+            try {
+                auto& first_map=mapping(library->device,current->slab());
+                mixed=false;
+                sl.cmd.begin();
+                std::atomic_ref<Size>(pipe->commands).fetch_add(1,std::memory_order_relaxed);
+                Size encoded=0;
+                for(;;) {
+                    auto& slab=last==current?first_map:mapping(library->device,last->slab());
+                    dispatch_abi(*last,slab,sl.cmd,nullptr,false,0);
+                    std::atomic_ref<Size>(pipe->operations).fetch_add(1,std::memory_order_relaxed);
+                    ++encoded;
+                    auto* next=last->next;
+                    if(!next && pipe->batch && encoded<128 && pipe->ready->head.load(std::memory_order_acquire))
+                        next=last->next=pipe->ready->take();
+                    if(!next) break;
+                    mixed|=next->op.kind!=current->op.kind;
+                    last=next;
+                }
+                subsequent(first_map,sl.cmd);
+                sl.cmd.end();
+                sl.first=current;sl.last=last;
+                sl.mixed=mixed;sl.kind=current->op.kind;
+                sl.cost_lanes=mixed?0:batch_cost(false);
+                sl.issued=st_tile::now_ns();
+                commit_with(sl.cmd,sl.done);
+            } catch(...) {
+                auto* f=current;auto* l=last;
+                sl.in_use.store(false,std::memory_order_seq_cst);
+                pipe->publish_ring(*f,*l,false,0);
+            }
+        }
     }
 };
 
@@ -695,7 +789,7 @@ struct Machine {
     Devices product;
     Archive archive;
     std::unique_ptr<Stream[]> engines;
-    std::unique_ptr<Endpoint[]> dispatch;
+    std::unique_ptr<RingEndpoint[]> dispatch;
     std::unique_ptr<Program[]> models;
     std::unique_ptr<Transform[]> surfaces;
     Machine() {
@@ -704,31 +798,26 @@ struct Machine {
             const auto hw=st_tile::HwProfile::probe();
             const Size lanes=std::max<Size>(1,hw.num_anes);
             const Size programs=option("CCCTOK_ANE_PROGRAMS",2*lanes),depth=Program::slots*programs;
-            const Size banks=hardware().groups(hardware().workers);
-            const Size slots=option("CCCTOK_AIR_STREAMS",4*std::max<Size>(1,banks));
-            // A pair of spatial planes occupies 128 bytes per representative.
-            // A full tile has two 16-channel columns for each occupied site.
+            const Size slots=option("CCCTOK_AIR_STREAMS",8);
+            // Right-size spatial and prefix IOSurfaces to SLC/SRAM-resident
+            // tiles (16,384 sites = 2 MiB; 16,384 columns = 1 MiB) decoupled
+            // from CCCTOK_AIR_STRIP_BYTES so ANE stays continuously active.
             const Size spatial=std::bit_floor(std::max<Size>(16,
-                option("CCCTOK_ANE_SITES",hardware().share/8)));
-            // Both 16-channel fp16 surfaces occupy 64 bytes per column.
-            // Reserve one dictionary strip's working set per pair.
-            const Size columns=std::bit_ceil(std::max<Size>(32,option("CCCTOK_PREFIX_COLUMNS",
-                option("CCCTOK_AIR_STRIP_BYTES",hardware().share/4)/64)));
+                option("CCCTOK_ANE_SITES",Size(16384))));
+            const Size columns=std::bit_ceil(std::max<Size>(32,
+                option("CCCTOK_PREFIX_COLUMNS",Size(16384))));
             const Size total=depth+Program::slots;
             engines.reset(new Stream[slots+total]);
-            dispatch.reset(new Endpoint[slots]);
+            dispatch.reset(new RingEndpoint[slots]);
             product.air.open(engines.get(),slots,true);
             product.ane.open(engines.get()+slots,depth,false);
             product.prefix.open(engines.get()+slots+depth,Program::slots,false,columns);
             product.spatial=spatial;
-            product.pool.configure(slots,depth,Program::slots,columns);
+            product.pool.configure(slots*RingEndpoint::kRing,depth,Program::slots,columns);
             for(Size i=0;i<slots+total;++i) engines[i].pool=&product.pool;
             auto d=archive.device;
-            const Size nqueues=std::min<Size>(slots,option("CCCTOK_AIR_QUEUES",4));
-            std::vector<Queue> queues(nqueues);
-            for(Size i=0;i<nqueues;++i) queues[i]=[d newMTL4CommandQueue];
             for(Size i=0;i<slots;++i)
-                dispatch[i].open(archive,queues[i%nqueues],engines[i],dispatch.get()+i);
+                dispatch[i].open_ring(archive,[d newMTL4CommandQueue],engines[i]);
             models.reset(new Program[programs+1]);
             surfaces.reset(new Transform[total]);
             for(Size i=0;i<programs;++i) load_basis(models[i].model,spatial,i,Kernel::Lift);

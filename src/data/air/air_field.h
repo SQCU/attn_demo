@@ -181,7 +181,9 @@ inline void decode_frame(Region& r) {
         V stack=s8.addr(scr_off+25600);
         V slots=slab.addr((scr_off+29696)>>3);
         V tcounts=s32.addr(((scr_off+29696)>>2)+num_tiles.u64()*64);
-        V row_buf=s8.addr(scr_off+29696+num_tiles.u64()*272);
+        V rbuf_off=r.u64(29696)+num_tiles.u64()*272;
+        V row_buf=s8.addr(scr_off+rbuf_off);
+        V fast8=slab.addr((scr_off+rbuf_off+((fw.u64()+39)&~uint64_t(7)))>>3);
         V lengths=s8.addr(len_off);
 
         r.loop(std::array{zero32},[&](auto x){return x[0]<256;},[&](auto x){
@@ -193,6 +195,7 @@ inline void decode_frame(Region& r) {
             pal_rgba.store(k,rgba);
             plen.store(k,r.u32(1).u16());
             first_tbl.store(k,k.u8());
+            fast8.store(k.u64(),k.u64());
             return std::array{x[0]+32};
         });
         r.when(pool_off!=0,[&]{
@@ -318,41 +321,60 @@ inline void decode_frame(Region& r) {
                             return std::array{choose(sym==next_c,prev_len+1,plen.load(sym).u32())};
                         })[0];
                         V can_add=(prev<4096)&(next_c<4096);
-                        r.when(lane==0,[&]{
+                        V use_f8=(sym_len<=8)&(s[11]+sym_len<=fw)&(s[9]+sym_len.u64()<=extent);
+                        V f8_val=r.where(lane==0,zero64,[&]{
                             r.when(can_add,[&]{
                                 prefix.store(next_c,prev.u16());
                                 suffix.store(next_c,fb.u8());
                                 first_tbl.store(next_c,first_tbl.load(prev));
                                 plen.store(next_c,(prev_len+1).u16());
-                            });
-                            auto stk=r.loop(std::array{zero32,sym},
-                                [&](auto w){return (w[1]>=clear)&(w[0]<sym_len);},
-                                [&](auto w){
-                                    V cur=w[1];
-                                    V sb=choose(cur==next_c,fb.u8(),suffix.load(cur));
-                                    V pb=choose(cur==next_c,prev,prefix.load(cur).u32());
-                                    stack.store(w[0],sb);
-                                    return std::array{w[0]+1,pb};
+                                r.when(prev_len<8,[&]{
+                                    fast8.store(next_c.u64(),fast8.load(prev.u64())|(fb.u64()<<(prev_len*8).u64()));
                                 });
-                            r.when(stk[0]<sym_len,[&]{stack.store(stk[0],stk[1].u8());});
+                            });
+                            return r.where(use_f8,zero64,[&]{return fast8.load(sym.u64());});
                         });
-                        auto out=r.loop(std::array{sym_len,s[9],s[10],s[11],s[12],s[13],zero32},
-                            [&](auto w){return (w[0]>0)&(w[1]<extent);},
-                            [&](auto w){
-                                V rem=w[0],em=w[1],cl=w[2],crx=w[3],cpool=w[4],cskip=w[5],cbad=w[6];
-                                V take=min(min(rem,fw-crx),(extent-em).u32());
-                                r.loop(std::array{zero32},[&](auto u){return u[0]<take;},[&](auto u){
-                                    V k=u[0]+lane;
-                                    r.when(k<take,[&]{row_buf.store(crx+k,stack.load(rem-1-k));});
-                                    return std::array{u[0]+32};
-                                });
-                                V nrx=crx+take,nem=em+take.u64(),nrem=rem-take;
-                                auto fl=r.where(nrx==fw,std::array{cl,nrx,cpool,cskip,cbad},[&]{
-                                    auto f=flush_scanline(cl,cpool,cskip,cbad);
-                                    return std::array{f[0],zero32,f[1],f[2],f[3]};
-                                });
-                                return std::array{nrem,nem,fl[0],fl[1],fl[2],fl[3],fl[4]};
+                        auto out=r.either(use_f8,[&]{
+                            V lo8=shuffle(f8_val.u32(),r.u32(0)),hi8=shuffle((f8_val>>32).u32(),r.u32(0));
+                            V b8=(choose(lane<4,lo8,hi8)>>((lane&3)*8))&255;
+                            r.when(lane<sym_len,[&]{row_buf.store(s[11]+lane,b8.u8());});
+                            V nrx=s[11]+sym_len,nem=s[9]+sym_len.u64();
+                            auto fl=r.where(nrx==fw,std::array{s[10],nrx,s[12],s[13],zero32},[&]{
+                                auto f=flush_scanline(s[10],s[12],s[13],zero32);
+                                return std::array{f[0],zero32,f[1],f[2],f[3]};
                             });
+                            return std::array{zero32,nem,fl[0],fl[1],fl[2],fl[3],fl[4]};
+                        },[&]{
+                            r.when(lane==0,[&]{
+                                auto stk=r.loop(std::array{zero32,sym},
+                                    [&](auto w){return (w[1]>=clear)&(w[0]<sym_len);},
+                                    [&](auto w){
+                                        V cur=w[1];
+                                        V sb=choose(cur==next_c,fb.u8(),suffix.load(cur));
+                                        V pb=choose(cur==next_c,prev,prefix.load(cur).u32());
+                                        stack.store(w[0],sb);
+                                        return std::array{w[0]+1,pb};
+                                    });
+                                r.when(stk[0]<sym_len,[&]{stack.store(stk[0],stk[1].u8());});
+                            });
+                            return r.loop(std::array{sym_len,s[9],s[10],s[11],s[12],s[13],zero32},
+                                [&](auto w){return (w[0]>0)&(w[1]<extent);},
+                                [&](auto w){
+                                    V rem=w[0],em=w[1],cl=w[2],crx=w[3],cpool=w[4],cskip=w[5],cbad=w[6];
+                                    V take=min(min(rem,fw-crx),(extent-em).u32());
+                                    r.loop(std::array{zero32},[&](auto u){return u[0]<take;},[&](auto u){
+                                        V k=u[0]+lane;
+                                        r.when(k<take,[&]{row_buf.store(crx+k,stack.load(rem-1-k));});
+                                        return std::array{u[0]+32};
+                                    });
+                                    V nrx=crx+take,nem=em+take.u64(),nrem=rem-take;
+                                    auto fl=r.where(nrx==fw,std::array{cl,nrx,cpool,cskip,cbad},[&]{
+                                        auto f=flush_scanline(cl,cpool,cskip,cbad);
+                                        return std::array{f[0],zero32,f[1],f[2],f[3]};
+                                    });
+                                    return std::array{nrem,nem,fl[0],fl[1],fl[2],fl[3],fl[4]};
+                                });
+                        });
                         V nepoch=s[6]+1;
                         V step_lim=max(r.u32(2),tiles::width_change(s[5],clear));
                         V grow=(s[5]<12)&(nepoch>=step_lim);

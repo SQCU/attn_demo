@@ -196,7 +196,8 @@ struct alignas(128) Stream {
     Size commands=0,operations=0,mixed=0,edges=0,boundaries=0;
     uint64_t active_ns=0,gpu_ns=0,mixed_ns=0;
     Router* pool=nullptr;
-    void (*issue)(Stream&,Launch&);
+    bool (*can_issue)(Stream&)=nullptr;
+    bool (*issue)(Stream&,Launch&)=nullptr;
     // Completion and arrival are the only two wakeups. A release followed
     // by a probe pairs with put followed by acquisition. Either endpoint
     // may therefore finish the handoff, even across an empty transition.
@@ -210,6 +211,19 @@ struct alignas(128) Stream {
     // A calibration referencing an already resident surface has a
     // physical address. Only this surface can consume such a request.
     void resident(Launch& item) {pinned.put(item);offer();}
+    void publish_ring(Launch& first,Launch& last,bool ok,uint64_t ns) {
+        Launch* p=&first;
+        while(p!=&last) {
+            auto* next=p->next;
+            p->op.complete=ok;
+            p->publish();
+            p=next;
+        }
+        last.op.ns=ns;last.op.complete=ok;
+        last.publish();
+        if(ready->head.load(std::memory_order_acquire) || pinned.head.load(std::memory_order_acquire))
+            offer();
+    }
     void complete(Launch& first,Launch& last,bool ok,uint64_t ns) {
         Launch* p=&first;
         while(p!=&last) {
@@ -285,6 +299,11 @@ struct Streams {
 };
 inline void Stream::drain() {
     for(;;) {
+        if(can_issue && !can_issue(*this)) {
+            busy.store(false,std::memory_order_seq_cst);
+            if(!can_issue(*this) || (!ready->head.load() && !pinned.head.load()) || busy.exchange(true)) return;
+            continue;
+        }
         auto* x=pinned.head.load()?pinned.take():nullptr;
         if(x) {
             // A resident calibration explicitly names its input surface.
@@ -297,7 +316,10 @@ inline void Stream::drain() {
             x=ready->take();
             if(x && !batch && x->next) fleet->spread(fleet->partition(x));
         }
-        if(x) {issue(*this,*x);return;}
+        if(x) {
+            if(!issue(*this,*x)) return;
+            continue;
+        }
         busy.store(false,std::memory_order_seq_cst);
         if((!ready->head.load() && !pinned.head.load()) || busy.exchange(true)) return;
     }
