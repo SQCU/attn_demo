@@ -195,10 +195,12 @@ inline void decode_frame(Region& r) {
             first_tbl.store(k,k.u8());
             return std::array{x[0]+32};
         });
-        r.loop(std::array{zero32},[&](auto x){return x[0]<num_tiles*32;},[&](auto x){
-            V k=x[0]+lane;
-            r.when(k<num_tiles*32,[&]{slots.store(k.u64(),zero64);});
-            return std::array{x[0]+32};
+        r.when(pool_off!=0,[&]{
+            r.loop(std::array{zero32},[&](auto x){return x[0]<num_tiles*32;},[&](auto x){
+                V k=x[0]+lane;
+                r.when(k<num_tiles*32,[&]{slots.store(k.u64(),zero64);});
+                return std::array{x[0]+32};
+            });
         });
         r.loop(std::array{zero32},[&](auto x){return x[0]<num_tiles*4;},[&](auto x){
             V k=x[0]+lane;
@@ -240,17 +242,21 @@ inline void decode_frame(Region& r) {
                             V pal_n=pop(heads);
                             V rgba=r.where(is_head,r.u32(1),[&]{return pal_rgba.load(c&255);});
                             V rbad=unite(choose(is_head&((c>=colors_n)|(rgba==0)),r.u32(2),0));
-                            V rec=s32.addr((pool_off>>2)+st[1]);
                             V tidx=(sr-fstart)*cols+(col-lo);
+                            V tc=tidx.u64()*4;
                             r.when(lane==0,[&]{
-                                rec.store(0,draw);rec.store(1,heads);
-                                slots.store((tidx*32+sy).u64(),pool_off+st[1]*4);
-                                V tc=tidx.u64()*4;
                                 tcounts.store(tc,tcounts.load(tc)|(r.u32(1)<<sy));
-                                tcounts.store(tc+1,tcounts.load(tc+1)+pop(draw));
-                                tcounts.store(tc+2,tcounts.load(tc+2)+pal_n);
+                                r.when(pool_off!=0,[&]{
+                                    V rec=s32.addr((pool_off>>2)+st[1]);
+                                    rec.store(0,draw);rec.store(1,heads);
+                                    slots.store((tidx*32+sy).u64(),pool_off+st[1]*4);
+                                    tcounts.store(tc+1,tcounts.load(tc+1)+pop(draw));
+                                    tcounts.store(tc+2,tcounts.load(tc+2)+pal_n);
+                                });
                             });
-                            r.when(is_head,[&]{rec.store(2+pop(heads&below(lane)),rgba);});
+                            r.when((pool_off!=0)&is_head,[&]{
+                                s32.addr((pool_off>>2)+st[1]).store(2+pop(heads&below(lane)),rgba);
+                            });
                             return std::array{st[1]+2+pal_n.u64(),st[3]|rbad};
                         });
                         return std::array{col+1,step[0],st[2]+tr,step[1]};
@@ -358,33 +364,42 @@ inline void decode_frame(Region& r) {
             });
         V bad_out=(lzw[14]>>1)|choose(lzw[9]<extent,r.u32(1),0);
         V paligned=(lzw[12]+1)&~uint64_t(1);
-        auto fin=r.loop(std::array{zero32,paligned,zero64},
-            [&](auto x){return x[0]<num_tiles;},
-            [&](auto x){
-                V tidx=x[0];
-                V off=slots.load((tidx*32+lane).u64());
-                V rmask=unite(choose(off!=0,1<<lane,0));
-                V k=pop(rmask);
-                V offs_b=choose(k!=0,pool_off+x[1]*4,zero64);
-                r.when(off!=0,[&]{
-                    slab.store((offs_b>>3)+pop(rmask&below(lane)).u64(),off);
+        auto fin=r.either(pool_off==0,[&]{
+            return r.loop(std::array{zero32,paligned,zero64},
+                [&](auto x){return x[0]<num_tiles;},
+                [&](auto x){
+                    V k=pop(tcounts.load(x[0].u64()*4));
+                    return std::array{x[0]+1,x[1]+k.u64()*2,zero64};
                 });
-                V tc=tidx.u64()*4;
-                V sites=tcounts.load(tc+1),truns=tcounts.load(tc+2);
-                r.when(lane==0,[&]{
-                    V cl=slab.addr((clm_off>>3)+tidx.u64()*4);
-                    cl.store(0,offs_b);
-                    cl.store(1,tick.u64()|(rmask.u64()<<32));
-                    cl.store(2,sites.u64()|(truns.u64()<<32));
-                    cl.store(3,dispose.u64()|(bad_out.u64()<<32));
+        },[&]{
+            return r.loop(std::array{zero32,paligned,zero64},
+                [&](auto x){return x[0]<num_tiles;},
+                [&](auto x){
+                    V tidx=x[0];
+                    V off=slots.load((tidx*32+lane).u64());
+                    V rmask=unite(choose(off!=0,1<<lane,0));
+                    V k=pop(rmask);
+                    V offs_b=choose(k!=0,pool_off+x[1]*4,zero64);
+                    r.when(off!=0,[&]{
+                        slab.store((offs_b>>3)+pop(rmask&below(lane)).u64(),off);
+                    });
+                    V tc=tidx.u64()*4;
+                    V sites=tcounts.load(tc+1),truns=tcounts.load(tc+2);
+                    r.when(lane==0,[&]{
+                        V cl=slab.addr((clm_off>>3)+tidx.u64()*4);
+                        cl.store(0,offs_b);
+                        cl.store(1,tick.u64()|(rmask.u64()<<32));
+                        cl.store(2,sites.u64()|(truns.u64()<<32));
+                        cl.store(3,dispose.u64()|(bad_out.u64()<<32));
+                    });
+                    return std::array{tidx+1,x[1]+k.u64()*2,x[2]+choose(k!=0,truns.u64(),zero64)};
                 });
-                return std::array{tidx+1,x[1]+k.u64()*2,x[2]+choose(k!=0,truns.u64(),zero64)};
-            });
+        });
         r.when(lane==0,[&]{
             V st=slab.addr(stat_off>>3);
             st.store(0,lzw[13]);
             st.store(1,fin[2]);
-            st.store(2,bad_out.u64());
+            st.store(2,bad_out.u64()|(fin[1]<<32));
         });
     });
 }

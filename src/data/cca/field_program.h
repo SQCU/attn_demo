@@ -450,8 +450,9 @@ inline void decode_frame(const Pages& slab,BufferView view,BufferView src_port) 
     auto* row_buf=reinterpret_cast<U8*>(scr+rbuf_off);
     auto* fast8=reinterpret_cast<U64*>(scr+rbuf_off+align(Size(t.width)+32,Size(8)));
     const U8* lengths=reinterpret_cast<const U8*>(base+len_off);
-    auto* pool32=reinterpret_cast<U32*>(base+t.pool);
-    auto* claims=reinterpret_cast<FrameClaim*>(base+t.claims);
+    const bool count_only=(t.pool==0);
+    auto* pool32=count_only?nullptr:reinterpret_cast<U32*>(base+t.pool);
+    auto* claims=count_only?nullptr:reinterpret_cast<FrameClaim*>(base+t.claims);
 
     std::memset(pal_rgba,0,256*sizeof(U32));
     for(U32 i=0;i<colors_n;++i) {
@@ -460,7 +461,7 @@ inline void decode_frame(const Pages& slab,BufferView view,BufferView src_port) 
     }
     const U32 clear=1u<<code_bits,eoi=clear+1,min_bits=code_bits+1;
     for(U32 i=0;i<clear;++i) {plen[i]=1;first_tbl[i]=U8(i);fast8[i]=U64(i);}
-    std::memset(slots,0,Size(num_tiles)*32*sizeof(U64));
+    if(!count_only) std::memset(slots,0,Size(num_tiles)*32*sizeof(U64));
     std::memset(tcounts,0,Size(num_tiles)*4*sizeof(U32));
 
     const Size extent=Size(t.width)*t.height;
@@ -511,15 +512,17 @@ inline void decode_frame(const Pages& slab,BufferView view,BufferView src_port) 
                 last=c;
             }
             if(!draw) continue;
-            U32* rec=pool32+pool_cur;
-            rec[0]=draw;rec[1]=heads;
-            for(U32 k=0;k<pal_n;++k) rec[2+k]=pal[k];
             const Size tidx=Size(sr-t.start)*cols+(col-lo);
-            slots[tidx*32+sy]=t.pool+pool_cur*4;
-            pool_cur+=2+pal_n;
             tcounts[tidx*4+0]|=1u<<sy;
-            tcounts[tidx*4+1]+=U32(std::popcount(draw));
-            tcounts[tidx*4+2]+=pal_n;
+            if(!count_only) {
+                U32* rec=pool32+pool_cur;
+                rec[0]=draw;rec[1]=heads;
+                for(U32 k=0;k<pal_n;++k) rec[2+k]=pal[k];
+                slots[tidx*32+sy]=t.pool+pool_cur*4;
+                tcounts[tidx*4+1]+=U32(std::popcount(draw));
+                tcounts[tidx*4+2]+=pal_n;
+            }
+            pool_cur+=2+pal_n;
         }
         if(transparent<256 && t.right<t.x+t.width)
             for(U32 k=t.right-t.x;k<t.width;++k) skip_count+=row_buf[k]==transparent;
@@ -586,21 +589,26 @@ inline void decode_frame(const Pages& slab,BufferView view,BufferView src_port) 
     if(emitted<extent) bad|=1;
     pool_cur=(pool_cur+1)&~Size(1);
     U64 total_runs=0;
-    for(U32 tidx=0;tidx<num_tiles;++tidx) {
-        const U32 rmask=tcounts[tidx*4+0];
-        const U32 k=U32(std::popcount(rmask));
-        U64 offs_b=0;
-        if(k) {
-            offs_b=t.pool+pool_cur*4;
-            auto* out=reinterpret_cast<U64*>(base+offs_b);
-            U32 idx=0;
-            for(U32 m=rmask;m;m&=m-1) out[idx++]=slots[tidx*32+std::countr_zero(m)];
-            pool_cur+=Size(k)*2;
-            total_runs+=tcounts[tidx*4+2];
+    if(count_only) {
+        for(U32 tidx=0;tidx<num_tiles;++tidx)
+            pool_cur+=Size(std::popcount(tcounts[tidx*4+0]))*2;
+    } else {
+        for(U32 tidx=0;tidx<num_tiles;++tidx) {
+            const U32 rmask=tcounts[tidx*4+0];
+            const U32 k=U32(std::popcount(rmask));
+            U64 offs_b=0;
+            if(k) {
+                offs_b=t.pool+pool_cur*4;
+                auto* out=reinterpret_cast<U64*>(base+offs_b);
+                U32 idx=0;
+                for(U32 m=rmask;m;m&=m-1) out[idx++]=slots[tidx*32+std::countr_zero(m)];
+                pool_cur+=Size(k)*2;
+                total_runs+=tcounts[tidx*4+2];
+            }
+            claims[tidx]={offs_b,t.tick,rmask,tcounts[tidx*4+1],tcounts[tidx*4+2],dispose,bad};
         }
-        claims[tidx]={offs_b,t.tick,rmask,tcounts[tidx*4+1],tcounts[tidx*4+2],dispose,bad};
     }
-    stats[0]=skip_count;stats[1]=total_runs;stats[2]=bad;
+    stats[0]=skip_count;stats[1]=total_runs;stats[2]=bad|(U64(pool_cur)<<32);
 }
 
 inline void bind_strip(const Pages& slab,BufferView view,BufferView) {
@@ -1442,13 +1450,13 @@ struct Graph {
         const auto& slab=w.team->pages();
         const U32 F=self.source.size;
         ex.decode_scratch.enter(w.output);
-        ex.decode_arena.enter(w.output);
         ex.pipe_arena.enter(w.output);
 
         auto* tasks=ex.decode_scratch.array<FrameTask>(F);
+        auto* all_stats=ex.decode_scratch.array<U64>(Size(F)*3);
         ex.frame_claims=zeros<FrameClaim*>(ex.pipe_arena,F);
         ex.frame_stats=ex.pipe_arena.array<U64*>(F);
-        Size total_pixels=0,total_encoded=0;
+        Size total_pixels=0,total_encoded=0,total_scr=0,total_ntiles=0;
 
         for(U32 t=0;t<F;++t) {
             const auto& f=self.source.frames[t];
@@ -1460,18 +1468,24 @@ struct Graph {
             const U32 ntiles=(f.stop-f.start)*cols;
             const Size rbuf_off=align(Size(29696)+Size(ntiles)*272,Size(8));
             const Size scr_bytes=ntiles?rbuf_off+align(Size(f.width)+32,Size(8))+4096*sizeof(U64):8;
-            auto* scr=static_cast<Byte*>(ex.decode_scratch.get(scr_bytes,8));
-            auto* st=ex.decode_scratch.array<U64>(3);
+            total_scr+=align(scr_bytes,Size(8));
+            total_ntiles+=ntiles;
+            total_pixels+=extent;
+            total_encoded+=f.encoded;
+        }
+        auto* all_scr=static_cast<Byte*>(ex.decode_scratch.get(total_scr,8));
+        Size scr_pos=0;
+        for(U32 t=0;t<F;++t) {
+            const auto& f=self.source.frames[t];
+            const U32 lo=f.x/side,hi=U32(ceil_div(f.right,side));
+            const U32 cols=f.start<f.stop?(hi-lo):0;
+            const U32 ntiles=(f.stop-f.start)*cols;
+            const Size rbuf_off=align(Size(29696)+Size(ntiles)*272,Size(8));
+            const Size scr_bytes=align(ntiles?rbuf_off+align(Size(f.width)+32,Size(8))+4096*sizeof(U64):Size(8),Size(8));
+            auto* scr=all_scr+scr_pos;
+            scr_pos+=scr_bytes;
+            auto* st=all_stats+Size(t)*3;
             ex.frame_stats[t]=st;
-
-            FrameClaim* clm=nullptr;
-            U64* pool=nullptr;
-            if(ntiles) {
-                clm=ex.decode_arena.array<FrameClaim>(ntiles);
-                ex.frame_claims[t]=clm;
-                const Size u32_cap=4+Size(ntiles)*128+Size(f.bottom-f.y)*Size(f.right-f.x);
-                pool=ex.decode_arena.array<U64>(ceil_div(u32_cap,2));
-            }
             const Size pal_off=f.colors.count?Size(f.colors.base-ex.release.source.data()):0;
             const U32 flags=f.code_bits|(f.dispose<<8)|(f.transparent<<16)|(U32(f.interlaced)<<28);
             tasks[t]={
@@ -1479,17 +1493,48 @@ struct Graph {
                 (f.num_blocks?byte_offset(slab,f.lengths):0)|(U64(f.num_blocks)<<40),
                 pal_off|(U64(f.colors.count)<<48),
                 byte_offset(slab,scr),
-                ntiles?byte_offset(slab,clm):0,
-                ntiles?byte_offset(slab,pool):0,
+                0,
+                0,
                 byte_offset(slab,st),
                 t,f.x,f.y,f.width,f.height,f.right,f.bottom,f.start,f.stop,flags
             };
-            total_pixels+=extent;
-            total_encoded+=f.encoded;
         }
         xla::map(w,Kernel::DecodeFrame,lower::decode_frame,tasks,F,
-                 total_pixels,total_encoded+total_pixels*4,total_pixels*12,
-                 [&ex](Worker& q){after_decode(q,ex);},self.source.raw_port);
+                 total_pixels,total_encoded+F*sizeof(FrameTask),total_pixels*8,
+                 [&ex,tasks,F,total_ntiles,total_pixels,total_encoded](Worker& q) {
+                     auto& self=*ex.self;
+                     const auto& s=q.team->pages();
+                     ex.decode_arena.enter(q.output);
+                     U32 bad=0;
+                     Size total_u64=0;
+                     for(U32 t=0;t<F;++t) {
+                         const U64 st2=ex.frame_stats[t][2];
+                         bad|=U32(st2);
+                         total_u64+=ceil_div(Size(st2>>32),2);
+                     }
+                     if(bad&2) {ex.decode_scratch.retire(q.output);throw std::invalid_argument("absent indexed colour");}
+                     if(bad&1) {ex.decode_scratch.retire(q.output);throw std::invalid_argument("short index plane");}
+                     auto* all_clm=total_ntiles?ex.decode_arena.array<FrameClaim>(total_ntiles):nullptr;
+                     auto* all_pool=total_ntiles?ex.decode_arena.array<U64>(total_u64+1):nullptr;
+                     Size clm_pos=0,pool_pos=0;
+                     for(U32 t=0;t<F;++t) {
+                         const auto& f=self.source.frames[t];
+                         const U32 lo=f.x/side,hi=U32(ceil_div(f.right,side));
+                         const U32 cols=f.start<f.stop?(hi-lo):0;
+                         const U32 ntiles=(f.stop-f.start)*cols;
+                         if(!ntiles) continue;
+                         auto* clm=all_clm+clm_pos;
+                         clm_pos+=ntiles;
+                         ex.frame_claims[t]=clm;
+                         auto* pool=all_pool+pool_pos;
+                         pool_pos+=ceil_div(Size(ex.frame_stats[t][2]>>32),2);
+                         tasks[t].claims=byte_offset(s,clm);
+                         tasks[t].pool=byte_offset(s,pool);
+                     }
+                     xla::map(q,Kernel::DecodeFrame,lower::decode_frame,tasks,F,
+                              total_pixels,total_encoded+total_u64*8,total_pixels*12,
+                              [&ex](Worker& r){after_decode(r,ex);},self.source.raw_port);
+                 },self.source.raw_port);
     }
 
     static void after_decode(Worker& w,Exec& ex) {
