@@ -510,73 +510,90 @@ struct Phrases {
         Arena scratch;
         Size n,extent,alpha;
         unsigned rounds,up_done=0,same_done=0;
+        bool precomputed=false;
         Done done;
         explicit ExpandState(Done d):done(d){}
         static constexpr U32 inf=UINT32_MAX;
         static Grid grid_for(Worker&,Size m,Size elem) {
             return {m,0,0,std::max<Size>(1,hardware().l1/std::max<Size>(1,elem*4)),elem};
         }
-        void allocate(Pages& slab,Size planes) {
+        void allocate_sizes(Pages& slab) {
             scratch.bind(slab);
+            Size* sizes=scratch.array<Size>(3*(n+1));
+            len_sz=sizes;run_sz=sizes+(n+1);hold_sz=sizes+2*(n+1);
+        }
+        void allocate_lift(Size planes) {
             U32* pool=scratch.array<U32>((planes+15)*n);
             auto take=[&](Size k=1){auto* x=pool;pool+=k*n;return x;};
             auto pair=[&]{return PingPong{{take(),take()}};};
             up=take(planes);col=take();
             dist=pair();root=pair();same=pair();sdist=pair();edge=pair();run=pair();hold=pair();
-            Size* sizes=scratch.array<Size>(3*(n+1));
-            len_sz=sizes;run_sz=sizes+(n+1);hold_sz=sizes+2*(n+1);
         }
         template<class Finish>
         void run_cpu(Worker& q,Finish finish) {
             const Size count=n;
-            // When the entire phrase table fits in one L1 tile (groups == 1),
-            // every LZW link satisfies ref - 256 < i, so compute exact lengths,
-            // runs, holds, and binary-lift jumps in one fused L1 pass.
-            if(grid_for(q,count,44).groups()==1) {
-                U32* u0=up,*d0=dist.buf[0],*r0=root.buf[0];
-                U32* sd=sdist.buf[0],*ed=edge.buf[0],*rn=run.buf[0],*hl=hold.buf[0];
+            // Every LZW link satisfies ref - 256 < i (deferred-clear 12-bit
+            // epochs can span >4096 entries, so index flat by i, not mod 4096).
+            // Single fused pass computes lengths, runs, holds, cumulative ranks,
+            // and jump pointers with ~22 B/code instead of 132 B/code + 37 passes.
+            if(count<=262144) {
+                U16* d0=scratch.array<U16>(count);
+                U16* sd=scratch.array<U16>(count);
+                U8* r0=scratch.array<U8>(count);
+                U8* c0=scratch.array<U8>(count);
+                U32* ed=scratch.array<U32>(count);
+                U32* rn=scratch.array<U32>(count);
+                U32* hl=scratch.array<U32>(count);
+                U32* up16=scratch.array<U32>(count);
                 const U32 a=U32(alpha);
+                Size cum_len=0,cum_run=0,cum_hold=0;
+                len_sz[0]=0;run_sz[0]=0;hold_sz[0]=0;starts[0]=0;
                 for(Size i=0;i<count;++i) {
                     const U32 ref=links[i];
                     U32 len,root_c,c,tail,e,rv,hv;
                     if(ref<256) {
-                        u0[i]=inf;len=1;root_c=c=ref;tail=1;e=U32(i);
+                        len=1;root_c=c=ref;tail=1;e=U32(i);
                         rv=U32(c!=a);hv=U32(c==a);
+                        up16[i]=inf;
                     } else {
                         const U32 prev=ref-256;
-                        u0[i]=prev;
-                        len=d0[prev]+1;
+                        len=U32(d0[prev])+1;
                         root_c=r0[prev];
-                        c=prev+1==U32(i)?r0[prev]:r0[prev+1];
-                        const bool eq=c==col[prev];
-                        tail=eq?sd[prev]+1:1;
+                        c=prev+1==U32(i)?root_c:r0[prev+1];
+                        const bool eq=c==c0[prev];
+                        tail=eq?U32(sd[prev])+1:1;
                         e=eq?ed[prev]:U32(i);
                         rv=rn[prev]+U32(!eq && c!=a);
                         hv=hl[prev]+U32(c==a);
+                        if(len>16) {
+                            U32 at=prev;
+                            for(unsigned s=1;s<16;++s) at=links[at]-256;
+                            up16[i]=at;
+                        } else up16[i]=inf;
                     }
-                    d0[i]=len;r0[i]=root_c;col[i]=c;sd[i]=tail;ed[i]=e;rn[i]=rv;hl[i]=hv;
-                    for(unsigned b=1;b<rounds;++b) {
-                        const U32 pr=up[Size(b-1)*count+i];
-                        up[Size(b)*count+i]=pr==inf?inf:up[Size(b-1)*count+pr];
-                    }
+                    d0[i]=U16(len);r0[i]=U8(root_c);c0[i]=U8(c);
+                    sd[i]=U16(tail);ed[i]=e;rn[i]=rv;hl[i]=hv;
                     const U32 er=links[e];
                     const U32 parent=er<256?e:er-256;
                     const U32 term=tail|(len<<12)|(c<<24);
                     U32 jmp=ref<256?U32(i):ref-256;
                     if(len>32 && !(len&1)) {
                         const U32 goal=std::has_single_bit(len)?len/2:(len&(len-1));
-                        const U32 steps=len-goal;
-                        U32 at=U32(i);
-                        for(unsigned b=0;b<rounds;++b)
-                            if(steps&(1u<<b)) at=up[Size(b)*count+at];
+                        U32 steps=len-goal,at=U32(i);
+                        while(steps>=16) {at=up16[at];steps-=16;}
+                        while(steps--) at=links[at]-256;
                         jmp=at;
                     }
-                    words[i]={0,parent,term,jmp};
-                    len_sz[i]=Size(len);run_sz[i]=Size(rv);hold_sz[i]=Size(hv);
+                    cum_len+=len;cum_run+=rv;cum_hold+=hv;
+                    words[i]={U32(cum_len),parent,term,jmp};
+                    starts[i+1]=U32(cum_run);
+                    len_sz[i+1]=cum_len;run_sz[i+1]=cum_run;hold_sz[i+1]=cum_hold;
                 }
+                precomputed=true;
                 finish(q);
                 return;
             }
+            allocate_lift(std::max<Size>(1,rounds+1));
             auto jump=[count](Worker& w,U32* ui,U32* uo,U32* di,U32* d_o,U32* ri,U32* ro,auto next) {
                 auto* live=w.output.make<std::atomic<bool>>(false);
                 map_tiles(w,grid_for(w,count,24),[ui,uo,di,d_o,ri,ro,live](Worker&,Size i) {
@@ -684,11 +701,7 @@ struct Phrases {
             ranks(r,n,hold_sz,[after](Worker& u,Size){after(u);});
         }
         void finish_indices(Worker& q) {
-            starts[0]=0;
-            map_tiles(q,grid_for(q,n,16),[this](Worker&,Size i){
-                words[i].end=U32(len_sz[i+1]);
-                starts[i+1]=U32(run_sz[i+1]);
-            },[this](Worker& r){
+            auto after_copy=[this](Worker& r){
                 if(len_sz[n]<extent) {
                     p->used=0;p->active=U32(run_sz[n]);p->skipped=U32(hold_sz[n]);
                     scratch.retire(r.output);
@@ -737,7 +750,13 @@ struct Phrases {
                 },[build_hints,skipped,drop](Worker& t){
                     build_hints(t,skipped-drop->load(std::memory_order_relaxed));
                 });
-            });
+            };
+            if(precomputed) {after_copy(q);return;}
+            starts[0]=0;
+            map_tiles(q,grid_for(q,n,16),[this](Worker&,Size i){
+                words[i].end=U32(len_sz[i+1]);
+                starts[i+1]=U32(run_sz[i+1]);
+            },after_copy);
         }
     };
     template<class Done>
@@ -752,28 +771,32 @@ struct Phrases {
         st->words=reinterpret_cast<IndexedWord*>(slab.data()+p->words);
         st->starts=reinterpret_cast<U32*>(slab.data()+p->starts);
         st->hints=reinterpret_cast<U32*>(slab.data()+p->hints);
-        st->allocate(slab,planes);
-        auto* plan=w.output.make<PhrasesPlan>();
-        for(unsigned m=0;m<7;++m) {
-            plan->cfg[m][0]=m;plan->cfg[m][1]=n;plan->cfg[m][2]=0;
-            plan->cfg[m][3]=alpha;plan->cfg[m][4]=0;
-        }
-        auto off=[&](const void* ptr){return byte_offset(slab,ptr);};
-        plan->links=off(st->links);plan->words=off(st->words);
-        plan->up=off(st->up);plan->col=off(st->col);
-        for(unsigned i=0;i<2;++i) {
-            plan->dist[i]=off(st->dist.buf[i]);plan->root[i]=off(st->root.buf[i]);
-            plan->same[i]=off(st->same.buf[i]);plan->sdist[i]=off(st->sdist.buf[i]);
-            plan->edge[i]=off(st->edge.buf[i]);plan->run[i]=off(st->run.buf[i]);
-            plan->hold[i]=off(st->hold.buf[i]);
-        }
-        plan->n=U32(n);plan->rounds=rounds;
-        const Size total_bytes=n*(100+68*rounds),total_ops=n*(46+22*rounds);
+        st->allocate_sizes(slab);
+        const Size total_bytes=n<=262144?n*66:n*(100+68*rounds);
+        const Size total_ops=n<=262144?n*32:n*(46+22*rounds);
         Demand d{Kernel::Phrases,n,total_bytes,total_ops,n<=UINT32_MAX,
-                 std::min(ExpandState<Done>::grid_for(w,n,8).groups(),w.team->size())};
+                 n<=262144?Size(1):std::min(ExpandState<Done>::grid_for(w,n,8).groups(),w.team->size())};
         devices().pool.map(w,d,[st](Worker& q,auto ready) {
             st->run_cpu(q,[ready](Worker& r){ready(r);});
-        },[st,plan,n](Worker& q,Engine e,auto ready) {
+        },[st,planes,rounds,n,alpha](Worker& q,Engine e,auto ready) {
+            auto& slab=q.team->pages();
+            st->scratch.enter(q.output);
+            st->allocate_lift(planes);
+            auto* plan=q.output.make<PhrasesPlan>();
+            for(unsigned m=0;m<7;++m) {
+                plan->cfg[m][0]=m;plan->cfg[m][1]=n;plan->cfg[m][2]=0;
+                plan->cfg[m][3]=alpha;plan->cfg[m][4]=0;
+            }
+            auto off=[&](const void* ptr){return byte_offset(slab,ptr);};
+            plan->links=off(st->links);plan->words=off(st->words);
+            plan->up=off(st->up);plan->col=off(st->col);
+            for(unsigned i=0;i<2;++i) {
+                plan->dist[i]=off(st->dist.buf[i]);plan->root[i]=off(st->root.buf[i]);
+                plan->same[i]=off(st->same.buf[i]);plan->sdist[i]=off(st->sdist.buf[i]);
+                plan->edge[i]=off(st->edge.buf[i]);plan->run[i]=off(st->run.buf[i]);
+                plan->hold[i]=off(st->hold.buf[i]);
+            }
+            plan->n=U32(n);plan->rounds=rounds;
             Operation op{Kernel::Phrases,nullptr,0,n};
             op.phrases=plan;op.rows=n;op.engine=e;
             devices().apply(q,{},{},op,[st,ready](Worker& r,const Operation&) {
@@ -783,7 +806,10 @@ struct Phrases {
                     st->hold_sz[i]=st->hold.at(st->rounds)[i];
                 },[ready](Worker& t){ready(t);});
             });
-        },[st](Worker& r){st->finish_after_core(r);});
+        },[st](Worker& r){
+            if(st->precomputed) st->finish_indices(r);
+            else st->finish_after_core(r);
+        });
     }
 };
 

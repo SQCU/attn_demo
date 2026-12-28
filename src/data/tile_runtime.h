@@ -1678,9 +1678,9 @@ struct Router {
                 // A fresh size class takes one service observation on a free
                 // eligible resource, using the original job exactly once.
                 // A tensor sample needs the real contracted plane shape.
-                const bool sample=available && !rate && (!plane || whole || (prefix && occupied*2>=columns)) &&
+                const bool sample=available && !rate && (!plane || whole) &&
                                   !(record.admitted.load(relaxed)&bin);
-                const unsigned rank=sample?2:whole && available && !prefix?1:0;
+                const unsigned rank=sample?2:0;
                 const Tick estimate=op.lanes==full.lanes?ns:ns*full.lanes/std::max<Tick>(1,op.lanes);
                 if(rank==priority?estimate>=finish:rank<priority) continue;
                 priority=rank;
