@@ -2599,7 +2599,7 @@ struct Disclosure {
         std::atomic_ref<Size>(pending).fetch_add(1,std::memory_order_relaxed);
         if(b.size()<=hardware().l1) {
             auto* row=w.output.make<OctetRow>(entry);
-            OctetsMap::apply(slab,borrow(slab,row,1,sizeof(OctetRow)/8,8));
+            OctetsMap::apply(slab,borrow(slab,row,1,sizeof(OctetRow)/8,8),{});
             emit(w,*row);
         } else {
             auto* row=w.output.make<OctetRow>(entry);
@@ -3060,7 +3060,7 @@ inline void Neighbourhood::combine(Worker& w,Size live) {
     if(place_bytes<=hardware().l1) {
         const auto* raw=slab.data()+start;
         for(Size i=0;i<result.size;++i) weave(slab,borrow(slab,columns+i,1,sizeof(Columns)/8,8),{});
-        for(Size i=0;i<parts;++i) OctetsMap::apply(slab,borrow(slab,extra.rows+i,1,sizeof(OctetRow)/8,8));
+        for(Size i=0;i<parts;++i) OctetsMap::apply(slab,borrow(slab,extra.rows+i,1,sizeof(OctetRow)/8,8),{});
         for(Size i=0;i<masks.count;++i) MaskProjection::project(raw,slab,masks.first[i]);
         publish(w);return;
     }
