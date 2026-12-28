@@ -1665,7 +1665,7 @@ struct Router {
                 const Tick roof=std::max(ceil_div(bytes,p.bandwidth),ceil_div(ops,p.compute));
                 const Tick cost=std::max<Tick>(roof,(rate*op.lanes+255)/256);
                 const Tick debt=e==Engine::Vector && parallel==1?0:p.queued.load(relaxed)/p.slots;
-                const Tick overhead=std::max(p.issue,p.delivery.load(relaxed));
+                const Tick overhead=std::max(p.issue,p.delivery.load(relaxed)/p.slots);
                 const Tick ns=debt+overhead+ceil_div(cost,parallel);
                 const bool available=plane ? resource(op.kind).pending.load(relaxed)<record.capacity :
                                               p.active.load(relaxed)<p.slots;
