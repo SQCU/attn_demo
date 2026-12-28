@@ -459,9 +459,9 @@ public:
     Pages& pages() const {return item->pages;}
 };
 template<class T> struct List {
-    Arena* arena;
-    T* data;
-    Size used,capacity;
+    Arena* arena=nullptr;
+    T* data=nullptr;
+    Size used=0,capacity=0;
     Size size() const {return used;}
     T* begin() const {return data;}
     T* end() const {return data+used;}

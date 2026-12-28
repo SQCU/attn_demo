@@ -363,8 +363,7 @@ struct SourceInfo {
         const auto global=table(file[10]);
         background=file[11]<global.count?global.at(file[11]):transparent_white;
         U32 transparent=256,dispose=0,delay=0;
-        List<FrameMeta> list;
-        list.arena=&a;
+        List<FrameMeta> list{&a};
         for(;;) {
             auto label=byte();
             if(label==0x3b) break;
@@ -402,7 +401,7 @@ struct SourceInfo {
             f.code_bits=byte();
             if(!f.code_bits || f.code_bits>8) throw std::invalid_argument("indexed code width");
             f.data_off=Size(cur.data()-input.data())+1;
-            List<U8> blks;blks.arena=&a;
+            List<U8> blks{&a};
             while(auto len=byte()) {
                 blks.push_back(U8(len));
                 f.encoded+=len;take(len);
@@ -1303,10 +1302,8 @@ struct Graph {
         for(U32 i=0;i<source.size;++i) p=number(p,source.frames[i].delay);
         clock_size=Size(p-b);
 
-        Arena pipe;
-        pipe.enter(w.output);
-        auto* ex=pipe.make<Exec>();
-        ex->pipe_arena=pipe;
+        auto* ex=w.output.make<Exec>();
+        ex->pipe_arena.enter(w.output);
         ex->self=this;ex->release=rel;ex->sink=target;ex->devices=&dev;
         ex->seed=source.frames[0].outside_bg;
         ex->clock_buf=b;
