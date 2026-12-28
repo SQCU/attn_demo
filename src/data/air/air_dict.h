@@ -675,7 +675,7 @@ struct Cover {
             })[1];
         // Initialize row -1 (if leaf_abs > 0) and row 0, row 1.
         V z=zero;
-        FusedRow rp=eval_row(choose(has_prev,leaf_abs-32,z),has_prev);
+        FusedRow rp=eval_row(choose(has_prev,leaf_abs-32,r.u64(0)),has_prev);
         FusedRow r0=eval_row(leaf_abs,leaf_abs<row_limit);
         V in0=choose(has_prev,step_in(prev_in,rp[2]),z);
         V in1=step_in(in0,r0[2]);
