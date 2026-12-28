@@ -483,28 +483,76 @@ struct Frontiers : Spelling {
         });
     }
     void column(V p,V cols,V shape) {
-        V lane=r.lane(),u=first(lane),v=first(lane+32);
-        auto solution=r.loop(State{zero,zero,zero,zero,zero,zero,zero,zero,r.u64(1)},
-            [&](auto x){return x[8]!=0;},[&](auto x) {
-                auto a=advance(x,0,lane,u),b=advance(x,4,lane+32,v);
-                V changed=unite(((x[0]!=a[0])|(x[4]!=b[0])).u32());
-                return State{a[0],a[1],a[2],a[3],b[0],b[1],b[2],b[3],changed.u64()};
-            });
+        V lane=r.lane();
         V n=shape.load(4).u32(),dst=r.arg(2).addr(shape.load(2)>>3);
         V choices=r.arg(2).addr(shape.load(3)>>3);
-        r.loop(std::array{r.u32(0)},[&](auto t){return t[0]<n;},[&](auto t) {
-            V i=t[0]+lane,k=i*cols+p;
-            auto fetch=[&](unsigned j) {
-                return choose(i<64,choose(i<32,solution[j],solution[j+4]),0);
-            };
-            r.when(i<n,[&]{
-                V mask=fetch(0),present=(mask!=0)|(i==stop);
-                choices.store(k*2,mask);choices.store(k*2+1,fetch(1));
-                dst.store(k*4,fetch(2));dst.store(k*4+1,fetch(3));
-                dst.store(k*4+2,pop(mask));
-                dst.store(k*4+3,choose(present,zero,65535));
+        V rep=score.addr(entries.u64()*2);
+        V span=(width+cols-1).u64();
+        V can_rep=(width>0)&(start+span<=size);
+        V sym0=r.where(can_rep,r.u32(0),[&]{return byte(start);});
+        V meta=rep.load(sym0.u64()),roff=meta.u32().u64();
+        V rw=(meta>>32).u32()&65535,is_num=((meta>>48)&1)!=0;
+        V diff=r.loop(std::array{r.u64(0),r.u32(0)},
+            [&](auto x){return can_rep&(rw>=2)&(x[0]<span)&(x[1]==0);},
+            [&](auto x){
+                V idx=x[0]+lane.u64();
+                V bad=r.where(idx<span,r.u32(0),[&]{return (byte(start+idx)!=sym0).u32();});
+                return std::array{x[0]+32,x[1]|unite(bad)};
+            })[1];
+        V fast=can_rep&(rw>=2)&(diff==0);
+        r.when(fast,[&]{
+            V end_lit=choose(stop<=64,r.u64(1)<<((stop-1)&63).u64(),zero);
+            r.loop(std::array{r.u32(0)},[&](auto t){return t[0]<n;},[&](auto t){
+                V i=t[0]+lane,k=i*cols+p;
+                r.when(i<n,[&]{
+                    r.when(i>=width,[&]{
+                        V present=i==stop;
+                        choices.store(k*2,zero);choices.store(k*2+1,zero);
+                        dst.store(k*4,zero);dst.store(k*4+1,zero);
+                        dst.store(k*4+2,zero);
+                        dst.store(k*4+3,choose(present,zero,65535));
+                    });
+                    r.when(i<width,[&]{
+                        auto rec=r.where(p<rw,std::array{zero,zero,zero,r.u64(65535)},[&]{
+                            V b=roff+(((width-i-1).u64()*rw.u64()+p.u64())*4);
+                            return std::array{rep.load(b),rep.load(b+1),rep.load(b+2),rep.load(b+3)};
+                        });
+                        V valid=rec[3]!=65535;
+                        V mask=choose(valid,rec[2]<<i.u64(),zero);
+                        V num=choose(valid&is_num&(reverse==0),
+                                     mask&((mask>>1)^UINT64_MAX)&(end_lit^UINT64_MAX),zero);
+                        choices.store(k*2,mask);choices.store(k*2+1,num);
+                        dst.store(k*4,choose(valid&(reverse==0),rec[0],zero));
+                        dst.store(k*4+1,choose(valid&(reverse==0),rec[1],zero));
+                        dst.store(k*4+2,pop(mask));
+                        dst.store(k*4+3,choose(valid,zero,65535));
+                    });
+                });
+                return std::array{t[0]+32};
             });
-            return std::array{t[0]+32};
+        });
+        r.when(fast==0,[&]{
+            V u=first(lane),v=first(lane+32);
+            auto solution=r.loop(State{zero,zero,zero,zero,zero,zero,zero,zero,r.u64(1)},
+                [&](auto x){return x[8]!=0;},[&](auto x) {
+                    auto a=advance(x,0,lane,u),b=advance(x,4,lane+32,v);
+                    V changed=unite(((x[0]!=a[0])|(x[4]!=b[0])).u32());
+                    return State{a[0],a[1],a[2],a[3],b[0],b[1],b[2],b[3],changed.u64()};
+                });
+            r.loop(std::array{r.u32(0)},[&](auto t){return t[0]<n;},[&](auto t) {
+                V i=t[0]+lane,k=i*cols+p;
+                auto fetch=[&](unsigned j) {
+                    return choose(i<64,choose(i<32,solution[j],solution[j+4]),0);
+                };
+                r.when(i<n,[&]{
+                    V mask=fetch(0),present=(mask!=0)|(i==stop);
+                    choices.store(k*2,mask);choices.store(k*2+1,fetch(1));
+                    dst.store(k*4,fetch(2));dst.store(k*4+1,fetch(3));
+                    dst.store(k*4+2,pop(mask));
+                    dst.store(k*4+3,choose(present,zero,65535));
+                });
+                return std::array{t[0]+32};
+            });
         });
     }
     static void solve(Region& r) {

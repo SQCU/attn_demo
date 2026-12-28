@@ -152,7 +152,7 @@ struct Direct {
     }
 };
 
-U persist(const fs::path& path,const program::Publication& pub) {
+U persist(const fs::path& path,const program::ClosureTable& pub) {
     if(path.has_parent_path()) fs::create_directories(path.parent_path());
     const U n=pub.id_count*sizeof(U16);
     // A pledged length retains the same frame header and permits a bounded
@@ -213,10 +213,10 @@ Planes observations(const program::Graph& graph,const Shape& g,U& holds) {
     holds=std::count(live.begin()+1,live.end(),0);
     return events;
 }
-void measure_roles(const program::Publication& p,Result& r) {
+void measure_roles(const program::ClosureTable& p,Result& r) {
     p.cuts([&](U stage,U bytes,U ids){r.cuts.push_back({stage,bytes,ids});});
-    p.visit([&](U id,const program::Role& s) {
-        const auto bytes=s.source.size,n=s.words.count;
+    p.visit([&](U id,const program::SpanSlice& s) {
+        const auto bytes=s.byte_size(),n=s.words.count;
         if(s.kind==SPAN_SUPPORT) {r.support+=bytes;r.placement_ids+=n;}
         else if(s.kind==SPAN_VALUES) {r.values+=bytes;r.value_ids+=n;}
         else r.metadata_ids+=n;
@@ -255,26 +255,26 @@ std::string describe(const Source& s,const Vocab& book,const fs::path& folder,bo
                      Bytes raw,const program::Graph& graph) {
     const auto rows=graph.source.height,cols=graph.source.width,n=graph.source.size;
     const Shape g(rows,cols,n);
-    U holds=0,runs=0,skipped=0;
+    U holds=0;
+    const U runs=graph.source.runs,skipped=graph.source.skipped;
     auto events=observations(graph,g,holds);
     auto count=counts(graph);
     auto stats=graph.report();
-    for(auto* f=graph.source.head;f;f=f->next) {runs+=f->runs;skipped+=f->skipped;}
     const auto indices=graph.source.indices;
     const U weights=graph.g.filter_words;
     U pairs=0;
     for(U i=0;i<n-1;++i) pairs+=graph.g.pivot[i].depth;
     Direct audit;
     Result r;
-    const U wire_bytes=graph.publication.wire_bytes;
-    measure_roles(graph.publication,r);
+    const U wire_bytes=graph.closure.wire_bytes;
+    measure_roles(graph.closure,r);
     r.changed=events.count-count.image;
     auto path=folder/(s.path+".u16.zst");
-    r.storage=persist(path,graph.publication);
+    r.storage=persist(path,graph.closure);
     const auto ids=recover(path);
     const auto forest=detokenize_ids(ids,book,false);
     r.exact_wire=forest.is_strict_valid() && wire_bytes==forest.wire.size();
-    graph.publication.bytes([&](auto view) {
+    graph.closure.bytes([&](auto view) {
         if(r.exact_wire) r.exact_wire=std::ranges::equal(view.items,
             Bytes(forest.wire).subspan(view.rank,view.items.size()));
     });
@@ -395,7 +395,7 @@ int main(int argc,char** argv) {
         tape::Mapping input(argv[3]);
         input.prefetch();
         auto raw=input.bytes();
-        const auto& p=program::encode({raw,&v},{program::Sink::DictionaryIDs}).publication;
+        const auto& p=program::encode({raw,&v},{program::Sink::DictionaryIDs}).closure;
         auto stored=persist(argv[4],p);
         std::cerr<<p.wire_bytes<<" CCC bytes, "<<p.id_count<<" IDs, "<<stored<<" disk bytes\n";
         return 0;

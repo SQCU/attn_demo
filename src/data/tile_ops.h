@@ -844,6 +844,12 @@ struct OctetsMap {
         }
         a.used=used;
     }
+    template<class Done>
+    void run(Worker& w,Done done) const {
+        if(!count || !bytes) {done(w);return;}
+        RowPool::offer_tiled(w,Kernel::Compact,apply,rows,count,bytes,
+            2*bytes+count*sizeof(OctetRow),bytes*4,done,nullptr,columns);
+    }
 };
 struct MaskProjection {
     MaskColumn* first;
@@ -1147,4 +1153,25 @@ struct ByteTrees {
         return count;
     }
 };
+
+// JAX/XLA-dialect tile operators over untyped strided BufferViews (memref).
+// Every operator lowers across the scheduleable compute pool (AIR, ANE, Vector)
+// without host-only bypass loops or target-specific SIMD intrinsics.
+namespace xla {
+template<class T,class Lower,class Done>
+inline void map(Worker& w,Kernel kind,Lower lower,const T* table,Size rows,
+                Size lanes,Size traffic,Size ops,Done done,
+                const Port* ext=nullptr,Size cols=0) {
+    if(!rows) {done(w);return;}
+    RowPool::offer_tiled(w,kind,lower,table,rows,lanes,traffic,ops,done,ext,cols);
+}
+template<class Ready>
+inline void associative_scan(Worker& w,Size n,Size* values,Ready ready,bool tagged=false) {
+    ranks(w,n,values,ready,tagged);
+}
+template<class T,class Done>
+inline void sort(Worker& w,Arena& home,T* items,Size count,Slot32 key_bits,Done done,Arena* scratch=nullptr) {
+    Order::by_key(w,home,items,count,key_bits,done,scratch);
+}
+} // namespace xla
 } // namespace cca::tiles

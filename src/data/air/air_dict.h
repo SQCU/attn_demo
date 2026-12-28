@@ -407,9 +407,9 @@ struct Cover {
         V const_ans=r.where((cneed!=0)&(d.reverse==0),zero,[&]{
             V sym=d.byte(min(origin+(j*32+shift+l).u64(),d.size-1));
             V rep=rep_base(),meta=rep.load(sym);
-            V roff=meta.u32().u64(),rw=(meta>>32).u32()&255;
+            V roff=meta.u32().u64(),rw=(meta>>32).u32()&65535;
             return r.where(rw>=2,zero,[&]{
-                return (rep.load(roff+(n-1).u64()).u32())<<l;
+                return (rep.load(roff+((n-1).u64()*rw.u64())*4+2).u32())<<l;
             });
         });
         V solved_c=pending&is_const&(const_ans!=0);

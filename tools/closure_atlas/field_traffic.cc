@@ -19,12 +19,12 @@ struct Meter {
     void add(std::string_view group,std::string_view key,U value) const {
         std::cout<<name<<'\t'<<group<<'\t'<<key<<'\t'<<value<<'\n';
     }
-    void dictionary(const program::Publication& pub,const Vocab& v) const {
+    void dictionary(const program::ClosureTable& pub,const Vocab& v) const {
         U n=0,total=0,longest=0,marked=0,body=0,support=0,pairs=0,dp=0;
         const auto entries=tiles::hardware().line/sizeof(v.pairs[0]);
         std::bitset<65536> live;
-        pub.visit([&](U,const program::Role& role) {
-            auto size=role.source.size;
+        pub.visit([&](U,const program::SpanSlice& role) {
+            auto size=role.byte_size();
             if(role.kind==SPAN_VALUES) body+=size;
             if(role.kind==SPAN_SUPPORT) support+=size;
             ++n;total+=size;longest=std::max<U>(longest,size);
@@ -74,12 +74,8 @@ struct Meter {
         }
         add("time","links",links);add("time","edges",edges);
         add("projection","records",tally.packets);
-        U terms=0,extra=0;
-        for(U i=0;i<graph.publication.n;++i) {
-            terms+=graph.publication.layer[i].values;
-            extra+=graph.publication.layer[i].carry;
-        }
-        add("projection","digits",terms);add("projection","excess",extra);
+        add("projection","digits",graph.closure.total_values());
+        add("projection","excess",graph.closure.carry_bytes);
         auto& m=tally.device;
         add("engines","cpu_colour",m.cpu_color);add("engines","ane_colour",m.ane_color);
         add("engines","ane_rows",m.ane_lanes);add("engines","ane_requests",m.ane_calls);
@@ -89,7 +85,7 @@ struct Meter {
         add("all","retired_bytes",tiles::Team::local().retired());
         add("all","reused_bytes",tiles::Team::local().reused());
         add("all","assigned_page_bytes",tiles::Team::local().used());
-        dictionary(graph.publication,v);
+        dictionary(graph.closure,v);
     }
 };
 // A shape-specific ANE saturation curve. Every surface was filled by
@@ -156,16 +152,16 @@ struct Periodic {
 void ridge(const Vocab& v,const char* path,U32 rounds) {
     tape::Mapping input(path);
     auto& graph=program::encode({input.bytes(),&v},{program::Sink::BytesOnly});
-    const program::Role* body=nullptr;
-    graph.publication.visit([&](U,const program::Role& r){
-        if(r.kind==SPAN_VALUES && (!body || body->source.size<r.source.size)) body=&r;
+    const program::SpanSlice* body=nullptr;
+    graph.closure.visit([&](U,const program::SpanSlice& r){
+        if(r.kind==SPAN_VALUES && (!body || body->byte_size()<r.byte_size())) body=&r;
     });
     auto ports=tiles::devices().air.depth;
     if(!body || !ports) return;
     tiles::Team team;
     auto& first=team.begin();
     auto& page=team.pages();
-    const Size n=std::bit_floor(std::min<Size>(body->source.size/8,page.reserved()/(64*ports)));
+    const Size n=std::bit_floor(std::min<Size>(body->byte_size()/8,page.reserved()/(64*ports)));
     if(!n) return;
     auto* data=first.output.array<U64>(n);
     body->bytes([&](auto x) {
@@ -218,12 +214,12 @@ void sequence(const Vocab& v,const char* path,const char* reference,U32 rounds,
               Size requested=0) {
     tape::Mapping input(path);
     auto& graph=program::encode({input.bytes(),&v},{program::Sink::BytesOnly});
-    const program::Role* longest=nullptr;
-    graph.publication.visit([&](U,const program::Role& r){
-        if(r.kind==SPAN_VALUES && (!longest || longest->source.size<r.source.size)) longest=&r;
+    const program::SpanSlice* longest=nullptr;
+    graph.closure.visit([&](U,const program::SpanSlice& r){
+        if(r.kind==SPAN_VALUES && (!longest || longest->byte_size()<r.byte_size())) longest=&r;
     });
     if(!longest) return;
-    const auto n=longest->source.size;
+    const auto n=longest->byte_size();
     Buffer data(n);
     longest->bytes([&](auto x){tiles::copy_bytes(data.data()+x.rank-longest->wire_offset,x.items.data(),x.items.size());});
     IDs recorded;

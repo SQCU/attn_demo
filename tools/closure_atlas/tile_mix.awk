@@ -7,7 +7,7 @@ function group(s) {
     if(s~/9Projector|6Digits|8contract|10Projection/) return "projection"
     if(s~/8TimeGrid|5Panel|4Cell|5Plane|6Signal|18lift_changed_sites|5Patch|16compose_interval/) return "lift"
     if(s~/5Frame|6Source|5Paint|6Reader/) return "indexed"
-    if(s~/5Layer|7Support|10Disclosure|11Publication|5Graph|8Fragment|5tiles3Run|13Neighbourhood|6Scheme|4Role|9Placement|11RankedMasks|8RankPlan/) return "disclosure"
+    if(s~/12ClosureTable|9SpanSlice|5Graph|5tiles3Run|9Placement|11RankedMasks/) return "disclosure"
     return "other"
 }
 function beginblock(    l) {

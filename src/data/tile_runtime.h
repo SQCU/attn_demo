@@ -23,9 +23,6 @@
 #include <utility>
 #include <sys/mman.h>
 #include <unistd.h>
-#if defined(__aarch64__)
-#include <arm_neon.h>
-#endif
 #ifdef __APPLE__
 #include <sys/sysctl.h>
 #include <dispatch/dispatch.h>
@@ -60,15 +57,6 @@ inline Size option(const char* id,Size standard) {
 }
 constexpr Size ceil_div(Size n,Size d) {return n/d+(n%d!=0);}
 constexpr Size align(Size n,Size a) {return (n+a-1)&~(a-1);}
-
-// NEON specialization for unsigned byte floor mean (matches tiles::mean_pair).
-inline Slot64 mean_pair(Slot64 x,Slot64 y) {
-#if defined(__aarch64__)
-    return vget_lane_u64(vreinterpret_u64_u8(vhadd_u8(vcreate_u8(x),vcreate_u8(y))),0);
-#else
-    return mean_pair<Slot64>(x,y);
-#endif
-}
 
 struct Topology {
     Size workers=option("CCCTOK_WORKERS",std::max(1u,std::thread::hardware_concurrency()));
@@ -546,40 +534,16 @@ struct Grid {
     } else if(n) *out=*in;
 }
 
-#if defined(__aarch64__)
-// The same 2 KiB selection table covers both halves of a NEON vector.
-inline constexpr auto select_eight=[] {
-    std::array<std::array<Byte,8>,256> table{};
-    for(unsigned m=0;m<256;++m) {
-        auto& v=table[m];
-        v.fill(255);
-        unsigned j=0;
-        for(unsigned i=0;i<8;++i) if(m&(1u<<i)) v[j++]=Byte(i);
-    }
-    return table;
-}();
-inline uint16_t mask16(uint8x16_t present) {
-    constexpr Byte weight[]={1,2,4,8,16,32,64,128,1,2,4,8,16,32,64,128};
-    const auto selected=vandq_u8(present,vld1q_u8(weight));
-    return vaddv_u8(vget_low_u8(selected))|(uint16_t(vaddv_u8(vget_high_u8(selected)))<<8);
-}
-inline void compact16(Byte* dst,uint8x16_t input,uint16_t m) {
-    auto lo=vld1_u8(select_eight[m&255].data());
-    auto hi=vld1_u8(select_eight[m>>8].data());
-    vst1_u8(dst,vtbl1_u8(vget_low_u8(input),lo));
-    vst1_u8(dst+std::popcount(m&255u),vtbl1_u8(vget_high_u8(input),hi));
-}
-#endif
-
 // Presence word for one register tile of up to 64 borrowed octets.
 inline uint64_t ballot(Bytes lanes) {
     uint64_t mask=0;
     Size i=0;
-#if defined(__aarch64__)
-    for(;i+16<=lanes.size();i+=16) {
-        mask|=uint64_t(mask16(vcgtq_u8(vld1q_u8(lanes.data()+i),vdupq_n_u8(0))))<<i;
+    for(;i+8<=lanes.size();i+=8) {
+        Slot64 w=0;
+        std::memcpy(&w,lanes.data()+i,8);
+        if(!w) continue;
+        for(unsigned b=0;b<8;++b) mask|=uint64_t(((w>>(8*b))&255)!=0)<<(i+b);
     }
-#endif
     for(;i<lanes.size();++i) mask|=uint64_t(lanes[i]!=0)<<i;
     return mask;
 }
@@ -587,25 +551,11 @@ inline uint64_t ballot(Bytes lanes) {
 // Destination may trail source during in-place stable compaction.
 inline Size gather(Byte* dst,Bytes x,uint64_t bits) {
     if(!bits) return 0;
-    if(std::popcount(bits)==x.size()) {
+    if(Size(std::popcount(bits))==x.size()) {
         if(dst!=x.data()) std::memmove(dst,x.data(),x.size());
         return x.size();
     }
     Size used=0;
-#if defined(__aarch64__)
-    Size i=0;
-    for(;i+16<=x.size();i+=16) {
-        auto m=uint16_t(bits>>i);
-        if(!m) continue;
-        Byte bytes[16];
-        compact16(bytes,vld1q_u8(x.data()+i),m);
-        auto n=std::popcount(m);
-        copy_bytes(dst+used,bytes,n);
-        used+=n;
-    }
-    if(i==64) return used;
-    bits&=~uint64_t(0)<<i;
-#endif
     for(;bits;bits&=bits-1) dst[used++]=x[std::countr_zero(bits)];
     return used;
 }
@@ -613,28 +563,6 @@ inline Size gather(Byte* dst,Bytes x,uint64_t bits) {
 // inside the requested destination inherit zero. The wire stays sparse.
 inline void scatter_octets(std::span<Byte> dst,Bytes src,uint64_t mask) {
     if(src.size()==dst.size()) {copy_bytes(dst.data(),src.data(),src.size());return;}
-#if defined(__aarch64__)
-    static constexpr auto expand=[] {
-        std::array<std::array<Byte,8>,256> t{};
-        for(unsigned m=0;m<256;++m) {
-            unsigned k=0;
-            for(unsigned i=0;i<8;++i) t[m][i]=(m&(1u<<i))?Byte(k++):Byte(255);
-        }
-        return t;
-    }();
-    Size base=0;
-    for(;dst.size()>=16;mask>>=16,dst=dst.subspan(16)) {
-        auto m=uint16_t(mask);
-        auto lo=vld1_u8(expand[m&255].data());
-        auto hi=vqadd_u8(vld1_u8(expand[m>>8].data()),vdup_n_u8(std::popcount(m&255u)));
-        Byte x[16]{};
-        auto n=std::popcount(m);
-        if(n) copy_bytes(x,src.data()+base,n);
-        base+=n;
-        vst1q_u8(dst.data(),vqtbl1q_u8(vld1q_u8(x),vcombine_u8(lo,hi)));
-    }
-    src=src.subspan(base);
-#endif
     if(!dst.empty()) {
         std::memset(dst.data(),0,dst.size());
         Register{{mask}}.each([&](unsigned,unsigned i,unsigned k){dst[i]=src[k];});
@@ -642,9 +570,7 @@ inline void scatter_octets(std::span<Byte> dst,Bytes src,uint64_t mask) {
 }
 
 inline void prefetch(const void* p) {
-#if defined(__aarch64__) && (defined(__clang__) || defined(__GNUC__))
-    asm volatile("prfm pldl2keep, [%0]"::"r"(p));
-#elif defined(__GNUC__) || defined(__clang__)
+#if defined(__GNUC__) || defined(__clang__)
     __builtin_prefetch(p,0,2);
 #else
     (void)p;
@@ -1277,139 +1203,6 @@ inline void emit(Size rank,std::span<const T> x,Sink&& sink) {
     if(!x.empty()) sink(View<T>{rank,x});
 }
 
-// Every live sibling pair contracts immediately. Missing right edges
-// carry their left value unchanged, without padded jobs.
-template<class T> struct Neighbours {
-    struct Node {T value;Size waiting;bool both;};
-    Node* nodes;
-    Size width;
-    void* context;
-    T (*join)(void*,Worker&,T,T);
-    void (*publish)(void*,Worker&,T);
-    void open(Arena& storage,Size n,void* ctx,decltype(join) product,decltype(publish) ready) {
-        context=ctx;join=product;publish=ready;
-        width=std::bit_ceil(n);
-        nodes=storage.array<Node>(2*width);
-        for(Size i=1;i<width;++i) {
-            const auto level=std::bit_width(width)-std::bit_width(i)-1;
-            nodes[i].both=((2*i+1)<<level)<width+n;
-            nodes[i].waiting=1+nodes[i].both;
-        }
-    }
-    void offer(Worker& w,Size j,T value) {
-        Size i=width+j;
-        while(i>1) {
-            nodes[i].value=value;
-            auto& p=nodes[i/2];
-            if(std::atomic_ref<Size>(p.waiting).fetch_sub(1,std::memory_order_acq_rel)!=1) return;
-            i/=2;
-            if(p.both) value=join(context,w,nodes[2*i].value,nodes[2*i+1].value);
-        }
-        publish(context,w,value);
-    }
-};
-
-// Ordered scan with independent publication of interval summaries.
-// For each interior node, its left summary and its entering value suffice
-// to start the right child. A leaf never waits for a later interval.
-// Each cell owns two different page cursors, since the sums and prefixes
-// may be produced concurrently by different workers.
-template<class T,class Product,class Visit,class Done>
-struct Scan {
-    struct Cell {
-        T total,prefix;
-        Size children=2,ready=2;
-        Arena sum_pages,prefix_pages;
-    };
-    Cell* nodes;
-    Size n,width,retiring;
-    Product product;
-    Visit visit;
-    Done done;
-
-    static Scan* start(Arena& table,Worker& first,Size count,T identity,
-                       Product combine,Visit use,Done complete) {
-        auto w=std::bit_ceil(count);
-        auto* cells=table.array<Cell>(2*w);
-        auto* s=table.make<Scan>(cells,count,w,2*count,combine,use,complete);
-        for(Size i=0;i<2*w;++i) {
-            cells[i].children=2;
-            cells[i].ready=2;
-        }
-        // The right boundary has no consumer for a total. Every node
-        // strictly to its left has two real children. The tree contains
-        // no identity leaves, padded products or final reduction.
-        s->enter(first,1,identity);
-        return s;
-    }
-    void retire(Worker& w) {
-        w.arrived(retiring,[this](Worker& q){
-            for(Size i=1;i<2*width;++i) {
-                nodes[i].sum_pages.retire(q.output);
-                nodes[i].prefix_pages.retire(q.output);
-            }
-            // The callback may return the scan's table to its reader.
-            auto complete=done;
-            complete(q);
-        });
-    }
-    bool exists(Size i) const {
-        return (i<<(std::bit_width(width)-std::bit_width(i))) < width+n;
-    }
-    void pair(Worker& w,Size parent) {
-        if(!exists(2*parent+1)) return;
-        w.arrived(nodes[parent].ready,[this,parent](Worker& q) {
-            q.submit(q.id+1,[this,parent](Worker& lane) {
-                auto& c=nodes[2*parent+1];
-                c.prefix_pages.enter(lane.output);
-                product(lane,c.prefix_pages,nodes[parent].prefix,nodes[2*parent].total,
-                    [this,parent](Worker& r,T a){enter(r,2*parent+1,a);});
-            });
-        });
-    }
-    void leaf(Worker& w,Size i) {
-        w.arrived(nodes[i].ready,[this,i](Worker& q) {
-            const auto k=i-width;
-            visit(q,k,nodes[i].prefix,[this](Worker& r){retire(r);});
-        });
-    }
-    void enter(Worker& w,Size i,T value) {
-        while(i<width) {
-            nodes[i].prefix=value;
-            pair(w,i);
-            i*=2;
-        }
-        nodes[i].prefix=value;
-        leaf(w,i);
-    }
-    // A token of lifetime credit follows each producer. The producer
-    // that completes a sibling pair carries its credit through the
-    // asynchronous product. No queue blocks on an unready sibling.
-    void ascend(Worker& w,Size i,T value) {
-        nodes[i].total=value;
-        if(i>=width) leaf(w,i);
-        if(i==1) {retire(w);return;}
-        const Size p=i/2;
-        if(!(i&1)) pair(w,p);
-        const auto level=std::bit_width(width)-std::bit_width(p);
-        if(((width+n-1)>>level)==p ||
-           std::atomic_ref<Size>(nodes[p].children).fetch_sub(1,std::memory_order_acq_rel)!=1) {
-            retire(w);
-            return;
-        }
-        auto& a=nodes[p].sum_pages;
-        a.enter(w.output);
-        product(w,a,nodes[2*p].total,nodes[2*p+1].total,
-            [this,p](Worker& q,T total){ascend(q,p,total);});
-    }
-    void supply(Worker& w,Size ordinal,T value) {ascend(w,width+ordinal,value);}
-};
-template<class T,class Product,class Visit,class Done>
-auto ordered_scan(Arena& table,Worker& w,Size n,T identity,
-                  Product product,Visit visit,Done done) {
-    return Scan<T,Product,Visit,Done>::start(table,w,n,identity,product,visit,done);
-}
-
 // JAX/XLA/MLIR strided buffer view helpers over untyped byte arenas.
 // base == 0 denotes the active pre-allocated arena; nonzero is an external
 // or device-surface base pointer. No ownership or protection tags live here.
@@ -1569,7 +1362,7 @@ struct Router {
         };
         init(Engine::Vector,hardware().workers,0,12,8);
         init(Engine::Air,queues,15000,506,969);
-        init(Engine::Ane,surfaces+prefixes,50800,146,15810);
+        init(Engine::Ane,surfaces+prefixes,30000,506,15810);
         // The programs issue to one tensor unit. Their physical surface
         // sets are disjoint, so a busy prefix surface cannot hold a lift.
         for(unsigned k=0;k<kinds;++k) {
@@ -1650,6 +1443,8 @@ struct Router {
         for(;;) {
             Tick finish=~Tick(0);
             priority=0;
+            const bool accel_ready=(state[unsigned(Engine::Air)].slots && implements(Engine::Air,full)) ||
+                                   (state[unsigned(Engine::Ane)].slots && implements(Engine::Ane,tensor));
             for(unsigned i=0;i<count;++i) {
                 auto& p=state[i];
                 const auto e=Engine(i);
@@ -1669,16 +1464,17 @@ struct Router {
                 const Tick bytes=plane?64*matrix:op.bytes;
                 const Tick ops=plane?512*matrix:op.ops;
                 const Tick roof=std::max(ceil_div(bytes,p.bandwidth),ceil_div(ops,p.compute));
-                const Tick cost=std::max<Tick>(roof,(rate*op.lanes+255)/256);
+                const Tick cost=rate?std::max<Tick>(1,(rate*op.lanes+255)/256):std::max<Tick>(1,roof);
                 const Tick debt=p.queued.load(relaxed)/p.slots;
                 const Tick overhead=std::max(p.issue,p.delivery.load(relaxed)/p.slots);
                 const Tick ns=debt+overhead+ceil_div(cost,parallel);
                 const bool available=plane ? resource(op.kind).pending.load(relaxed)<record.capacity :
                                               p.active.load(relaxed)<p.slots;
                 // A fresh size class takes one service observation on a free
-                // eligible resource, using the original job exactly once.
-                // A tensor sample needs the real contracted plane shape.
-                const bool sample=available && !rate && (!plane || whole) &&
+                // eligible accelerator, using the original job once. Never
+                // force large accelerator-eligible batches onto Vector probes.
+                const bool allow_probe=e!=Engine::Vector || !accel_ready || op.lanes<2048;
+                const bool sample=allow_probe && available && !rate && (!plane || whole) &&
                                   !(record.admitted.load(relaxed)&bin);
                 const unsigned rank=sample?2:0;
                 const Tick estimate=op.lanes==full.lanes?ns:ns*full.lanes/std::max<Tick>(1,op.lanes);

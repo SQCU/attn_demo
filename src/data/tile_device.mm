@@ -478,6 +478,8 @@ struct Transform:Endpoint {
     st_tile::StTileRing ring;
     st_ane::StAneSurfaceBank result;
     Command in;
+    MTL4CommitFeedbackHandler in_finish;
+    double in_end_s=0,out_start_s=0;
     Allocation x,y;
     id mapping_request,produced,consumed,request;
     uint64_t elapsed=0;
@@ -494,6 +496,22 @@ struct Transform:Endpoint {
         auto q=[d newMTL4CommandQueue];
         open(a,q,stream,this);
         in.open(d,q);
+        auto* self=this;
+        in_finish=^(id<MTL4CommitFeedback> info) {
+            auto dt=info.GPUEndTime-info.GPUStartTime;
+            self->current->op.gather_ns=uint64_t(dt>0?dt*1e9:0);
+            self->in_end_s=info.GPUEndTime;
+            if(info.error) NSLog(@"AIR gather dispatch %@",info.error);
+            self->arrive(4,!info.error);
+        };
+        finish=^(id<MTL4CommitFeedback> info) {
+            auto dt=info.GPUEndTime-info.GPUStartTime;
+            self->current->op.scatter_ns=uint64_t(dt>0?dt*1e9:0);
+            self->out_start_s=info.GPUStartTime;
+            uint64_t ns=self->since?st_tile::now_ns()-self->since:uint64_t(dt>0?dt*1e9:0);
+            if(info.error) NSLog(@"AIR scatter dispatch %@",info.error);
+            self->landed(!info.error,ns);
+        };
         Size n=cells*2*16*sizeof(_Float16);
         require(ring.init(d,1,n)&&result.init(d,1,n),@"ANE surface pair");
         auto& source=ring.slot_for(1);
@@ -519,9 +537,10 @@ struct Transform:Endpoint {
         // input surface. No gather or output reader on this command.
         @autoreleasepool {
             ++seq;since=st_tile::now_ns();
+            in_end_s=out_start_s=0;
             finished.store(0,std::memory_order_relaxed);
             prepare_request(false);
-            if(enqueue_fw()) arrive(1,true);
+            if(enqueue_fw()) arrive(1|4,true);
         }
     }
     void submit_commands() {
@@ -529,20 +548,24 @@ struct Transform:Endpoint {
         // MTLSharedEvent / IOSurfaceSharedEvent. All three legs are queued
         // back-to-back with zero CPU wait or GCD hop between them.
         since=st_tile::now_ns();
+        in_end_s=out_start_s=0;
         finished.store(0,std::memory_order_relaxed);
-        in.commit();
+        commit_with(in,in_finish);
         [in.queue signalEvent:ring.produced_ev value:seq];
-        if(!enqueue_fw()) return;
+        if(!enqueue_fw()) {arrive(1|2,false);return;}
         [out.queue waitForEvent:ring.consumed_ev value:seq];
         commit_output();
     }
-    // ANE completion callback and GPU output feedback may race; release
-    // the surface only after both arrive (or immediately on Basis).
+    // ANE completion callback and GPU in/out feedback may race; release
+    // the surface only after all three arrive (or immediately on Basis).
     void arrive(unsigned event,bool ok) {
-        auto prior=finished.fetch_or(event|(ok?0u:4u),std::memory_order_acq_rel);
-        if(!prior) return;
+        auto mask=event|(ok?0u:8u);
+        auto prior=finished.fetch_or(mask,std::memory_order_acq_rel);
+        if(((prior|event)&7u)!=7u || ((prior&event)&7u)==(event&7u)) return;
         finished.store(0,std::memory_order_relaxed);
-        const auto& op=current->op;
+        auto& op=current->op;
+        if(in_end_s>0 && out_start_s>=in_end_s)
+            op.reply_ns=uint64_t((out_start_s-in_end_s)*1e9);
         const auto service=op.gather_ns+op.reply_ns+op.scatter_ns;
         pipe->pool->handoff(Engine::Ane,elapsed,service);
         if(triangular(signature(op.kind).contract)) {
@@ -551,7 +574,7 @@ struct Transform:Endpoint {
             pipe->pool->contracted(n,mixed);
             if(!mixed) pipe->pool->observe(Engine::Ane,op.kind,lanes,service);
         }
-        pipe->complete(*current,*last,ok && !(prior&4u),elapsed);
+        pipe->complete(*current,*last,ok && !(prior&8u),elapsed);
     }
     void landed(bool ok,uint64_t ns) {elapsed=ns;arrive(1,ok);}
     // A failed submission and its asynchronous answer can refer to
@@ -595,11 +618,11 @@ struct Transform:Endpoint {
         current->op.submit_ns=st_tile::now_ns()-submitted;
         request=nil;
         if(!ok || error) {
-            if(awaiting.compare_exchange_strong(seq,0,std::memory_order_acq_rel)) {
-                NSLog(@"ANE FW-to-FW dispatch %@",error);
-                elapsed=st_tile::now_ns()-since;
+            if(!awaiting.compare_exchange_strong(seq,0,std::memory_order_acq_rel)) return true;
+            NSLog(@"ANE FW-to-FW dispatch %@",error);
+            elapsed=st_tile::now_ns()-since;
+            if(current->op.kind==Kernel::Basis)
                 pipe->complete(*current,*last,false,elapsed);
-            }
             return false;
         }
         return true;

@@ -38,10 +38,6 @@
 #include <utility>
 #include <vector>
 
-#if defined(__aarch64__) && defined(__AARCH64EL__)
-#include <arm_neon.h>
-#endif
-
 namespace cca {
 
 using U8  = uint8_t;

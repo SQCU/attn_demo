@@ -261,11 +261,37 @@ struct Epoch {
     Slot32 clear,pad;
 };
 struct StripMap {
-    Slot64 events,steps,runs,summary;
+    Slot64 events,steps,runs,summary,restore;
     Slot32 bit;
     Slot16 count,ordinal;
 };
-struct alignas(Slot64) StripMask {Slot32 occupied,boundary;};
+struct alignas(Slot64) StripMask {
+    Slot32 occupied,boundary;
+    Slot32 changes,pad;
+};
+struct FrameClaim {
+    Slot64 offsets;
+    Slot32 tick,rows;
+    Slot32 sites,runs;
+    Slot32 dispose,bad;
+};
+struct FrameTask {
+    Slot64 data,lengths,palette,scratch;
+    Slot64 claims,pool,stats;
+    Slot32 tick,x;
+    Slot32 y,width;
+    Slot32 height,right;
+    Slot32 bottom,start;
+    Slot32 stop,flags;
+};
+struct PromotedKey {
+    Slot64 key;
+    Slot32 colour,pad;
+};
+struct RankRowFlat {
+    Slot64 base,results;
+    Slot32 depth,count;
+};
 // Site order also orders refinement actions at that site. Refinement
 // records borrow the significance run that established their addresses.
 enum BindingMode : unsigned { BindingFold=8, BindingPrefix=16 };

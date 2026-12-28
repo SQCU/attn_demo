@@ -1016,20 +1016,13 @@ public:
 
 inline Count counts(const program::Graph& g) {
     Count result;
-    const auto& p=g.publication;
-    for(U i=0;i<p.n;++i) {
-        auto& row=p.layer[i];
-        if(!row.values) continue;
-        ++result.layers;
-        (i&1?result.motion:result.image)+=row.values;
-        result.carry_bytes+=row.carry;
-    }
-    p.cuts([&](U stage,U bytes,U){result.cuts.push_back({stage,bytes});});
-    for(U d=0;d<=g.g.depth;++d) {
-        const auto& group=g.plan.groups[d];
-        result.tracks.first+=group.active_channels;
-        result.tracks.second+=group.through;
-    }
+    const auto& c=g.closure;
+    result.layers=c.active_layers;
+    result.image=c.image_values;
+    result.motion=c.motion_values;
+    result.carry_bytes=c.carry_bytes;
+    c.cuts([&](U stage,U bytes,U){result.cuts.push_back({stage,bytes});});
+    result.tracks={c.active_channels,c.through};
     return result;
 }
 } // namespace cca::field

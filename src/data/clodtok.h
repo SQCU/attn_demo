@@ -509,11 +509,19 @@ inline void cca::Vocab::compile_powers() {
             arenas[c].retire(lane.output);
         },[](tiles::Worker&){});
     });
-    // Pack exact j=0 masks per repeated symbol for closed constant runs in AIR.
+    // Pack full repeated-symbol Path tables (score_lo, score_hi, starts, order) for AIR Cover & Frontiers.
     for(U32 c=0;c<256;++c) if(const auto [off,w]=repeated[c];w>=2) {
         const U64 table_off=U64(rep_table.size());
-        for(U32 i=0;i<64;++i) rep_table.push_back(powers[off+i*w].value);
-        rep_table[c]=table_off|(U64(w)<<32);
+        const U64 is_num_sym=U64(method>=3 && c>='0' && c<='9');
+        for(U32 i=0;i<64*w;++i) {
+            const auto& p=powers[off+i];
+            const unsigned __int128 u=static_cast<unsigned __int128>(p.score);
+            rep_table.push_back(U64(u));
+            rep_table.push_back(U64(u>>64));
+            rep_table.push_back(p.value);
+            rep_table.push_back(U64(p.order));
+        }
+        rep_table[c]=table_off|(U64(w)<<32)|(is_num_sym<<48);
     }
 }
 namespace cca::clodtok {
@@ -635,36 +643,7 @@ struct Word {
             crossed|=bits(i+1,i+longest);
             reach=std::max(reach,U16(i+longest));
         };
-        U32 i=0;
-        for(;i+8<=n;i+=8) {
-            U16 index[8];
-            U32 any=0;
-            // Eight independent two-byte dispatches. No score or path
-            // computed by one lane is used to find another lane's edges.
-#if defined(__aarch64__)
-            if(x.ptr && base+i+9<=x.end) {
-                auto* p=x.ptr+(R?x.end-base-i-9:base+i-x.begin);
-                auto a=vld1_u8(p),b=vld1_u8(p+1);
-                auto first=R?vrev64_u8(b):a,second=R?vrev64_u8(a):b;
-                auto keys=vorrq_u16(vshll_n_u8(first,8),vmovl_u8(second));
-                vst1q_u16(index,keys);
-                for(U32 j=0;j<8;++j) index[j]=x.roots[index[j]];
-                auto root=vld1q_u16(index);
-                constexpr U8 bit[]={1,2,4,8,16,32,64,128};
-                auto prefix=vmovn_u16(vcgtq_u16(root,vdupq_n_u16(x.v.extended)));
-                auto mask=vld1_u8(bit);
-                direct|=U64(vaddv_u8(vand_u8(mask,prefix)))<<i;
-                any=vaddv_u8(vand_u8(mask,vbic_u8(vmovn_u16(vcgtq_u16(root,vdupq_n_u16(0))),prefix)));
-                changes|=U64(vaddv_u8(vbic_u8(mask,vceq_u8(first,second))))<<i;
-            } else
-#endif
-            for(U32 j=0;j<8;++j) {
-                index[j]=x.root(base+i+j);any|=U32(index[j]!=0)<<j;
-                changes|=U64(x.read(base+i+j)!=x.read(base+i+j+1))<<(i+j);
-            }
-            for(;any;any&=any-1) {auto j=std::countr_zero(any);hit(i+j,index[j]);}
-        }
-        for(;i<n;++i) {
+        for(U32 i=0;i<n;++i) {
             changes|=U64(x.read(base+i)!=x.read(base+i+1))<<i;
             if(auto j=x.root(base+i)) hit(i,j);
         }
@@ -1521,7 +1500,7 @@ template<bool R> struct Partition {
                 next->choices=chosen;
                 if(auto* m=x.meter(q)) {++m->unresolved;m->tree_cells+=cells;}
                 RowPool::offer_broadcast(q,Kernel::Settle,word_rows<R>,shape,cells,(hi-lo)*b,
-                               hi-lo+cells*(sizeof(WordChoice)+sizeof(Path)),(hi-lo)*b*32+cells*b,
+                               hi-lo+cells*(sizeof(WordChoice)+sizeof(Path)),(hi-lo)*cells*64,
                     [=](Worker& lane) {
                         next->summary=cells==1?Product::forced(dest->value):Product{dest,0,a,b,0};
                         out(lane,next);
@@ -1698,11 +1677,6 @@ template<bool R> struct Partition {
                 const Range span{p->start,p->stop};
                 tiles::descend(q,p,pos,divide,
                     select,To<Size>::bind(q,[=,&grid](Worker& r,Size n) {
-                        if(span.hi-span.lo<=grid.grain) {
-                            op.emit(r,span,dst);
-                            end(r,n);
-                            return;
-                        }
                         Sequence::route(r,grid,kind,span,
                             [op,dst,n,origin=span.lo](Worker& lane,Sequence::Delivery d,To<Size> emit) {
                                 auto span=d.span;
@@ -1795,6 +1769,113 @@ inline void build_batch(Worker& w,const Vocab& v,std::span<Interval*> items,To<S
 inline void place(Worker& w,const Vocab& v,Interval& x,U16* dst,To<Size> done) {
     if(v.method==1) Partition<true>{v,x}.place(w,dst,done);
     else Partition<false>{v,x}.place(w,dst,done);
+}
+template<bool R> inline void place_batch_typed(Worker& w,const Vocab& v,std::span<Interval*> items,
+                                               std::span<U16*> dsts,To<Size> done) {
+    using Kind=tiles::Kernel;
+    constexpr auto kind=Kind::Select;
+    const Size limit=Sequence::band(1024)*1024;
+    const Size strip=Sequence::band(v.grain,kind)*v.grain;
+    const Size count_limit=std::max<Size>(1,tiles::hardware().l1/(sizeof(tiles::Stripe)+sizeof(Sequence::Piece)));
+    const auto& pages=w.team->pages();
+    auto on_page=[&](const void* p){return !p || tiles::byte_offset(pages,p)<pages.reserved();};
+    Size live=0;
+    for(auto* ptr:items) if(ptr->count) ++live;
+    if(!live) {done(w,0);return;}
+    auto* pending=w.output.make<Size>(live);
+    auto* total=w.output.make<std::atomic<Size>>(Size(0));
+    auto each_done=To<Size>::bind(w,[pending,total,done](Worker& q,Size n) {
+        total->fetch_add(n,std::memory_order_relaxed);
+        q.arrived(*pending,[total,done](Worker& r){done(r,total->load(std::memory_order_relaxed));});
+    });
+    auto** batched=w.output.array<Interval*>(live);
+    Size nb=0;
+    for(Size k=0;k<items.size();++k) {
+        auto& interval=*items[k];
+        if(!interval.count) continue;
+        U16* dst=(!dsts.empty() && dsts[k])?dsts[k]:w.destination.array<U16>(interval.count);
+        interval.encoded={dst,interval.count};
+        auto& g=*interval.grid;
+        g.dst=dst;g.words=interval.count;g.table=v.device.get();
+        const bool internal=(g.index || on_page(g.source)) && on_page(g.dst) && on_page(g.offsets);
+        if(!internal || !g.table || g.size>strip) {
+            Partition<R>{v,interval}.place(w,dst,each_done);
+            continue;
+        }
+        batched[nb++]=&interval;
+    }
+    if(!nb) return;
+    auto* ranks_left=w.output.make<Size>(nb);
+    auto launch_select=[&v,batched,nb,limit,count_limit,each_done](Worker& q) {
+        Sequence::Batch batch{};
+        auto flush=[&]() {
+            if(!batch.first) return;
+            Sequence::submit(q,batch,kind);
+            batch={};
+        };
+        for(Size k=0;k<nb;++k) {
+            auto& interval=*batched[k];
+            Partition<R> op{v,interval};
+            auto& g=*interval.grid;
+            U16* dst=static_cast<U16*>(g.dst);
+            const Size n=interval.count;
+            auto run=[op,dst,n](Worker& lane,Sequence::Delivery d,To<Size> emit) {
+                const auto span=d.span;
+                const Size tot=span.lo==0?n:0;
+                if(d.mapped()) {emit(lane,tot);return;}
+                const auto grain=op.book.grain;
+                const auto leaves=tiles::ceil_div(span.hi-span.lo,grain);
+                tiles::map_tiles(lane,{leaves,0,0,1,grain*4},
+                    [=](Worker& r,Size j) {
+                        const auto lo=span.lo+j*grain;
+                        op.emit(r,{lo,std::min(span.hi,lo+grain)},dst);
+                    },[=](Worker& r){emit(r,tot);});
+            };
+            using Receiver=Sequence::Listener<decltype(run),Size,Sequence::Sum>;
+            auto fire=To<Sequence::Delivery>::bind(q,Receiver{run,each_done,{}});
+            auto* piece=q.output.make<Sequence::Piece>(&g,Range{0,g.size},fire,&Receiver::cut);
+            auto part=Sequence::extent(kind,piece,Sequence::units(kind,*piece),true);
+            if(batch.first && (batch.threads+part.threads>limit || batch.count>=count_limit)) flush();
+            if(!batch.first) batch=part;
+            else Sequence::Batch::merge(batch,part);
+        }
+        flush();
+    };
+    auto rank_done=To<Size>::bind(w,[ranks_left,launch_select](Worker& q,Size) {
+        q.arrived(*ranks_left,launch_select);
+    });
+    for(Size k=0;k<nb;++k) {
+        auto& interval=*batched[k];
+        Partition<R> op{v,interval};
+        auto& grid=*interval.grid;
+        auto select=[op,&grid](Worker& q,const Node* p,Position pos,To<Size> end) {
+            auto [a,b,base]=pos;
+            grid.offsets[p->start/grid.grain]=base;
+            const auto count=p->summary.at(a,b).value;
+            if(auto t=op.source().meter(q)) t->output+=count;
+            if(!p->interior) {end(q,count);return;}
+            tiles::descend(q,p->interior,Position{a,b,0},divide,
+                [&grid](Worker& u,const Node* x,Position port,To<Size> finish) {
+                    using namespace tiles;
+                    auto& slab=u.team->pages();
+                    const auto n=ceil_div(x->stop-x->start,64);
+                    auto* target=grid.selection+(x->start>>6);
+                    const auto count=x->summary.at(port.a,port.b).value;
+                    const auto index=port.a*x->summary.cols+port.b;
+                    auto off=x->choices?byte_offset(slab,x->choices+index):0;
+                    auto* rank=u.output.make<WordRank>(byte_offset(slab,target),off,U32(n),
+                                      U32(port.base),port.b,U32(x->choices!=nullptr));
+                    RowPool::offer_tiled(u,Kernel::WordRank,word_ranks,rank,1,n,n*sizeof(Selection)*2,n*2,
+                         [=](Worker& t){finish(t,count);});
+                },end);
+        };
+        tiles::descend(w,interval.plan,Position{},divide,select,rank_done);
+    }
+}
+inline void place_batch(Worker& w,const Vocab& v,std::span<Interval*> items,
+                        std::span<U16*> dsts,To<Size> done) {
+    if(v.method==1) place_batch_typed<true>(w,v,items,dsts,done);
+    else place_batch_typed<false>(w,v,items,dsts,done);
 }
 
 using Intervals=std::span<Interval>;

@@ -166,7 +166,7 @@ struct Entry {
 
     // A cut is a boundary after both the spatial and temporal parts.
     // A singleton stage still has its closing root in the continuation.
-    static U64 release(const field::program::Publication& p,double fraction,bool ids) {
+    static U64 release(const field::program::ClosureTable& p,double fraction,bool ids) {
         if(fraction<0) return 0;
         size_t n=0;
         p.cuts([&](U64,U64,U64){++n;});
@@ -272,13 +272,13 @@ struct Library {
         std::sort(rows.begin(),rows.end(),[](const Entry& a,const Entry& b){return a.path<b.path;});
         if (rows.empty()) throw std::runtime_error("No field records in "+input.string());
     }
-    const field::program::Publication& publish(const Entry& e,field::program::Sink sink,
+    const field::program::ClosureTable& publish(const Entry& e,field::program::Sink sink,
                                                 U64& size,const Vocab* use=nullptr) const {
         Mapping src(root/e.path);
         src.prefetch();
         size=src.bytes().size();
         if(!use && !book_bytes.empty()) use=&book;
-        return field::program::encode({src.bytes(),use},sink).publication;
+        return field::program::encode({src.bytes(),use},sink).closure;
     }
     Reader open_tape(const Entry& e) const {
         if (e.storage.empty()) return Reader(root/"fields"/(e.path+".u16.zst"));

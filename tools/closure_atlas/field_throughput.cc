@@ -64,7 +64,7 @@ struct Cost {
                  d.cpu_wide_lanes,d.gpu_products,d.gpu_lanes,d.gpu_calls,d.gpu_ns,retired,reused,
                  ids_read,bytes_read,scopes_read,scope_errors,pair_errors,mask_errors,coverage_errors,expanded,expansion_errors,affected_roles,changed_roles,mapped,placed,match_ns,select_ns,bit_tiles,d.air_color,d.ane_submit_ns,d.q32_slots,d.q32_rows,d.q32_inputs,d.q32_outputs,representatives}) out<<'\t'<<v;
     }
-    void compare(const pipe::Publication& pub,const Vocab& v,Output& out,const IDs& saved) {
+    void compare(const pipe::ClosureTable& pub,const Vocab& v,Output& out,const IDs& saved) {
         using S=pipe::Sink;
         reference=saved.size();
         const auto delta=[](U a,U b){return a>b?a-b:b-a;};
@@ -124,7 +124,7 @@ struct Cost {
         };
         if(out.sink.kind==S::ByteDestination) check(0,out.wire);
         else if(out.sink.kind==S::Replay) {
-            pub.visit([&](U layer,const pipe::Role& r) {
+            pub.visit([&](U layer,const pipe::SpanSlice& r) {
                 const auto actual=r.words.encoded;
                 const auto ref_lo=k;
                 const auto before=expansion_errors;
@@ -149,7 +149,7 @@ struct Cost {
                 if(changed_roles>1) return;
                 std::ostringstream s;
                 s<<"role "<<layer<<' '<<U(r.kind)<<" starting at "<<r.wire_offset
-                    <<" width "<<r.source.size<<" actions "<<actual.size()<<'/'<<ref.size()
+                    <<" width "<<r.byte_size()<<" actions "<<actual.size()<<'/'<<ref.size()
                     <<" first at "<<j<<" altered bytes "<<expansion_errors-before;
                 U byte=0;
                 for(auto id:ref.first(j)) byte+=v.word(id).size();
@@ -200,10 +200,10 @@ void observe(Cost& c,const Vocab& v,tiles::Team& workers,Active& active,bool ver
     c.changes=metrics.changes;
     c.products=metrics.products;
     c.packets=metrics.packets;
-    const auto& p=graph.publication;
-    for(U i=0;i<p.n;++i) c.terms+=p.layer[i].values;
+    const auto& p=graph.closure;
+    c.terms=p.total_values();
     c.wire=p.wire_bytes;c.ids=p.id_count;
-    p.visit([&](U,const pipe::Role& r){
+    p.visit([&](U,const pipe::SpanSlice& r){
         if(auto* t=r.words.grid) {
             c.bit_tiles+=tiles::ceil_div(t->size,64);
             if(t->map_ns) c.mapped+=t->size;

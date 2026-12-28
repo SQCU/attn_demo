@@ -435,8 +435,8 @@ PYBIND11_MODULE(_enclosure, m) {
      py::arg("progressive_bitplanes") = false, py::arg("min_plane") = 0, py::arg("close_stream") = true);
 
   using Sink=cca::field::program::Sink;
-  using Publication=cca::field::program::Publication;
-  auto materialize=[](const Publication& p,bool actions) {
+  using ClosureTable=cca::field::program::ClosureTable;
+  auto materialize=[](const ClosureTable& p,bool actions) {
     auto& team=cca::tiles::Team::local();
     if(actions) {
       auto ids=fresh_bytes<uint16_t>(p.id_count),scopes=fresh_bytes<uint16_t>(p.id_count);
@@ -450,9 +450,9 @@ PYBIND11_MODULE(_enclosure, m) {
   auto publish=[materialize](py::buffer data,const cca::Vocab* v,bool cuts) -> py::object {
     auto b=data.request();
     auto bytes=view<uint8_t>(b);
-    const auto& p=[&]() -> const Publication& {
+    const auto& p=[&]() -> const ClosureTable& {
       Unlock unlock;
-      return cca::field::program::encode({bytes,v},{v?Sink::IDDestination:Sink::ByteDestination}).publication;
+      return cca::field::program::encode({bytes,v},{v?Sink::IDDestination:Sink::ByteDestination}).closure;
     }();
     auto [body,scopes]=materialize(p,v!=nullptr);
     py::list ends;
@@ -520,7 +520,7 @@ PYBIND11_MODULE(_enclosure, m) {
         const auto& row=t.row(holdout,modality,ordinal);
         uint64_t end=0,source_bytes=row.source_bytes;
         if(t.originals) {
-          const auto& p=[&]() -> const Publication& {
+          const auto& p=[&]() -> const ClosureTable& {
             Unlock unlock;
             return t.publish(row,{actions?Sink::IDDestination:Sink::ByteDestination},source_bytes,book);
           }();

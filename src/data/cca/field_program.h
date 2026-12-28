@@ -1,5 +1,6 @@
-// One field transformation. Input, page lifetimes and sink choice are
-// explicit operands. No intermediate CCC document crosses this boundary.
+// Flat JAX/XLA-dialect BufferView (memref) tile DAG for CCA3 Bricken field
+// enclosures (ccctok) and CCV1 dictionary actions (clodtok). Zero multi-layer
+// OOP wrappers, zero CPU-only bypass loops, zero target-specific SIMD.
 #pragma once
 #include "../clodtok.h"
 #include <array>
@@ -9,11 +10,11 @@
 namespace cca::field::program {
 using namespace tiles;
 
-// Reduction of changes on an occupied spatial interval. The only time
-// index materialized is the incidence relation of the chirplet supports.
-
 using Size=std::size_t;
 using Bytes=tiles::Bytes;
+using Quad=std::array<int16_t,4>;
+using Sample=Point;
+
 template<class T> inline T* zeros(Arena& a,Size n) {
     auto* p=a.array<T>(n);
     std::fill_n(p,n,T{});
@@ -21,8 +22,8 @@ template<class T> inline T* zeros(Arena& a,Size n) {
 }
 
 struct Metrics {
-    U64 painted,lifted,representatives,changes,products,packets,restored;
-    tiles::RunStats device;
+    U64 painted=0,lifted=0,representatives=0,changes=0,products=0,packets=0,restored=0;
+    tiles::RunStats device{};
     Metrics& operator+=(const Metrics& m) {
         device+=m.device;
         painted+=m.painted;lifted+=m.lifted;representatives+=m.representatives;changes+=m.changes;
@@ -31,35 +32,35 @@ struct Metrics {
     }
 };
 
-// Contiguous source incidence. Forward and inverse read the same
-// sparse columns. A pivot's unit diagonal is implicit.
-struct Pivot {
-    U32 tick,lo,hi,depth,rank;
-};
-struct Link {I64 weight;U32 target;};
-struct Axis {
-    U32 x,y;
-    U64 width;
-};
-// One declaration of the ordinal domain for both directions.
-struct Section {
-    Section* next;
-    U64 base,limit;
-    U32 d,first,count,slot;
-};
-struct Domain {
-    Section *head,*tail;
-    U64 extent;
-    U32 slots;
-};
+// Contiguous source incidence and monotonic (depth, temporal-key) -> group_id
+// bijection so every CCA3 layer packs directly into contiguous slab slices.
+struct Pivot { U32 tick,lo,hi,depth,rank; };
+struct Link { I64 weight;U32 target; };
+struct Axis { U32 x,y;U64 width; };
+struct Section { Section* next;U64 base,limit;U32 d,first,count,slot; };
+struct Domain { Section *head,*tail;U64 extent;U32 slots; };
+
 struct Geometry {
-    U32 n,depth,height;
-    Axis* axis;
-    U32* position;
-    Pivot* pivot;
-    std::span<Link>* incoming;
-    Domain* domain;
-    Section** basis;
+    U32 n=0,depth=0,height=0,num_groups=0;
+    Axis* axis=nullptr;
+    U32* position=nullptr;
+    Pivot* pivot=nullptr;
+    std::span<Link>* incoming=nullptr;
+    Domain* domain=nullptr;
+    Section** basis=nullptr;
+    U32 *group_id=nullptr,*group_tick=nullptr,*group_depth=nullptr;
+    U32 *layer_g_lo=nullptr,*layer_g_hi=nullptr;
+    U64* group_meta=nullptr;
+    Size layers=0,filter_words=0;
+    bool wide=false;
+
+    struct Analysis {
+        const I64* weight;
+        U32 begin,depth,bytes,parent=no_clock;
+    };
+    Analysis* analysis=nullptr;
+    FilterSpan* supports=nullptr;
+
     U32 layer(U32 d,U32 tick) const {
         return tick?2*std::max(d,pivot[position[tick]].depth)+1:2*d;
     }
@@ -68,19 +69,6 @@ struct Geometry {
         const auto& p=pivot[position[tick]];
         return basis[p.depth*(depth+1)+d]->base+4*axis[d].width*p.rank;
     }
-    Size layers,filter_words;
-    bool wide;
-    // One compiled filter per distinct support shape, shared across every
-    // spatial position. Parent indices refer to the enclosing filter.
-    // Tick zero is the independent image.
-    struct Analysis {
-        const I64* weight;
-        U32 begin,depth,bytes,parent=no_clock;
-    };
-    Analysis* analysis;
-    FilterSpan* supports;
-    // An isolated unit diagonal has neither another input nor a reader
-    // in the temporal product. The spatial lift is its final coefficient.
     bool isolated(U32 t) const {
         return analysis[t].weight==analysis[0].weight && incoming[t].empty();
     }
@@ -89,8 +77,6 @@ struct Geometry {
     }
     static constexpr I64 unit=I64(1)<<32;
 
-    // One table per distinct (interval length, smooth or contrast).
-    // A depth has at most two lengths, even for ragged clocks.
     struct Kernel {Kernel* next;U32 length;bool contrast;I64* coefficient;U32 bytes;};
     Kernel* sample(Arena& a,Kernel* known,U32 length,bool contrast) {
         for(auto* k=known;k;k=k->next)
@@ -116,8 +102,6 @@ struct Geometry {
             k=j==split?0:std::llround(unit*(integral/norm));
             magnitude+=k<0?-__int128(k):__int128(k);
         }
-        // The diagonal is included exactly once in the forward sum. The
-        // inverse adjacency excludes this coefficient.
         f->coefficient[split]=unit;
         const __int128 bound=(magnitude+unit)*2040+unit/2;
         wide|=bound>INT64_MAX;
@@ -138,7 +122,7 @@ struct Geometry {
         }
         incoming=zeros<std::span<Link>>(a,n);
         position=a.array<U32>(n);
-        pivot=a.array<Pivot>(n-1);
+        pivot=n>1?a.array<Pivot>(n-1):nullptr;
         analysis=zeros<Analysis>(a,n);
         const auto* one=a.make<I64>(unit);
         analysis[0]={one,0,0,12};
@@ -180,9 +164,6 @@ struct Geometry {
             for(U32 j=begin+1;j<end;++j) if(auto k=f->coefficient[j-begin];j!=t && k)
                 incoming[j][--degree[j]]={k,i};
         }
-        // Coefficients are indexed by source tick in a borrowed page.
-        // The half-open source interval excludes boundary pivots. Only
-        // the independent image and the first change include the left end.
         supports=a.array<FilterSpan>(n);
         for(U32 t=0;t<n;++t) {
             const auto& f=analysis[t];
@@ -212,10 +193,33 @@ struct Geometry {
             }
             if(j) begin+=count;
         }
+        num_groups=(depth+1)*n;
+        group_id=a.array<U32>(num_groups);
+        group_tick=a.array<U32>(num_groups);
+        group_depth=a.array<U32>(num_groups);
+        group_meta=a.array<U64>(num_groups*2);
+        layer_g_lo=a.array<U32>(layers);
+        layer_g_hi=a.array<U32>(layers);
+        U32 gid=0;
+        for(U32 id=0;id<layers;++id) {
+            layer_g_lo[id]=gid;
+            for(auto* sec=domain[id].head;sec;sec=sec->next) {
+                for(U32 r=0;r<sec->count;++r) {
+                    const U32 k=(id&1)?(1+sec->first+r):0;
+                    const U32 t=k?pivot[k-1].tick:0;
+                    group_id[sec->d*n+k]=gid;
+                    group_tick[gid]=t;
+                    group_depth[gid]=sec->d;
+                    group_meta[gid*2+0]=address(sec->d,t);
+                    group_meta[gid*2+1]=axis[sec->d].width;
+                    ++gid;
+                }
+            }
+            layer_g_hi[id]=gid;
+        }
     }
 };
 
-using Quad=std::array<int16_t,4>;
 constexpr U32 side=32,steps=5;
 constexpr U32 root_slot=3*(side-1);
 constexpr U32 first_row(U32 level) {return 3*(side-(side>>level));}
@@ -228,10 +232,7 @@ struct Owner {
     U32 left() const {return x*side;}
     U32 top() const {return y*side;}
 };
-struct Rank {
-    U32 depth;
-    U64 base;
-};
+struct Rank { U32 depth;U64 base; };
 template<class F> inline void ranks(const Geometry& g,Owner owner,F send) {
     for(U32 k=0;k<owner.levels();++k) {
         U32 d=owner.depth-k;
@@ -248,1431 +249,7 @@ template<class F> inline void ranks(const Geometry& g,Owner owner,F send) {
     if(owner.depth<=steps) send(root_slot,Rank{0,0});
 }
 
-// GIF89a front end. Descriptors share indexed palettes and borrow compressed
-// sub-block views. An opaque run writes a local paint claim, a transparent run
-// advances only the source ordinal. No index plane is allocated.
-
-constexpr U32 transparent_white=0x00ffffffu;
-inline U32 le(const U8* p) {return load_le16(p);}
-struct Palette {
-    const U8* base;
-    U32 count;
-    U32 at(U32 i) const {
-        const auto* p=base+3*i;
-        return 0xff000000u|(U32(p[0])<<16)|(U32(p[1])<<8)|p[2];
-    }
-};
-struct Reader {
-    Bytes bytes;
-    auto take(Size count) {
-        if(count>bytes.size()) throw std::invalid_argument("short indexed source");
-        auto* p=bytes.data();
-        bytes=bytes.subspan(count);
-        return p;
-    }
-    U32 byte() {return *take(1);}
-    Palette table(U32 flags) {
-        if(!(flags&128)) return {};
-        auto n=2u<<(flags&7);
-        return {take(3*n),n};
-    }
-    void skip() {while(auto n=byte()) take(n);}
-};
-
-struct Frame;
-struct Slice;
-// One row is final on crossing a spatial tile or a source scanline.
-// The header is followed by a start mask and exactly popcount(starts)
-// colours. Frame order, including interlace, never revisits this row.
-
-struct Paint {
-    Paint* neighbour;
-    Slice* owner;
-    const Frame* source;
-    PaintCounts counts;
-    U64* offsets;
-};
-
-struct Slice {
-    Size readers;
-    Arena pages;
-    // Lookup is private to a single descriptor and expires with its
-    // expansion. Only the linked occupied claims cross that boundary.
-    Paint** lookup;
-};
-struct Frame {
-    Frame* next;
-    Palette colors;
-    const Port* payload;
-    List<U8> lengths;
-    Size data;
-    Size encoded;
-    Arena grammar;
-    Slice* slices;
-    U32 tick,x,y,width,height,right,bottom,start,stop;
-    U32 code_bits,dispose,delay,transparent;
-    bool interlaced;
-    U64 skipped,runs;
-
-    Paint* activate(Worker& w,U32 col,U32 row) {
-        auto& s=slices[row-start];
-        if(!s.lookup) s.lookup=zeros<Paint*>(grammar,ceil_div(right,side)-x/side);
-        auto*& cell=s.lookup[col-x/side];
-        if(!cell) {
-            s.pages.enter(w.output);
-            cell=s.pages.make<Paint>();
-            cell->source=this;
-            cell->owner=&s;++s.readers;
-        }
-        return cell;
-    }
-    U32 outside(U32 background) const {return transparent<256?transparent_white:background;}
-    template<class Submit> void expand_present(Worker& w,Submit submit);
-};
-
-struct Source {
-    Frame* head;
-    Frame** frame;
-    U32 width,height,background,loops,size;
-    U64 indices;
-    void parse_view(Worker& w,Bytes input) {
-        auto& a=w.output;
-        auto view=borrow(w.team->pages(),input.data(),input.size(),1,1);
-        auto* port=a.make<Port>(bind_port(w,view,input.data()));
-        Reader r{input};
-        auto* file=r.take(13);
-        if(std::memcmp(file,"GIF",3)) throw std::invalid_argument("expected indexed GIF stream");
-        width=le(file+6);height=le(file+8);
-        if(!width || !height) throw std::invalid_argument("empty canvas");
-        const auto global=r.table(file[10]);
-        background=file[11]<global.count?global.at(file[11]):transparent_white;
-        U32 transparent=256,dispose=0,delay=0;
-        auto** link=&head;
-        for(;;) {
-            auto label=r.byte();
-            if(label==0x3b) break;
-            if(label==0x21) {
-                U32 tag=r.byte(),length=r.byte();
-                const auto* data=r.take(length);
-                if(tag==1) {transparent=256;dispose=delay=0;}
-                if(tag==0xf9 && length==4) {
-                    transparent=(data[0]&1)?data[3]:256;
-                    dispose=(data[0]>>2)&7;delay=le(data+1);
-                }
-                if(tag==0xff && length==11 && (!std::memcmp(data,"NETSCAPE2.0",11)
-                          || !std::memcmp(data,"ANIMEXTS1.0",11))) {
-                    length=r.byte();auto* app=r.take(length);
-                    if(length==3 && *app==1) loops=le(app+1)+1;
-                }
-                if(length) r.skip();
-                continue;
-            }
-            if(label!=0x2c) throw std::invalid_argument("unknown indexed block");
-            const auto* d=r.take(9);
-            auto* f=a.make<Frame>();
-            *link=f;link=&f->next;
-            f->x=le(d);f->y=le(d+2);
-            f->width=le(d+4);f->height=le(d+6);
-            if(!f->width || !f->height) throw std::invalid_argument("empty graphic");
-            f->right=std::min(width,f->x+f->width);
-            f->bottom=std::min(height,f->y+f->height);
-            if(f->x<f->right && f->y<f->bottom) {
-                f->start=f->y/side;f->stop=U32(ceil_div(f->bottom,side));
-                f->slices=zeros<Slice>(a,f->stop-f->start);
-            }
-            f->colors=d[8]&128?r.table(d[8]):global;
-            f->interlaced=(d[8]&64)!=0;
-            f->tick=size++;f->delay=delay;f->dispose=dispose;f->transparent=transparent;
-            transparent=256;dispose=delay=0;
-            f->code_bits=r.byte();
-            if(!f->code_bits || f->code_bits>8) throw std::invalid_argument("indexed code width");
-            f->payload=port;f->lengths.arena=&a;
-            f->data=Size(r.bytes.data()-input.data())+1;
-            while(auto length=r.byte()) {
-                f->lengths.push_back(U8(length));
-                f->encoded+=length;r.take(length);
-            }
-            indices+=U64(f->width)*f->height;
-        }
-        if(!size) throw std::invalid_argument("missing graphic");
-        frame=a.array<Frame*>(size);
-        for(auto* f=head;f;f=f->next) frame[f->tick]=f;
-    }
-};
-
-// The two references are a shorter phrase and a dyadic prefix. Jumps
-// can truncate a run on its right but never change its left endpoint.
-
-inline U32 interlace_row(U32 l,U32 h) {
-    const U32 p0=(h+7)/8,p1=p0+(h+3)/8,p2=p1+(h+1)/4;
-    if(l<p0) return l*8;
-    if(l<p1) return (l-p0)*8+4;
-    if(l<p2) return (l-p1)*4+2;
-    return (l-p2)*2+1;
-}
-
-#if defined(__aarch64__)
-inline U32 neon_mask32(uint8x16_t lo,uint8x16_t hi) {
-    static constexpr uint8_t s[16]={1,2,4,8,16,32,64,128,1,2,4,8,16,32,64,128};
-    const uint8x16_t w=vld1q_u8(s);
-    const uint8x16_t p=vpaddq_u8(vandq_u8(lo,w),vandq_u8(hi,w));
-    const uint8x16_t q=vpaddq_u8(p,p);
-    const uint8x16_t r=vpaddq_u8(q,q);
-    U32 m;
-    std::memcpy(&m,&r,4);
-    return m;
-}
-#endif
-
-template<class Submit> inline void Frame::expand_present(Worker& w,Submit submit) {
-    grammar.enter(w.output);
-    auto& slab=w.team->pages();
-    const Size extent=Size(width)*height;
-    const Size capacity=std::min(extent,8*encoded/(code_bits+1));
-    if(!capacity) throw std::invalid_argument("short index plane");
-    // Fused L1 streaming LZW -> 32x32 strip decoder with 8-byte inline phrase
-    // copies (fast8) and NEON 32-pixel run extraction in flush_row.
-    if(start<stop) {
-        const U32 lo=x/side,hi=U32(ceil_div(right,side)),cols=hi-lo;
-        const U32 clear=1u<<code_bits,eoi=clear+1,min_bits=code_bits+1;
-        U16* prefix=grammar.array<U16>(4096);
-        U16* plen=grammar.array<U16>(4096);
-        U8* suffix=grammar.array<U8>(4096);
-        U8* first_tbl=grammar.array<U8>(4096);
-        U64* fast8=grammar.array<U64>(4096);
-        U8* stack=grammar.array<U8>(4096);
-        U8* row_buf=grammar.array<U8>(width+8);
-        U32* pal_rgba=zeros<U32>(grammar,256);
-        for(U32 i=0;i<colors.count;++i) pal_rgba[i]=colors.at(i);
-        for(U32 i=0;i<clear;++i) {
-            plen[i]=1;first_tbl[i]=U8(i);fast8[i]=U64(i);
-        }
-        U64** slots=zeros<U64*>(grammar,Size(stop-start)*cols);
-        const U8* blk=static_cast<const U8*>(payload->pointer)+data;
-        Size bidx=0,brem=lengths.size()?lengths.data[0]:0;
-        U64 bits=0;
-        U32 have=0,bits_w=min_bits,bits_mask=(1u<<min_bits)-1,next_grow=std::max(2u,width_change(min_bits,clear)),epoch=0,next=clear+2,prev=4096;
-        auto refill=[&]() {
-            while(have<bits_w) {
-                if(!brem) {
-                    if(++bidx>=lengths.size()) return false;
-                    brem=lengths.data[bidx];++blk;
-                }
-                if(brem>=4 && have<=32) {
-                    U32 chunk;std::memcpy(&chunk,blk,4);
-                    bits|=U64(chunk)<<have;have+=32;blk+=4;brem-=4;
-                } else {
-                    bits|=U64(*blk++)<<have;have+=8;--brem;
-                }
-            }
-            return true;
-        };
-        Size emitted=0;
-        U64 skip_count=0;
-        U32 l=0,rx=0;
-#if defined(__aarch64__)
-        const bool has_trans=transparent<256;
-        const uint8x16_t trans_v=vdupq_n_u8(U8(has_trans?transparent:0));
-#endif
-        auto flush_row=[&]() {
-            const U32 py=y+(interlaced?interlace_row(l,height):l);
-            ++l;rx=0;
-            if(py>=bottom) {
-                if(transparent<256) {
-                    U32 k=0;
-#if defined(__aarch64__)
-                    for(;k+16<=width;k+=16) {
-                        uint8x16_t v=vld1q_u8(row_buf+k);
-                        skip_count+=vaddvq_u8(vshrq_n_u8(vceqq_u8(v,trans_v),7));
-                    }
-#endif
-                    for(;k<width;++k) skip_count+=row_buf[k]==transparent;
-                }
-                return;
-            }
-            const U32 sr=py/side,sy=py&31;
-            const U32 rem_left=x&31,rem_right=right&31;
-            (void)rem_left;(void)rem_right;
-            for(U32 col=lo;col<hi;++col) {
-                const U32 px0=std::max(x,col*side)-x;
-                const U32 px1=std::min(right,(col+1)*side)-x;
-                const U32 span=px1-px0;
-                const U32 x0=std::max(x,col*side)&31;
-                U32 draw=0,heads=0,pal_n=0,row_runs=0,pal[32];
-#if defined(__aarch64__)
-                if(span==32) {
-                    const uint8x16_t lo16=vld1q_u8(row_buf+px0);
-                    const uint8x16_t hi16=vld1q_u8(row_buf+px0+16);
-                    if(has_trans) {
-                        draw=~neon_mask32(vceqq_u8(lo16,trans_v),vceqq_u8(hi16,trans_v));
-                        skip_count+=32-std::popcount(draw);
-                        if(!draw) continue;
-                    } else draw=~0u;
-                    const uint8x16_t plo=vextq_u8(lo16,lo16,15);
-                    const uint8x16_t phi=vextq_u8(lo16,hi16,15);
-                    const U32 eq=neon_mask32(vceqq_u8(lo16,plo),vceqq_u8(hi16,phi))&~1u;
-                    heads=draw&~eq;
-                    row_runs=U32(std::popcount(heads));
-                    for(U32 m=heads;m;m&=m-1) {
-                        const U32 rgba=pal_rgba[row_buf[px0+std::countr_zero(m)]];
-                        if(!rgba) throw std::invalid_argument("absent indexed colour");
-                        pal[pal_n++]=rgba;
-                    }
-                } else
-#endif
-                {
-                    U32 last=256;
-                    for(U32 k=px0;k<px1;++k) {
-                        const U32 c=row_buf[k];
-                        if(c==transparent) {++skip_count;last=c;continue;}
-                        const U32 rgba=pal_rgba[c];
-                        if(!rgba) throw std::invalid_argument("absent indexed colour");
-                        const U32 bit=1u<<(x0+(k-px0));
-                        draw|=bit;
-                        if(c!=last) {heads|=bit;pal[pal_n++]=rgba;++row_runs;}
-                        last=c;
-                    }
-                    if(!draw) continue;
-                }
-                auto* p=activate(w,col,sr);
-                const Size sidx=Size(sr-start)*cols+(col-lo);
-                if(!slots[sidx]) slots[sidx]=zeros<U64>(grammar,32);
-                auto* rec=p->owner->pages.array<U32>(2+pal_n);
-                rec[0]=draw;rec[1]=heads;
-                for(U32 k=0;k<pal_n;++k) rec[2+k]=pal[k];
-                slots[sidx][sy]=byte_offset(slab,rec);
-                p->counts.rows|=1u<<sy;
-                p->counts.sites+=std::popcount(draw);
-                p->counts.runs+=row_runs;
-            }
-            if(transparent<256 && right<x+width) {
-                for(U32 k=right-x;k<width;++k) skip_count+=row_buf[k]==transparent;
-            }
-        };
-        while(emitted<extent) {
-            if(have<bits_w && !refill()) break;
-            const U32 sym=U32(bits)&bits_mask;
-            bits>>=bits_w;have-=bits_w;
-            if(sym==clear) {
-                bits_w=min_bits;bits_mask=(1u<<min_bits)-1;
-                next_grow=std::max(2u,width_change(min_bits,clear));
-                epoch=0;next=clear+2;prev=4096;continue;
-            }
-            if(sym==eoi || sym>=clear+2+epoch) break;
-            if(sym<clear) {
-                if(prev<4096 && next<4096) {
-                    const U16 pl=plen[prev];
-                    prefix[next]=U16(prev);suffix[next]=U8(sym);
-                    first_tbl[next]=first_tbl[prev];plen[next]=U16(pl+1);
-                    if(pl<8) fast8[next]=fast8[prev]|(U64(sym)<<(pl*8));
-                    ++next;
-                }
-                prev=sym;
-                row_buf[rx++]=U8(sym);++emitted;
-                if(rx==width) flush_row();
-            } else {
-                if(prev>=4096 || sym>next || sym>=4096) break;
-                const U8 fb=sym==next?first_tbl[prev]:first_tbl[sym];
-                if(next<4096) {
-                    const U16 pl=plen[prev];
-                    prefix[next]=U16(prev);suffix[next]=fb;
-                    first_tbl[next]=first_tbl[prev];plen[next]=U16(pl+1);
-                    if(pl<8) fast8[next]=fast8[prev]|(U64(fb)<<(pl*8));
-                    ++next;
-                }
-                prev=sym;
-                const U32 n=plen[sym];
-                if(rx+n<=width) {
-                    if(n<=8) {
-                        std::memcpy(row_buf+rx,&fast8[sym],8);
-                    } else {
-                        U8* dst=row_buf+rx+n;
-                        U32 c=sym;
-                        while(plen[c]>8) {*--dst=suffix[c];c=prefix[c];}
-                        std::memcpy(row_buf+rx,&fast8[c],8);
-                    }
-                    rx+=n;emitted+=n;
-                    if(rx==width) flush_row();
-                } else {
-                    U32 sp=0,c=sym;
-                    while(c>=clear && sp<4096) {stack[sp++]=suffix[c];c=prefix[c];}
-                    stack[sp++]=U8(c);
-                    while(sp && emitted<extent) {
-                        row_buf[rx++]=stack[--sp];++emitted;
-                        if(rx==width) flush_row();
-                    }
-                }
-            }
-            if(++epoch>=next_grow && bits_w<12) {
-                ++bits_w;bits_mask=(1u<<bits_w)-1;
-                next_grow=width_change(bits_w,clear);
-            }
-        }
-        if(emitted<extent) throw std::invalid_argument("short index plane");
-        skipped=skip_count;
-        if(dispose==2) for(U32 j=start;j<stop;++j)
-            for(U32 i=lo;i<hi;++i) activate(w,i,j);
-        for(U32 j=start;j<stop;++j) {
-            auto& s=slices[j-start];
-            if(s.lookup) {
-                for(U32 i=0;i<cols;++i) if(auto* p=s.lookup[i]) {
-                    const Size k=std::popcount(p->counts.rows);
-                    if(k) {
-                        p->offsets=s.pages.array<U64>(k);
-                        const auto* sl=slots[Size(j-start)*cols+i];
-                        U32 out=0;
-                        for(auto m=p->counts.rows;m;m&=m-1) p->offsets[out++]=sl[std::countr_zero(m)];
-                        runs+=p->counts.runs;
-                    } else if(dispose!=2) {s.lookup[i]=nullptr;--s.readers;}
-                }
-                if(!s.readers) s.pages.retire(w.output);
-            }
-            for(U32 i=lo;i<hi;++i) submit(w,i,j,s.lookup?s.lookup[i-lo]:nullptr);
-        }
-        grammar.retire(w.output);
-        return;
-    }
-    if(dispose==2) for(U32 j=start;j<stop;++j)
-        for(U32 i=x/side;i<U32(ceil_div(right,side));++i) activate(w,i,j);
-    for(U32 j=start;j<stop;++j)
-        for(U32 i=x/side;i<U32(ceil_div(right,side));++i) submit(w,i,j,nullptr);
-    grammar.retire(w.output);
-}
-
-// Endomorphisms on sparse displayed and carried patches. The same
-// temporal product applies to descriptors and promoted low assignments.
-
-using Low=LowPoint;
-struct Claim {
-    U32 tick,rows;
-    Paint* paint;
-    U64 index;
-    U32 low_bytes,dispose;
-    Size live_bytes() const {
-        if(!paint) return sizeof(Claim)+low_bytes;
-        auto clear=dispose==2;
-        auto cells=clear?side*side:paint->counts.sites;
-        return sizeof(Claim)+sizeof(U32)*cells;
-    }
-};
-struct Claims {
-    Claim* data;
-    Size size;
-    // Only ranks of present facts participate. Temporary assignments
-    // create one carry in a genuine gap, regardless of the gap's length.
-    static void indexed(Worker& w,Arena&,Arena& retained,Paint* list,U32 clocks,To<Claims> out) {
-        Size n=0;
-        for(auto* p=list;p;p=p->neighbour) ++n;
-        if(!n) {out(w,{});return;}
-        const auto& slab=w.team->pages();
-        auto* sorted=retained.array<Claim>(n);
-        Size j=0;
-        for(auto* p=list;p;p=p->neighbour)
-            sorted[j++]={p->source->tick,p->counts.rows,p,byte_offset(slab,p->offsets),0,p->source->dispose};
-        if(n>1) std::stable_sort(sorted,sorted+n,[](const Claim& x,const Claim& y){return x.tick<y.tick;});
-        Size gaps=0;
-        for(Size i=0;i<n;++i)
-            gaps+=insert_carry(sorted[i].dispose,sorted[i].tick,i+1<n?sorted[i+1].tick:clocks);
-        if(!gaps) {out(w,{sorted,n});return;}
-        auto* claims=retained.array<Claim>(n+gaps);
-        Size dst=0;
-        for(Size i=0;i<n;++i) {
-            claims[dst++]=sorted[i];
-            const auto next=i+1<n?sorted[i+1].tick:clocks;
-            if(insert_carry(sorted[i].dispose,sorted[i].tick,next))
-                claims[dst++]={sorted[i].tick+1,0,nullptr,0,0,0};
-        }
-        out(w,{claims,dst});
-    }
-    static void inherited(Worker& w,Arena& a,Arena& retained,Low* lows,Size n,To<Claims> ready) {
-        if(!n) {ready(w,{});return;}
-        const auto& slab=w.team->pages();
-        if(n>1) std::stable_sort(lows,lows+n,[](const Low& x,const Low& y){
-            const U64 kx=(U64(x.tick)<<32)|x.site,ky=(U64(y.tick)<<32)|y.site;
-            return kx<ky;
-        });
-        Size ticks=0,lines=0;
-        for(Size i=0;i<n;) {
-            const U32 t=lows[i].tick;
-            ++ticks;
-            while(i<n && lows[i].tick==t) {
-                const U32 y=lows[i].site>>5;
-                ++lines;
-                while(i<n && lows[i].tick==t && (lows[i].site>>5)==y) ++i;
-            }
-        }
-        retained.enter(w.output);
-        auto* claims=retained.array<Claim>(ticks);
-        auto* index=a.array<U64>(lines);
-        auto* words=a.array<U32>(n+lines*2);
-        Size ti=0,li=0,wi=0;
-        for(Size i=0;i<n;) {
-            const U32 t=lows[i].tick;
-            const Size i0=i,l0=li;
-            U32 rmask=0;
-            while(i<n && lows[i].tick==t) {
-                const U32 y=lows[i].site>>5;
-                const Size s0=i;
-                U32 cmask=0;
-                auto* dst=words+wi;
-                U32* outv=dst+2;
-                while(i<n && lows[i].tick==t && (lows[i].site>>5)==y) {
-                    const U32 bit=1u<<(lows[i].site&31);
-                    cmask|=bit;
-                    outv[std::popcount(cmask&(bit-1))]=lows[i].colour;
-                    ++i;
-                }
-                dst[0]=cmask;dst[1]=cmask;
-                index[li++]=byte_offset(slab,dst);
-                wi+=2+(i-s0);
-                rmask|=1u<<y;
-            }
-            claims[ti++]={t,rmask,nullptr,byte_offset(slab,index+l0),U32(sizeof(Low)*(i-i0)),0};
-        }
-        ready(w,{claims,ticks});
-    }
-};
-
-struct Patch {
-    using Row=PatchRow;
-    Row row[side];
-    static void overlay(const Pages& slab,BufferView view,BufferView) {
-        const auto& a=*tiles::row<BlendMap>(slab,view,0);
-        auto* base=slab.data();
-        auto load=[&](U64 x)->Row& {return *reinterpret_cast<Row*>(base+x);};
-        const auto l=load(a.earlier),r=load(a.later);
-        auto& out=load(a.result);
-        // A later assignment occludes all interior cuts in the
-        // earlier run. At its end the earlier run can resume.
-        out.mask=l.mask|r.mask;
-        out.starts=r.starts|((l.starts|(r.mask<<1))&l.mask&~r.mask);
-        auto* dest=reinterpret_cast<U32*>(base+out.colour);
-        for(auto m=out.starts;m;m&=m-1) {
-            const auto b=m&-m;
-            *dest++=(r.mask&b?r:l).read(base,b,0);
-        }
-    }
-};
-struct Interval {
-    Patch *shown=nullptr,*carry=nullptr;
-    bool present=false;
-};
-struct ComposeInterval {
-    template<class Publish>
-    void operator()(Worker& w,Arena& a,Interval left,Interval right,Publish publish) const {
-        if(!left.present || !right.present) {publish(w,left.present?left:right);return;}
-        auto* prior=left.carry;
-        if(!prior) {publish(w,right);return;}
-        auto& slab=w.team->pages();
-        auto offset=[&](auto* p){return byte_offset(slab,p);};
-        Size n=0,work=0;
-        auto* maps=a.array<BlendMap>(right.shown==right.carry?side:2*side);
-        auto merge=[&](Patch* patch) {
-            if(!patch || patch==prior) return prior;
-            auto* out=a.array<Patch>(1);
-            for(U32 y=0;y<side;++y) {
-                auto &l=prior->row[y],&r=patch->row[y],&d=out->row[y];
-                if(!r.mask) {d=l;continue;}
-                if(!(l.mask&~r.mask)) {d=r;continue;}
-                const auto capacity=std::popcount(l.starts|r.starts|((r.mask<<1)&l.mask));
-                d.colour=offset(a.array<U32>(capacity));
-                maps[n++]={offset(&l),offset(&r),offset(&d)};
-                work+=capacity;
-            }
-            return out;
-        };
-        auto* show=merge(right.shown);
-        auto* pass=right.shown==right.carry?show:merge(right.carry);
-        for(Size i=0;i<n;++i) Patch::overlay(slab,borrow(slab,maps+i,1,sizeof(BlendMap)/8,8),{});
-        publish(w,Interval{show,pass,true});
-    }
-};
-
-struct Timeline {
-    U64 mask;
-    // The inherited value is rank zero. Later entries exist only at
-    // active ranks. The two endpoints differ by a single membership bit.
-    U64 offset;
-    U32* data(const Pages& slab) const {return reinterpret_cast<U32*>(slab.data()+offset);}
-    U32 initial(const Pages& slab) const {return *data(slab);}
-    std::pair<U32,U32> pair(const Pages& slab,U64 bit) const {
-        const auto i=std::popcount(mask&(bit-1));
-        const auto* p=data(slab);
-        return {p[i],p[i+bool(mask&bit)]};
-    }
-};
-// A run is an assertion about identical operands, established by the
-// producer's start/end events. Membership never depends on equality of
-// projected coefficients. One timeline serves every column in the run.
-struct Plane {
-    BandRow band[side];
-    Timeline* rows[side];
-    void reset() {std::fill_n(band,side,BandRow{});}
-    U32* reserve(Arena& a,U32 y,U32 pieces,U32 changes) {
-        const U32 n=std::popcount(pieces);
-        auto* mem=a.get(n*sizeof(Timeline)+(n+changes)*sizeof(U32),alignof(Timeline));
-        auto* line=::new(mem) Timeline[n];
-        rows[y]=line;
-        return ::new(line+n) U32[n+changes];
-    }
-};
-
-// A panel contains at most the number of bits in a register. Its local
-// scan is a bit predecessor operation. There is no time recurrence.
-struct Panel {
-    // The two 32-bit rows are already the complete spatial assertions
-    // of one time step. A query extracts a column in time only for an
-    // occupied representative. There is no dense scan over the row.
-    using Step=StepBits;
-    struct Strip {
-        Step* step;
-        U64* runs;
-        StripMask mask;
-        TimeBits* temporal=nullptr;
-    };
-    struct Site {
-        U64 draw,clear;
-        const U64* runs;
-        const Byte* base;
-        U32 through;
-        U32 literal(U64 bit) const {
-            const auto* p=reinterpret_cast<const U32*>(base+runs[std::countr_zero(bit)]);
-            return p[std::popcount(p[0]&through)];
-        }
-    };
-    Arena pages;
-    std::span<const Claim> events;
-    Strip* row[side];
-    U32 background[64];
-    U64 keep=0,restore=0,independent=0;
-    U64 painted=0,restored=0;
-
-    // Bind time records by rank. An unoccupied strip has no Step,
-    // no offsets and no temporal incidence, even inside a large square.
-    static void bind_strip(const Pages& slab,BufferView view,BufferView) {
-        const auto& a=*tiles::row<StripMap>(slab,view,0);
-        auto* base=slab.data();
-        auto* epochs=reinterpret_cast<const Epoch*>(base+a.events);
-        auto* steps=reinterpret_cast<Step*>(base+a.steps);
-        auto* runs=reinterpret_cast<U64*>(base+a.runs);
-        U32 active=0,cuts=0;
-        for(U32 i=0;i<a.count;++i) {
-            const auto e=epochs[i];
-            const U32 clear=e.discard&a.bit?e.clear:0;
-            U32 draw=0;
-            if(e.rows&a.bit) {
-                const auto* offsets=reinterpret_cast<const U64*>(base+e.index);
-                auto off=offsets[std::popcount(e.rows&(a.bit-1))];
-                const auto* row=reinterpret_cast<const U32*>(base+off);
-                draw=row[0];cuts|=row[1];
-                runs[i]=off+4;
-            }
-            active|=clear|draw;
-            cuts|=((draw<<1)&~draw)|(clear^(clear<<1));
-            steps[i]={draw,clear};
-        }
-        *reinterpret_cast<StripMask*>(base+a.summary)={active,cuts};
-    }
-    template<class Done> void bind(Worker& w,Owner owner,const Geometry& g,U32 bg,Done done) {
-        auto& slab=w.team->pages();
-        auto* epochs=pages.array<Epoch>(events.size());
-        U32 occupied=0;
-        for(Size t=0;t<events.size();++t) {
-            const auto& e=events[t];
-            const auto bit=U64(1)<<t;
-            if(g.isolated(e.tick)) independent|=bit;
-            auto& epoch=epochs[t];
-            epoch={e.index,e.rows,0,0,0};
-            if(auto* p=e.paint) {
-                auto* f=p->source;
-                painted+=p->counts.sites;
-                if(f->dispose==2) {
-                    U32 lo=std::max(owner.top(),f->y)-owner.top();
-                    U32 hi=std::min(owner.top()+side,f->bottom)-owner.top();
-                    U32 l=std::max(owner.left(),f->x)-owner.left();
-                    U32 r=std::min(owner.left()+side,f->right)-owner.left();
-                    background[t]=f->outside(bg);
-                    epoch.discard=U32((U64(1)<<hi)-(U64(1)<<lo));
-                    epoch.clear=U32((U64(1)<<r)-(U64(1)<<l));
-                    restored+=(hi-lo)*(r-l);
-                } else if(f->dispose==3) {restore|=bit;restored+=p->counts.sites;}
-                else keep|=bit;
-            } else keep|=bit;
-            occupied|=epoch.rows|epoch.discard;
-        }
-        std::fill_n(row,side,nullptr);
-        if(!occupied) {done(w);return;}
-        const Size n=std::popcount(occupied),lanes=n*events.size();
-        auto* mem=pages.get(n*sizeof(Strip)+lanes*(sizeof(Step)+sizeof(U64)),alignof(Strip));
-        auto* stripe=::new(mem) Strip[n];
-        auto* steps=::new(stripe+n) Step[lanes];
-        auto* runs=::new(steps+lanes) U64[lanes];
-        auto* maps=pages.array<StripMap>(n);
-        Size k=0;
-        for(auto m=occupied;m;m&=m-1) {
-            auto y=std::countr_zero(m);
-            row[y]=stripe;
-            *stripe={steps,runs,{}};
-            maps[k]={byte_offset(slab,epochs),byte_offset(slab,steps),byte_offset(slab,runs),
-                       byte_offset(slab,&stripe->mask),m&-m,Slot16(events.size()),Slot16(k)};
-            bind_strip(slab,borrow(slab,maps+k,1,sizeof(StripMap)/8,8),{});
-            ++k;++stripe;steps+=events.size();runs+=events.size();
-        }
-        done(w);
-    }
-    // Each set bit names one change in one column. The physical output
-    // contains only representatives. Refinements of an inherited run
-    // recover the same column by predecessor rank at either input cut.
-    static void transpose(const Pages& slab,BufferView view,BufferView) {
-        auto a=*tiles::row<Incidence>(slab,view,0);
-        auto* domain=reinterpret_cast<const Step*>(slab.data()+a.step);
-        auto* out=reinterpret_cast<TimeBits*>(slab.data()+a.output);
-        U32 next=0;
-        for(auto m=a.starts;m;m&=m-1) {
-            const auto i=std::countr_zero(m);
-            out[next++]={(domain[0].draw>>i)&1u,(domain[0].clear>>i)&1u};
-        }
-        for(U32 j=1;j<a.count;++j) {
-            const auto b=U64(1)<<j;
-            for(auto m=domain[j].draw&a.starts;m;m&=m-1)
-                out[std::popcount(a.starts&((m&-m)-1))].draw|=b;
-            for(auto m=domain[j].clear&a.starts;m;m&=m-1)
-                out[std::popcount(a.starts&((m&-m)-1))].clear|=b;
-        }
-    }
-    U32 changes(U32 y,U32 pieces) const {
-        auto* s=row[y];
-        if(!s) return 0;
-        U32 amount=0;
-        for(Size j=0;j<events.size();++j) {
-            const auto [a,b]=s->step[j];
-            amount+=std::popcount(a&pieces);
-            if(j+1<events.size()) amount+=std::popcount(pieces&(b|((restore>>j)&1?a:0)));
-        }
-        return amount;
-    }
-    static U64 top(U64 m) {return std::bit_floor(m);}
-    void release_inputs(Worker& w) const {
-        for(auto& e:events) if(e.paint) {
-            auto* s=e.paint->owner;
-            w.arrived(s->readers,[s](Worker& r){s->pages.retire(r.output);});
-        }
-    }
-    template<class Send> void summarize(Worker& w,Owner owner,const Geometry& g,U32 bg,bool successor,Send send) {
-        pages.enter(w.output);
-        bind(w,owner,g,bg,[this,successor,send](Worker& q){
-            pages.enter(q.output);
-            project(q,successor,send);
-        });
-    }
-    template<class Send> void project(Worker& w,bool successor,Send send) {
-        auto ready=[this,successor,send](Worker& r) {
-            pages.enter(r.output);
-            conclude(r,successor,send);
-        };
-        U32 n=0;
-        if(events.size()>1) for(auto* p:row) n+=p && p->mask.occupied;
-        // One time step already *is* the temporal address bit. It has no
-        // inner dimension to contract or additional incidence data to own.
-        if(!n) {ready(w);return;}
-        auto& slab=w.team->pages();
-        auto* tasks=pages.array<Incidence>(n);
-        Size work=0,i=0;
-        const auto width=ceil_div(events.size(),8);
-        for(auto* p:row) if(p && p->mask.occupied) {
-            const auto starts=p->mask.boundary&p->mask.occupied;
-            const auto k=std::popcount(starts);
-            p->temporal=pages.array<TimeBits>(k);
-            tasks[i]={byte_offset(slab,p->step),byte_offset(slab,p->temporal),starts,U16(events.size()),U16(work*width)};
-            transpose(slab,borrow(slab,tasks+i,1,sizeof(Incidence)/8,8),{});
-            ++i;work+=k;
-        }
-        ready(w);
-    }
-    static Site event_site(const TimeView& a,const Byte* base,U32 pos) {
-        const U32 through=pos|(pos-1);
-        TimeBits bits{};
-        if(pos&a.occupied) {
-            if(a.count>1) {
-                const auto* times=reinterpret_cast<const TimeBits*>(base+a.times);
-                bits=times[std::popcount(a.boundary&through)-1];
-            } else {
-                const auto x=std::countr_zero(pos);
-                const auto& step=*reinterpret_cast<const Step*>(base+a.times);
-                bits={(step.draw>>x)&1u,(step.clear>>x)&1u};
-            }
-        }
-        return {bits.draw,bits.clear,reinterpret_cast<const U64*>(base+a.runs),base,through};
-    }
-    static void endpoint(const Pages& slab,BufferView view,BufferView) {
-        const auto& item=*tiles::row<EndpointMap>(slab,view,0);
-        const auto& a=item.view;
-        auto* base=slab.data();
-        const auto* bg=reinterpret_cast<const U32*>(base+a.background);
-        const auto final=U64(1)<<(a.count-1);
-        auto write=[&](U64 off,U32 pos,U32 span,U32 value) {
-            auto& o=*reinterpret_cast<PatchRow*>(base+off);
-            reinterpret_cast<U32*>(base+o.colour)[std::popcount(o.starts)]=value;
-            o.mask|=span;o.starts|=pos;
-        };
-        for(auto m=a.pieces;m;m&=m-1) {
-            const U32 b=m&-m,next=a.cuts&-(b<<1),span=(next&-next)-b;
-            auto s=event_site(a,base,b);
-            auto assigned=(s.draw&a.keep)|s.clear;
-            auto value=[&](U64 bit) {return s.clear&bit?bg[std::countr_zero(bit)]:s.literal(bit);};
-            if(auto last=top(assigned)) write(item.carry,b,span,value(last));
-            if(!item.shown) continue;
-            if(s.draw&final) write(item.shown,b,span,s.literal(final));
-            else if(auto prev=top(assigned&(final-1))) write(item.shown,b,span,value(prev));
-        }
-    }
-    template<class Send> void conclude(Worker& w,bool successor,Send send) {
-        // An exclusive prefix has no consumer of the terminal patch.
-        if(!successor) {send(w,Interval{});return;}
-        auto& slab=w.team->pages();
-        auto offset=[&](auto* p){return byte_offset(slab,p);};
-        auto* end=pages.make<Patch>();
-        const bool keeps=(keep>>(events.size()-1))&1;
-        auto* visible=keeps?end:pages.make<Patch>();
-        auto* maps=pages.array<EndpointMap>(side);
-        Size n=0,work=0;
-        for(U32 y=0;y<side;++y) if(auto* s=row[y]) {
-            const auto occupied=s->mask.occupied,cuts=s->mask.boundary,pieces=occupied&cuts;
-            if(!pieces) continue;
-            const auto k=std::popcount(pieces);
-            end->row[y].colour=offset(pages.array<U32>(k));
-            if(!keeps) visible->row[y].colour=offset(pages.array<U32>(k));
-            maps[n++]={{occupied,pieces,pieces,cuts,s->temporal?offset(s->temporal):offset(s->step),
-                offset(s->runs),offset(background),keep,restore,0,U32(events.size())},
-                offset(&end->row[y]),keeps?0:offset(&visible->row[y])};
-            work+=k;
-        }
-        if(!n) {send(w,Interval{visible,end,true});return;}
-        for(Size i=0;i<n;++i) endpoint(slab,borrow(slab,maps+i,1,sizeof(EndpointMap)/8,8),{});
-        send(w,Interval{visible,end,true});
-    }
-    static void emit_row(const Pages& slab,BufferView view,BufferView) {
-        const auto& a=*tiles::row<TimelineMap>(slab,view,0);
-        auto* base=slab.data();
-        auto u32=[&](U64 off){return reinterpret_cast<U32*>(base+off);};
-        auto* lines=reinterpret_cast<Timeline*>(base+a.heads);
-        const Patch::Row shown{a.shown,a.visible,a.initial},pass{a.pass,a.carried,a.carry};
-        const auto valid=UINT64_MAX>>(64-a.count);
-        const auto* bg=u32(a.background);
-        U64 offset=a.values;
-        U32 active=0,starts=0,footprint=0,ln=0;
-        U64 instants=0;
-        for(U32 m=a.pieces;m;m&=m-1) {
-            const U32 pos=m&-m;
-            const auto s=event_site(a,base,pos);
-            const U32 initial=shown.read(base,pos,a.seed),carry=pass.read(base,pos,a.seed);
-            const U64 candidates=change_times(s.draw,s.clear,a.restore,U64(initial!=carry),U64(valid));
-            const U64 assigned=(s.draw&a.keep)|s.clear;
-            auto* values=u32(offset);
-            values[0]=initial;
-            U64 mask=0;
-            U32 adjacent=initial,k=0;
-            for(U64 live=candidates;live;live&=live-1) {
-                const auto t=live&-live;
-                const auto prev=top(assigned&(t-1));
-                const U32 b=(s.draw&t)?s.literal(t):!prev?carry:
-                      (s.clear&prev)?bg[std::countr_zero(prev)]:s.literal(prev);
-                if(adjacent!=b) {mask|=t;values[++k]=b;}
-                adjacent=b;
-            }
-            if(mask || initial!=a.seed) {
-                const U32 next=a.cuts&-(pos<<1);
-                lines[ln++]={mask,offset};
-                const U32 span=(next&-next)-pos;
-                active|=span;starts|=pos;instants|=mask;
-                footprint+=U32(std::popcount(span))*k;
-            }
-            offset+=(1+std::popcount(candidates))*sizeof(U32);
-        }
-        *reinterpret_cast<BandRow*>(base+a.receipt)={active,starts,instants,footprint,0};
-    }
-    template<class Done>
-    void expand(Worker& w,Arena& scratch,Plane& plane,Interval prefix,U32 seed,Done done) const {
-        auto& slab=w.team->pages();
-        auto offset=[&](const void* p){return p?byte_offset(slab,p):U64(0);};
-        plane.reset();
-        U32 rows=0;
-        for(U32 y=0;y<side;++y)
-            rows+=bool((row[y] && row[y]->mask.occupied) || (prefix.shown && prefix.shown->row[y].mask)
-                     || (prefix.carry && prefix.carry->row[y].mask));
-        if(!rows) {done(w);return;}
-        auto* maps=scratch.array<TimelineMap>(rows);
-        Size work=0,n=0;
-        for(U32 y=0;y<side;++y) {
-            auto shown=prefix.shown?prefix.shown->row[y]:Patch::Row{};
-            auto pass=prefix.carry?prefix.carry->row[y]:Patch::Row{};
-            const auto* strip=row[y];
-            const U32 active=strip?strip->mask.occupied:0;
-            const U32 inherited=shown.mask|pass.mask;
-            const U32 edges=strip?strip->mask.boundary:0;
-            const U32 cuts=edges|shown.edges()|pass.edges();
-            const U32 pieces=(active|inherited)&cuts;
-            if(!pieces) continue;
-            const U32 changes=std::popcount(inherited&pieces)+this->changes(y,pieces);
-            auto* values=plane.reserve(scratch,y,pieces,changes);
-            work+=std::popcount(pieces)+changes;
-            maps[n++]={{active,edges&active,pieces,cuts,
-                strip?(strip->temporal?offset(strip->temporal):offset(strip->step)):0,
-                strip?offset(strip->runs):0,offset(background),keep,restore,seed,U32(events.size())},
-                shown.mask,shown.starts,shown.colour,pass.mask,pass.starts,pass.colour,
-                offset(plane.rows[y]),offset(values),offset(&plane.band[y])};
-        }
-        for(Size i=0;i<n;++i) emit_row(slab,borrow(slab,maps+i,1,sizeof(TimelineMap)/8,8),{});
-        done(w);
-    }
-};
-
-inline std::span<Panel> partition_by_live_bytes(Arena& a,Claims input) {
-    // The bit register and working-set budget determine physical splits.
-    // A full or oversized claim is always consumed. No release is cut.
-    const Size budget=hardware().l1/2;
-    auto visit=[&](auto yield) {
-        Size n=0;
-        for(Size i=0;i<input.size;) {
-            Size first=i,bytes=input.data[i++].live_bytes();
-            while(i<input.size && i-first<64 && bytes+input.data[i].live_bytes()<=budget)
-                bytes+=input.data[i++].live_bytes();
-            yield(n++,std::span<const Claim>(input.data+first,i-first));
-        }
-        return n;
-    };
-    const auto n=visit([](Size,auto){});
-    auto* p=a.array<Panel>(n);
-    visit([&](Size j,auto events){p[j].events=events;});
-    return {p,n};
-}
-
-// Rank queries on interval summaries feed independent integer lifts.
-
-inline Quad unpack(U32 p) {
-    return {U8(p),U8(p>>8),U8(p>>16),U8(p>>24)};
-}
-inline Quad delta(Quad now,const Quad& prior) {
-    for(int c=0;c<4;++c) now[c]-=prior[c];
-    return now;
-}
-// A row has one support. Its output is either final digits or an
-// operand of the temporal contraction. Only the latter owns quad space.
-struct LiftInput {
-    using Row=SiteRun;
-    LiftInput* next;
-    std::span<Row> runs;
-    Point* labels;
-    LiftCounts sizes;
-};
-using Sample=Point;
-struct Signal {
-    Arena pages,inputs;
-    LiftInput* groups;
-    std::span<Sample> rows[root_slot+1];
-    LowBand low;
-    Size runs,digits,groups_count;
-    Metrics tally;
-};
-
-// A parent owns the disjoint destinations of its child low rows.
-// Only the root projects deltas here. All other rows retain the
-// time and value views produced by the last occupied spatial rank.
-inline void low_band(const Pages& s,BufferView x,BufferView) {
-    const auto& r=*row<LowBand>(s,x,0);
-    const auto* values=reinterpret_cast<const U32*>(s.data()+r.values);
-    auto time=[&](U32 i){return *reinterpret_cast<const U32*>(s.data()+r.ticks+i*r.stride);};
-    U32 k=0,n=0;
-    auto put=[&](U32 tick,U32 before,U32 after) {
-        auto d=delta(unpack(after),unpack(before));
-        int raw[]={d[0],d[1],d[2],d[3]};
-        Quad v{};
-        U16 live=0;
-        for(unsigned i=0;i<4;++i) {
-            v[i]=int16_t(opponent_product(raw,i));
-            live+=v[i]!=0;
-        }
-        if(!live) return;
-        auto target=r.quads+n*sizeof(Quad);
-        *reinterpret_cast<Quad*>(s.data()+target)=v;
-        reinterpret_cast<Sample*>(s.data()+r.target)[n++]={tick,1,live,(target<<16)|1};
-    };
-    if(r.initial) put(0,neutral_bgra,values[!time(0) && (r.mask&1)]);
-    for(auto m=r.mask;m;m&=m-1,++k) {
-        const U32 t=time(std::countr_zero(m));
-        if(!r.root) reinterpret_cast<Low*>(s.data()+r.target)[k]={t,r.site,values[k+1]};
-        else if(t) put(t,values[k],values[k+1]);
-    }
-    if(r.root) *reinterpret_cast<Size*>(s.data()+r.receipt)=n;
-}
-template<class Done>
-inline void low_bands(Worker& w,LowBand* rows,Size size,Size lanes,Done done) {
-    if(!lanes) {done(w);return;}
-    auto& slab=w.team->pages();
-    for(Size i=0;i<size;++i) low_band(slab,borrow(slab,rows+i,1,sizeof(LowBand)/8,8),{});
-    done(w);
-}
-
-// A pair of 32-column rows contracts into 16 support lanes. All ranks
-// address their original timelines. The same operation publishes the
-// next sparse low row and the detail inputs at their final locations.
-inline void support_row(const Pages& slab,BufferView view,BufferView) {
-    const auto& a=*row<tiles::Support>(slab,view,0);
-    const auto* empty=reinterpret_cast<const U32*>(slab.data()+a.empty);
-    auto* heads=reinterpret_cast<Timeline*>(slab.data()+a.heads);
-    auto* low=reinterpret_cast<U32*>(slab.data()+a.values);
-    auto* desc=reinterpret_cast<SiteRun*>(slab.data()+a.runs);
-    auto* data=reinterpret_cast<LiftSite*>(slab.data()+a.sites);
-    struct Column {
-        U64 mask[4];
-        const U32* cur[4];
-        U32* target;
-        U32 span,span_n,changed_n;
-        U64 changed;
-    } column[16];
-    U16 visits[64]{};
-    BandRow next{};
-    LiftCounts sizes{};
-    for(U32 m=a.pieces;m;m&=m-1) {
-        const U32 pos=m&-m,col=std::countr_zero(m),x=col>>1;
-        const U32 tail=a.cuts&-(pos<<1),end=std::countr_zero(tail)>>1;
-        auto& c=column[x];
-        c.span=(1u<<end)-(1u<<x);c.span_n=U32(end-x);c.changed_n=0;c.changed=0;
-        U64 history=0;
-        for(unsigned z=0;z<4;++z) {
-            const U32 bit=pos<<((z&1) && col+1<a.width);
-            const U32 present=z<2?a.active0:a.active1,heads=z<2?a.starts0:a.starts1;
-            const auto* lines=reinterpret_cast<const Timeline*>(slab.data()+(z<2?a.line0:a.line1));
-            if(present&bit) {
-                const auto& line=lines[std::popcount(heads&((bit<<1)-1))-1];
-                c.cur[z]=line.data(slab);history|=c.mask[z]=line.mask;
-            } else {c.cur[z]=empty;c.mask[z]=0;}
-        }
-        c.target=low;
-        *low=U32(tiles::mean_pair(tiles::mean_pair(*c.cur[0],*c.cur[2]),tiles::mean_pair(*c.cur[1],*c.cur[3])));
-        const U32 count=std::popcount(history);
-        low+=1+count;
-        next.lifted+=count*c.span_n;
-        for(auto t=history;t;t&=t-1) visits[std::countr_zero(t)]|=U16(1u<<x);
-    }
-    for(auto rem=a.instants;rem;rem&=rem-1) {
-        const auto t=rem&-rem;
-        const U32 tick=std::countr_zero(t);
-        const auto* time=reinterpret_cast<const U32*>(slab.data()+a.ticks+a.stride*tick);
-        SiteRun run{byte_offset(slab,data),*time,0,0};
-        for(U32 m=visits[tick];m;m&=m-1) {
-            auto& c=column[std::countr_zero(m)];
-            std::array<U64,4> values;
-            for(unsigned z=0;z<4;++z) {
-                const bool adv=(c.mask[z]&t)!=0;
-                const auto* p=c.cur[z];
-                values[z]=p[0]|(U64(p[adv])<<32);
-                c.cur[z]=p+adv;
-            }
-            const auto [v,detail]=tiles::square(values,[](U64 a,U64 b){return tiles::mean_pair(a,b);});
-            if(U32(v)!=U32(v>>32)) {
-                c.changed|=t;
-                c.target[++c.changed_n]=U32(v>>32);
-            }
-            if(!detail) continue;
-            run.starts|=U16(m&-m);run.columns|=U16(c.span);
-            data->pair[0]=values[0];data->pair[1]=values[1];
-            data->pair[2]=values[2];data->pair[3]=values[3];
-            ++data;
-        }
-        if(run.starts) {
-            auto width=std::popcount(run.starts);
-            sizes.sites+=width;
-            if(a.independent&t) {
-                sizes.direct|=U64(1)<<sizes.count;
-                sizes.digit_units+=1+std::popcount(run.columns);
-            } else sizes.temporal+=width;
-            ++sizes.count;
-            *desc++=run;
-        }
-    }
-    for(U32 m=a.pieces;m;m&=m-1) {
-        const U32 x=std::countr_zero(m)>>1;
-        const auto& c=column[x];
-        if(!c.changed && *c.target==*empty) continue;
-        *heads++={c.changed,byte_offset(slab,c.target)};
-        next.starts|=1u<<x;next.active|=c.span;next.instants|=c.changed;
-        next.footprint+=c.changed_n*c.span_n;
-    }
-    if(a.instants) *reinterpret_cast<LiftCounts*>(slab.data()+a.runs-sizeof(LiftCounts))=sizes;
-    *reinterpret_cast<BandRow*>(slab.data()+a.receipt)=next;
-}
-
-template<class Done> struct Spatial {
-    Signal& output;
-    const Geometry& g;
-    Owner owner;
-    Panel& interval;
-    U32 seed;
-    bool initial;
-    Done done;
-    Plane plane[2];
-    Arena pages[2],table;
-    struct Group {
-        U32 y;
-        LiftInput* inputs;
-    };
-    Group* groups;
-    U32 k=0,ng=0;
-
-    void start(Worker& w,Interval prefix) {
-        output.pages.enter(w.output);
-        output.inputs.enter(w.output);
-        output.tally.painted=interval.painted;
-        output.tally.restored=interval.restored;
-        pages[0].enter(w.output);
-        interval.expand(w,pages[0],plane[0],prefix,seed,[this](Worker& q) {
-            interval.release_inputs(q);
-            scale(q);
-        });
-    }
-    void scale(Worker& w) {
-        if(k==owner.levels()) {finish(w);return;}
-        auto& slab=w.team->pages();
-        auto& src=plane[k&1];
-        auto& dst=plane[1-(k&1)];
-        auto& store=pages[1-(k&1)];
-        output.inputs.enter(w.output);
-        output.pages.enter(w.output);
-        store.enter(w.output);store.rewind();
-        table.enter(w.output);table.rewind();
-        dst.reset();
-        const auto extent=g.axis[owner.depth-k];
-        const U32 width=std::min(side>>k,extent.x-(owner.left()>>k));
-        const U32 height=std::min(side>>k,extent.y-(owner.top()>>k));
-        groups=table.array<Group>((height+1)/2);
-        auto* rows=table.array<tiles::Support>((height+1)/2);
-        ng=0;
-        Size slots=0,work=0;
-        for(U32 j=0;j<height;j+=2) {
-            const U32 below=j+(j+1<height),y=j/2;
-            const auto& a=src.band[j];
-            const auto& b=src.band[below];
-            const U32 sites=a.active|b.active;
-            if(!sites) continue;
-            const U32 edges=a.edges()|b.edges();
-            const U32 cuts=(edges|(edges<<1)|(edges>>1))&0x55555555u;
-            const U32 pieces=(sites|(sites>>1))&cuts;
-            const U64 instants=a.instants|b.instants;
-            const U32 n=std::popcount(instants),p=std::popcount(pieces);
-            // Each changing pair uses at least one changed parent column.
-            // The tighter of these bounds reserves the disjoint output.
-            // No unused lane is initialized, visited or emitted.
-            const U32 capacity=std::min(n*p,a.footprint+(j!=below?b.footprint:0));
-            // The last low is consumed once, directly by the parent.
-            auto& destination=k+1==owner.levels() && owner.depth>steps?output.pages:store;
-            auto* low=dst.reserve(destination,y,pieces,capacity);
-            LiftInput* input=nullptr;
-            U64 runs=0,values=0;
-            if(n) {
-                auto bytes=sizeof(LiftInput)+n*sizeof(SiteRun)+capacity*sizeof(LiftSite);
-                auto* mem=output.inputs.get(bytes,alignof(LiftInput));
-                input=::new(mem) LiftInput;
-                auto* desc=::new(input+1) SiteRun[n];
-                auto* data=::new(desc+n) LiftSite[capacity];
-                input->runs={desc,n};
-                runs=byte_offset(slab,desc);
-                values=byte_offset(slab,data);
-            }
-            rows[ng]={a.active,a.starts,b.active,b.starts,
-                a.active?byte_offset(slab,src.rows[j]):0,b.active?byte_offset(slab,src.rows[below]):0,
-                pieces,cuts,width,sizeof(Claim),byte_offset(slab,&seed),instants,
-                byte_offset(slab,interval.events.data()),runs,values,byte_offset(slab,dst.rows[y]),
-                byte_offset(slab,low),byte_offset(slab,&dst.band[y]),interval.independent};
-            groups[ng++]={y,input};
-            slots+=n;work+=p+capacity;
-        }
-        if(!ng) {consume(w);return;}
-        for(Size i=0;i<ng;++i) support_row(slab,borrow(slab,rows+i,1,sizeof(tiles::Support)/8,8),{});
-        consume(w);
-    }
-
-    void consume(Worker& w) {
-        auto& dst=plane[1-(k&1)];
-        output.pages.enter(w.output);
-        for(auto& group:std::span(groups,ng)) {
-            output.tally.lifted+=dst.band[group.y].lifted;
-            auto* input=group.inputs;
-            if(!input) continue;
-            const auto counts=input->sizes;
-            const Size j=counts.count,signals=counts.temporal;
-            output.tally.representatives+=counts.sites;
-            output.digits+=digit_unit*counts.digit_units;
-            if(!j) continue;
-            auto* mem=output.pages.get(3*(j*sizeof(Sample)+signals*sizeof(Quad)),alignof(Sample));
-            auto* labels=::new(mem) Sample[3*j];
-            if(signals) ::new(labels+3*j) Quad[3*signals];
-            output.runs+=j;++output.groups_count;
-            *input={output.groups,input->runs.first(j),labels,counts};
-            output.groups=input;
-            for(U32 b=0;b<3;++b) output.rows[row_number(k,group.y,b)]={labels+b*j,j};
-        }
-        ++k;
-        scale(w);
-    }
-    void finish(Worker& w) {
-        output.pages.enter(w.output);
-        auto& slab=w.team->pages();
-        const Timeline empty{0,byte_offset(slab,&seed)};
-        const auto& src=plane[k&1];
-        const auto& low=src.band[0].active?src.rows[0][0]:empty;
-        const U32 site=(owner.y%side)*side+owner.x%side;
-        auto& m=output.low;
-        m={low.mask,low.offset,byte_offset(slab,interval.events.data()),0,0,0,site,sizeof(Claim),0,0};
-        if(owner.depth>steps) {release(w);return;}
-        m.root=1;m.initial=initial;
-        const Size n=std::popcount(low.mask)+initial;
-        if(!n) {release(w);return;}
-        auto* tail=output.pages.array<Sample>(n);
-        table.enter(w.output);
-        auto* count=table.make<Size>(Size(0));
-        m.target=byte_offset(slab,tail);
-        m.quads=byte_offset(slab,output.pages.array<Quad>(n));
-        m.receipt=byte_offset(slab,count);
-        low_bands(w,&m,1,n,[this,tail,count](Worker& q){
-            output.rows[root_slot]={tail,*count};
-            release(q);
-        });
-    }
-    void release(Worker& w) {
-        table.retire(w.output);
-        for(auto& p:pages) p.retire(w.output);
-        auto publish=done;
-        publish(w);
-    }
-};
-
-template<class Done>
-inline void lift_changed_sites(Worker& w,Signal& output,const Geometry& g,Owner owner,
-                               Panel& interval,Interval prefix,U32 seed,bool initial,Done done) {
-    interval.pages.enter(w.output);
-    auto* input=interval.pages.make<Spatial<Done>>(output,g,owner,interval,seed,initial,done);
-    input->start(w,prefix);
-}
-
-// Only intersecting producers have a dependency edge to a spatial
-// owner. Promotion targets one enclosing owner, never a canvas barrier.
-
-struct Space;
-struct Projected;
-struct Square {
-    Owner owner;
-    Size pending;
-    Paint* claims;
-    Square *parent,*child,*sibling;
-    Arena analysis,table,history;
-    std::span<Signal> signals;
-    Size readers;
-    Metrics tally;
-    Size index,lanes;
-    Projected* dest;
-    void consumed(Worker& w) {
-        w.arrived(readers,[this](Worker& lane) {
-            for(auto& signal:signals) signal.pages.retire(lane.output);
-            history.retire(lane.output);
-        });
-    }
-};
-
-// A sparse row directory uses one bit per candidate owner. Its lifetime
-// and ordering are independent of the arrival order of the descriptors.
-struct Line {
-    struct Word {U64 bits;U32 prefix;};
-    Square* slots;
-    Word* map;
-    U32 n;
-    struct Span {Span* next;U32 first,end;};
-    Span* inputs;
-    Square& at(U32 x) const {
-        const auto m=map[x/64];
-        return slots[m.prefix+std::popcount(m.bits&((U64(1)<<(x%64))-1))];
-    }
-    void build(Arena& a,U32 d,U32 y,U32 columns,const int* degree,Size& ordinal) {
-        if(!columns) return;
-        auto size=ceil_div(columns,64);
-        n=0;
-        int count=0;
-        map=zeros<Word>(a,size);
-        for(U32 x=0;x<columns;++x) {
-            count+=degree[x];
-            auto& b=map[x/64];
-            if(x%64==0) b.prefix=n;
-            if(count) {b.bits|=U64(1)<<(x%64);++n;}
-        }
-        slots=a.array<Square>(n);
-        U32 i=0;
-        count=0;
-        for(U32 x=0;x<columns;++x) {
-            count+=degree[x];
-            if(!count) continue;
-            auto& r=slots[i++];
-            r.owner={d,x,y};r.pending=count;
-            r.claims=nullptr;r.parent=r.child=r.sibling=nullptr;
-            r.readers=1;r.index=ordinal++;r.lanes=0;
-            r.tally={};
-        }
-    }
-};
-struct Space {
-    U32 depth,columns,rows;
-    Line* lines;
-    Space* parent;
-    Size squares;
-};
-
-struct TimeGrid {
-    Source* source;
-    const Geometry* geometry;
-    U32 seed;
-    Space* first;
-    bool empty;
-    void* context;
-    void (*on_lift)(void*,Worker&,Square&);
-    void plan(Worker& w,Source& input,const Geometry& g) {
-        geometry=&g;source=&input;empty=true;
-        seed=input.head->outside(input.background);
-        auto& a=w.output;
-        auto mark=w.temporary.mark();
-        Space* below=nullptr;
-        for(U32 d=g.depth;;d-=steps) {
-            auto* s=a.make<Space>();
-            if(below) below->parent=s;else first=s;
-            s->depth=d;
-            s->columns=U32(ceil_div(g.axis[d].x,side));
-            s->rows=U32(ceil_div(g.axis[d].y,side));
-            s->lines=zeros<Line>(a,s->rows);
-            if(!below) for(auto* f=input.head;f;f=f->next)
-                for(U32 y=f->start;y<f->stop;++y) {
-                    empty=false;
-                    auto*& link=s->lines[y].inputs;
-                    link=w.temporary.make<Line::Span>(link,f->x/side,U32(ceil_div(f->right,side)));
-                }
-            auto* degree=w.temporary.array<int>(Size(s->columns)+1);
-            for(U32 y=0;y<s->rows;++y) {
-                auto& line=s->lines[y];
-                auto children=[&](auto visit) {
-                    for(U32 j=y*side;j<std::min((y+1)*side,below->rows);++j) {
-                        const auto& row=below->lines[j];
-                        for(U32 i=0;i<row.n;++i) visit(row.slots[i]);
-                    }
-                };
-                std::fill_n(degree,Size(s->columns)+1,0);
-                if(below) children([&](Square& child) {
-                    auto x=child.owner.x/side;
-                    ++degree[x];--degree[x+1];
-                });
-                else for(auto* f=line.inputs;f;f=f->next) {
-                    ++degree[f->first];--degree[f->end];
-                }
-                line.inputs=nullptr;
-                if(d<=steps && !degree[0]) {++degree[0];--degree[1];}
-                line.build(a,d,y,s->columns,degree,s->squares);
-                if(below) children([&](Square& child) {
-                    auto& parent=line.at(child.owner.x/side);
-                    child.parent=&parent;child.sibling=parent.child;
-                    ++child.readers;
-                    parent.child=&child;
-                });
-            }
-            if(d<=steps) break;
-            below=s;
-        }
-        w.temporary.restore(mark);
-    }
-
-    // All child inputs have already been lifted. Only their compact
-    // low changes and ticks cross the square boundary.
-    void promoted(Worker& w,Square& square,To<Claims> ready) {
-        Size n=0,parts=0;
-        for(auto* p=square.child;p;p=p->sibling)
-            for(auto& s:p->signals) {n+=std::popcount(s.low.mask);parts+=s.low.mask!=0;}
-        auto* data=square.analysis.array<Low>(n);
-        auto* rows=square.analysis.array<LowBand>(parts);
-        const auto& slab=w.team->pages();
-        Size i=0,j=0;
-        for(auto* p=square.child;p;p=p->sibling) {
-            for(auto& s:p->signals) if(s.low.mask) {
-                rows[j]=s.low;
-                rows[j++].target=byte_offset(slab,data+i);
-                i+=std::popcount(s.low.mask);
-            }
-        }
-        low_bands(w,rows,parts,n,[this,&square,ready,data,n](Worker& lane) {
-            for(auto* p=square.child;p;p=p->sibling) p->consumed(lane);
-            square.analysis.enter(lane.output);
-            Claims::inherited(lane,square.analysis,square.history,data,n,ready);
-        });
-    }
-
-    void ready(Worker& w,Square& square) {
-        w.submit(square.index,[this,&square](Worker& q){start(q,square);});
-    }
-    void start(Worker& w,Square& square) {
-        auto& a=square.analysis;
-        a.enter(w.output);
-        square.history.enter(w.output);
-        auto publish=To<Claims>::bind(w,[this,&square](Worker& q,Claims x){divide(q,square,x);});
-        if(square.child) promoted(w,square,publish);
-        else Claims::indexed(w,a,square.history,square.claims,geometry->n,publish);
-    }
-    void divide(Worker& w,Square& square,Claims in) {
-        auto& a=square.analysis;
-        a.enter(w.output);
-        square.history.enter(w.output);
-        if(!in.size) in={a.make<Claim>(),1};
-        auto intervals=partition_by_live_bytes(a,in);
-        auto n=intervals.size();
-        square.signals={zeros<Signal>(square.history,n),n};
-        auto use=[this,&square,intervals](Worker& r,Size i,Interval prefix,auto done) {
-            lift_changed_sites(r,square.signals[i],*geometry,square.owner,intervals[i],prefix,seed,i==0,done);
-        };
-        auto release=[this,&square,intervals](Worker& r) {
-            for(auto& p:intervals) p.pages.retire(r.output);
-            for(auto& s:square.signals) {square.tally+=s.tally;square.lanes+=s.tally.representatives;}
-            square.analysis.retire(r.output);
-            if(auto* p=square.parent)
-                r.arrived(p->pending,[this,p](Worker& lane){ready(lane,*p);});
-            on_lift(context,r,square);
-        };
-        auto* scan=ordered_scan(a,w,n,Interval{},ComposeInterval{},use,release);
-        map_tiles(w,{n,sizeof(Plane)*2,0,1,hardware().l1/2},
-          [this,&square,scan,intervals](Worker& r,Size i) {
-            intervals[i].summarize(r,square.owner,*geometry,source->background,i+1<intervals.size(),
-                [scan,i](Worker& q,Interval item){scan->supply(q,i,item);});
-          },[](Worker&){});
-    }
-    void expand(Worker& w) {
-        // If every descriptor lies outside the canvas, the root still
-        // describes the initial uniform appearance.
-        if(empty) {
-            auto* p=first;
-            while(p->parent) p=p->parent;
-            ready(w,p->lines[0].slots[0]);
-        }
-        map_tiles(w,{source->size,sizeof(Frame),0,1,sizeof(Frame)},
-          [this](Worker& r,Size i) {
-            source->frame[i]->expand_present(r,[this](Worker& q,U32 x,U32 y,Paint* p) {
-                auto& slot=first->lines[y].at(x);
-                if(p) {
-                    std::atomic_ref<Paint*> head(slot.claims);
-                    p->neighbour=head.load(std::memory_order_relaxed);
-                    while(!head.compare_exchange_weak(p->neighbour,p,std::memory_order_release,
-                                                       std::memory_order_relaxed)) {}
-                }
-                q.arrived(slot.pending,[this,&slot](Worker& lane){ready(lane,slot);});
-            });
-          },[](Worker&){});
-    }
-};
-
-// One candidate interval owns a position in the declared spatial rank.
-// Both engines store the same compact result in the producing page.
-
+// Compact rank word and zigzag-nonzero digit packer shared by pool lowerings.
 struct RankWord:tiles::RankHeader {
     const U8* payload() const {return reinterpret_cast<const U8*>(this+1);}
     template<class F> inline void channels(F emit) const {
@@ -1684,32 +261,6 @@ struct RankWord:tiles::RankHeader {
             emit(c,m,Bytes{p,n},Bytes{p+n,more[c]});
             p+=n+more[c];
         }
-    }
-};
-struct Result {
-    const Byte* bytes;
-    U32 tick;
-    const RankWord& word() const {return *reinterpret_cast<const RankWord*>(bytes);}
-};
-struct Neighbourhood;
-struct Projected;
-struct RankRow {
-    Rank interval;
-    Neighbourhood* neighbours;
-    Projected* owner;
-    std::span<ResultCell> results;
-    std::span<Result> observed;
-};
-struct Projected {
-    RankRow* row[root_slot+1];
-    Arena pages,labels;
-    Size fragments;
-    Readers users;
-    void init() {
-        users={fragments,this,[](void* ctx,Worker& w) {
-            auto* p=static_cast<Projected*>(ctx);
-            p->pages.retire(w.output);
-        }};
     }
 };
 
@@ -1728,7 +279,6 @@ struct Digits:tiles::Sites {
         digit[c][size[c]++]=U8(std::min<U64>(z,255));
         if(z>=255) extra[c]=U8(number(carry[c]+extra[c],z-255)-carry[c]);
     }
-
     const Byte* compact(Arena& a) const {
         Size n=0;
         for(U32 c=0;c<4;++c) n+=size[c]+extra[c];
@@ -1758,430 +308,718 @@ struct Digits:tiles::Sites {
     }
 };
 
-// Each nonempty support is a contiguous range of the observed ticks.
-// Its first tick owns the coefficient. All three runners use the same
-// sparse spans, parent links, weights and ranked destinations.
-struct Projector {
-    struct Part {Square* owner;RankRow* rank;};
-    Measurement* rows=nullptr;
-    Point* points=nullptr;
-    ClockRow* clocks=nullptr;
-    Part* part=nullptr;
-    Size nc=0,nr=0,np=0;
-    BufferView x{},y{};
+// GIF89a descriptor parser into flat BufferView metadata. Zero pixel loops.
+constexpr U32 transparent_white=0x00ffffffu;
+inline U32 le16(const U8* p) {return load_le16(p);}
+inline U32 interlace_row(U32 l,U32 h) {
+    const U32 p0=(h+7)/8,p1=p0+(h+3)/8,p2=p1+(h+1)/4;
+    if(l<p0) return l*8;
+    if(l<p1) return (l-p0)*8+4;
+    if(l<p2) return (l-p1)*4+2;
+    return (l-p2)*2+1;
+}
+struct Palette {
+    const U8* base=nullptr;
+    U32 count=0;
+    U32 at(U32 i) const {
+        const auto* p=base+3*i;
+        return 0xff000000u|(U32(p[0])<<16)|(U32(p[1])<<8)|p[2];
+    }
+};
+struct FrameMeta {
+    U32 x,y,width,height,right,bottom,start,stop;
+    U32 code_bits,dispose,delay,transparent,outside_bg;
+    bool interlaced;
+    Palette colors;
+    Size data_off,encoded;
+    U8* lengths;
+    U32 num_blocks;
+};
+struct SourceInfo {
+    U32 width=0,height=0,background=0,loops=0,size=0;
+    U64 indices=0,skipped=0,runs=0;
+    FrameMeta* frames=nullptr;
+    const Port* raw_port=nullptr;
 
-    static void fold(const Pages& slab,BufferView view,BufferView) {
-        auto& a=*row<ClockRow>(slab,view,0);
-        const auto* src=reinterpret_cast<const SampleRun*>(slab.data()+a.runs);
-        const auto* filters=reinterpret_cast<const FilterSpan*>(slab.data()+a.filters);
-        auto* points=reinterpret_cast<Point*>(slab.data()+a.points)+a.first;
-        U32 previous=no_clock;
-        Size ns=0,nd=0,nr=0,changes=0,terms=0,ops=0,packed=0;
-        for(auto run:std::span(src,a.parts)) {
-            const auto* from=reinterpret_cast<const Point*>(slab.data()+run.points);
-            for(auto p:std::span(from,run.count)) {
-                if(!p.mask()) continue;
-                changes+=p.channels;
-                if(!p.starts) {
-                    p.channels=0;
-                    points[a.bound-1-nd++]=p;
-                    continue;
+    void parse(Worker& w,Bytes input) {
+        auto& a=w.output;
+        auto view=borrow(w.team->pages(),input.data(),input.size(),1,1);
+        raw_port=a.make<Port>(bind_port(w,view,input.data()));
+        Bytes cur=input;
+        auto take=[&](Size cnt) {
+            if(cnt>cur.size()) throw std::invalid_argument("short indexed source");
+            auto* p=cur.data();cur=cur.subspan(cnt);return p;
+        };
+        auto byte=[&]()->U32{return *take(1);};
+        auto table=[&](U32 flags)->Palette {
+            if(!(flags&128)) return {};
+            U32 n=2u<<(flags&7);
+            return {take(3*n),n};
+        };
+        auto* file=take(13);
+        if(std::memcmp(file,"GIF",3)) throw std::invalid_argument("expected indexed GIF stream");
+        width=le16(file+6);height=le16(file+8);
+        if(!width || !height) throw std::invalid_argument("empty canvas");
+        const auto global=table(file[10]);
+        background=file[11]<global.count?global.at(file[11]):transparent_white;
+        U32 transparent=256,dispose=0,delay=0;
+        List<FrameMeta> list;
+        list.arena=&a;
+        for(;;) {
+            auto label=byte();
+            if(label==0x3b) break;
+            if(label==0x21) {
+                U32 tag=byte(),len=byte();
+                const auto* data=take(len);
+                if(tag==1) {transparent=256;dispose=delay=0;}
+                if(tag==0xf9 && len==4) {
+                    transparent=(data[0]&1)?data[3]:256;
+                    dispose=(data[0]>>2)&7;delay=le16(data+1);
                 }
-                auto taps=filters[p.tick].taps;
-                terms+=taps*p.channels;
-                ops+=4*p.size()*(1+taps);
-                packed+=std::popcount(p.starts);
-                U16 fresh=0;
-                for(U32 t=p.tick;t!=no_clock;t=filters[t].parent) {
-                    if(previous!=no_clock && previous>=filters[t].begin) break;
-                    ++fresh;
+                if(tag==0xff && len==11 && (!std::memcmp(data,"NETSCAPE2.0",11) ||
+                                            !std::memcmp(data,"ANIMEXTS1.0",11))) {
+                    len=byte();auto* app=take(len);
+                    if(len==3 && *app==1) loops=le16(app+1)+1;
                 }
-                p.channels=fresh;
-                nr+=fresh;
-                previous=p.tick;
-                points[ns++]=p;
+                if(len) while(auto n=byte()) take(n);
+                continue;
+            }
+            if(label!=0x2c) throw std::invalid_argument("unknown indexed block");
+            const auto* d=take(9);
+            FrameMeta f{};
+            f.x=le16(d);f.y=le16(d+2);f.width=le16(d+4);f.height=le16(d+6);
+            if(!f.width || !f.height) throw std::invalid_argument("empty graphic");
+            f.right=std::min(width,f.x+f.width);
+            f.bottom=std::min(height,f.y+f.height);
+            if(f.x<f.right && f.y<f.bottom) {
+                f.start=f.y/side;f.stop=U32(ceil_div(f.bottom,side));
+            }
+            f.colors=(d[8]&128)?table(d[8]):global;
+            f.interlaced=(d[8]&64)!=0;
+            f.delay=delay;f.dispose=dispose;f.transparent=transparent;
+            f.outside_bg=transparent<256?transparent_white:background;
+            transparent=256;dispose=delay=0;
+            f.code_bits=byte();
+            if(!f.code_bits || f.code_bits>8) throw std::invalid_argument("indexed code width");
+            f.data_off=Size(cur.data()-input.data())+1;
+            List<U8> blks;blks.arena=&a;
+            while(auto len=byte()) {
+                blks.push_back(U8(len));
+                f.encoded+=len;take(len);
+            }
+            f.lengths=blks.data;f.num_blocks=U32(blks.size());
+            indices+=U64(f.width)*f.height;
+            list.push_back(f);
+        }
+        if(!list.size()) throw std::invalid_argument("missing graphic");
+        size=U32(list.size());
+        frames=list.data;
+    }
+};
+
+// Pool-boundary lowerings for BufferView tile operators. Every operator
+// has an AIR/ANE implementation and a clean portable reference lowering.
+namespace lower {
+
+inline void decode_frame(const Pages& slab,BufferView view,BufferView src_port) {
+    const auto& t=*tiles::row<FrameTask>(slab,view,0);
+    const U8* raw=RowPool::source(slab,src_port);
+    Byte* base=slab.data();
+    auto* stats=reinterpret_cast<U64*>(base+t.stats);
+    if(t.start>=t.stop) {stats[0]=stats[1]=stats[2]=0;return;}
+
+    const Size len_off=t.lengths&0xffffffffffULL;
+    const U32 num_blocks=U32(t.lengths>>40);
+    const Size pal_off=t.palette&0xffffffffffffULL;
+    const U32 colors_n=U32(t.palette>>48);
+    const U32 code_bits=t.flags&255,dispose=(t.flags>>8)&255;
+    const U32 transparent=(t.flags>>16)&4095;
+    const bool interlaced=(t.flags>>28)!=0;
+    const U32 lo=t.x/side,hi=U32(ceil_div(t.right,side)),cols=hi-lo;
+    const U32 num_tiles=(t.stop-t.start)*cols;
+
+    Byte* scr=base+t.scratch;
+    auto* pal_rgba=reinterpret_cast<U32*>(scr);
+    auto* prefix=reinterpret_cast<U16*>(scr+1024);
+    auto* plen=reinterpret_cast<U16*>(scr+9216);
+    auto* suffix=reinterpret_cast<U8*>(scr+17408);
+    auto* first_tbl=reinterpret_cast<U8*>(scr+21504);
+    auto* stack=reinterpret_cast<U8*>(scr+25600);
+    auto* slots=reinterpret_cast<U64*>(scr+29696);
+    auto* tcounts=reinterpret_cast<U32*>(scr+29696+Size(num_tiles)*256);
+    const Size rbuf_off=align(Size(29696)+Size(num_tiles)*272,Size(8));
+    auto* row_buf=reinterpret_cast<U8*>(scr+rbuf_off);
+    auto* fast8=reinterpret_cast<U64*>(scr+rbuf_off+align(Size(t.width)+32,Size(8)));
+    const U8* lengths=reinterpret_cast<const U8*>(base+len_off);
+    auto* pool32=reinterpret_cast<U32*>(base+t.pool);
+    auto* claims=reinterpret_cast<FrameClaim*>(base+t.claims);
+
+    std::memset(pal_rgba,0,256*sizeof(U32));
+    for(U32 i=0;i<colors_n;++i) {
+        const U8* p=raw+pal_off+3*i;
+        pal_rgba[i]=0xff000000u|(U32(p[0])<<16)|(U32(p[1])<<8)|p[2];
+    }
+    const U32 clear=1u<<code_bits,eoi=clear+1,min_bits=code_bits+1;
+    for(U32 i=0;i<clear;++i) {plen[i]=1;first_tbl[i]=U8(i);fast8[i]=U64(i);}
+    std::memset(slots,0,Size(num_tiles)*32*sizeof(U64));
+    std::memset(tcounts,0,Size(num_tiles)*4*sizeof(U32));
+
+    const Size extent=Size(t.width)*t.height;
+    const U8* blk=raw+t.data;
+    Size bidx=0,brem=num_blocks?lengths[0]:0,emitted=0,pool_cur=0;
+    U64 bits=0,skip_count=0;
+    U32 have=0,bits_w=min_bits,bits_mask=(1u<<min_bits)-1;
+    U32 next_grow=std::max(2u,width_change(min_bits,clear)),epoch=0,next=clear+2,prev=4096;
+    U32 l=0,rx=0,bad=0;
+
+    auto refill=[&]() {
+        while(have<bits_w) {
+            if(!brem) {
+                if(++bidx>=num_blocks) return false;
+                brem=lengths[bidx];++blk;
+            }
+            if(brem>=4 && have<=32) {
+                U32 chunk;std::memcpy(&chunk,blk,4);
+                bits|=U64(chunk)<<have;have+=32;blk+=4;brem-=4;
+            } else {
+                bits|=U64(*blk++)<<have;have+=8;--brem;
             }
         }
-        a.sources=ns;a.direct=nd;a.targets=nr;
-        a.changes=changes;a.products=terms;a.operations=ops;a.quads=packed;
-    }
-    static void contrast(const Pages& slab,BufferView view,BufferView) {
-        auto& a=*row<ClockRow>(slab,view,0);
-        const auto* filters=reinterpret_cast<const FilterSpan*>(slab.data()+a.filters);
-        auto* p=reinterpret_cast<const Point*>(slab.data()+a.points)+a.first;
-        auto* rows=reinterpret_cast<Measurement*>(slab.data()+a.measures);
-        auto* results=reinterpret_cast<ResultCell*>(slab.data()+a.results);
-        const Size origin=byte_offset(slab,&a.storage);
-        Size size=0,capacity=0,next=0;
-        for(Size i=0;i<a.sources;++i) {
-            auto tick=p[i].tick;
-            for(U32 k=0;k<p[i].channels;++k) {
-                const auto& f=filters[tick];
-                U16 mask=0;
-                auto stop=i;
-                while(stop<a.sources && p[stop].tick<f.end) mask|=p[stop++].mask();
-                capacity+=64*(stop-i);
-                results[next]={size,tick,0};
-                rows[next]={U32(a.first+i),U32(stop-i),f.weights,(origin<<16)|mask,
-                            byte_offset(slab,results+next)};
-                size+=sizeof(RankWord)+f.bytes*std::popcount(mask);
+        return true;
+    };
+    auto flush_row=[&]() {
+        const U32 py=t.y+(interlaced?interlace_row(l,t.height):l);
+        ++l;rx=0;
+        if(py>=t.bottom) {
+            if(transparent<256)
+                for(U32 k=0;k<t.width;++k) skip_count+=row_buf[k]==transparent;
+            return;
+        }
+        const U32 sr=py/side,sy=py&31;
+        for(U32 col=lo;col<hi;++col) {
+            const U32 px0=std::max(t.x,col*side)-t.x;
+            const U32 px1=std::min(t.right,(col+1)*side)-t.x;
+            const U32 x0=std::max(t.x,col*side)&31;
+            U32 draw=0,heads=0,pal_n=0,pal[32],last=256;
+            for(U32 k=px0;k<px1;++k) {
+                const U32 c=row_buf[k];
+                if(c==transparent) {++skip_count;last=c;continue;}
+                const U32 rgba=pal_rgba[c];
+                if(c>=colors_n || !rgba) {bad|=2;return;}
+                const U32 bit=1u<<(x0+(k-px0));
+                draw|=bit;
+                if(c!=last) {heads|=bit;pal[pal_n++]=rgba;}
+                last=c;
+            }
+            if(!draw) continue;
+            U32* rec=pool32+pool_cur;
+            rec[0]=draw;rec[1]=heads;
+            for(U32 k=0;k<pal_n;++k) rec[2+k]=pal[k];
+            const Size tidx=Size(sr-t.start)*cols+(col-lo);
+            slots[tidx*32+sy]=t.pool+pool_cur*4;
+            pool_cur+=2+pal_n;
+            tcounts[tidx*4+0]|=1u<<sy;
+            tcounts[tidx*4+1]+=U32(std::popcount(draw));
+            tcounts[tidx*4+2]+=pal_n;
+        }
+        if(transparent<256 && t.right<t.x+t.width)
+            for(U32 k=t.right-t.x;k<t.width;++k) skip_count+=row_buf[k]==transparent;
+    };
+
+    while(emitted<extent && !bad) {
+        if(have<bits_w && !refill()) break;
+        const U32 sym=U32(bits)&bits_mask;
+        bits>>=bits_w;have-=bits_w;
+        if(sym==clear) {
+            bits_w=min_bits;bits_mask=(1u<<min_bits)-1;
+            next_grow=std::max(2u,width_change(min_bits,clear));
+            epoch=0;next=clear+2;prev=4096;continue;
+        }
+        if(sym==eoi || sym>=clear+2+epoch) break;
+        if(sym<clear) {
+            if(prev<4096 && next<4096) {
+                const U16 pl=plen[prev];
+                prefix[next]=U16(prev);suffix[next]=U8(sym);
+                first_tbl[next]=first_tbl[prev];plen[next]=U16(pl+1);
+                if(pl<8) fast8[next]=fast8[prev]|(U64(sym)<<(pl*8));
                 ++next;
-                tick=f.parent;
             }
-        }
-        for(Size i=0;i<a.direct;++i) {
-            auto v=p[a.bound-1-i];
-            results[next++]={v.source>>16,v.tick,0};
-        }
-        a.storage=size;a.capacity=capacity;
-    }
-
-    // Optional external projection observations retain their original
-    // rank words past publication. They do not feed the spelling program.
-    static void observe_row(Worker& w,Square& square,U32 i,Size count,RankRow& rank) {
-        auto& slab=w.team->pages();
-        auto* first=w.output.array<Result>(count);
-        Size j=0;
-        for(auto& sig:square.signals) for(const auto& p:sig.rows[i]) if(p.mask()) {
-            auto* data=p.starts?Digits::direct(w.output,slab,p):slab.data()+(p.source>>16);
-            first[j++]={data,p.tick};
-        }
-        rank.observed={first,j};
-    }
-
-    template<class Done>
-    void begin(Worker& w,const Geometry& g,std::span<Square*> input,Arena& table,
-               bool observe,Done done) {
-        const auto& slab=w.team->pages();
-        Size intervals=0,parts=0,samples=0;
-        for(auto* s:input) {
-            auto& out=*s->dest;
-            for(U32 i=0;i<=root_slot;++i) if(out.row[i]) {
-                auto prior=parts;
-                for(const auto& sig:s->signals) {
-                    parts+=!sig.rows[i].empty();
-                    samples+=sig.rows[i].size();
-                }
-                intervals+=parts!=prior;
-            }
-        }
-        if(!intervals) {done(w);return;}
-        clocks=table.array<ClockRow>(intervals);
-        part=table.array<Part>(intervals);
-        auto* runs=table.array<SampleRun>(parts);
-        points=table.array<Point>(samples);
-        y=borrow(slab,points,samples,2,8);
-        const auto filters=byte_offset(slab,g.supports);
-        Size offset=0,columns=0;
-        for(auto* s:input) {
-            auto& out=*s->dest;
-            for(U32 i=0;i<=root_slot;++i) if(auto* rank=out.row[i]) {
-                auto* first=runs;
-                const auto base=columns,lo=offset;
-                for(auto& sig:s->signals) if(auto span=sig.rows[i];!span.empty()) {
-                    *runs++={byte_offset(slab,span.data()),span.size()};
-                    offset+=span.size();
-                    columns+=ceil_div(span.size(),16);
-                }
-                if(first==runs) continue;
-                if(observe) observe_row(w,*s,i,offset-lo,*rank);
-                auto& a=clocks[nc];
-                a.runs=byte_offset(slab,first);a.parts=runs-first;a.bound=offset-lo;
-                a.filters=filters;a.points=y.offset;a.first=lo;a.column=base;
-                part[nc++]={s,rank};
-            }
-        }
-        for(Size i=0;i<nc;++i) {
-            fold(slab,borrow(slab,clocks+i,1,sizeof(ClockRow)/8,8),{});
-            auto& a=clocks[i];
-            auto [square,rank]=part[i];
-            auto& out=*square->dest;
-            out.labels.enter(w.output);
-            square->tally.changes+=a.changes;
-            square->tally.products+=a.products;
-            square->tally.device.identity_rows+=a.direct;
-            const auto n=a.targets+a.direct;
-            rank->results={out.labels.array<ResultCell>(n),n};
-            a.results=n?byte_offset(slab,rank->results.data()):0;
-            a.column=0;
-            nr+=a.targets;np+=a.sources;
-        }
-        if(nr) {
-            rows=table.array<Measurement>(nr);
-            x=borrow(slab,rows,nr,4,8);
-        }
-        Size first=0,pfirst=0;
-        for(Size i=0;i<nc;++i) {
-            auto& a=clocks[i];
-            a.measures=x.offset+first*sizeof(Measurement);
-            first+=a.targets;
-            if(a.targets+a.direct) contrast(slab,borrow(slab,clocks+i,1,sizeof(ClockRow)/8,8),{});
-            else {a.storage=0;a.capacity=0;}
-            a.column=pfirst-a.first;
-            pfirst+=a.sources;
-            if(a.storage) {
-                auto& pages=part[i].owner->dest->pages;
-                pages.enter(w.output);
-                a.storage=byte_offset(slab,pages.get(a.storage,alignof(RankWord)));
-            }
-            if(i) {
-                const auto& prev=clocks[i-1];
-                a.targets+=prev.targets;a.operations+=prev.operations;
-                a.products+=prev.products;a.quads+=prev.quads;
-                a.capacity+=prev.capacity;
-            }
-        }
-        done(w);
-    }
-    // The exact integer product over the same pair of interval views.
-    static void contract(const Pages& slab,BufferView a,BufferView b) {
-        const auto m=*row<Measurement>(slab,a,0);
-        const auto* points=row<Point>(slab,b,0);
-        const auto* weights=reinterpret_cast<const I64*>(slab.data());
-        auto value=[&](Point e,U32 bit)->const Quad& {
-            auto* p=reinterpret_cast<const Quad*>(slab.data()+(e.source>>16));
-            return p[e.rank(bit)];
-        };
-        Digits digits;
-        digits.begin();
-        for(U32 bits=U16(m.output);bits;bits&=bits-1) {
-            const U32 bit=bits&-bits;
-            __int128 sum[4]={};
-            for(auto e:std::span(points+m.start,m.count)) if(e.source&bit) {
-                const auto& v=value(e,bit);
-                for(unsigned c=0;c<4;++c) sum[c]+=__int128(weights[m.weights+e.tick])*v[c];
-            }
-            for(unsigned c=0;c<4;++c) {
-                digits.add(std::countr_zero(bit),c,I64((sum[c]+(__int128(1)<<31))>>32));
-            }
-        }
-        auto* slot=reinterpret_cast<ResultCell*>(slab.data()+m.result);
-        auto base=*reinterpret_cast<Size*>(slab.data()+(m.output>>16));
-        auto offset=base+slot->address;
-        slot->address=digits.pack(slab.data()+offset)?offset:0;
-    }
-};
-
-// Projection pages are already compact. Ordered products below own
-// just views, counts and at most two open edge words per height.
-
-using Support=RankedMasks<ByteRun>;
-struct CarryMask {
-    std::span<const U64> occupancy;
-    Size length;
-    Readers* owner;
-    Size size() const {return length;}
-};
-struct Carry:tiles::Run<CarryMask> {
-    ByteRun data;
-};
-struct Fragment {
-    Support support;
-    ByteRun digits;
-    Carry extra;
-    void merge(Worker& w,Fragment r) {
-        if(!r.digits.size) return;
-        if(!digits.size) {*this=r;return;}
-        support.merge(Plain{w.output},r.support);
-        digits.join(w.output,r.digits);
-        extra.join(w.output,r.extra);
-        extra.data.join(w.output,r.extra.data);
-    }
-};
-// Each tensor row contains the occupied interval of one temporal key.
-// The endpoints are stable even if the underlying producer has moved to
-// another queue. Every offset is relative to the borrowed Mesh slab.
-using Ranked=tiles::RankItem;
-
-struct Track {
-    U32 key;
-    Fragment* channel[4];
-};
-
-// One order of header, support and value roles. Physical completion
-// and dictionary boundaries have no authority to change this order.
-
-struct Extents {
-    Size bytes=0,ids=0;
-};
-struct Role {
-    mutable clodtok::Interval words;
-    SpanKind kind;
-    ByteRun source;
-    Size wire_offset;
-    U16 scope;
-    const U16* header_scopes;
-    mutable Bytes decoded{};
-    template<class F> void bytes(F f) const {source.visit(wire_offset,f);}
-    template<class F> void scoped(const Vocab& v,F f) const {
-        U64 off=0;
-        Size pos=0;
-        scope_slice(kind,off,words.encoded,v,[&](U64 i){return header_scopes?header_scopes[i]:scope;},
-            false,0,[&](Size n,U16 key){
-                f(View<U16>{words.dst+pos,words.encoded.subspan(pos,n)},key);
-                pos+=n;
-            });
-    }
-    void transfer(Worker& w,U8* dst=nullptr) const {
-        source.distribute(w,[dst](Worker& q,Size,Size rank,Octets x) {
-            auto release=[owner=x.owner](Worker& r){if(owner) owner->drop(r);};
-            if(dst) tiles::transfer(q,x.bytes,{dst+rank,x.size()},{},0,release);
-            else release(q);
-        },{nullptr,[](void*,Worker&,Size){}});
-    }
-};
-struct Disclosure {
-    static constexpr Size capacity=10; // header, meta, support, data, child, close
-    Role spans[capacity];
-    ScopeKey key;
-    Size length,index,pending=1;
-    const Vocab* dictionary;
-    void* owner;
-    void (*counted)(void*,Worker&,Size,Extents);
-
-    void commit(Worker& w) {
-        w.arrived(pending,[this](Worker& q) {
-            Extents sum{};
-            for(Size i=0;i<length;++i) {
-                sum.bytes+=spans[i].source.size;
-                sum.ids+=spans[i].words.count;
-            }
-            counted(owner,q,index,sum);
-        });
-    }
-    void append(Worker& w,SpanKind kind,ByteRun source) {
-        if(!source.size) return;
-        auto& r=spans[length++];
-        r.kind=kind;r.source=source;
-        r.scope=key.before(kind==SPAN_SUPPORT?FR_SUPPORT:kind==SPAN_VALUES?FR_VALUES:
-                           kind==SPAN_META?FR_META:kind==SPAN_CLOSE?FR_BODY:FR_MAGIC);
-        if(!dictionary) return;
-        if(source.leaves()==1) {
-            r.words.input=source.root->item.bytes;
+            prev=sym;
+            row_buf[rx++]=U8(sym);++emitted;
+            if(rx==t.width) flush_row();
         } else {
-            std::atomic_ref<Size>(pending).fetch_add(1,std::memory_order_relaxed);
-            auto* input=r.words.indexed=w.output.make<clodtok::Input>();
-            input->index(w,source,To<Size>::bind(w,[this](Worker& q,Size){commit(q);}));
-        }
-    }
-    void put(Worker& w,SpanKind kind,Bytes data) {
-        if(!data.empty() && dictionary) {
-            const auto& slab=w.team->pages();
-            const auto base=uintptr_t(slab.data()),addr=uintptr_t(data.data());
-            if(addr<base || addr-base>=slab.reserved()) {
-                auto* copy=w.output.array<U8>(data.size());
-                std::memcpy(copy,data.data(),data.size());
-                data={copy,data.size()};
+            if(prev>=4096 || sym>next || sym>=4096) break;
+            const U8 fb=sym==next?first_tbl[prev]:first_tbl[sym];
+            if(next<4096) {
+                const U16 pl=plen[prev];
+                prefix[next]=U16(prev);suffix[next]=fb;
+                first_tbl[next]=first_tbl[prev];plen[next]=U16(pl+1);
+                if(pl<8) fast8[next]=fast8[prev]|(U64(fb)<<(pl*8));
+                ++next;
+            }
+            prev=sym;
+            const U32 n=plen[sym];
+            if(rx+n<=t.width && emitted+n<=extent) {
+                if(n<=8) std::memcpy(row_buf+rx,&fast8[sym],8);
+                else {
+                    U8* dst=row_buf+rx+n;
+                    U32 c=sym;
+                    while(plen[c]>8) {*--dst=suffix[c];c=prefix[c];}
+                    std::memcpy(row_buf+rx,&fast8[c],8);
+                }
+                rx+=n;emitted+=n;
+                if(rx==t.width) flush_row();
+            } else {
+                U32 sp=0,c=sym;
+                while(c>=clear && sp<4096) {stack[sp++]=suffix[c];c=prefix[c];}
+                stack[sp++]=U8(c);
+                while(sp && emitted<extent && !bad) {
+                    row_buf[rx++]=stack[--sp];++emitted;
+                    if(rx==t.width) flush_row();
+                }
             }
         }
-        append(w,kind,ByteRun::published(w.output,{data}));
+        if(++epoch>=next_grow && bits_w<12) {
+            ++bits_w;bits_mask=(1u<<bits_w)-1;
+            next_grow=width_change(bits_w,clear);
+        }
     }
-    void header(Worker& w,U64 extent,U64 parent,Bytes meta,bool leaf,bool valued) {
-        auto* before=w.output.array<U16>(sizeof(Header::data));
-        auto spec=make_val_spec(8,false);
-        ScopeBindings inherited{parent,parent?spec:U8(0xff),parent!=0};
-        auto* h=w.output.make<Header>(inherited,extent,spec,U8(BIT_EXTENT|BIT_SPEC),meta.size(),
-                                       disclosure_bits(true,valued,leaf),&key,before);
-        put(w,SPAN_HEADER,h->bytes());
-        spans[length-1].header_scopes=before;
-        put(w,SPAN_META,meta);
-        key.metadata(meta);
+    if(emitted<extent) bad|=1;
+    pool_cur=(pool_cur+1)&~Size(1);
+    U64 total_runs=0;
+    for(U32 tidx=0;tidx<num_tiles;++tidx) {
+        const U32 rmask=tcounts[tidx*4+0];
+        const U32 k=U32(std::popcount(rmask));
+        U64 offs_b=0;
+        if(k) {
+            offs_b=t.pool+pool_cur*4;
+            auto* out=reinterpret_cast<U64*>(base+offs_b);
+            U32 idx=0;
+            for(U32 m=rmask;m;m&=m-1) out[idx++]=slots[tidx*32+std::countr_zero(m)];
+            pool_cur+=Size(k)*2;
+            total_runs+=tcounts[tidx*4+2];
+        }
+        claims[tidx]={offs_b,t.tick,rmask,tcounts[tidx*4+1],tcounts[tidx*4+2],dispose,bad};
     }
-    void payload(Worker& w,std::span<U8> b) {
-        auto& slab=w.team->pages();
-        OctetRow entry{};
-        auto* bitmap=w.output.array<Slot64>(ceil_div(b.size(),64));
-        entry={byte_offset(slab,b.data()),b.size(),byte_offset(slab,bitmap),0,0};
-        auto emit=[=,this](Worker& r,const OctetRow& row) {
-            const Size n=ceil_div(b.size(),64),used=row.used;
-            auto* bits=r.team->pages().data()+row.masks;
-            auto h=pyramid_height(b.size());
-            MaskProjection op{r.output.array<MaskColumn>(h)};
-            op.append(r.output,b.size(),h,n,ClaimSource::Words,0,n);
-            auto finish=[=,this](Worker& t) {
-                auto mask=Placement{op.first,h}.release(Plain{t.output});
-                append(t,SPAN_SUPPORT,mask.expose(Plain{t.output},b.size(),used!=0));
-                put(t,SPAN_VALUES,b.first(used));
-                commit(t);
-            };
-            if(b.size()<=hardware().l1) {
-                for(Size i=0;i<op.count;++i) MaskProjection::project(bits,r.team->pages(),op.first[i]);
-                finish(r);
-            } else op.run(r,{bits,n*8},finish);
-        };
-        std::atomic_ref<Size>(pending).fetch_add(1,std::memory_order_relaxed);
-        auto* row=w.output.make<OctetRow>(entry);
-        OctetsMap::apply(slab,borrow(slab,row,1,sizeof(OctetRow)/8,8),{});
-        emit(w,*row);
-    }
-    void close(Worker& w) {put(w,SPAN_CLOSE,{&kClose,1});}
-};
+    stats[0]=skip_count;stats[1]=total_runs;stats[2]=bad;
+}
 
-struct Layer {
-    Disclosure out;
-    U64 extent,clock;
-    Size id,values,carry;
-    Neighbours<Fragment> order;
-    static Fragment adjacent(void*,Worker& w,Fragment left,Fragment right) {
-        left.merge(w,right);
-        return left;
+inline void bind_strip(const Pages& slab,BufferView view,BufferView) {
+    const auto& a=*tiles::row<StripMap>(slab,view,0);
+    auto* base=slab.data();
+    const auto* epochs=reinterpret_cast<const Epoch*>(base+a.events);
+    auto* steps=reinterpret_cast<StepBits*>(base+a.steps);
+    auto* runs=reinterpret_cast<U64*>(base+a.runs);
+    U32 active=0,cuts=0,chg=0;
+    for(U32 i=0;i<a.count;++i) {
+        const auto e=epochs[i];
+        const U32 clear=e.discard&a.bit?e.clear:0;
+        U32 draw=0;
+        if(e.rows&a.bit) {
+            const auto* offsets=reinterpret_cast<const U64*>(base+e.index);
+            auto off=offsets[std::popcount(e.rows&(a.bit-1))];
+            const auto* row=reinterpret_cast<const U32*>(base+off);
+            draw=row[0];cuts|=row[1];
+            runs[i]=off+4;
+        }
+        active|=clear|draw;
+        cuts|=((draw<<1)&~draw)|(clear^(clear<<1));
+        steps[i]={draw,clear};
+        chg+=U32(std::popcount(draw));
+        if(i+1<a.count) chg+=U32(std::popcount(clear|(((a.restore>>i)&1)?draw:0u)));
     }
-    void open(Arena& a,Size i,const Domain& d,U64 parent) {
-        id=i;extent=d.extent;clock=parent;
-        if(d.slots) order.open(a,d.slots,this,adjacent,[](void* ctx,Worker& w,Fragment f) {
-            static_cast<Layer*>(ctx)->publish(w,f);
-        });
-    }
+    *reinterpret_cast<StripMask*>(base+a.summary)={active,cuts,chg,0};
+}
 
-    // Raw excess is a child. Its own *relative* masks need the prefix
-    // lengths of earlier excess fragments, independently of the digits.
-    void additional(Worker& w,Carry run) {
-        using Parts=tiles::Run<CarryMask>;
-        auto local=[n=run.size](Worker& q,const Parts::Node* p,Size index,Size start,To<Support> done) {
-            const auto h=pyramid_height(n);
-            const auto max=ceil_div(p->size+(start&63),64);
-            auto* claims=q.output.array<ClaimPair>(ceil_div(p->size,64)+p->leaves);
-            Size count=0;
-            Parts::each(p,index,start,[&](Size,Size base,const CarryMask& part) {
-                for(auto bits:part.occupancy) {
-                    if(bits) claims[count++]={base,bits};
-                    base+=64;
-                }
-                part.owner->drop(q);
-            });
-            if(!count) {done(q,{});return;}
-            MaskProjection op{q.output.array<MaskColumn>(h)};
-            op.append(q.output,n,h,max,ClaimSource::Pairs,0,count,0,0,p->size);
-            auto* raw=reinterpret_cast<const Byte*>(claims);
-            auto& slab=q.team->pages();
-            for(Size i=0;i<op.count;++i) MaskProjection::project(raw,slab,op.first[i]);
-            done(q,Placement{op.first,h}.release(Plain{q.output}));
-        };
-        auto combine=[](Worker& q,Support l,Support r){l.merge(Plain{q.output},r);return l;};
-        Parts::transform(w,run.root,0,0,32,local,combine,To<Support>::bind(w,[this,run](Worker& q,Support mask) {
-            const auto parent=out.key;
-            const bool live=run.data.size!=0;
-            out.header(q,run.size,extent,{},true,live);
-            out.append(q,SPAN_SUPPORT,mask.expose(Plain{q.output},run.size,live));
-            out.append(q,SPAN_VALUES,run.data);
-            out.key=parent;
-            out.close(q);
-            out.commit(q);
-        }));
+inline void incidence(const Pages& slab,BufferView view,BufferView) {
+    auto a=*tiles::row<Incidence>(slab,view,0);
+    const auto* domain=reinterpret_cast<const StepBits*>(slab.data()+a.step);
+    auto* out=reinterpret_cast<TimeBits*>(slab.data()+a.output);
+    U32 next=0;
+    for(auto m=a.starts;m;m&=m-1) {
+        const auto i=std::countr_zero(m);
+        out[next++]={(domain[0].draw>>i)&1u,(domain[0].clear>>i)&1u};
     }
-    void publish(Worker& w,Fragment f) {
-        values=f.digits.size;carry=f.extra.size;
-        if(!values) {out.commit(w);return;}
-        auto* key=w.output.array<U8>(10);
-        const auto n=Size(number(key,id)-key);
-        out.header(w,extent,clock,{key,n},false,true);
-        out.append(w,SPAN_SUPPORT,f.support.expose(Plain{w.output},extent,true));
-        out.append(w,SPAN_VALUES,f.digits);
-        if(!carry) {out.close(w);out.commit(w);return;}
-        additional(w,f.extra);
+    for(U32 j=1;j<a.count;++j) {
+        const auto b=U64(1)<<j;
+        for(auto m=domain[j].draw&a.starts;m;m&=m-1)
+            out[std::popcount(a.starts&((m&-m)-1))].draw|=b;
+        for(auto m=domain[j].clear&a.starts;m;m&=m-1)
+            out[std::popcount(a.starts&((m&-m)-1))].clear|=b;
+    }
+}
+
+struct EventSite {
+    U64 draw,clear;
+    const U64* runs;
+    const Byte* base;
+    U32 through;
+    U32 literal(U64 bit) const {
+        const auto* p=reinterpret_cast<const U32*>(base+runs[std::countr_zero(bit)]);
+        return p[std::popcount(p[0]&through)];
     }
 };
+inline EventSite event_site(const TimeView& a,const Byte* base,U32 pos) {
+    const U32 through=pos|(pos-1);
+    TimeBits bits{};
+    if(pos&a.occupied) {
+        if(a.count>1) {
+            const auto* times=reinterpret_cast<const TimeBits*>(base+a.times);
+            bits=times[std::popcount(a.boundary&through)-1];
+        } else {
+            const auto x=std::countr_zero(pos);
+            const auto& step=*reinterpret_cast<const StepBits*>(base+a.times);
+            bits={(step.draw>>x)&1u,(step.clear>>x)&1u};
+        }
+    }
+    return {bits.draw,bits.clear,reinterpret_cast<const U64*>(base+a.runs),base,through};
+}
 
+inline void endpoint(const Pages& slab,BufferView view,BufferView) {
+    const auto& item=*tiles::row<EndpointMap>(slab,view,0);
+    const auto& a=item.view;
+    auto* base=slab.data();
+    const auto* bg=reinterpret_cast<const U32*>(base+a.background);
+    const auto final=U64(1)<<(a.count-1);
+    auto write=[&](U64 off,U32 pos,U32 span,U32 value) {
+        auto& o=*reinterpret_cast<PatchRow*>(base+off);
+        reinterpret_cast<U32*>(base+o.colour)[std::popcount(o.starts)]=value;
+        o.mask|=span;o.starts|=pos;
+    };
+    for(auto m=a.pieces;m;m&=m-1) {
+        const U32 b=m&-m,next=a.cuts&-(b<<1),span=(next&-next)-b;
+        auto s=event_site(a,base,b);
+        auto assigned=(s.draw&a.keep)|s.clear;
+        auto value=[&](U64 bit){return s.clear&bit?bg[std::countr_zero(bit)]:s.literal(bit);};
+        if(auto last=std::bit_floor(assigned)) write(item.carry,b,span,value(last));
+        if(!item.shown) continue;
+        if(s.draw&final) write(item.shown,b,span,s.literal(final));
+        else if(auto prev=std::bit_floor(assigned&(final-1))) write(item.shown,b,span,value(prev));
+    }
+}
+
+inline void overlay(const Pages& slab,BufferView view,BufferView) {
+    const auto& a=*tiles::row<BlendMap>(slab,view,0);
+    auto* base=slab.data();
+    auto load=[&](U64 x)->PatchRow& {return *reinterpret_cast<PatchRow*>(base+x);};
+    const auto l=load(a.earlier),r=load(a.later);
+    auto& out=load(a.result);
+    out.mask=l.mask|r.mask;
+    out.starts=r.starts|((l.starts|(r.mask<<1))&l.mask&~r.mask);
+    auto* dest=reinterpret_cast<U32*>(base+out.colour);
+    for(auto m=out.starts;m;m&=m-1) {
+        const auto b=m&-m;
+        *dest++=(r.mask&b?r:l).read(base,b,0);
+    }
+}
+
+struct Timeline {
+    U64 mask,offset;
+    U32* data(const Pages& slab) const {return reinterpret_cast<U32*>(slab.data()+offset);}
+};
+
+inline void timeline(const Pages& slab,BufferView view,BufferView) {
+    const auto& a=*tiles::row<TimelineMap>(slab,view,0);
+    auto* base=slab.data();
+    auto u32=[&](U64 off){return reinterpret_cast<U32*>(base+off);};
+    auto* lines=reinterpret_cast<Timeline*>(base+a.heads);
+    const PatchRow shown{a.shown,a.visible,a.initial},pass{a.pass,a.carried,a.carry};
+    const auto valid=UINT64_MAX>>(64-a.count);
+    const auto* bg=u32(a.background);
+    U64 offset=a.values,instants=0;
+    U32 active=0,starts=0,footprint=0,ln=0;
+    for(U32 m=a.pieces;m;m&=m-1) {
+        const U32 pos=m&-m;
+        const auto s=event_site(a,base,pos);
+        const U32 initial=shown.read(base,pos,a.seed),carry=pass.read(base,pos,a.seed);
+        const U64 candidates=change_times(s.draw,s.clear,a.restore,U64(initial!=carry),U64(valid));
+        const U64 assigned=(s.draw&a.keep)|s.clear;
+        auto* values=u32(offset);
+        values[0]=initial;
+        U64 mask=0;
+        U32 adjacent=initial,k=0;
+        for(U64 live=candidates;live;live&=live-1) {
+            const auto t=live&-live;
+            const auto prev=std::bit_floor(assigned&(t-1));
+            const U32 b=(s.draw&t)?s.literal(t):!prev?carry:
+                  (s.clear&prev)?bg[std::countr_zero(prev)]:s.literal(prev);
+            if(adjacent!=b) {mask|=t;values[++k]=b;}
+            adjacent=b;
+        }
+        if(mask || initial!=a.seed) {
+            const U32 next=a.cuts&-(pos<<1),span=(next&-next)-pos;
+            lines[ln++]={mask,offset};
+            active|=span;starts|=pos;instants|=mask;
+            footprint+=U32(std::popcount(span))*k;
+        }
+        offset+=(1+std::popcount(candidates))*sizeof(U32);
+    }
+    *reinterpret_cast<BandRow*>(base+a.receipt)={active,starts,instants,footprint,0};
+}
+
+inline void support_row(const Pages& slab,BufferView view,BufferView) {
+    const auto& a=*row<tiles::Support>(slab,view,0);
+    const auto* empty=reinterpret_cast<const U32*>(slab.data()+a.empty);
+    auto* heads=reinterpret_cast<Timeline*>(slab.data()+a.heads);
+    auto* low=reinterpret_cast<U32*>(slab.data()+a.values);
+    auto* desc=reinterpret_cast<SiteRun*>(slab.data()+a.runs);
+    auto* data=reinterpret_cast<LiftSite*>(slab.data()+a.sites);
+    struct Column {
+        U64 mask[4];
+        const U32* cur[4];
+        U32* target;
+        U32 span,span_n,changed_n;
+        U64 changed;
+    } column[16];
+    U16 visits[64]{};
+    BandRow next{};
+    LiftCounts sizes{};
+    for(U32 m=a.pieces;m;m&=m-1) {
+        const U32 pos=m&-m,col=std::countr_zero(m),x=col>>1;
+        const U32 tail=a.cuts&-(pos<<1),end=std::countr_zero(tail)>>1;
+        auto& c=column[x];
+        c.span=(1u<<end)-(1u<<x);c.span_n=U32(end-x);c.changed_n=0;c.changed=0;
+        U64 history=0;
+        for(unsigned z=0;z<4;++z) {
+            const U32 bit=pos<<((z&1) && col+1<a.width);
+            const U32 present=z<2?a.active0:a.active1,hbits=z<2?a.starts0:a.starts1;
+            const auto* lines=reinterpret_cast<const Timeline*>(slab.data()+(z<2?a.line0:a.line1));
+            if(present&bit) {
+                const auto& line=lines[std::popcount(hbits&((bit<<1)-1))-1];
+                c.cur[z]=line.data(slab);history|=c.mask[z]=line.mask;
+            } else {c.cur[z]=empty;c.mask[z]=0;}
+        }
+        c.target=low;
+        *low=U32(tiles::mean_pair(tiles::mean_pair(*c.cur[0],*c.cur[2]),
+                                  tiles::mean_pair(*c.cur[1],*c.cur[3])));
+        const U32 count=std::popcount(history);
+        low+=1+count;
+        next.lifted+=count*c.span_n;
+        for(auto t=history;t;t&=t-1) visits[std::countr_zero(t)]|=U16(1u<<x);
+    }
+    for(auto rem=a.instants;rem;rem&=rem-1) {
+        const auto t=rem&-rem;
+        const U32 tick=std::countr_zero(t);
+        const auto* time=reinterpret_cast<const U32*>(slab.data()+a.ticks+a.stride*tick);
+        SiteRun run{byte_offset(slab,data),*time,0,0};
+        for(U32 m=visits[tick];m;m&=m-1) {
+            auto& c=column[std::countr_zero(m)];
+            std::array<U64,4> values;
+            for(unsigned z=0;z<4;++z) {
+                const bool adv=(c.mask[z]&t)!=0;
+                const auto* p=c.cur[z];
+                values[z]=p[0]|(U64(p[adv])<<32);
+                c.cur[z]=p+adv;
+            }
+            const auto [v,detail]=tiles::square(values,[](U64 x,U64 y){return tiles::mean_pair(x,y);});
+            if(U32(v)!=U32(v>>32)) {c.changed|=t;c.target[++c.changed_n]=U32(v>>32);}
+            if(!detail) continue;
+            run.starts|=U16(m&-m);run.columns|=U16(c.span);
+            for(unsigned i=0;i<4;++i) data->pair[i]=values[i];
+            ++data;
+        }
+        if(run.starts) {
+            auto width=std::popcount(run.starts);
+            sizes.sites+=width;
+            if(a.independent&t) {
+                sizes.direct|=U64(1)<<sizes.count;
+                sizes.digit_units+=1+std::popcount(run.columns);
+            } else sizes.temporal+=width;
+            ++sizes.count;
+            *desc++=run;
+        }
+    }
+    for(U32 m=a.pieces;m;m&=m-1) {
+        const U32 x=std::countr_zero(m)>>1;
+        const auto& c=column[x];
+        if(!c.changed && *c.target==*empty) continue;
+        *heads++={c.changed,byte_offset(slab,c.target)};
+        next.starts|=1u<<x;next.active|=c.span;next.instants|=c.changed;
+        next.footprint+=c.changed_n*c.span_n;
+    }
+    if(a.instants) *reinterpret_cast<LiftCounts*>(slab.data()+a.runs-sizeof(LiftCounts))=sizes;
+    *reinterpret_cast<BandRow*>(slab.data()+a.receipt)=next;
+}
+
+inline void low_band(const Pages& s,BufferView x,BufferView) {
+    const auto& r=*row<LowBand>(s,x,0);
+    const auto* values=reinterpret_cast<const U32*>(s.data()+r.values);
+    auto time=[&](U32 i){return *reinterpret_cast<const U32*>(s.data()+r.ticks+i*r.stride);};
+    U32 k=0,n=0;
+    auto put=[&](U32 tick,U32 before,U32 after) {
+        int raw[4];
+        for(unsigned c=0;c<4;++c) raw[c]=int((after>>(8*c))&255)-int((before>>(8*c))&255);
+        Quad v{};
+        U16 live=0;
+        for(unsigned i=0;i<4;++i) {
+            v[i]=int16_t(opponent_product(raw,i));
+            live+=v[i]!=0;
+        }
+        if(!live) return;
+        auto target=r.quads+n*sizeof(Quad);
+        *reinterpret_cast<Quad*>(s.data()+target)=v;
+        reinterpret_cast<Sample*>(s.data()+r.target)[n++]={tick,1,live,(target<<16)|1};
+    };
+    if(r.initial) put(0,neutral_bgra,values[!time(0) && (r.mask&1)]);
+    for(auto m=r.mask;m;m&=m-1,++k) {
+        const U32 t=time(std::countr_zero(m));
+        if(!r.root) reinterpret_cast<LowPoint*>(s.data()+r.target)[k]={t,r.site,values[k+1]};
+        else if(t) put(t,values[k],values[k+1]);
+    }
+    if(r.root) *reinterpret_cast<Size*>(s.data()+r.receipt)=n;
+}
+
+inline void layout(const Pages& slab,BufferView x,BufferView) {
+    const auto& a=*row<LiftLayout>(slab,x,0);
+    auto at=[&](Size p){return slab.data()+p;};
+    const auto* input=reinterpret_cast<const SiteRun*>(at(a.runs));
+    auto* label=reinterpret_cast<Sample*>(at(a.labels));
+    auto* front=reinterpret_cast<LiftRun*>(at(a.front));
+    auto* back=reinterpret_cast<LiftRun*>(at(a.back));
+    auto digits=a.digits;
+    U32 left=a.left,right=a.right;
+    for(U32 j=0;j<a.count;++j) {
+        auto source=input[j];
+        U32 width=std::popcount(source.starts);
+        bool solo=(a.direct>>j)&1;
+        auto i=solo?left:right-width;
+        auto* out=solo?front++:--back;
+        auto skip=solo?0:2*(3*a.count-j)+3*(a.right-right);
+        *out={source.offset,i,source.starts,source.columns,a.labels+j*sizeof(Sample),
+              source.tick,U16(a.count),U16(skip)};
+        if(solo) {label[j].source=digits;digits+=source.digit_bytes();left+=width;}
+        else right-=width;
+    }
+}
+
+inline void lift_row(const Pages& slab,BufferView view,BufferView) {
+    auto& r=*row<LiftRun>(slab,view,0);
+    auto* cells=reinterpret_cast<LiftSite*>(slab.data()+r.offset);
+    U32 head=0,mask[3]{},channels[3]{},n[3]{};
+    auto* rows=reinterpret_cast<Sample*>(slab.data()+r.target);
+    auto* values=reinterpret_cast<Quad*>(slab.data()+r.target+8*r.values);
+    const U32 width=std::popcount(r.starts);
+    const auto output=r.values?0:rows->source;
+    Digits digits[3];
+    if(!r.values) for(auto& d:digits) d.begin();
+    for(U32 m=r.starts;m;m&=m-1) {
+        const auto bit=m&-m,tail=m&(m-1),span=r.columns&((tail&-tail)-bit);
+        auto& cell=cells[head++];
+        auto eval=[&](unsigned t) {
+            std::array<int,16> x;
+            for(unsigned i=0;i<16;++i) x[i]=U8(cell.pair[i/4]>>(32*t+8*(i%4)));
+            return lift_round(lift_linear(x),[](int a,unsigned s){return a>>s;});
+        };
+        auto a=eval(0),b=eval(1);
+        for(unsigned j=0;j<3;++j) {
+            Quad quad;
+            for(unsigned c=0;c<4;++c) quad[c]=int16_t(b[4*j+c]-a[4*j+c]);
+            if(!std::bit_cast<U64>(quad)) continue;
+            mask[j]|=span;
+            for(auto v:quad) channels[j]+=(v!=0)*std::popcount(span);
+            if(r.values) values[j*width+n[j]++]=quad;
+            else for(auto sm=span;sm;sm&=sm-1)
+                for(U32 c=0;c<4;++c) digits[j].add(std::countr_zero(sm),c,quad[c]);
+        }
+    }
+    for(U32 j=0;j<3;++j) {
+        const auto at=r.values?byte_offset(slab,values+j*width):
+                               output+j*spatial_stride(std::popcount(r.columns));
+        if(!r.values) digits[j].pack(slab.data()+at);
+        rows[j*r.stride]={r.tick,U16(r.values?(r.starts&mask[j]):0),U16(channels[j]),(at<<16)|mask[j]};
+    }
+}
+
+inline void fold_clock(const Pages& slab,BufferView view,BufferView) {
+    auto& a=*row<ClockRow>(slab,view,0);
+    const auto* src=reinterpret_cast<const SampleRun*>(slab.data()+a.runs);
+    const auto* filters=reinterpret_cast<const FilterSpan*>(slab.data()+a.filters);
+    auto* points=reinterpret_cast<Point*>(slab.data()+a.points)+a.first;
+    U32 previous=no_clock;
+    Size ns=0,nd=0,nr=0,changes=0,terms=0,ops=0,packed=0;
+    for(auto run:std::span(src,a.parts)) {
+        const auto* from=reinterpret_cast<const Point*>(slab.data()+run.points);
+        for(auto p:std::span(from,run.count)) {
+            if(!p.mask()) continue;
+            changes+=p.channels;
+            if(!p.starts) {p.channels=0;points[a.bound-1-nd++]=p;continue;}
+            auto taps=filters[p.tick].taps;
+            terms+=taps*p.channels;
+            ops+=4*p.size()*(1+taps);
+            packed+=std::popcount(p.starts);
+            U16 fresh=0;
+            for(U32 t=p.tick;t!=no_clock;t=filters[t].parent) {
+                if(previous!=no_clock && previous>=filters[t].begin) break;
+                ++fresh;
+            }
+            p.channels=fresh;nr+=fresh;previous=p.tick;
+            points[ns++]=p;
+        }
+    }
+    a.sources=ns;a.direct=nd;a.targets=nr;
+    a.changes=changes;a.products=terms;a.operations=ops;a.quads=packed;
+}
+
+inline void contrast(const Pages& slab,BufferView view,BufferView) {
+    auto& a=*row<ClockRow>(slab,view,0);
+    const auto* filters=reinterpret_cast<const FilterSpan*>(slab.data()+a.filters);
+    auto* p=reinterpret_cast<const Point*>(slab.data()+a.points)+a.first;
+    auto* rows=reinterpret_cast<Measurement*>(slab.data()+a.measures);
+    auto* results=reinterpret_cast<ResultCell*>(slab.data()+a.results);
+    const Size origin=byte_offset(slab,&a.storage);
+    Size size=0,capacity=0,next=0;
+    for(Size i=0;i<a.sources;++i) {
+        auto tick=p[i].tick;
+        for(U32 k=0;k<p[i].channels;++k) {
+            const auto& f=filters[tick];
+            U16 mask=0;
+            auto stop=i;
+            while(stop<a.sources && p[stop].tick<f.end) mask|=p[stop++].mask();
+            capacity+=64*(stop-i);
+            results[next]={size,tick,0};
+            rows[next]={U32(a.first+i),U32(stop-i),f.weights,(origin<<16)|mask,
+                        byte_offset(slab,results+next)};
+            size+=sizeof(RankWord)+f.bytes*std::popcount(mask);
+            ++next;tick=f.parent;
+        }
+    }
+    for(Size i=0;i<a.direct;++i) {
+        auto v=p[a.bound-1-i];
+        results[next++]={v.source>>16,v.tick,0};
+    }
+    a.storage=size;a.capacity=capacity;
+}
+
+inline void contract(const Pages& slab,BufferView a,BufferView b) {
+    const auto m=*row<Measurement>(slab,a,0);
+    const auto* points=row<Point>(slab,b,0);
+    const auto* weights=reinterpret_cast<const I64*>(slab.data());
+    auto value=[&](Point e,U32 bit)->const Quad& {
+        auto* p=reinterpret_cast<const Quad*>(slab.data()+(e.source>>16));
+        return p[e.rank(bit)];
+    };
+    Digits digits;
+    digits.begin();
+    for(U32 bits=U16(m.output);bits;bits&=bits-1) {
+        const U32 bit=bits&-bits;
+        __int128 sum[4]={};
+        for(auto e:std::span(points+m.start,m.count)) if(e.source&bit) {
+            const auto& v=value(e,bit);
+            for(unsigned c=0;c<4;++c) sum[c]+=__int128(weights[m.weights+e.tick])*v[c];
+        }
+        for(unsigned c=0;c<4;++c)
+            digits.add(std::countr_zero(bit),c,I64((sum[c]+(__int128(1)<<31))>>32));
+    }
+    auto* slot=reinterpret_cast<ResultCell*>(slab.data()+m.result);
+    auto base=*reinterpret_cast<Size*>(slab.data()+(m.output>>16));
+    auto offset=base+slot->address;
+    slot->address=digits.pack(slab.data()+offset)?offset:0;
+}
+
+} // namespace lower
+
+// Flat CCA3 closure table: contiguous slab byte slices + single batched
+// clodtok dictionary build/place.
 struct Sink {
     enum Kind {BytesOnly,DictionaryIDs,Paired,Replay,TrainingWindow,ByteDestination,IDDestination};
     Kind kind=Paired;
@@ -2190,842 +1028,1910 @@ struct Sink {
     std::span<U16> ids{},scopes{};
     bool spelling() const {return kind!=BytesOnly && kind!=ByteDestination;}
     bool keep_wire() const {return kind==Paired || kind==Replay || kind==BytesOnly;}
-    void send(Worker& w,const Role& role,Size i,Size slots,const Vocab* v) const {
-        if(kind==ByteDestination) {
-            if(bytes.empty()) return; // owner supplies storage after sizing
-            if(role.wire_offset>bytes.size() || role.source.size>bytes.size()-role.wire_offset)
-                throw std::length_error("CCC byte destination");
-            role.transfer(w,bytes.data()+role.wire_offset);
-            return;
-        }
-        if(!spelling()) return;
-        auto& x=role.words;
-        U16* dst=nullptr;
-        if(kind==IDDestination) {
-            if(ids.empty()) return;
-            if(x.dst>ids.size() || x.count>ids.size()-x.dst ||
-                (!scopes.empty() && x.dst+x.count>scopes.size()))
-                throw std::length_error("CCC ID destination");
-            dst=ids.data()+x.dst;
-        }
-        auto done=[sink=*this,&role,i,slots,v](Worker& q,Size) {
-            if(sink.kind==Replay) clodtok::Expansion{role.words.encoded,v}.into(q,role.decoded);
-            if(!sink.keep_wire()) role.transfer(q);
-            if(sink.kind!=TrainingWindow && sink.scopes.empty()) return;
-            role.scoped(*v,[&](auto z,U16 scope) {
-                if(sink.kind==TrainingWindow) {
-                    const Size d=i/Disclosure::capacity;
-                    sink.window->add(q,i,!d || d>slots?SIZE_MAX:(d-1)/2,role.kind,z,scope);
-                } else {
-                    tiles::transfer(q,{},{},sink.scopes.subspan(z.rank,z.items.size()),scope,
-                                    [](Worker&){});
-                }
+};
+
+struct SpanSlice {
+    mutable clodtok::Interval words{};
+    SpanKind kind=SPAN_LITERAL;
+    Bytes data{};
+    Size wire_offset=0,layer_id=SIZE_MAX;
+    U16 scope=0;
+    const U16* header_scopes=nullptr;
+    mutable Bytes decoded{};
+    Size byte_size() const {return data.size();}
+    template<class F> void bytes(F f) const {
+        if(!data.empty()) f(View<U8>{wire_offset,data});
+    }
+    template<class F> void scoped(const Vocab& v,F f) const {
+        U64 off=0;
+        Size pos=0;
+        scope_slice(kind,off,words.encoded,v,
+            [this](U64 i){return header_scopes?header_scopes[i]:scope;},
+            false,0,[&](Size n,U16 key){
+                f(View<U16>{words.dst+pos,words.encoded.subspan(pos,n)},key);
+                pos+=n;
             });
-        };
-        clodtok::place(w,*v,x,dst,To<Size>::bind(w,done));
     }
 };
 
-struct Publication {
-    Disclosure root,end;
-    Layer* layer;
-    Size n,wire_bytes,id_count,awaiting=0;
-    Sink sink;
+struct StageEntry { Size stage,wire_bytes,id_count; };
+
+struct ClosureTable {
+    SpanSlice* spans=nullptr;
+    Size span_count=0;
+    StageEntry* stages=nullptr;
+    Size stage_count=0;
+    Size n_layers=0,wire_bytes=0,id_count=0;
+    Size active_layers=0,image_values=0,motion_values=0,carry_bytes=0;
+    U64 active_channels=0,through=0,occupied_packets=0,air_payload=0;
     const Vocab* vocab=nullptr;
-    Arena table;
-    Disclosure& at(Size i) {return i==0?root:i==n+1?end:layer[i-1].out;}
-    const Disclosure& at(Size i) const {return i==0?root:i==n+1?end:layer[i-1].out;}
-    void publish(Worker& w,Size index,Extents start) {
-        auto& d=at(index);
-        for(Size i=0;i<d.length;++i) {
-            auto& r=d.spans[i];
-            r.wire_offset=start.bytes;r.words.dst=start.ids;
-            start.bytes+=r.source.size;
-            start.ids+=r.words.count;
-            sink.send(w,r,index*Disclosure::capacity+i,n,d.dictionary);
-        }
-        if(index==n+1) {wire_bytes=start.bytes;id_count=start.ids;}
-    }
-    void ready(Worker& w) {
-        w.arrived(awaiting,[this](Worker& q) {
-            Size total=0;
-            for(Size i=0;i<n+2;++i) total+=at(i).length;
-            auto* items=q.output.array<clodtok::Interval*>(total);
-            Size k=0;
-            for(Size i=0;i<n+2;++i) {
-                auto& d=at(i);
-                for(Size j=0;j<d.length;++j) items[k++]=&d.spans[j].words;
-            }
-            clodtok::build_batch(q,*vocab,{items,total},To<Size>::bind(q,[this](Worker& r,Size) {
-                Extents start{};
-                for(Size i=0;i<n+2;++i) {
-                    publish(r,i,start);
-                    auto& d=at(i);
-                    for(Size j=0;j<d.length;++j) {
-                        start.bytes+=d.spans[j].source.size;
-                        start.ids+=d.spans[j].words.count;
-                    }
-                }
-                table.retire(r.output);
-            }));
-        });
-    }
-    void open(Worker& w,Size layers,const Vocab* v,Sink target) {
-        n=layers;sink=target;vocab=sink.spelling()?v:nullptr;
-        if(sink.kind==Sink::TrainingWindow) sink.window->open(Disclosure::capacity*(n+2));
-        layer=zeros<Layer>(w.output,n);
-        table.enter(w.output);
-        if(vocab) {
-            awaiting=n+2;
-            for(Size i=0;i<n+2;++i) {
-                auto& d=at(i);
-                d.index=i;d.owner=this;d.dictionary=vocab;
-                d.counted=[](void* p,Worker& q,Size,Extents) {
-                    static_cast<Publication*>(p)->ready(q);
-                };
-            }
-            return;
-        }
-        auto* offsets=ordered_scan(table,w,n+2,Extents{},
-            [](Worker& r,Arena&,Extents x,Extents y,auto publish) {
-                publish(r,Extents{x.bytes+y.bytes,x.ids+y.ids});
-            },
-            [this](Worker& q,Size i,Extents offset,auto done){publish(q,i,offset);done(q);},
-            [this](Worker& q){table.retire(q.output);});
-        for(Size i=0;i<n+2;++i) {
-            auto& d=at(i);
-            d.index=i;d.owner=offsets;
-            d.dictionary=nullptr;
-            d.counted=[](void* p,Worker& q,Size index,Extents e) {
-                static_cast<decltype(offsets)>(p)->supply(q,index,e);
-            };
-        }
-    }
+    mutable bool placed_ids=false;
+
+    Size total_values() const {return image_values+motion_values;}
     template<class F> void visit(F send) const {
-        for(Size index=0;index<n+2;++index) {
-            const auto& d=at(index);
-            for(Size j=0;j<d.length;++j) send(!index || index>n?SIZE_MAX:index-1,d.spans[j]);
-        }
+        for(Size i=0;i<span_count;++i) send(spans[i].layer_id,spans[i]);
     }
     template<class F> void bytes(F send) const {
-        visit([&](Size,const Role& r){r.bytes(send);});
+        for(Size i=0;i<span_count;++i) spans[i].bytes(send);
     }
     template<class F> void ids(F send) const {
-        visit([&](Size,const Role& r){r.words.emit(send);});
+        for(Size i=0;i<span_count;++i) spans[i].words.emit(send);
     }
     template<class F> void cuts(F send) const {
-        for(Size i=0;i<n;i+=2) {
-            const auto& d=at(i+(layer[i+1].values?2:1));
-            if(!d.length) continue;
-            const auto& last=d.spans[d.length-1];
-            send(i/2,last.wire_offset+last.source.size,last.words.dst+last.words.count);
-        }
+        for(Size i=0;i<stage_count;++i)
+            send(stages[i].stage,stages[i].wire_bytes,stages[i].id_count);
     }
-    template<class T> void write(Team& team,std::span<T> destination,std::span<U16> scopes={}) const {
-        Sink target;
-        if constexpr(std::is_same_v<T,U16>) {target.kind=Sink::IDDestination;target.ids=destination;target.scopes=scopes;}
-        else {target.kind=Sink::ByteDestination;target.bytes=destination;}
+
+    void write(Team& team,std::span<U8> destination) const {
+        if(destination.size()<wire_bytes) throw std::length_error("CCC byte destination");
         auto& w=team.resume();
-        map_tiles(w,{n+2},[this,target](Worker& q,Size i) {
-            const auto& d=at(i);
-            for(Size j=0;j<d.length;++j) target.send(q,d.spans[j],i*Disclosure::capacity+j,n,d.dictionary);
+        map_tiles(w,{span_count},[this,destination](Worker& q,Size i) {
+            const auto& s=spans[i];
+            if(!s.data.empty())
+                tiles::transfer(q,s.data,destination.subspan(s.wire_offset,s.data.size()),{},0,[](Worker&){});
         },[](Worker&){});
+        team.finish();
+    }
+    void write(Team& team,std::span<U16> destination,std::span<U16> scopes={}) const {
+        if(destination.size()<id_count || (!scopes.empty() && scopes.size()<id_count))
+            throw std::length_error("CCC ID destination");
+        auto& w=team.resume();
+        if(placed_ids) {
+            map_tiles(w,{span_count},[this,destination,scopes](Worker& q,Size i) {
+                const auto& s=spans[i];
+                if(!s.words.count) return;
+                if(!scopes.empty()) {
+                    s.scoped(*vocab,[&](auto z,U16 sc) {
+                        tiles::actions(q,z.items,destination.subspan(z.rank,z.items.size()),
+                                       scopes.subspan(z.rank,z.items.size()),sc,[](Worker&){});
+                    });
+                } else {
+                    tiles::actions(q,s.words.encoded,
+                                   destination.subspan(s.words.dst,s.words.count),{},0,[](Worker&){});
+                }
+            },[](Worker&){});
+        } else {
+            auto** items=w.output.array<clodtok::Interval*>(span_count);
+            auto** dsts=w.output.array<U16*>(span_count);
+            for(Size i=0;i<span_count;++i) {
+                items[i]=&spans[i].words;
+                dsts[i]=destination.data()+spans[i].words.dst;
+            }
+            clodtok::place_batch(w,*vocab,{items,span_count},{dsts,span_count},
+                To<Size>::bind(w,[this,scopes](Worker& q,Size) {
+                    placed_ids=true;
+                    if(scopes.empty()) return;
+                    map_tiles(q,{span_count},[this,scopes](Worker& r,Size i) {
+                        spans[i].scoped(*vocab,[&](auto z,U16 sc) {
+                            tiles::transfer(r,{},{},scopes.subspan(z.rank,z.items.size()),sc,[](Worker&){});
+                        });
+                    },[](Worker&){});
+                }));
+        }
         team.finish();
     }
 };
 
-// The spatial ordinal maps each producer to its immediate neighbours.
-// Only recipes and borrowed byte pointers cross an ordered fold.
-
-struct Tracks {
-    Arena pages;
-    Track* first;
-    Size size;
-};
-struct Scheme;
-struct Neighbourhood {
-    Scheme* owner;
-    std::span<RankRow*> rows;
-    Size pending,number;
-    Arena ranks,staging;
-    Readers readers;
-    void summarize(Worker& w);
-    void arrive(Worker& w) {
-        w.arrived(pending,[this](Worker& r) {
-            r.submit(number,[this](Worker& q){summarize(q);});
-        });
-    }
-};
-struct Scheme {
-    const Geometry* geometry;
-    Publication* pub;
-    U32 depth;
-    U64 active_channels,through,occupied,air_payload;
-    RankRow** grid;
-    Size rows;
-    Neighbours<Tracks> neighbours;
-
-    // A merge touches only temporal addresses present in both operands.
-    // Unrelated tracks pass through by reference. A consumed descriptor
-    // table is returned to the last reader's cache at this join.
-    static Tracks merge(void*,Worker& w,Tracks a,Tracks b) {
-        if(!a.size) return b;
-        if(!b.size) return a;
-        Tracks r{};
-        r.pages.enter(w.output);
-        r.first=r.pages.array<Track>(a.size+b.size);
-        Size i=0,j=0;
-        while(i<a.size && j<b.size) {
-            auto& x=a.first[i];auto& y=b.first[j];
-            if(x.key<y.key) {r.first[r.size++]=x;++i;continue;}
-            if(y.key<x.key) {r.first[r.size++]=y;++j;continue;}
-            for(U32 c=0;c<4;++c) if(y.channel[c]) {
-                if(x.channel[c]) x.channel[c]->merge(w,*y.channel[c]);
-                else x.channel[c]=y.channel[c];
-            }
-            r.first[r.size++]=x;++i;++j;
+inline Bytes flatten_support(Arena& a,const Pages& slab,const MaskColumn* cols,
+                             U32 h,U64 extent,bool occupied) {
+    const U32 root_w=root_support_bytes(extent,occupied?BIT_VALUES:0);
+    if(!root_w) return {};
+    if(!h || !cols[0].length) return {zeros<U8>(a,root_w),root_w};
+    if(h==1 && root_w==8) {
+        auto* p=slab.data()+cols[0].destination;
+        if constexpr(std::endian::native!=std::endian::little) {
+            auto* w=reinterpret_cast<U64*>(p);
+            w[0]=__builtin_bswap64(w[0]);
         }
-        while(i<a.size) r.first[r.size++]=a.first[i++];
-        while(j<b.size) r.first[r.size++]=b.first[j++];
-        a.pages.retire(w.output);b.pages.retire(w.output);
-        return r;
+        return {p,8};
     }
-    struct SectionValue {
-        Fragment data;
-        U64 channels,high[4];
-    };
-    void disclose(Worker& w,Tracks tracks) {
-        const auto& g=*geometry;
-        const auto n=g.n>1?g.height+2:1;
-        auto* pending=w.output.make<Size>(Size(n));
-        auto* parts=w.output.array<SectionValue>(n);
-        auto* pages=w.output.make<Arena>(tracks.pages);
-        Size first=0;
-        auto submit=[&](U32 j,U32 id,const Section& section,U32 end) {
-            auto lo=first,hi=tracks.size;
-            while(lo<hi) {
-                const auto mid=lo+(hi-lo)/2;
-                if(tracks.first[mid].key<end) lo=mid+1;else hi=mid;
-            }
-            Range range{first,lo};
-            first=lo;
-            auto complete=To<SectionValue>::bind(w,[=,this,slot=section.slot](Worker& q,SectionValue x) {
-                parts[j]=x;
-                pub->layer[id].order.offer(q,slot,x.data);
-                q.arrived(*pending,[=,this](Worker& lane) {
-                    U64 high[4]{};
-                    for(Size i=0;i<n;++i) {
-                        active_channels+=parts[i].channels;
-                        for(U32 c=0;c<4;++c) high[c]=std::max(high[c],parts[i].high[c]);
-                    }
-                    for(auto finish:high) through+=finish;
-                    pages->retire(lane.output);
-                });
-            });
-            tiles::adjacent(w,range,4,
-              [this,rows=tracks.first](Worker& q,Range r,To<SectionValue> out) {
-                SectionValue part{};
-                for(auto i=r.lo;i<r.hi;++i) {
-                    auto& x=rows[i];
-                    U32 tick=x.key?geometry->pivot[x.key-1].tick:0;
-                    for(U32 c=0;c<4;++c) if(x.channel[c]) {
-                        ++part.channels;part.high[c]=std::max(part.high[c],U64(tick)+1);
-                        part.data.merge(q,*x.channel[c]);
-                    }
-                }
-                out(q,part);
-              },[](Worker& q,SectionValue a,SectionValue b) {
-                a.data.merge(q,b.data);a.channels+=b.channels;
-                for(U32 c=0;c<4;++c) a.high[c]=std::max(a.high[c],b.high[c]);
-                return a;
-              },complete);
-        };
-        submit(0,2*depth,*g.domain[2*depth].head,1);
-        if(g.n>1) for(U32 d=0;d<=g.height;++d) {
-            const auto& part=*g.basis[d*(g.depth+1)+depth];
-            submit(d+1,2*std::max(depth,d)+1,part,1+part.first+part.count);
-        }
+    Size total=root_w;
+    for(U32 i=0;i+1<h;++i) total+=8*Size(cols[i].length);
+    auto* out=a.array<U8>(total);
+    const U64 top=*reinterpret_cast<const U64*>(slab.data()+cols[h-1].destination);
+    for(U32 b=0;b<root_w;++b) out[b]=U8(top>>(8*b));
+    Size pos=root_w;
+    for(U32 i=h-1;i-->0;) {
+        const Size len=cols[i].length;
+        auto* src=reinterpret_cast<U64*>(slab.data()+cols[i].destination);
+        if constexpr(std::endian::native!=std::endian::little)
+            for(Size j=0;j<len;++j) src[j]=__builtin_bswap64(src[j]);
+        copy_bytes(out+pos,reinterpret_cast<const U8*>(src),8*len);
+        pos+=8*len;
     }
-    void bind(Worker& w,const Geometry& g,Publication& publication,U32 d,Size capacity) {
-        geometry=&g;pub=&publication;depth=d;
-        grid=w.output.array<RankRow*>(capacity);
-    }
-    void launch(Worker& w) {
-        if(!rows) {disclose(w,Tracks{});return;}
-        const auto grain=hardware().l1/8;
-        const auto record=sizeof(Ranked)+sizeof(Result)+sizeof(U64);
-        const Size max_rows=std::max<Size>(1,grain/16);
-        const Size span=std::clamp<Size>(hardware().share/(record*geometry->n),1,max_rows);
-        auto n=ceil_div(rows,span);
-        neighbours.open(w.output,n,this,merge,[](void* s,Worker& r,Tracks result) {
-            static_cast<Scheme*>(s)->disclose(r,result);
-        });
-        for(Size j=0;j<n;++j) {
-            const auto first=j*span,count=std::min(rows-first,span);
-            auto* node=w.output.make<Neighbourhood>(this,std::span<RankRow*>(grid+first,count),count,j);
-            for(auto* r:node->rows) r->neighbours=node;
-        }
-    }
-};
-
-inline void Neighbourhood::summarize(Worker& w) {
-    // Fused single-pass Neighbourhood lowering: replaces Directory, Mark, Emit,
-    // Census, Permute, Mark, Emit, ChannelCount, ChannelPlace, Compact, and
-    // Collapse (11 routed stages + intermediate SoA buffers) with one stable
-    // key-bucket pass, inline zero-skipping carry compaction, and direct mask
-    // projection inside the already-sharded Neighbourhood tile.
-    const auto& g=*owner->geometry;
-    auto& slab=w.team->pages();
-    Size n=0,live=0;
-    for(auto* row:rows) n+=row->results.size();
-    staging.enter(w.output);
-    auto* counts=zeros<U32>(staging,g.n);
-    U32 min_k=g.n,max_k=0;
-    for(auto* row:rows) for(const auto& x:row->results) if(x.address) {
-        const U32 k=x.tick?g.position[x.tick]+1:0;
-        ++counts[k];++live;
-        if(k<min_k) min_k=k;
-        if(k>max_k) max_k=k;
-    }
-    readers={1,this,[](void* ctx,Worker& lane) {
-        static_cast<Neighbourhood*>(ctx)->ranks.retire(lane.output);
-    }};
-    Tracks result{};
-    if(!live) {
-        for(auto* row:rows) {
-            auto* p=row->owner;
-            w.arrived(p->fragments,[p](Worker& q){p->labels.retire(q.output);});
-        }
-        staging.retire(w.output);
-        for(auto* row:rows) row->owner->users.drop(w);
-        readers.drop(w);
-        owner->neighbours.offer(w,number,result);
-        return;
-    }
-    std::atomic_ref<U64>(owner->occupied).fetch_add(live,std::memory_order_relaxed);
-    auto* cursor=staging.array<U32>(g.n);
-    auto* items=staging.array<Ranked>(live);
-    Size entries=0,pos=0;
-    for(U32 k=min_k;k<=max_k;++k) if(counts[k]) {
-        cursor[k]=U32(pos);pos+=counts[k];++entries;
-    }
-    for(auto* row:rows) {
-        const auto base=row->interval.base;
-        for(const auto& x:row->results) if(x.address) {
-            const U32 k=x.tick?g.position[x.tick]+1:0;
-            items[cursor[k]++]={k,x.air_bytes,base,x.address};
-        }
-        auto* p=row->owner;
-        w.arrived(p->fragments,[p](Worker& q){p->labels.retire(q.output);});
-    }
-    ranks.enter(w.output);
-    result.pages.enter(w.output);
-    result.first=result.pages.array<Track>(entries);
-    result.size=entries;
-    const auto d=owner->depth;
-    const Byte* pdata=slab.data();
-    U64 air_bytes=0;
-    Size out_idx=0,group_lo=0;
-    for(U32 k=min_k;k<=max_k;++k) {
-        const Size count=counts[k];
-        if(!count) continue;
-        const auto* grp=items+group_lo;
-        U32 digits_n[4]{},more_n[4]{};
-        for(Size j=0;j<count;++j) {
-            const auto& r=grp[j];
-            air_bytes+=r.air_bytes;
-            const auto& rw=*reinterpret_cast<const RankWord*>(pdata+r.word);
-            for(U32 c=0;c<4;++c) {
-                if(rw.mask[c]) digits_n[c]+=U32(std::popcount(rw.mask[c]));
-                more_n[c]+=rw.more[c];
-            }
-        }
-        const auto t=k?g.pivot[k-1].tick:0;
-        const auto extent=g.domain[g.layer(d,t)].extent;
-        const auto base=g.address(d,t),width=g.axis[d].width;
-        const auto h=pyramid_height(extent);
-        const auto span=grp[count-1].base-grp[0].base+16;
-        U8 *dbuf[4]{},*ebuf[4]{};
-        U64 *mbuf[4]{};
-        Size used[4]{};
-        U64 *mdst[4][12]{};
-        U64 mlen[4][12]{},mlast[4][12]{},mfirst[4][12]{};
-        MaskColumn* mcols[4]{};
-        for(U32 c=0;c<4;++c) if(digits_n[c]) {
-            dbuf[c]=ranks.array<U8>(digits_n[c]);
-            if(more_n[c]) {
-                ebuf[c]=ranks.array<U8>(more_n[c]);
-                mbuf[c]=zeros<U64>(ranks,ceil_div(more_n[c],64));
-            }
-            mcols[c]=staging.array<MaskColumn>(h);
-            const Size cap=std::min<Size>(count*2,digits_n[c]);
-            Slot64 ext=extent,sp=span;
-            for(U32 lv=0;lv<h;++lv) {
-                ext=ceil_div(ext,64);sp=ceil_div(sp,64);
-                mdst[c][lv]=ranks.array<U64>(std::min<Size>({cap,Size(ext),Size(sp)+1}));
-            }
-        }
-        auto push_key=[&](U32 c,Slot64 key,Slot64 bits) {
-            if(!bits) return;
-            if(mlen[c][0] && key==mlast[c][0]) {mdst[c][0][mlen[c][0]-1]|=bits;return;}
-            if(!mlen[c][0]) mfirst[c][0]=key;
-            mlast[c][0]=key;
-            mdst[c][0][mlen[c][0]++]=bits;
-            Slot64 child=key;
-            for(U32 lv=1;lv<h;++lv) {
-                const Slot64 pk=child>>6,pb=Slot64(1)<<(child&63);
-                if(mlen[c][lv] && pk==mlast[c][lv]) {mdst[c][lv][mlen[c][lv]-1]|=pb;break;}
-                if(!mlen[c][lv]) mfirst[c][lv]=pk;
-                mlast[c][lv]=pk;
-                mdst[c][lv][mlen[c][lv]++]=pb;
-                child=pk;
-            }
-        };
-        U32 dpos[4]{},mpos[4]{};
-        for(Size j=0;j<count;++j) {
-            const auto gbase=grp[j].base;
-            const auto& rw=*reinterpret_cast<const RankWord*>(pdata+grp[j].word);
-            const auto* p=rw.payload();
-            for(U32 c=0;c<4;++c) {
-                const U16 m=rw.mask[c];
-                if(!m) continue;
-                const Slot64 site=base+c*width+gbase;
-                const unsigned s=unsigned(site&63);
-                const Slot64 k0=site>>6;
-                push_key(c,k0,Slot64(m)<<s);
-                if(s) push_key(c,k0+1,Slot64(m)>>(64-s));
-                const Size dn=Size(std::popcount(m));
-                auto* dst=dbuf[c]+dpos[c];
-                for(Size q=0;q<dn;++q) dst[q]=p[q];
-                dpos[c]+=U32(dn);p+=dn;
-                if(const U32 ex=rw.more[c]) {
-                    auto* ed=ebuf[c];
-                    auto* em=mbuf[c];
-                    U32 mp=mpos[c];
-                    Size u=used[c];
-                    for(U32 q=0;q<ex;++q,++mp) {
-                        const U8 b=p[q];
-                        if(b) {ed[u++]=b;em[mp>>6]|=U64(1)<<(mp&63);}
-                    }
-                    mpos[c]=mp;used[c]=u;p+=ex;
-                }
-            }
-        }
-        auto& tr=result.first[out_idx++];
-        tr={k,{}};
-        for(U32 c=0;c<4;++c) if(digits_n[c]) {
-            for(U32 lv=0;lv<h;++lv)
-                mcols[c][lv]={0,0,0,0,byte_offset(slab,mdst[c][lv]),
-                              mfirst[c][lv],mlast[c][lv],mlen[c][lv],0};
-            auto& f=*(tr.channel[c]=w.output.make<Fragment>());
-            f.support=Placement{mcols[c],h}.release(Plain{w.output},&readers);
-            f.digits=ByteRun::published(w.output,{{dbuf[c],digits_n[c]},&readers});
-            if(more_n[c]) {
-                f.extra={tiles::Run<CarryMask>::published(w.output,
-                    {{mbuf[c],ceil_div(more_n[c],64)},more_n[c],&readers}),
-                    ByteRun::published(w.output,{{ebuf[c],used[c]},&readers})};
-            }
-        }
-        group_lo+=count;
-    }
-    if(air_bytes) std::atomic_ref<U64>(owner->air_payload).fetch_add(air_bytes,std::memory_order_relaxed);
-    staging.retire(w.output);
-    for(auto* row:rows) row->owner->users.drop(w);
-    readers.drop(w);
-    owner->neighbours.offer(w,number,result);
+    return {out,total};
 }
-
-struct RankPlan {
-    Scheme* groups;
-    void build(Worker& w,TimeGrid& input,Publication& pub,U64 clock) {
-        const auto& g=*input.geometry;
-        groups=zeros<Scheme>(w.output,g.depth+1);
-        for(Size i=0;i<g.layers;++i) pub.layer[i].open(w.output,i,g.domain[i],clock);
-        for(Size i=0;i<g.layers;++i) if(!g.domain[i].slots) pub.layer[i].out.commit(w);
-        for(auto* space=input.first;space;space=space->parent) {
-            auto d=space->depth;
-            auto levels=std::min(d,steps);
-            for(U32 y=0;y<space->rows;++y) {
-                const auto& line=space->lines[y];
-                for(U32 i=0;i<line.n;++i) {
-                    auto& slot=line.slots[i];
-                    auto* p=slot.dest=w.output.make<Projected>();
-                    ranks(g,slot.owner,[&](U32 j,Rank rank) {
-                        p->row[j]=w.output.make<RankRow>();
-                        p->row[j]->interval=rank;
-                        p->row[j]->owner=p;
-                        ++p->fragments;
-                    });
-                    p->init();
-                }
-            }
-            for(U32 k=0;k<levels;++k) {
-                auto& layer=groups[d-k];
-                layer.bind(w,g,pub,d-k,space->squares*(3*side>>(k+1)));
-                for(U32 phase=0;phase<2;++phase) {
-                    const U32 split=first_row(k)+(side>>(k+1));
-                    const auto start=phase?split:first_row(k),stop=phase?first_row(k+1):split;
-                    for(U32 y=0;y<space->rows;++y) {
-                        const auto& line=space->lines[y];
-                        for(U32 j=start;j<stop;++j) for(U32 x=0;x<line.n;++x)
-                            if(auto* row=line.slots[x].dest->row[j]) layer.grid[layer.rows++]=row;
-                    }
-                }
-                layer.launch(w);
-            }
-            if(!space->parent) {
-                groups[0].bind(w,g,pub,0,1);
-                groups[0].grid[groups[0].rows++]=space->lines[0].slots[0].dest->row[root_slot];
-                groups[0].launch(w);
-            }
-        }
-    }
-    static void publish(Worker& w,Square& tile) {
-        for(auto* r:tile.dest->row) if(r) r->neighbours->arrive(w);
-    }
-};
-
-// A ready row names a span of occupied sites in the original pages.
-// Only its position in a physical submission depends on arrival order.
-// Its coefficient addresses and disclosure rank come from the parser.
-
-struct Machine {
-    struct Batch {
-        std::span<Square*> members;
-        Arena table;
-        Projector projector;
-        RunStats& cost() {return members.front()->tally.device;}
-    };
-    Devices* engines;
-    const Geometry* geometry;
-    struct Member {Square* square;Member* next;};
-    struct Ready {
-        Machine* machine;
-        Size size,sites;
-        Member *first,*last;
-        static void merge(Ready& a,const Ready& b) {
-            a.last->next=b.first;a.last=b.last;
-            a.size+=b.size;a.sites+=b.sites;
-        }
-        bool compatible(const Ready& b) const {return machine==b.machine;}
-        bool full() const {
-            return sites*sizeof(LiftSite)+size*sizeof(Member)>=hardware().share;
-        }
-    };
-    bool observe;
-
-    void open(Worker&,TimeGrid& grid,Devices& devices,bool audit) {
-        engines=&devices;geometry=grid.geometry;observe=audit;
-        grid.context=this;
-        grid.on_lift=[](void* ctx,Worker& r,Square& s){
-            auto& self=*static_cast<Machine*>(ctx);
-            auto* member=r.output.make<Member>(&s,nullptr);
-            coalesce(r,Kernel::Lift,Ready{&self,1,s.lanes,member,member},[](Worker& w,Ready group){
-                auto* b=w.output.make<Batch>();
-                auto** members=w.output.array<Square*>(group.size);
-                b->members={members,group.size};
-                for(auto* p=group.first;p;p=p->next) *members++=p->square;
-                auto* machine=group.machine;
-                machine->lift(w,*b,group.sites);
-            });
-        };
-    }
-
-    static void publish(Worker& w,Batch& batch) {
-        batch.table.retire(w.output);
-        for(auto* s:batch.members) {
-            s->consumed(w);
-            RankPlan::publish(w,*s);
-        }
-    }
-    void project(Worker& w,Batch& b) {
-        b.table.retire(w.output);
-        b.table.enter(w.output);
-        for(auto* s:b.members) for(auto& sig:s->signals) sig.inputs.retire(w.output);
-        b.projector.begin(w,*geometry,b.members,b.table,observe,
-            [this,&b](Worker& q){contract(q,b);});
-    }
-    // Each source interval is a single projection domain. A tensor
-    // slice ends between intervals so every child sees all points in
-    // its temporal support, with an unchanged logical measurement rank.
-    void contract(Worker& w,Batch& b) {
-        auto& p=b.projector;
-        if(!p.nr) {publish(w,b);return;}
-        auto segments=borrow(w.team->pages(),p.clocks,p.nc,sizeof(ClockRow)/8,8);
-        const auto product=geometry->wide?Kernel::Wide:Kernel::Project;
-        const ClockRow zero{};
-        auto endpoint=[&](Size i)->const ClockRow& {return i?p.clocks[i-1]:zero;};
-        auto column=[&](Size i) {
-            const auto& a=endpoint(i);return a.column+a.first+a.sources;
-        };
-        auto grid=[&](Range x,Size bytes) {
-            return Devices::row_grid(endpoint(x.hi).targets-endpoint(x.lo).targets,bytes,
-                                     p.x.strides[0]+p.y.strides[0]);
-        };
-        auto price=[&](Range x) {
-            const auto& a=endpoint(x.lo);
-            const auto& z=endpoint(x.hi);
-            const Size n=z.targets-a.targets;
-            if(!n) return Demand{};
-            const Size ops=z.operations-a.operations,columns=column(x.hi)-column(x.lo);
-            const Size input=(sizeof(Measurement)+2*sizeof(U64))*n+
-                             sizeof(Point)*columns+sizeof(Quad)*(z.quads-a.quads);
-            Demand d{product,ops,input,(geometry->wide?8:2)*ops};
-            d.parallelism=std::min(grid(x,input).groups(),w.team->size());
-            d.columns=columns;
-            return d;
-        };
-        auto fit=[&](Range x,Size pitch) {
-            Size limit=column(x.lo)+pitch,lo=x.lo,hi=x.hi;
-            while(hi-lo>1) {
-                auto mid=lo+(hi-lo)/2;
-                if(column(mid)<=limit) lo=mid;else hi=mid;
-            }
-            return Range{x.lo,lo};
-        };
-        Size* pending=nullptr;
-        engines->pool.schedule(Range{0,p.nc},price,fit,
-          [](Range& rest,Range prefix){rest.lo=prefix.hi;},
-          [&](Range x,Demand d,Router::Route route,bool cut) {
-            if(cut) {
-                if(!pending) pending=w.output.make<Size>(Size(1));
-                std::atomic_ref<Size>(*pending).fetch_add(1,std::memory_order_relaxed);
-            }
-            const auto& a=endpoint(x.lo);
-            const auto& z=endpoint(x.hi);
-            const Size terms=z.products-a.products,slots=z.capacity-a.capacity;
-            Operation op{product,nullptr,0,d.lanes};
-            op.segments=slice(segments,x.lo,0,x.hi-x.lo,segments.sizes[1]);
-            op.columns=d.columns;
-            auto measures=slice(p.x,a.targets,0,z.targets-a.targets,p.x.sizes[1]);
-            engines->rows(w,measures,p.y,route,op,grid(x,d.bytes),Projector::contract,
-                [&b,pending,terms,slots,n=measures.sizes[0],bytes=d.bytes](Worker& q,const Operation& result) {
-                    auto& cost=b.cost();
-                    auto add=[&](uint64_t& x,uint64_t n) {
-                        if(pending) std::atomic_ref<uint64_t>(x).fetch_add(n,std::memory_order_relaxed);
-                        else x+=n;
-                    };
-                    if(result.engine==Engine::Vector) {
-                        add(cost.cpu_products,terms);
-                        add(cost.cpu_wide_lanes,result.lanes);
-                    } else {
-                        add(cost.gpu_products,terms);
-                        add(cost.gpu_lanes,result.lanes);add(cost.q32_slots,slots);
-                        add(cost.q32_rows,n);add(cost.q32_inputs,bytes);
-                        add(cost.gpu_calls,1);add(cost.gpu_ns,result.ns);
-                    }
-                    if(!pending || std::atomic_ref<Size>(*pending).fetch_sub(1,std::memory_order_acq_rel)==1)
-                        publish(q,b);
-                });
-        });
-    }
-    static void lift_row(const Pages& slab,BufferView view,BufferView) {
-        auto& r=*row<LiftRun>(slab,view,0);
-        auto* cells=reinterpret_cast<LiftSite*>(slab.data()+r.offset);
-        U32 head=0,mask[3]{},channels[3]{},n[3]{};
-        auto* rows=reinterpret_cast<Sample*>(slab.data()+r.target);
-        auto* values=reinterpret_cast<Quad*>(slab.data()+r.target+8*r.values);
-        const U32 width=std::popcount(r.starts);
-        const auto output=r.values?0:rows->source;
-        Digits digits[3];
-        if(!r.values) for(auto& d:digits) d.begin();
-        for(U32 m=r.starts;m;m&=m-1) {
-            const auto bit=m&-m,tail=m&(m-1);
-            const auto span=r.columns&((tail&-tail)-bit);
-            auto& cell=cells[head++];
-            auto eval=[&](unsigned t) {
-                std::array<int,16> x;
-                for(unsigned i=0;i<16;++i) x[i]=U8(cell.pair[i/4]>>(32*t+8*(i%4)));
-                return lift_round(lift_linear(x),[](int a,unsigned s){return a>>s;});
-            };
-            auto a=eval(0),b=eval(1);
-            for(unsigned j=0;j<3;++j) {
-                Quad quad;
-                for(unsigned c=0;c<4;++c) quad[c]=int16_t(b[4*j+c]-a[4*j+c]);
-                if(!std::bit_cast<U64>(quad)) continue;
-                mask[j]|=span;
-                for(auto v:quad) channels[j]+=(v!=0)*std::popcount(span);
-                if(r.values) values[j*width+n[j]++]=quad;
-                else for(auto m=span;m;m&=m-1)
-                    for(U32 c=0;c<4;++c) digits[j].add(std::countr_zero(m),c,quad[c]);
-            }
-        }
-        for(U32 j=0;j<3;++j) {
-            const auto at=r.values?byte_offset(slab,values+j*width):
-                                output+j*spatial_stride(std::popcount(r.columns));
-            if(!r.values) digits[j].pack(slab.data()+at);
-            rows[j*r.stride]={r.tick,U16(r.values?(r.starts&mask[j]):0),U16(channels[j]),
-                              (at<<16)|mask[j]};
-        }
-    }
-    static void layout(const Pages& slab,BufferView x,BufferView) {
-        const auto& a=*row<LiftLayout>(slab,x,0);
-        auto at=[&](Size p){return slab.data()+p;};
-        const auto* input=reinterpret_cast<const SiteRun*>(at(a.runs));
-        auto* label=reinterpret_cast<Sample*>(at(a.labels));
-        auto* front=reinterpret_cast<LiftRun*>(at(a.front));
-        auto* back=reinterpret_cast<LiftRun*>(at(a.back));
-        auto digits=a.digits;
-        U32 left=a.left,right=a.right;
-        for(U32 j=0;j<a.count;++j) {
-            auto source=input[j];
-            U32 width=std::popcount(source.starts);
-            bool solo=(a.direct>>j)&1;
-            auto i=solo?left:right-width;
-            auto* out=solo?front++:--back;
-            auto skip=solo?0:2*(3*a.count-j)+3*(a.right-right);
-            *out={source.offset,i,source.starts,source.columns,a.labels+j*sizeof(Sample),
-                  source.tick,U16(a.count),U16(skip)};
-            if(solo) {
-                label[j].source=digits;digits+=source.digit_bytes();
-                left+=width;
-            } else right-=width;
-        }
-    }
-    void lift(Worker& w,Batch& b,Size sites) {
-        for(auto* s:b.members) s->dest->pages.enter(w.output);
-        if(!sites) {project(w,b);return;}
-        b.table.enter(w.output);
-        auto& slab=w.team->pages();
-        Size n=0,ng=0;
-        for(auto* s:b.members) for(auto& sig:s->signals) {
-            n+=sig.runs;ng+=sig.groups_count;
-        }
-        auto* runs=b.table.array<LiftRun>(n);
-        auto* map=b.table.array<LiftLayout>(ng);
-        U32 left=0,right=U32(sites),columns=0;
-        auto* front=runs;
-        auto* back=runs+n;
-        auto* next=map;
-        for(auto* s:b.members) for(auto& sig:s->signals) {
-            auto& arena=observe?w.output:s->dest->pages;
-            auto digits=sig.digits?byte_offset(slab,arena.get(sig.digits,alignof(RankWord))):0;
-            for(auto* p=sig.groups;p;p=p->next) {
-                auto a=p->sizes;
-                *next++={byte_offset(slab,p->runs.data()),byte_offset(slab,p->labels),
-                         digits,byte_offset(slab,front),byte_offset(slab,back),a.direct,
-                         left,right,a.count,columns};
-                auto count=std::popcount(a.direct);
-                front+=count;back-=a.count-count;
-                digits+=digit_unit*a.digit_units;
-                left+=a.sites-a.temporal;right-=a.temporal;
-                columns+=3*ceil_div(a.count,16);
-            }
-        }
-        for(Size i=0;i<ng;++i) layout(slab,borrow(slab,map+i,1,sizeof(LiftLayout)/8,8),{});
-        apply_lift(w,b,runs,n,sites,Size(front-runs));
-    }
-    void apply_lift(Worker& w,Batch& b,LiftRun* runs,Size n,Size sites,Size solo) {
-        auto& slab=w.team->pages();
-        auto x=borrow(slab,runs,n,4,8);
-        Operation op{Kernel::Lift,nullptr,0,sites};
-        op.isolated_rows=solo;
-        engines->lift_grid(w,x,op,lift_row,
-          [this,&b](Worker& q,const Operation& result) {
-            b.cost().cpu_color+=result.vector_sites;
-            b.cost().air_color+=result.lanes-result.tensor_sites-result.vector_sites;
-            b.cost().ane_color+=result.tensor_sites;
-            b.cost().ane_lanes+=result.planes*engines->spatial;
-            if(result.planes) {
-                b.cost().ane_calls+=result.planes;
-                b.cost().ane_ns+=result.ns;
-                b.cost().ane_submit_ns+=result.submit_ns;
-                b.cost().gather_ns+=result.gather_ns;
-                b.cost().ready_ns+=result.ready_ns;
-                b.cost().queue_ns+=result.queue_ns;
-                b.cost().reply_ns+=result.reply_ns;
-                b.cost().scatter_ns+=result.scatter_ns;
-            }
-            project(q,b);
-        });
-    }
-};
-
-// One field transformation. Input, page lifetimes and sink choice are
-// explicit operands. No intermediate CCC document crosses this boundary.
 
 struct Release {
     Bytes source;
     const Vocab* dictionary=nullptr;
     bool observe=false;
 };
-struct Graph {
-    Source source;
-    Geometry g;
-    TimeGrid grid;
-    RankPlan plan;
-    Machine machine;
-    Publication publication;
-    Size clock_size;
 
-    void disclose_clock(Worker& w) {
-        auto& pub=publication;
-        const auto& [head,frame,width,height,background,loops,size,indices]=source;
-        auto* b=w.output.array<U8>(32+3*Size(size));
-        auto* p=b;
-        for(U32 v:{width,height,size,loops,1u,100u}) p=number(p,v);
-        for(auto* f=head;f;f=f->next) p=number(p,f->delay);
-        static constexpr U8 tag[]={'H','C','0','1'};
-        clock_size=Size(p-b);
-        pub.root.put(w,SPAN_HEADER,{kMagic,4});
-        // The positive clock numerator already proves nonempty payload.
-        // Inherited scopes do not require the finished body.
-        pub.root.header(w,clock_size,0,tag,false,true);
-        pub.root.payload(w,{b,clock_size});
-        for(Size i=1;i<=pub.n+1;++i) pub.at(i).key=pub.root.key;
-        pub.end.close(w);
-        pub.root.commit(w);
-        pub.end.commit(w);
-    }
-    void start(Worker& w,Release release,Sink sink,Devices& devices) {
-        source.parse_view(w,release.source);
-        g.build(w.output,source.width,source.height,source.size);
-        grid.plan(w,source,g);
-        machine.open(w,grid,devices,release.observe);
-        publication.open(w,g.layers,release.dictionary,sink);
-        disclose_clock(w);
-        plan.build(w,grid,publication,clock_size);
-        grid.expand(w);
-    }
-    Metrics report() const {
-        Metrics result{};
-        for(auto* space=grid.first;space;space=space->parent)
-            for(U32 y=0;y<space->rows;++y) {
-                const auto& line=space->lines[y];
-                for(U32 x=0;x<line.n;++x) result+=line.slots[x].tally;
-            }
-        // Each measurement writes an eight-byte rank pointer and its
-        // four-byte length receipt, including empty results.
-        result.device.q32_outputs=(sizeof(U64)+sizeof(U32))*result.device.q32_rows;
-        for(U32 d=0;d<=g.depth;++d) {
-            result.packets+=plan.groups[d].occupied;
-            result.device.q32_outputs+=plan.groups[d].air_payload;
+struct Graph {
+    struct ObservedRef { U32 tick,depth;U64 base;const RankWord* word; };
+    struct TileBox {
+        Owner owner;
+        U32 parent_idx;
+        U32 row_slot[root_slot+1];
+    };
+    struct BlockLevel {
+        U32 depth,columns,rows,count,words_per_row;
+        TileBox* tiles;
+        U32* row_offsets;
+        U64* row_bits;
+        U32 tile_at(U32 y,U32 x) const {
+            const U64* bits=row_bits+Size(y)*words_per_row;
+            U32 idx=row_offsets[y];
+            const U32 w=x>>6;
+            for(U32 k=0;k<w;++k) idx+=U32(std::popcount(bits[k]));
+            return idx+U32(std::popcount(bits[w]&((U64(1)<<(x&63))-1)));
         }
-        return result;
+    };
+    struct PatchFlat { PatchRow row[side]{}; };
+    struct IntervalFlat { PatchFlat *shown=nullptr,*carry=nullptr;bool present=false; };
+    struct StripFlat { StepBits* step;U64* runs;StripMask mask;TimeBits* temporal; };
+    struct PlaneFlat {
+        BandRow band[side]{};
+        lower::Timeline* rows[side]{};
+        U32* reserve(Arena& a,U32 y,U32 pieces,U32 changes) {
+            const U32 n=std::popcount(pieces);
+            auto* mem=a.get(n*sizeof(lower::Timeline)+(n+changes)*sizeof(U32),alignof(lower::Timeline));
+            auto* line=::new(mem) lower::Timeline[n];
+            rows[y]=line;
+            return ::new(line+n) U32[n+changes];
+        }
+    };
+    struct PanelFlat {
+        U32 tile_idx,count;
+        std::span<const FrameClaim> events;
+        StripFlat* row[side]{};
+        U32* background;
+        U64 keep=0,restore=0,independent=0;
+        PlaneFlat plane[2];
+        LowBand low{};
+        std::span<Sample> samples[root_slot+1]{};
+    };
+    struct LiftGroupFlat {
+        LiftGroupFlat* next;
+        U64 runs_off,labels_off;
+        LiftCounts sizes;
+    };
+    struct SupMeta { U32 panel,y;LiftCounts* counts;SiteRun* desc; };
+    struct RootLowMeta { U32 panel;Sample* tail;Size* count; };
+
+    struct Exec {
+        Graph* self;
+        Release release;
+        Sink sink;
+        Devices* devices;
+        U32 seed=0,num_levels=0;
+        BlockLevel* levels=nullptr;
+        RankRowFlat* rank_rows=nullptr;
+        Size n_rank_rows=0;
+        // Flat linked list of Sample spans per RankRowFlat (in panel time order).
+        struct SampleNode { SampleNode* next;const Sample* ptr;Size n; };
+        SampleNode **row_head=nullptr,**row_tail=nullptr;
+        Size *row_parts=nullptr,*row_samples=nullptr;
+
+        LiftGroupFlat *lift_head=nullptr,*lift_tail=nullptr;
+        Size lift_groups=0,lift_runs=0,lift_sites=0,lift_digit_bytes=0;
+
+        U8* clock_buf=nullptr;
+        Arena pipe_arena,decode_scratch,decode_arena,claims_arena[2];
+        Arena panel_arena,pyr_arena[2],promote_scratch;
+        Arena sites_arena,quads_arena,stage3_scratch,coeff_arena,pack_scratch;
+
+        // Per-FrameTask pointers for after_decode assembly.
+        FrameClaim** frame_claims=nullptr;
+        U64** frame_stats=nullptr;
+
+        // Current block level state.
+        U32 cur_lv=0,cur_k=0,cur_k_lim=0,max_P=0,cur_rel_p=0;
+        std::span<const FrameClaim>* tile_claims=nullptr;
+        PanelFlat* panels=nullptr;
+        U32 *sq_p_lo=nullptr,*sq_p_hi=nullptr;
+        Size n_panels=0;
+        PatchFlat **end_shown=nullptr,**end_carry=nullptr;
+        IntervalFlat* prefixes=nullptr;
+        SupMeta* sup_meta=nullptr;
+        Size n_sup=0;
+    };
+
+    SourceInfo source{};
+    Geometry g{};
+    Size clock_size=0;
+    ClosureTable closure{};
+    Metrics metrics{};
+    std::span<const ObservedRef> observed_refs{};
+
+    Metrics report() const {
+        Metrics r=metrics;
+        r.device.q32_outputs=(sizeof(U64)+sizeof(U32))*r.device.q32_rows+closure.air_payload;
+        r.packets+=closure.occupied_packets;
+        return r;
     }
-    // The independent projection report consumes changes in tick,
-    // spatial-rank order. Only that consumer requests these references.
+
     template<class F> void observations(Worker& w,F visit) const {
-        struct Ref {U32 tick;U64 base;const RankWord* word;};
+        if(observed_refs.empty()) return;
         Team::Scratch scratch(*w.team);
-        auto result=w.output.array<std::span<const Ref>>(g.depth+1);
+        auto result=w.output.array<std::span<const ObservedRef>>(g.depth+1);
         for(U32 d=0;d<=g.depth;++d) {
-            const auto& group=plan.groups[d];
-            Size n=0;
-            for(Size i=0;i<group.rows;++i) n+=group.grid[i]->observed.size();
-            auto* items=w.output.array<Ref>(n);
-            Size used=0;
-            for(Size i=0;i<group.rows;++i) {
-                const auto& row=*group.grid[i];
-                for(const auto& v:row.observed)
-                    if(v.bytes) items[used++]={v.tick,row.interval.base,&v.word()};
-            }
-            Order::by_key(w,w.output,items,used,std::bit_width(g.n-1),
-                [=](Worker&,Ref* sorted){result[d]={sorted,used};});
+            Size cnt=0;
+            for(const auto& r:observed_refs) if(r.depth==d) ++cnt;
+            if(!cnt) {result[d]={};continue;}
+            auto* items=w.output.array<ObservedRef>(cnt);
+            Size u=0;
+            for(const auto& r:observed_refs) if(r.depth==d) items[u++]=r;
+            xla::sort(w,w.output,items,u,g.n>1?std::bit_width(g.n-1):0,
+                [=](Worker&,ObservedRef* sorted){result[d]={sorted,u};});
         }
         w.team->finish();
         for(U32 d=0;d<=g.depth;++d)
             for(const auto& r:result[d]) visit(d,r.tick,r.base,*r.word);
+    }
+
+    void start(Worker& w,Release rel,Sink target,Devices& dev) {
+        source.parse(w,rel.source);
+        g.build(w.output,source.width,source.height,source.size);
+        closure.n_layers=g.layers;
+        closure.vocab=target.spelling()?rel.dictionary:nullptr;
+
+        auto* b=w.output.array<U8>(32+3*Size(source.size));
+        auto* p=b;
+        for(U32 v:{source.width,source.height,source.size,source.loops,1u,100u}) p=number(p,v);
+        for(U32 i=0;i<source.size;++i) p=number(p,source.frames[i].delay);
+        clock_size=Size(p-b);
+
+        Arena pipe;
+        pipe.enter(w.output);
+        auto* ex=pipe.make<Exec>();
+        ex->pipe_arena=pipe;
+        ex->self=this;ex->release=rel;ex->sink=target;ex->devices=&dev;
+        ex->seed=source.frames[0].outside_bg;
+        ex->clock_buf=b;
+        build_hierarchy(w,*ex);
+        launch_decode(w,*ex);
+    }
+
+    void build_hierarchy(Worker& w,Exec& ex) {
+        auto& a=ex.pipe_arena;
+        a.enter(w.output);
+        U32 nl=1;
+        for(U32 d=g.depth;d>steps;d-=steps) ++nl;
+        ex.num_levels=nl;
+        ex.levels=a.array<BlockLevel>(nl);
+
+        U32 d=g.depth;
+        for(U32 lv=0;lv<nl;++lv) {
+            auto& bl=ex.levels[lv];
+            bl.depth=d;
+            bl.columns=U32(ceil_div(g.axis[d].x,side));
+            bl.rows=U32(ceil_div(g.axis[d].y,side));
+            bl.words_per_row=U32(ceil_div(bl.columns,64));
+            bl.row_offsets=a.array<U32>(bl.rows+1);
+            bl.row_bits=zeros<U64>(a,Size(bl.rows)*bl.words_per_row);
+            if(lv==0) {
+                auto* diff=zeros<int>(a,Size(bl.rows)*(bl.columns+1));
+                for(U32 fi=0;fi<source.size;++fi) {
+                    const auto& f=source.frames[fi];
+                    if(f.start>=f.stop) continue;
+                    const U32 x0=f.x/side,x1=U32(ceil_div(f.right,side));
+                    for(U32 y=f.start;y<f.stop;++y) {
+                        ++diff[Size(y)*(bl.columns+1)+x0];
+                        --diff[Size(y)*(bl.columns+1)+x1];
+                    }
+                }
+                if(d<=steps) {++diff[0];--diff[1];}
+                U32 total=0;
+                for(U32 y=0;y<bl.rows;++y) {
+                    bl.row_offsets[y]=total;
+                    int cur=0;
+                    const int* rdiff=diff+Size(y)*(bl.columns+1);
+                    U64* rbits=bl.row_bits+Size(y)*bl.words_per_row;
+                    for(U32 x=0;x<bl.columns;++x) {
+                        cur+=rdiff[x];
+                        if(cur>0) {rbits[x>>6]|=U64(1)<<(x&63);++total;}
+                    }
+                }
+                bl.row_offsets[bl.rows]=total;
+                bl.count=total;
+                bl.tiles=zeros<TileBox>(a,total);
+                U32 idx=0;
+                for(U32 y=0;y<bl.rows;++y) {
+                    const U64* rbits=bl.row_bits+Size(y)*bl.words_per_row;
+                    for(U32 word=0;word<bl.words_per_row;++word)
+                        for(U64 m=rbits[word];m;m&=m-1)
+                            bl.tiles[idx++].owner={d,word*64+U32(std::countr_zero(m)),y};
+                }
+            } else {
+                const auto& child=ex.levels[lv-1];
+                for(U32 ci=0;ci<child.count;++ci) {
+                    const U32 px=child.tiles[ci].owner.x/side,py=child.tiles[ci].owner.y/side;
+                    bl.row_bits[Size(py)*bl.words_per_row+(px>>6)]|=U64(1)<<(px&63);
+                }
+                if(d<=steps) bl.row_bits[0]|=1ULL;
+                U32 total=0;
+                for(U32 y=0;y<bl.rows;++y) {
+                    bl.row_offsets[y]=total;
+                    const U64* rbits=bl.row_bits+Size(y)*bl.words_per_row;
+                    for(U32 word=0;word<bl.words_per_row;++word)
+                        total+=U32(std::popcount(rbits[word]));
+                }
+                bl.row_offsets[bl.rows]=total;
+                bl.count=total;
+                bl.tiles=zeros<TileBox>(a,total);
+                U32 idx=0;
+                for(U32 y=0;y<bl.rows;++y) {
+                    const U64* rbits=bl.row_bits+Size(y)*bl.words_per_row;
+                    for(U32 word=0;word<bl.words_per_row;++word)
+                        for(U64 m=rbits[word];m;m&=m-1)
+                            bl.tiles[idx++].owner={d,word*64+U32(std::countr_zero(m)),y};
+                }
+                for(U32 ci=0;ci<child.count;++ci) {
+                    const auto o=child.tiles[ci].owner;
+                    child.tiles[ci].parent_idx=bl.tile_at(o.y/side,o.x/side);
+                }
+            }
+            if(d>steps) d-=steps;
+        }
+
+        // Canonical RankRowFlat table in strict spatial domain base order.
+        Size total_rr=0;
+        for(U32 lv=0;lv<nl;++lv) {
+            const auto& bl=ex.levels[lv];
+            for(U32 ti=0;ti<bl.count;++ti)
+                ranks(g,bl.tiles[ti].owner,[&](U32,Rank){++total_rr;});
+        }
+        ex.rank_rows=a.array<RankRowFlat>(total_rr);
+        ex.row_head=zeros<Exec::SampleNode*>(a,total_rr);
+        ex.row_tail=zeros<Exec::SampleNode*>(a,total_rr);
+        ex.row_parts=zeros<Size>(a,total_rr);
+        ex.row_samples=zeros<Size>(a,total_rr);
+        Size rr_idx=0;
+        for(U32 lv=0;lv<nl;++lv) {
+            auto& bl=ex.levels[lv];
+            struct SlotInfo { bool active;Rank r; };
+            auto* slots=zeros<SlotInfo>(a,Size(bl.count)*(root_slot+1));
+            for(U32 ti=0;ti<bl.count;++ti)
+                ranks(g,bl.tiles[ti].owner,[&](U32 j,Rank rk){
+                    slots[Size(ti)*(root_slot+1)+j]={true,rk};
+                });
+            const U32 klim=std::min(bl.depth,steps);
+            for(U32 k=0;k<klim;++k) {
+                for(U32 phase=0;phase<2;++phase) {
+                    const U32 split=first_row(k)+(side>>(k+1));
+                    const U32 j0=phase?split:first_row(k),j1=phase?first_row(k+1):split;
+                    for(U32 y=0;y<bl.rows;++y)
+                        for(U32 j=j0;j<j1;++j)
+                            for(U32 ti=bl.row_offsets[y];ti<bl.row_offsets[y+1];++ti) {
+                                const auto& si=slots[Size(ti)*(root_slot+1)+j];
+                                if(!si.active) continue;
+                                ex.rank_rows[rr_idx]={si.r.base,0,si.r.depth,0};
+                                bl.tiles[ti].row_slot[j]=U32(++rr_idx);
+                            }
+                }
+            }
+            if(lv+1==nl && slots[root_slot].active) {
+                ex.rank_rows[rr_idx]={0,0,0,0};
+                bl.tiles[0].row_slot[root_slot]=U32(++rr_idx);
+            }
+        }
+        ex.n_rank_rows=rr_idx;
+    }
+
+    static void launch_decode(Worker& w,Exec& ex) {
+        auto& self=*ex.self;
+        const auto& slab=w.team->pages();
+        const U32 F=self.source.size;
+        ex.decode_scratch.enter(w.output);
+        ex.decode_arena.enter(w.output);
+        ex.pipe_arena.enter(w.output);
+
+        auto* tasks=ex.decode_scratch.array<FrameTask>(F);
+        ex.frame_claims=zeros<FrameClaim*>(ex.pipe_arena,F);
+        ex.frame_stats=ex.pipe_arena.array<U64*>(F);
+        Size total_pixels=0,total_encoded=0;
+
+        for(U32 t=0;t<F;++t) {
+            const auto& f=self.source.frames[t];
+            const Size extent=Size(f.width)*f.height;
+            const Size cap=std::min(extent,8*f.encoded/(f.code_bits+1));
+            if(!cap) throw std::invalid_argument("short index plane");
+            const U32 lo=f.x/side,hi=U32(ceil_div(f.right,side));
+            const U32 cols=f.start<f.stop?(hi-lo):0;
+            const U32 ntiles=(f.stop-f.start)*cols;
+            const Size rbuf_off=align(Size(29696)+Size(ntiles)*272,Size(8));
+            const Size scr_bytes=ntiles?rbuf_off+align(Size(f.width)+32,Size(8))+4096*sizeof(U64):8;
+            auto* scr=static_cast<Byte*>(ex.decode_scratch.get(scr_bytes,8));
+            auto* st=ex.decode_scratch.array<U64>(3);
+            ex.frame_stats[t]=st;
+
+            FrameClaim* clm=nullptr;
+            U64* pool=nullptr;
+            if(ntiles) {
+                clm=ex.decode_arena.array<FrameClaim>(ntiles);
+                ex.frame_claims[t]=clm;
+                const Size u32_cap=4+Size(ntiles)*128+Size(f.bottom-f.y)*Size(f.right-f.x);
+                pool=ex.decode_arena.array<U64>(ceil_div(u32_cap,2));
+            }
+            const Size pal_off=f.colors.count?Size(f.colors.base-ex.release.source.data()):0;
+            const U32 flags=f.code_bits|(f.dispose<<8)|(f.transparent<<16)|(U32(f.interlaced)<<28);
+            tasks[t]={
+                f.data_off,
+                (f.num_blocks?byte_offset(slab,f.lengths):0)|(U64(f.num_blocks)<<40),
+                pal_off|(U64(f.colors.count)<<48),
+                byte_offset(slab,scr),
+                ntiles?byte_offset(slab,clm):0,
+                ntiles?byte_offset(slab,pool):0,
+                byte_offset(slab,st),
+                t,f.x,f.y,f.width,f.height,f.right,f.bottom,f.start,f.stop,flags
+            };
+            total_pixels+=extent;
+            total_encoded+=f.encoded;
+        }
+        xla::map(w,Kernel::DecodeFrame,lower::decode_frame,tasks,F,
+                 total_pixels,total_encoded+total_pixels*4,total_pixels*12,
+                 [&ex](Worker& q){after_decode(q,ex);},self.source.raw_port);
+    }
+
+    static void after_decode(Worker& w,Exec& ex) {
+        auto& self=*ex.self;
+        const U32 F=self.source.size;
+        U32 bad=0;
+        for(U32 t=0;t<F;++t) {
+            self.source.skipped+=ex.frame_stats[t][0];
+            self.source.runs+=ex.frame_stats[t][1];
+            bad|=U32(ex.frame_stats[t][2]);
+        }
+        ex.decode_scratch.retire(w.output);
+        if(bad&2) throw std::invalid_argument("absent indexed colour");
+        if(bad&1) throw std::invalid_argument("short index plane");
+
+        // Assemble sorted level-0 FrameClaims per active 32x32 tile.
+        const auto& bl=ex.levels[0];
+        auto& ca=ex.claims_arena[0];
+        ca.enter(w.output);
+        ex.pipe_arena.enter(w.output);
+        auto* counts=zeros<U32>(ca,bl.count);
+        auto* last_disp=zeros<U32>(ca,bl.count);
+        auto* last_tick=zeros<U32>(ca,bl.count);
+        auto* has_prev=zeros<U8>(ca,bl.count);
+
+        for(U32 t=0;t<F;++t) {
+            const auto& f=self.source.frames[t];
+            if(f.start>=f.stop) continue;
+            const U32 lo=f.x/side,hi=U32(ceil_div(f.right,side)),cols=hi-lo;
+            const auto* clm=ex.frame_claims[t];
+            for(U32 y=f.start;y<f.stop;++y) {
+                for(U32 x=lo;x<hi;++x) {
+                    const auto& fc=clm[Size(y-f.start)*cols+(x-lo)];
+                    if(!fc.rows && fc.dispose!=2) continue;
+                    const U32 ti=bl.tile_at(y,x);
+                    if(has_prev[ti] && insert_carry(last_disp[ti],last_tick[ti],t))
+                        ++counts[ti];
+                    ++counts[ti];
+                    has_prev[ti]=1;last_disp[ti]=fc.dispose;last_tick[ti]=t;
+                }
+            }
+        }
+        for(U32 ti=0;ti<bl.count;++ti)
+            if(has_prev[ti] && insert_carry(last_disp[ti],last_tick[ti],F)) ++counts[ti];
+
+        ex.tile_claims=ex.pipe_arena.array<std::span<const FrameClaim>>(bl.count);
+        auto** ptrs=ca.array<FrameClaim*>(bl.count);
+        auto* fill=zeros<U32>(ca,bl.count);
+        for(U32 ti=0;ti<bl.count;++ti) {
+            ptrs[ti]=counts[ti]?ca.array<FrameClaim>(counts[ti]):nullptr;
+            ex.tile_claims[ti]={ptrs[ti],counts[ti]};
+        }
+        for(U32 t=0;t<F;++t) {
+            const auto& f=self.source.frames[t];
+            if(f.start>=f.stop) continue;
+            const U32 lo=f.x/side,hi=U32(ceil_div(f.right,side)),cols=hi-lo;
+            const auto* clm=ex.frame_claims[t];
+            for(U32 y=f.start;y<f.stop;++y) {
+                for(U32 x=lo;x<hi;++x) {
+                    const auto& fc=clm[Size(y-f.start)*cols+(x-lo)];
+                    if(!fc.rows && fc.dispose!=2) continue;
+                    const U32 ti=bl.tile_at(y,x);
+                    U32& k=fill[ti];
+                    if(k) {
+                        const auto& prev=ptrs[ti][k-1];
+                        if(insert_carry(prev.dispose,prev.tick,t))
+                            ptrs[ti][k++]={0,prev.tick+1,0,0,0,0,0};
+                    }
+                    ptrs[ti][k++]=fc;
+                }
+            }
+        }
+        for(U32 ti=0;ti<bl.count;++ti) if(U32& k=fill[ti];k) {
+            const auto& prev=ptrs[ti][k-1];
+            if(insert_carry(prev.dispose,prev.tick,F))
+                ptrs[ti][k++]={0,prev.tick+1,0,0,0,0,0};
+        }
+        ex.cur_lv=0;
+        start_block_level(w,ex);
+    }
+
+    static Size claim_live_bytes(const FrameClaim& c,bool level0) {
+        if(!level0) return 32+sizeof(LowPoint)*Size(c.sites);
+        if(!c.rows && c.dispose!=2) return 32;
+        return 32+sizeof(U32)*(c.dispose==2?side*side:Size(c.sites));
+    }
+
+    static void start_block_level(Worker& w,Exec& ex) {
+        auto& self=*ex.self;
+        const auto& slab=w.team->pages();
+        const U32 lv=ex.cur_lv;
+        const auto& bl=ex.levels[lv];
+        auto& pa=ex.panel_arena;
+        pa.enter(w.output);
+        ex.pipe_arena.enter(w.output);
+
+        const Size budget=hardware().l1/2;
+        ex.sq_p_lo=pa.array<U32>(bl.count);
+        ex.sq_p_hi=pa.array<U32>(bl.count);
+        Size total_panels=0;
+        U32 max_p=0;
+        auto* dummy=pa.make<FrameClaim>(FrameClaim{});
+        for(U32 sq=0;sq<bl.count;++sq) {
+            auto sp=ex.tile_claims[sq];
+            if(sp.empty()) ex.tile_claims[sq]=sp={dummy,1};
+            ex.sq_p_lo[sq]=U32(total_panels);
+            for(Size i=0;i<sp.size();) {
+                Size first=i,bytes=claim_live_bytes(sp[i++],lv==0);
+                while(i<sp.size() && i-first<64 && bytes+claim_live_bytes(sp[i],lv==0)<=budget)
+                    bytes+=claim_live_bytes(sp[i++],lv==0);
+                ++total_panels;
+            }
+            ex.sq_p_hi[sq]=U32(total_panels);
+            max_p=std::max(max_p,ex.sq_p_hi[sq]-ex.sq_p_lo[sq]);
+        }
+        ex.n_panels=total_panels;
+        ex.max_P=max_p;
+        ex.panels=zeros<PanelFlat>(ex.pipe_arena,total_panels);
+
+        Size p_idx=0,total_strips=0,strip_lanes=0;
+        for(U32 sq=0;sq<bl.count;++sq) {
+            const auto sp=ex.tile_claims[sq];
+            for(Size i=0;i<sp.size();) {
+                Size first=i,bytes=claim_live_bytes(sp[i++],lv==0);
+                while(i<sp.size() && i-first<64 && bytes+claim_live_bytes(sp[i],lv==0)<=budget)
+                    bytes+=claim_live_bytes(sp[i++],lv==0);
+                auto& pnl=ex.panels[p_idx++];
+                pnl.tile_idx=sq;
+                pnl.count=U32(i-first);
+                pnl.events=sp.subspan(first,i-first);
+            }
+        }
+
+        // Prepare Epochs + StripMaps across ALL panels at this block level.
+        auto** panel_epochs=pa.array<Epoch*>(total_panels);
+        auto* occ_masks=pa.array<U32>(total_panels);
+        for(Size pi=0;pi<total_panels;++pi) {
+            auto& pnl=ex.panels[pi];
+            const auto owner=bl.tiles[pnl.tile_idx].owner;
+            auto* epochs=pa.array<Epoch>(pnl.count);
+            pnl.background=zeros<U32>(pa,64);
+            U32 occ=0;
+            for(U32 t=0;t<pnl.count;++t) {
+                const auto& e=pnl.events[t];
+                const U64 bit=U64(1)<<t;
+                if(self.g.isolated(e.tick)) pnl.independent|=bit;
+                Epoch ep{e.offsets,e.rows,0,0,0};
+                if(lv==0 && (e.rows || e.dispose==2)) {
+                    self.metrics.painted+=e.sites;
+                    const auto& f=self.source.frames[e.tick];
+                    if(e.dispose==2) {
+                        const U32 lo=std::max(owner.top(),f.y)-owner.top();
+                        const U32 hi=std::min(owner.top()+side,f.bottom)-owner.top();
+                        const U32 l=std::max(owner.left(),f.x)-owner.left();
+                        const U32 r=std::min(owner.left()+side,f.right)-owner.left();
+                        pnl.background[t]=f.outside_bg;
+                        ep.discard=U32((U64(1)<<hi)-(U64(1)<<lo));
+                        ep.clear=U32((U64(1)<<r)-(U64(1)<<l));
+                        self.metrics.restored+=U64(hi-lo)*(r-l);
+                    } else if(e.dispose==3) {
+                        pnl.restore|=bit;
+                        self.metrics.restored+=e.sites;
+                    } else pnl.keep|=bit;
+                } else pnl.keep|=bit;
+                epochs[t]=ep;
+                occ|=ep.rows|ep.discard;
+            }
+            panel_epochs[pi]=epochs;
+            occ_masks[pi]=occ;
+            const Size n=std::popcount(occ);
+            total_strips+=n;
+            strip_lanes+=n*pnl.count;
+        }
+
+        if(!total_strips) {after_bind(w,ex);return;}
+        auto* maps=pa.array<StripMap>(total_strips);
+        Size mi=0;
+        for(Size pi=0;pi<total_panels;++pi) {
+            const U32 occ=occ_masks[pi];
+            if(!occ) continue;
+            auto& pnl=ex.panels[pi];
+            const Size n=std::popcount(occ),lanes=n*pnl.count;
+            auto* mem=pa.get(n*sizeof(StripFlat)+lanes*(sizeof(StepBits)+sizeof(U64)),alignof(StripFlat));
+            auto* stripe=::new(mem) StripFlat[n];
+            auto* stp=::new(stripe+n) StepBits[lanes];
+            auto* rns=::new(stp+lanes) U64[lanes];
+            U16 ord=0;
+            for(U32 m=occ;m;m&=m-1) {
+                const U32 y=std::countr_zero(m);
+                pnl.row[y]=stripe;
+                *stripe={stp,rns,{},nullptr};
+                maps[mi++]={byte_offset(slab,panel_epochs[pi]),byte_offset(slab,stp),
+                            byte_offset(slab,rns),byte_offset(slab,&stripe->mask),
+                            pnl.restore,m&-m,U16(pnl.count),ord++};
+                ++stripe;stp+=pnl.count;rns+=pnl.count;
+            }
+        }
+        xla::map(w,Kernel::Bind,lower::bind_strip,maps,total_strips,
+                 strip_lanes,total_strips*sizeof(StripMap)+strip_lanes*24,strip_lanes*8,
+                 [&ex](Worker& q){after_bind(q,ex);});
+    }
+
+    static void after_bind(Worker& w,Exec& ex) {
+        const auto& slab=w.team->pages();
+        auto& pa=ex.panel_arena;
+        pa.enter(w.output);
+        Size n_inc=0,inc_lanes=0;
+        for(Size pi=0;pi<ex.n_panels;++pi) {
+            auto& pnl=ex.panels[pi];
+            if(pnl.count<=1) continue;
+            for(auto* s:pnl.row) if(s && s->mask.occupied) {
+                ++n_inc;
+                inc_lanes+=std::popcount(s->mask.boundary&s->mask.occupied);
+            }
+        }
+        if(!n_inc) {after_incidence(w,ex);return;}
+        auto* tasks=pa.array<Incidence>(n_inc);
+        Size ti=0;
+        for(Size pi=0;pi<ex.n_panels;++pi) {
+            auto& pnl=ex.panels[pi];
+            if(pnl.count<=1) continue;
+            for(auto* s:pnl.row) if(s && s->mask.occupied) {
+                const U32 starts=s->mask.boundary&s->mask.occupied;
+                s->temporal=pa.array<TimeBits>(std::popcount(starts));
+                tasks[ti++]={byte_offset(slab,s->step),byte_offset(slab,s->temporal),
+                             starts,U16(pnl.count),0};
+            }
+        }
+        xla::map(w,Kernel::Incidence,lower::incidence,tasks,n_inc,
+                 inc_lanes,n_inc*sizeof(Incidence)+inc_lanes*32,inc_lanes*16,
+                 [&ex](Worker& q){after_incidence(q,ex);});
+    }
+
+    static void after_incidence(Worker& w,Exec& ex) {
+        if(ex.max_P<=1) {launch_timelines(w,ex);return;}
+        const auto& slab=w.team->pages();
+        auto& pa=ex.panel_arena;
+        pa.enter(w.output);
+        const auto& bl=ex.levels[ex.cur_lv];
+        ex.end_shown=zeros<PatchFlat*>(pa,ex.n_panels);
+        ex.end_carry=zeros<PatchFlat*>(pa,ex.n_panels);
+        ex.prefixes=zeros<IntervalFlat>(pa,ex.n_panels);
+
+        Size n_end=0,end_work=0;
+        for(U32 sq=0;sq<bl.count;++sq) {
+            const U32 hi=ex.sq_p_hi[sq];
+            for(U32 pi=ex.sq_p_lo[sq];pi+1<hi;++pi) {
+                for(U32 y=0;y<side;++y) if(auto* s=ex.panels[pi].row[y])
+                    if(s->mask.occupied&s->mask.boundary) ++n_end;
+            }
+        }
+        auto* maps=n_end?pa.array<EndpointMap>(n_end):nullptr;
+        Size mi=0;
+        auto off=[&](const void* p){return p?byte_offset(slab,p):U64(0);};
+        for(U32 sq=0;sq<bl.count;++sq) {
+            const U32 hi=ex.sq_p_hi[sq];
+            for(U32 pi=ex.sq_p_lo[sq];pi+1<hi;++pi) {
+                auto& pnl=ex.panels[pi];
+                auto* end_c=pa.make<PatchFlat>();
+                const bool keeps=(pnl.keep>>(pnl.count-1))&1;
+                auto* end_s=keeps?end_c:pa.make<PatchFlat>();
+                ex.end_carry[pi]=end_c;
+                ex.end_shown[pi]=end_s;
+                for(U32 y=0;y<side;++y) if(auto* s=pnl.row[y]) {
+                    const U32 occ=s->mask.occupied,cuts=s->mask.boundary,pieces=occ&cuts;
+                    if(!pieces) continue;
+                    const U32 k=std::popcount(pieces);
+                    end_c->row[y].colour=off(pa.array<U32>(k));
+                    if(!keeps) end_s->row[y].colour=off(pa.array<U32>(k));
+                    maps[mi++]={{occ,pieces,pieces,cuts,
+                        s->temporal?off(s->temporal):off(s->step),
+                        off(s->runs),off(pnl.background),pnl.keep,pnl.restore,0,pnl.count},
+                        off(&end_c->row[y]),keeps?0:off(&end_s->row[y])};
+                    end_work+=k;
+                }
+            }
+        }
+        auto ready=[&ex](Worker& q) {
+            const auto& b=ex.levels[ex.cur_lv];
+            for(U32 sq=0;sq<b.count;++sq) {
+                const U32 lo=ex.sq_p_lo[sq],hi=ex.sq_p_hi[sq];
+                if(hi-lo>=2) ex.prefixes[lo+1]={ex.end_shown[lo],ex.end_carry[lo],true};
+            }
+            ex.cur_rel_p=2;
+            step_overlay(q,ex);
+        };
+        if(!mi) {ready(w);return;}
+        xla::map(w,Kernel::Endpoint,lower::endpoint,maps,mi,
+                 end_work,mi*sizeof(EndpointMap)+end_work*16,end_work*8,ready,nullptr,2*mi);
+    }
+
+    static void step_overlay(Worker& w,Exec& ex) {
+        if(ex.cur_rel_p>=ex.max_P) {launch_timelines(w,ex);return;}
+        const auto& slab=w.team->pages();
+        auto& pa=ex.panel_arena;
+        pa.enter(w.output);
+        const auto& bl=ex.levels[ex.cur_lv];
+        const U32 rp=ex.cur_rel_p;
+        auto off=[&](const void* p){return byte_offset(slab,p);};
+
+        Size max_maps=0;
+        for(U32 sq=0;sq<bl.count;++sq)
+            if(ex.sq_p_hi[sq]-ex.sq_p_lo[sq]>rp) max_maps+=2*side;
+        auto* maps=pa.array<BlendMap>(max_maps);
+        Size mi=0,work=0;
+
+        for(U32 sq=0;sq<bl.count;++sq) {
+            if(ex.sq_p_hi[sq]-ex.sq_p_lo[sq]<=rp) continue;
+            const U32 pi=ex.sq_p_lo[sq]+rp;
+            const auto left=ex.prefixes[pi-1];
+            const IntervalFlat right{ex.end_shown[pi-1],ex.end_carry[pi-1],true};
+            if(!left.present || !left.carry) {ex.prefixes[pi]=right;continue;}
+            auto* prior=left.carry;
+            auto merge=[&](PatchFlat* patch)->PatchFlat* {
+                if(!patch || patch==prior) return prior;
+                auto* out=pa.make<PatchFlat>();
+                for(U32 y=0;y<side;++y) {
+                    auto &l=prior->row[y],&r=patch->row[y],&d=out->row[y];
+                    if(!r.mask) {d=l;continue;}
+                    if(!(l.mask&~r.mask)) {d=r;continue;}
+                    const U32 cap=std::popcount(l.starts|r.starts|((r.mask<<1)&l.mask));
+                    d.colour=off(pa.array<U32>(cap));
+                    maps[mi++]={off(&l),off(&r),off(&d)};
+                    work+=cap;
+                }
+                return out;
+            };
+            auto* show=merge(right.shown);
+            auto* pass=right.shown==right.carry?show:merge(right.carry);
+            ex.prefixes[pi]={show,pass,true};
+        }
+        auto next=[&ex](Worker& q){++ex.cur_rel_p;step_overlay(q,ex);};
+        if(!mi) {next(w);return;}
+        xla::map(w,Kernel::Overlay,lower::overlay,maps,mi,
+                 work,mi*sizeof(BlendMap)+work*16,work*8,next,nullptr,2*mi);
+    }
+
+    static void launch_timelines(Worker& w,Exec& ex) {
+        const auto& slab=w.team->pages();
+        auto& pa=ex.panel_arena;
+        auto& pyr0=ex.pyr_arena[0];
+        pa.enter(w.output);
+        pyr0.enter(w.output);
+        auto off=[&](const void* p){return p?byte_offset(slab,p):U64(0);};
+
+        Size max_rows=0;
+        for(Size pi=0;pi<ex.n_panels;++pi) {
+            const auto& pnl=ex.panels[pi];
+            const auto pref=ex.prefixes?ex.prefixes[pi]:IntervalFlat{};
+            for(U32 y=0;y<side;++y)
+                max_rows+=bool((pnl.row[y] && pnl.row[y]->mask.occupied) ||
+                               (pref.shown && pref.shown->row[y].mask) ||
+                               (pref.carry && pref.carry->row[y].mask));
+        }
+        if(!max_rows) {after_timelines(w,ex);return;}
+        auto* maps=pa.array<TimelineMap>(max_rows);
+        Size mi=0,work=0;
+        for(Size pi=0;pi<ex.n_panels;++pi) {
+            auto& pnl=ex.panels[pi];
+            const auto pref=ex.prefixes?ex.prefixes[pi]:IntervalFlat{};
+            for(U32 y=0;y<side;++y) {
+                const PatchRow shown=pref.shown?pref.shown->row[y]:PatchRow{};
+                const PatchRow pass=pref.carry?pref.carry->row[y]:PatchRow{};
+                const auto* strip=pnl.row[y];
+                const U32 active=strip?strip->mask.occupied:0;
+                const U32 inherited=shown.mask|pass.mask;
+                const U32 edges=strip?strip->mask.boundary:0;
+                const U32 cuts=edges|shown.edges()|pass.edges();
+                const U32 pieces=(active|inherited)&cuts;
+                if(!pieces) continue;
+                const U32 s_chg=strip?std::min<U32>(strip->mask.changes,
+                                U32(std::popcount(pieces))*pnl.count):0;
+                const U32 chg=U32(std::popcount(inherited&pieces))+s_chg;
+                auto* values=pnl.plane[0].reserve(pyr0,y,pieces,chg);
+                work+=std::popcount(pieces)+chg;
+                maps[mi++]={{active,edges&active,pieces,cuts,
+                    strip?(strip->temporal?off(strip->temporal):off(strip->step)):0,
+                    strip?off(strip->runs):0,off(pnl.background),pnl.keep,pnl.restore,
+                    ex.seed,pnl.count},
+                    shown.mask,shown.starts,shown.colour,pass.mask,pass.starts,pass.colour,
+                    off(pnl.plane[0].rows[y]),off(values),off(&pnl.plane[0].band[y])};
+            }
+        }
+        if(!mi) {after_timelines(w,ex);return;}
+        xla::map(w,Kernel::Timeline,lower::timeline,maps,mi,
+                 work,mi*sizeof(TimelineMap)+work*12,work*12,
+                 [&ex](Worker& q){after_timelines(q,ex);},nullptr,2*mi);
+    }
+
+    static void after_timelines(Worker& w,Exec& ex) {
+        ex.panel_arena.retire(w.output);
+        if(ex.cur_lv==0) ex.decode_arena.retire(w.output);
+        ex.cur_k=0;
+        ex.cur_k_lim=std::min(ex.levels[ex.cur_lv].depth,steps);
+        step_support(w,ex);
+    }
+
+    static void step_support(Worker& w,Exec& ex) {
+        const U32 k=ex.cur_k;
+        if(k==ex.cur_k_lim) {launch_low_bands(w,ex);return;}
+        auto& self=*ex.self;
+        const auto& slab=w.team->pages();
+        const auto& bl=ex.levels[ex.cur_lv];
+        auto& dst_pyr=ex.pyr_arena[1-(k&1)];
+        dst_pyr.enter(w.output);
+        ex.sites_arena.enter(w.output);
+        ex.pipe_arena.enter(w.output);
+
+        const auto extent=self.g.axis[bl.depth-k];
+        Size max_rows=ex.n_panels*(((side>>k)+1)/2);
+        auto* rows= dst_pyr.array<tiles::Support>(max_rows);
+        ex.sup_meta=dst_pyr.array<SupMeta>(max_rows);
+        Size ng=0,work=0;
+
+        for(Size pi=0;pi<ex.n_panels;++pi) {
+            auto& pnl=ex.panels[pi];
+            const auto owner=bl.tiles[pnl.tile_idx].owner;
+            auto& src=pnl.plane[k&1];
+            auto& dst=pnl.plane[1-(k&1)];
+            std::fill_n(dst.band,side,BandRow{});
+            const U32 width=std::min(side>>k,extent.x-(owner.left()>>k));
+            const U32 height=std::min(side>>k,extent.y-(owner.top()>>k));
+            for(U32 j=0;j<height;j+=2) {
+                const U32 below=j+(j+1<height),y=j/2;
+                const auto& a=src.band[j];
+                const auto& b=src.band[below];
+                const U32 sites=a.active|b.active;
+                if(!sites) continue;
+                const U32 edges=a.edges()|b.edges();
+                const U32 cuts=(edges|(edges<<1)|(edges>>1))&0x55555555u;
+                const U32 pieces=(sites|(sites>>1))&cuts;
+                const U64 instants=a.instants|b.instants;
+                const U32 n=std::popcount(instants),p=std::popcount(pieces);
+                const U32 cap=std::min(n*p,a.footprint+(j!=below?b.footprint:0));
+                auto* low=dst.reserve(dst_pyr,y,pieces,cap);
+                LiftCounts* counts_ptr=nullptr;
+                SiteRun* desc=nullptr;
+                U64 runs_off=0,sites_off=0;
+                if(n) {
+                    const Size bytes=sizeof(LiftCounts)+n*sizeof(SiteRun)+cap*sizeof(LiftSite);
+                    auto* mem=static_cast<Byte*>(ex.sites_arena.get(bytes,alignof(LiftCounts)));
+                    counts_ptr=::new(mem) LiftCounts{};
+                    desc=reinterpret_cast<SiteRun*>(counts_ptr+1);
+                    auto* data=reinterpret_cast<LiftSite*>(desc+n);
+                    runs_off=byte_offset(slab,desc);
+                    sites_off=byte_offset(slab,data);
+                }
+                rows[ng]={a.active,a.starts,b.active,b.starts,
+                    a.active?byte_offset(slab,src.rows[j]):0,
+                    b.active?byte_offset(slab,src.rows[below]):0,
+                    pieces,cuts,width,sizeof(FrameClaim),byte_offset(slab,&ex.seed),instants,
+                    byte_offset(slab,&pnl.events[0].tick),runs_off,sites_off,
+                    byte_offset(slab,dst.rows[y]),byte_offset(slab,low),
+                    byte_offset(slab,&dst.band[y]),pnl.independent};
+                ex.sup_meta[ng++]={U32(pi),y,counts_ptr,desc};
+                work+=p+cap;
+            }
+        }
+        ex.n_sup=ng;
+        auto done=[&ex](Worker& q){after_support(q,ex);};
+        if(!ng) {done(w);return;}
+        xla::map(w,Kernel::Support,lower::support_row,rows,ng,
+                 work,ng*sizeof(tiles::Support)+work*32,work*24,done,nullptr,2*ng);
+    }
+
+    static void after_support(Worker& w,Exec& ex) {
+        auto& self=*ex.self;
+        const auto& slab=w.team->pages();
+        const U32 k=ex.cur_k;
+        ex.pyr_arena[k&1].retire(w.output);
+        ex.quads_arena.enter(w.output);
+        ex.pipe_arena.enter(w.output);
+
+        for(Size i=0;i<ex.n_sup;++i) {
+            const auto m=ex.sup_meta[i];
+            auto& pnl=ex.panels[m.panel];
+            self.metrics.lifted+=pnl.plane[1-(k&1)].band[m.y].lifted;
+            if(!m.counts) continue;
+            const LiftCounts c=*m.counts;
+            self.metrics.representatives+=c.sites;
+            ex.lift_digit_bytes+=digit_unit*Size(c.digit_units);
+            if(!c.count) continue;
+            const Size j=c.count,signals=c.temporal;
+            auto* mem=ex.quads_arena.get(3*(j*sizeof(Sample)+signals*sizeof(Quad)),alignof(Sample));
+            auto* labels=::new(mem) Sample[3*j];
+            if(signals) ::new(labels+3*j) Quad[3*signals];
+
+            auto* node=ex.pipe_arena.make<LiftGroupFlat>(
+                nullptr,byte_offset(slab,m.desc),byte_offset(slab,labels),c);
+            if(ex.lift_tail) ex.lift_tail->next=node;else ex.lift_head=node;
+            ex.lift_tail=node;
+            ++ex.lift_groups;
+            ex.lift_runs+=j;
+            ex.lift_sites+=c.sites;
+
+            const auto& tb=ex.levels[ex.cur_lv].tiles[pnl.tile_idx];
+            for(U32 b=0;b<3;++b) {
+                const U32 slot=row_number(k,m.y,b);
+                pnl.samples[slot]={labels+b*j,j};
+                if(U32 rr=tb.row_slot[slot]) {
+                    --rr;
+                    auto* sn=ex.pipe_arena.make<Exec::SampleNode>(nullptr,labels+b*j,j);
+                    if(ex.row_tail[rr]) ex.row_tail[rr]->next=sn;else ex.row_head[rr]=sn;
+                    ex.row_tail[rr]=sn;
+                    ++ex.row_parts[rr];
+                    ex.row_samples[rr]+=j;
+                }
+            }
+        }
+        ++ex.cur_k;
+        step_support(w,ex);
+    }
+
+    static void launch_low_bands(Worker& w,Exec& ex) {
+        const auto& slab=w.team->pages();
+        const U32 lv=ex.cur_lv,k=ex.cur_k_lim;
+        const auto& bl=ex.levels[lv];
+        const lower::Timeline empty{0,byte_offset(slab,&ex.seed)};
+
+        if(bl.depth<=steps) {
+            ex.quads_arena.enter(w.output);
+            ex.pipe_arena.enter(w.output);
+            auto* rows=ex.pipe_arena.array<LowBand>(ex.n_panels);
+            auto* meta=ex.pipe_arena.array<RootLowMeta>(ex.n_panels);
+            Size nr=0,lanes=0;
+            for(Size pi=0;pi<ex.n_panels;++pi) {
+                auto& pnl=ex.panels[pi];
+                const auto& src=pnl.plane[k&1];
+                const auto low=src.band[0].active?src.rows[0][0]:empty;
+                const bool init=(pi==ex.sq_p_lo[pnl.tile_idx]);
+                const Size n=std::popcount(low.mask)+init;
+                if(!n) continue;
+                auto* tail=ex.quads_arena.array<Sample>(n);
+                auto* qds=ex.quads_arena.array<Quad>(n);
+                auto* cnt=ex.pipe_arena.make<Size>(Size(0));
+                const auto o=bl.tiles[pnl.tile_idx].owner;
+                const U32 site=(o.y%side)*side+(o.x%side);
+                rows[nr]={low.mask,low.offset,byte_offset(slab,&pnl.events[0].tick),
+                          byte_offset(slab,tail),byte_offset(slab,qds),byte_offset(slab,cnt),
+                          site,sizeof(FrameClaim),U32(init),1};
+                meta[nr++]={U32(pi),tail,cnt};
+                lanes+=n;
+            }
+            auto finish_root=[&ex,meta,nr,k,lv](Worker& q) {
+                ex.pyr_arena[k&1].retire(q.output);
+                ex.claims_arena[lv&1].retire(q.output);
+                ex.pipe_arena.enter(q.output);
+                const auto& tb=ex.levels[lv].tiles[0];
+                const U32 rr_plus=tb.row_slot[root_slot];
+                for(Size i=0;i<nr;++i) {
+                    const Size cnt=*meta[i].count;
+                    if(!cnt) continue;
+                    ex.panels[meta[i].panel].samples[root_slot]={meta[i].tail,cnt};
+                    if(rr_plus) {
+                        const U32 rr=rr_plus-1;
+                        auto* sn=ex.pipe_arena.make<Exec::SampleNode>(nullptr,meta[i].tail,cnt);
+                        if(ex.row_tail[rr]) ex.row_tail[rr]->next=sn;else ex.row_head[rr]=sn;
+                        ex.row_tail[rr]=sn;
+                        ++ex.row_parts[rr];
+                        ex.row_samples[rr]+=cnt;
+                    }
+                }
+                launch_stage3_lift(q,ex);
+            };
+            if(!lanes) {finish_root(w);return;}
+            xla::map(w,Kernel::LowBand,lower::low_band,rows,nr,
+                     lanes,nr*sizeof(LowBand)+lanes*24,lanes*16,finish_root,nullptr,2*nr);
+            return;
+        }
+
+        // Non-root block level: emit LowPoints and run 5-step XLA promotion DAG.
+        ex.promote_scratch.enter(w.output);
+        Size total_lows=0,parts=0;
+        for(Size pi=0;pi<ex.n_panels;++pi) {
+            const auto& src=ex.panels[pi].plane[k&1];
+            const auto m=src.band[0].active?src.rows[0][0].mask:0ULL;
+            total_lows+=std::popcount(m);
+            parts+=m!=0;
+        }
+        if(!total_lows) {
+            ex.pyr_arena[k&1].retire(w.output);
+            ex.claims_arena[lv&1].retire(w.output);
+            ex.promote_scratch.retire(w.output);
+            ex.pipe_arena.enter(w.output);
+            const U32 np=ex.levels[lv+1].count;
+            ex.tile_claims=zeros<std::span<const FrameClaim>>(ex.pipe_arena,np);
+            ++ex.cur_lv;
+            start_block_level(w,ex);
+            return;
+        }
+        auto* lows=ex.promote_scratch.array<LowPoint>(total_lows);
+        auto* rows=ex.promote_scratch.array<LowBand>(parts);
+        Size off_lp=0,ri=0;
+        for(Size pi=0;pi<ex.n_panels;++pi) {
+            const auto& pnl=ex.panels[pi];
+            const auto& src=pnl.plane[k&1];
+            const auto low=src.band[0].active?src.rows[0][0]:empty;
+            if(!low.mask) continue;
+            const auto& tb=bl.tiles[pnl.tile_idx];
+            const U32 local_site=(tb.owner.y%side)*side+(tb.owner.x%side);
+            const U32 packed_site=(tb.parent_idx<<10)|local_site;
+            rows[ri++]={low.mask,low.offset,byte_offset(slab,&pnl.events[0].tick),
+                        byte_offset(slab,lows+off_lp),0,0,packed_site,sizeof(FrameClaim),0,0};
+            off_lp+=std::popcount(low.mask);
+        }
+        xla::map(w,Kernel::LowBand,lower::low_band,rows,parts,
+                 total_lows,parts*sizeof(LowBand)+total_lows*16,total_lows*8,
+                 [&ex,lows,total_lows,k,lv](Worker& q) {
+                     ex.pyr_arena[k&1].retire(q.output);
+                     ex.claims_arena[lv&1].retire(q.output);
+                     promote_lows(q,ex,lows,total_lows);
+                 },nullptr,2*parts);
+    }
+
+    static void promote_lows(Worker& w,Exec& ex,LowPoint* lows,Size n) {
+        ex.promote_scratch.enter(w.output);
+        auto* keys=ex.promote_scratch.array<PromotedKey>(n);
+        Vectors v0{};
+        v0.args.shape[0]=0;v0.args.shape[1]=n;
+        v0.threads=align(n,32);v0.row_threads=1;
+        v0.set(w,0,reinterpret_cast<U32*>(lows),n*3);
+        v0.set(w,2,reinterpret_cast<U64*>(keys),n*2);
+        v0.map(w,{Kernel::PromoteStep,n,n*28,n*4},{n,0,0,std::max<Size>(1,n/16),28},
+            [lows,keys](Worker&,Size i) {
+                const U64 ps=lows[i].site,tk=lows[i].tick;
+                keys[i]={((ps>>10)<<42)|(tk<<10)|(ps&1023),lows[i].colour,0};
+            },[&ex,keys,n](Worker& q) {
+                ex.promote_scratch.enter(q.output);
+                const U32 np=ex.levels[ex.cur_lv+1].count;
+                const Slot32 kbits=np>1?(42+std::bit_width(np-1)):(10+std::bit_width(ex.self->g.n));
+                xla::sort(q,ex.promote_scratch,keys,n,kbits,[&ex,n](Worker& r,PromotedKey* sorted) {
+                    ex.promote_scratch.enter(r.output);
+                    auto* cflags=ex.promote_scratch.array<Size>(n+1);
+                    auto* lflags=ex.promote_scratch.array<Size>(n+1);
+                    Vectors v1{};
+                    v1.args.shape[0]=1;v1.args.shape[1]=n;
+                    v1.threads=align(n,32);v1.row_threads=1;
+                    v1.set(r,1,reinterpret_cast<U64*>(sorted),n*2);
+                    v1.set(r,2,cflags,n+1);
+                    v1.set(r,3,lflags,n+1);
+                    v1.map(r,{Kernel::PromoteStep,n,n*32,n*4},{n,0,0,std::max<Size>(1,n/16),32},
+                        [sorted,cflags,lflags](Worker&,Size i) {
+                            const U64 k=sorted[i].key,prev=i?sorted[i-1].key:UINT64_MAX;
+                            cflags[i]=(i==0 || (prev>>10)!=(k>>10));
+                            lflags[i]=(i==0 || (prev>>5)!=(k>>5));
+                        },[&ex,sorted,cflags,lflags,n](Worker& s) {
+                            xla::associative_scan(s,n,cflags,[&ex,sorted,cflags,lflags,n](Worker& t,Size n_claims) {
+                                xla::associative_scan(t,n,lflags,[&ex,sorted,cflags,lflags,n,n_claims](Worker& u,Size n_lines) {
+                                    emit_promoted_claims(u,ex,sorted,cflags,lflags,n,n_claims,n_lines);
+                                });
+                            });
+                        });
+                });
+            });
+    }
+
+    static void emit_promoted_claims(Worker& w,Exec& ex,PromotedKey* sorted,
+                                     Size* cranks,Size* lranks,Size n,Size n_claims,Size n_lines) {
+        const auto& slab=w.team->pages();
+        const U32 next_lv=ex.cur_lv+1,np=ex.levels[next_lv].count;
+        auto& nca=ex.claims_arena[next_lv&1];
+        nca.enter(w.output);
+        auto* mem=static_cast<U64*>(nca.get(n_claims*sizeof(FrameClaim)+n_lines*sizeof(U64),8));
+        auto* claims=reinterpret_cast<FrameClaim*>(mem);
+        auto* idx_tbl=mem+n_claims*4;
+        auto* words=nca.array<U32>(2*n_lines+n);
+        auto* bounds=zeros<U32>(nca,2*Size(np));
+        const U64 idx_base=byte_offset(slab,idx_tbl),words_base=byte_offset(slab,words);
+
+        Vectors v2{};
+        v2.args.shape[0]=2;v2.args.shape[1]=n;
+        v2.args.shape[2]=idx_base;v2.args.shape[3]=words_base;
+        v2.threads=align(n,32);v2.row_threads=1;
+        v2.set(w,0,reinterpret_cast<U32*>(mem),(n_claims*4+n_lines)*2);
+        v2.set(w,1,reinterpret_cast<U64*>(sorted),n*2);
+        v2.set(w,2,cranks,n+1);
+        v2.set(w,3,lranks,n+1);
+        v2.set(w,4,words,2*n_lines+n);
+        v2.set(w,5,bounds,2*Size(np));
+        v2.map(w,{Kernel::PromoteStep,n,n*48,n*8},{n,0,0,std::max<Size>(1,n/16),48},
+            [sorted,cranks,lranks,n,claims,idx_tbl,words,bounds,idx_base,words_base](Worker&,Size i) {
+                const U64 k=sorted[i].key,prev=i?sorted[i-1].key:UINT64_MAX;
+                if(i==0 || (prev>>5)!=(k>>5)) {
+                    const Size li=lranks[i],wi=2*li+i;
+                    const U64 pt_line=k>>5;
+                    U32 cmask=0;
+                    for(Size j=i;j<n && (sorted[j].key>>5)==pt_line;++j) {
+                        cmask|=1u<<(U32(sorted[j].key)&31);
+                        words[wi+2+(j-i)]=sorted[j].colour;
+                    }
+                    words[wi]=cmask;words[wi+1]=cmask;
+                    idx_tbl[li]=words_base+wi*4;
+                }
+                if(i==0 || (prev>>10)!=(k>>10)) {
+                    const Size ci=cranks[i],l0=lranks[i];
+                    const U64 pt_tick=k>>10;
+                    const U32 pid=U32(k>>42),tick=U32(pt_tick&0xffffffffu);
+                    U32 rmask=0;
+                    Size j=i;
+                    for(;j<n && (sorted[j].key>>10)==pt_tick;++j)
+                        rmask|=1u<<U32((sorted[j].key>>5)&31);
+                    claims[ci]={idx_base+l0*8,tick,rmask,U32(j-i),pid,0,0};
+                    if(i==0 || U32(prev>>42)!=pid) bounds[pid*2]=U32(ci);
+                    if(j>=n || U32(sorted[j].key>>42)!=pid) bounds[pid*2+1]=U32(ci+1);
+                }
+            },[&ex,claims,bounds,np,next_lv](Worker& q) {
+                ex.promote_scratch.retire(q.output);
+                ex.pipe_arena.enter(q.output);
+                ex.tile_claims=ex.pipe_arena.array<std::span<const FrameClaim>>(np);
+                for(U32 pid=0;pid<np;++pid) {
+                    const U32 lo=bounds[pid*2],hi=bounds[pid*2+1];
+                    ex.tile_claims[pid]={claims+lo,hi>lo?Size(hi-lo):0};
+                }
+                ex.cur_lv=next_lv;
+                start_block_level(q,ex);
+            });
+    }
+
+    static void launch_stage3_lift(Worker& w,Exec& ex) {
+        if(!ex.lift_sites) {
+            ex.sites_arena.retire(w.output);
+            launch_stage3_project(w,ex);
+            return;
+        }
+        auto& slab=w.team->pages();
+        ex.stage3_scratch.enter(w.output);
+        ex.coeff_arena.enter(w.output);
+
+        auto* runs=ex.stage3_scratch.array<LiftRun>(ex.lift_runs);
+        auto* map=ex.stage3_scratch.array<LiftLayout>(ex.lift_groups);
+        auto& iso_arena=ex.release.observe?w.output:ex.coeff_arena;
+        U64 digits=ex.lift_digit_bytes?
+            byte_offset(slab,iso_arena.get(ex.lift_digit_bytes,alignof(RankWord))):0;
+
+        U32 left=0,right=U32(ex.lift_sites);
+        auto* front=runs;
+        auto* back=runs+ex.lift_runs;
+        Size gi=0;
+        for(auto* p=ex.lift_head;p;p=p->next) {
+            const auto a=p->sizes;
+            map[gi++]={p->runs_off,p->labels_off,digits,byte_offset(slab,front),
+                       byte_offset(slab,back),a.direct,left,right,a.count,0};
+            const U32 cnt=std::popcount(a.direct);
+            front+=cnt;back-=a.count-cnt;
+            digits+=digit_unit*U64(a.digit_units);
+            left+=a.sites-a.temporal;right-=a.temporal;
+        }
+        const Size solo=Size(front-runs);
+        xla::map(w,Kernel::Layout,lower::layout,map,ex.lift_groups,
+                 ex.lift_runs,ex.lift_groups*sizeof(LiftLayout)+ex.lift_runs*48,ex.lift_runs*8,
+                 [&ex,runs,solo](Worker& q) {
+                     auto& s=q.team->pages();
+                     auto x=borrow(s,runs,ex.lift_runs,4,8);
+                     Operation op{Kernel::Lift,nullptr,0,ex.lift_sites};
+                     op.isolated_rows=solo;
+                     ex.devices->lift_grid(q,x,op,lower::lift_row,
+                         [&ex](Worker& r,const Operation& res) {
+                             auto& d=ex.self->metrics.device;
+                             d.cpu_color+=res.vector_sites;
+                             d.air_color+=res.lanes-res.tensor_sites-res.vector_sites;
+                             d.ane_color+=res.tensor_sites;
+                             d.ane_lanes+=res.planes*ex.devices->spatial;
+                             if(res.planes) {
+                                 d.ane_calls+=res.planes;
+                                 d.ane_ns+=res.ns;
+                                 d.ane_submit_ns+=res.submit_ns;
+                                 d.gather_ns+=res.gather_ns;
+                                 d.ready_ns+=res.ready_ns;
+                                 d.queue_ns+=res.queue_ns;
+                                 d.reply_ns+=res.reply_ns;
+                                 d.scatter_ns+=res.scatter_ns;
+                             }
+                             ex.sites_arena.retire(r.output);
+                             ex.stage3_scratch.retire(r.output);
+                             launch_stage3_project(r,ex);
+                         });
+                 });
+    }
+
+    static void launch_stage3_project(Worker& w,Exec& ex) {
+        auto& self=*ex.self;
+        const auto& slab=w.team->pages();
+        ex.stage3_scratch.enter(w.output);
+
+        Size nc=0,parts=0,samples=0;
+        for(Size rr=0;rr<ex.n_rank_rows;++rr) if(ex.row_parts[rr]) {
+            ++nc;parts+=ex.row_parts[rr];samples+=ex.row_samples[rr];
+        }
+        if(ex.release.observe && samples) {
+            auto* obs=w.output.array<ObservedRef>(samples);
+            Size oi=0;
+            for(Size rr=0;rr<ex.n_rank_rows;++rr) {
+                const U32 d=ex.rank_rows[rr].depth;
+                const U64 base=ex.rank_rows[rr].base;
+                for(auto* sn=ex.row_head[rr];sn;sn=sn->next)
+                    for(const auto& p:std::span(sn->ptr,sn->n)) if(p.mask()) {
+                        const auto* bytes=p.starts?Digits::direct(w.output,slab,p):slab.data()+(p.source>>16);
+                        if(bytes) obs[oi++]={p.tick,d,base,reinterpret_cast<const RankWord*>(bytes)};
+                    }
+            }
+            self.observed_refs={obs,oi};
+        }
+        if(!nc) {
+            ex.quads_arena.retire(w.output);
+            ex.stage3_scratch.retire(w.output);
+            launch_stage4_pack(w,ex);
+            return;
+        }
+
+        auto* clocks=zeros<ClockRow>(ex.stage3_scratch,nc);
+        auto* cr_rr=ex.stage3_scratch.array<Size>(nc);
+        auto* sruns=ex.stage3_scratch.array<SampleRun>(parts);
+        auto* pts=ex.stage3_scratch.array<Point>(samples);
+        const BufferView y_view=borrow(slab,pts,samples,2,8);
+        const U64 filt_off=byte_offset(slab,self.g.supports);
+
+        Size ci=0,ri=0,off=0;
+        for(Size rr=0;rr<ex.n_rank_rows;++rr) if(ex.row_parts[rr]) {
+            auto* first=sruns+ri;
+            const Size lo=off;
+            for(auto* sn=ex.row_head[rr];sn;sn=sn->next) {
+                sruns[ri++]={byte_offset(slab,sn->ptr),sn->n};
+                off+=sn->n;
+            }
+            auto& a=clocks[ci];
+            a.runs=byte_offset(slab,first);a.parts=ex.row_parts[rr];a.bound=off-lo;
+            a.filters=filt_off;a.points=y_view.offset;a.first=lo;
+            cr_rr[ci++]=rr;
+        }
+
+        xla::map(w,Kernel::FoldClock,lower::fold_clock,clocks,nc,
+                 samples,nc*sizeof(ClockRow)+samples*32,samples*16,
+                 [&ex,clocks,cr_rr,nc,y_view](Worker& q) {
+                     auto& s=q.team->pages();
+                     ex.coeff_arena.enter(q.output);
+                     ex.stage3_scratch.enter(q.output);
+                     Size nr=0;
+                     for(Size i=0;i<nc;++i) {
+                         auto& a=clocks[i];
+                         ex.self->metrics.changes+=a.changes;
+                         ex.self->metrics.products+=a.products;
+                         ex.self->metrics.device.identity_rows+=a.direct;
+                         const Size n=a.targets+a.direct;
+                         const Size rr=cr_rr[i];
+                         ex.rank_rows[rr].count=U32(n);
+                         if(n) {
+                             auto* res=ex.coeff_arena.array<ResultCell>(n);
+                             ex.rank_rows[rr].results=byte_offset(s,res);
+                             a.results=ex.rank_rows[rr].results;
+                         }
+                         nr+=a.targets;
+                     }
+                     BufferView x_view{};
+                     if(nr) {
+                         auto* ms=ex.stage3_scratch.array<Measurement>(nr);
+                         x_view=borrow(s,ms,nr,4,8);
+                     }
+                     Size mfirst=0;
+                     for(Size i=0;i<nc;++i) {
+                         clocks[i].measures=x_view.offset+mfirst*sizeof(Measurement);
+                         mfirst+=clocks[i].targets;
+                     }
+                     xla::map(q,Kernel::Contrast,lower::contrast,clocks,nc,
+                              nr+nc,nc*sizeof(ClockRow)+nr*48,(nr+nc)*24,
+                              [&ex,clocks,nc,nr,x_view,y_view](Worker& r) {
+                                  schedule_contraction(r,ex,clocks,nc,nr,x_view,y_view);
+                              });
+                 });
+    }
+
+    static void schedule_contraction(Worker& w,Exec& ex,ClockRow* clocks,Size nc,
+                                     Size nr,BufferView x_view,BufferView y_view) {
+        auto& slab=w.team->pages();
+        ex.coeff_arena.enter(w.output);
+        Size pfirst=0;
+        for(Size i=0;i<nc;++i) {
+            auto& a=clocks[i];
+            a.column=pfirst-a.first;
+            pfirst+=a.sources;
+            if(a.storage)
+                a.storage=byte_offset(slab,ex.coeff_arena.get(a.storage,alignof(RankWord)));
+            if(i) {
+                const auto& prev=clocks[i-1];
+                a.targets+=prev.targets;a.operations+=prev.operations;
+                a.products+=prev.products;a.quads+=prev.quads;a.capacity+=prev.capacity;
+            }
+        }
+        if(!nr) {
+            ex.quads_arena.retire(w.output);
+            ex.stage3_scratch.retire(w.output);
+            launch_stage4_pack(w,ex);
+            return;
+        }
+        auto segments=borrow(slab,clocks,nc,sizeof(ClockRow)/8,8);
+        const auto product=ex.self->g.wide?Kernel::Wide:Kernel::Project;
+        const ClockRow zero{};
+        auto ep=[&](Size i)->const ClockRow& {return i?clocks[i-1]:zero;};
+        auto col=[&](Size i){const auto& a=ep(i);return a.column+a.first+a.sources;};
+        auto grid=[&](Range rg,Size bytes) {
+            return Devices::row_grid(ep(rg.hi).targets-ep(rg.lo).targets,bytes,
+                                     x_view.strides[0]+y_view.strides[0]);
+        };
+        auto price=[&](Range rg) {
+            const auto &a=ep(rg.lo),&z=ep(rg.hi);
+            const Size n=z.targets-a.targets;
+            if(!n) return Demand{};
+            const Size ops=z.operations-a.operations,columns=col(rg.hi)-col(rg.lo);
+            const Size input=(sizeof(Measurement)+2*sizeof(U64))*n+
+                             sizeof(Point)*columns+sizeof(Quad)*(z.quads-a.quads);
+            Demand d{product,ops,input,(ex.self->g.wide?8:2)*ops};
+            d.parallelism=std::min(grid(rg,input).groups(),w.team->size());
+            d.columns=columns;
+            return d;
+        };
+        auto fit=[&](Range rg,Size pitch) {
+            Size limit=col(rg.lo)+pitch,lo=rg.lo,hi=rg.hi;
+            while(hi-lo>1) {
+                auto mid=lo+(hi-lo)/2;
+                if(col(mid)<=limit) lo=mid;else hi=mid;
+            }
+            return Range{rg.lo,lo};
+        };
+        Size* pending=nullptr;
+        ex.devices->pool.schedule(Range{0,nc},price,fit,
+            [](Range& rest,Range prefix){rest.lo=prefix.hi;},
+            [&](Range rg,Demand d,Router::Route route,bool cut) {
+                if(cut) {
+                    if(!pending) {
+                        ex.pipe_arena.enter(w.output);
+                        pending=ex.pipe_arena.make<Size>(Size(1));
+                    }
+                    std::atomic_ref<Size>(*pending).fetch_add(1,std::memory_order_relaxed);
+                }
+                const auto &a=ep(rg.lo),&z=ep(rg.hi);
+                const Size terms=z.products-a.products,slots=z.capacity-a.capacity;
+                Operation op{product,nullptr,0,d.lanes};
+                op.segments=slice(segments,rg.lo,0,rg.hi-rg.lo,segments.sizes[1]);
+                op.columns=d.columns;
+                auto measures=slice(x_view,a.targets,0,z.targets-a.targets,x_view.sizes[1]);
+                ex.devices->rows(w,measures,y_view,route,op,grid(rg,d.bytes),lower::contract,
+                    [&ex,pending,terms,slots,n=measures.sizes[0],bytes=d.bytes](Worker& q,const Operation& res) {
+                        auto& cost=ex.self->metrics.device;
+                        auto add=[&](uint64_t& x,uint64_t v) {
+                            if(pending) std::atomic_ref<uint64_t>(x).fetch_add(v,std::memory_order_relaxed);
+                            else x+=v;
+                        };
+                        if(res.engine==Engine::Vector) {
+                            add(cost.cpu_products,terms);
+                            add(cost.cpu_wide_lanes,res.lanes);
+                        } else {
+                            add(cost.gpu_products,terms);
+                            add(cost.gpu_lanes,res.lanes);add(cost.q32_slots,slots);
+                            add(cost.q32_rows,n);add(cost.q32_inputs,bytes);
+                            add(cost.gpu_calls,1);add(cost.gpu_ns,res.ns);
+                        }
+                        if(!pending || std::atomic_ref<Size>(*pending).fetch_sub(1,std::memory_order_acq_rel)==1) {
+                            ex.quads_arena.retire(q.output);
+                            ex.stage3_scratch.retire(q.output);
+                            launch_stage4_pack(q,ex);
+                        }
+                    });
+            });
+    }
+
+    static void launch_stage4_pack(Worker& w,Exec& ex) {
+        auto& self=*ex.self;
+        auto& slab=w.team->pages();
+        auto& ps=ex.pack_scratch;
+        ps.enter(w.output);
+        const Size n_rows=ex.n_rank_rows;
+        if(!n_rows) {
+            ex.coeff_arena.retire(w.output);
+            compact_and_collapse(w,ex,nullptr,nullptr,nullptr,nullptr,0,0);
+            return;
+        }
+        auto* row_offs=ps.array<Size>(n_rows+1);
+        Vectors v0{};
+        v0.args.shape[0]=n_rows;v0.args.shape[1]=self.g.n;v0.args.shape[2]=0;
+        v0.threads=align(n_rows,32);v0.row_threads=1;
+        v0.set(w,0,reinterpret_cast<U64*>(slab.data()),1);
+        v0.set(w,1,reinterpret_cast<U64*>(ex.rank_rows),n_rows*3);
+        v0.set(w,2,self.g.position,self.g.n);
+        v0.set(w,3,self.g.group_id,self.g.num_groups);
+        v0.set(w,4,row_offs,n_rows+1);
+        v0.map(w,{Kernel::ResultIndex,n_rows,n_rows*40,n_rows*8},
+            {n_rows,0,0,std::max<Size>(1,n_rows/16),40},
+            [&slab,rows=ex.rank_rows,row_offs](Worker&,Size i) {
+                const auto& r=rows[i];
+                const auto* cells=reinterpret_cast<const ResultCell*>(slab.data()+r.results);
+                Size live=0;
+                for(U32 j=0;j<r.count;++j) live+=cells[j].address!=0;
+                row_offs[i]=live;
+            },[&ex,row_offs,n_rows](Worker& q) {
+                xla::associative_scan(q,n_rows,row_offs,[&ex,row_offs,n_rows](Worker& r,Size n_live) {
+                    ex.self->closure.occupied_packets=n_live;
+                    if(!n_live) {
+                        ex.coeff_arena.retire(r.output);
+                        compact_and_collapse(r,ex,nullptr,nullptr,nullptr,nullptr,0,0);
+                        return;
+                    }
+                    emit_and_sort_items(r,ex,row_offs,n_rows,n_live);
+                });
+            });
+    }
+
+    static void emit_and_sort_items(Worker& w,Exec& ex,Size* row_offs,Size n_rows,Size n_live) {
+        auto& self=*ex.self;
+        auto& slab=w.team->pages();
+        auto& ps=ex.pack_scratch;
+        ps.enter(w.output);
+        auto* items=ps.array<RankItem>(n_live);
+        Vectors v1{};
+        v1.args.shape[0]=n_rows;v1.args.shape[1]=self.g.n;v1.args.shape[2]=1;
+        v1.threads=align(n_rows,32);v1.row_threads=1;
+        v1.set(w,0,reinterpret_cast<U64*>(slab.data()),1);
+        v1.set(w,1,reinterpret_cast<U64*>(ex.rank_rows),n_rows*3);
+        v1.set(w,2,self.g.position,self.g.n);
+        v1.set(w,3,self.g.group_id,self.g.num_groups);
+        v1.set(w,4,row_offs,n_rows+1);
+        v1.set(w,5,reinterpret_cast<U64*>(items),n_live*3);
+        v1.map(w,{Kernel::ResultIndex,n_live,n_rows*32+n_live*40,n_live*8},
+            {n_rows,0,0,std::max<Size>(1,n_rows/16),48},
+            [&slab,&g=self.g,rows=ex.rank_rows,row_offs,items](Worker&,Size i) {
+                const auto& r=rows[i];
+                const auto* cells=reinterpret_cast<const ResultCell*>(slab.data()+r.results);
+                Size at=row_offs[i];
+                for(U32 j=0;j<r.count;++j) if(cells[j].address) {
+                    const U32 t=cells[j].tick,k=t?g.position[t]+1:0;
+                    items[at++]={g.group_id[r.depth*g.n+k],cells[j].air_bytes,r.base,cells[j].address};
+                }
+            },[&ex,items,n_live](Worker& q) {
+                ex.pack_scratch.enter(q.output);
+                const Slot32 kbits=ex.self->g.num_groups>1?
+                    std::bit_width(ex.self->g.num_groups-1):0;
+                xla::sort(q,ex.pack_scratch,items,n_live,kbits,[&ex,n_live](Worker& r,RankItem* sorted) {
+                    count_and_pack_channels(r,ex,sorted,n_live);
+                });
+            });
+    }
+
+    static void count_and_pack_channels(Worker& w,Exec& ex,RankItem* sorted,Size n_live) {
+        auto& self=*ex.self;
+        auto& slab=w.team->pages();
+        auto& ps=ex.pack_scratch;
+        ps.enter(w.output);
+        const Size num_g=self.g.num_groups,total_ch=num_g*4;
+        auto* glo=zeros<U32>(ps,num_g);
+        auto* ghi=zeros<U32>(ps,num_g);
+
+        Vectors vb{};
+        vb.args.shape[0]=n_live;
+        vb.threads=align(n_live,32);vb.row_threads=1;
+        vb.set(w,0,reinterpret_cast<U64*>(sorted),n_live*3);
+        vb.set(w,1,glo,num_g);
+        vb.set(w,2,ghi,num_g);
+        vb.map(w,{Kernel::GroupBounds,n_live,n_live*24+num_g*8,n_live*4},
+            {n_live,0,0,std::max<Size>(1,n_live/16),24},
+            [sorted,n_live,glo,ghi](Worker&,Size i) {
+                const U32 g=sorted[i].tick;
+                if(i==0 || sorted[i-1].tick!=g) glo[g]=U32(i);
+                if(i+1==n_live || sorted[i+1].tick!=g) ghi[g]=U32(i+1);
+            },[&ex,sorted,n_live,glo,ghi,num_g,total_ch](Worker& q) {
+                auto& s=q.team->pages();
+                auto& p=ex.pack_scratch;
+                p.enter(q.output);
+                auto* p_off=p.array<Size>(total_ch+1);
+                auto* d_off=p.array<Size>(total_ch+1);
+                auto* e_off=p.array<Size>(total_ch+1+num_g);
+
+                Vectors vc{};
+                vc.args.shape[0]=total_ch;
+                vc.threads=total_ch*32;vc.row_threads=32;
+                vc.set(q,0,s.data(),1);
+                vc.set(q,1,reinterpret_cast<U64*>(sorted),n_live*3);
+                vc.set(q,2,glo,num_g);
+                vc.set(q,3,ghi,num_g);
+                vc.set(q,4,p_off,total_ch+1);
+                vc.set(q,5,d_off,total_ch+1);
+                vc.set(q,6,e_off,total_ch+1+num_g);
+                vc.map(q,{Kernel::ChannelCount,n_live*4,n_live*36+total_ch*32,n_live*16},
+                    {total_ch,0,0,std::max<Size>(1,total_ch/16),32},
+                    [&s,sorted,glo,ghi,p_off,d_off,e_off,total_ch](Worker&,Size idx) {
+                        const Size g=idx>>2,c=idx&3;
+                        const U32 lo=glo[g],hi=ghi[g];
+                        Size pn=0,dn=0,en=0,ab=0;
+                        for(U32 j=lo;j<hi;++j) {
+                            const auto& it=sorted[j];
+                            const auto& rw=*reinterpret_cast<const RankWord*>(s.data()+it.word);
+                            const U16 m=rw.mask[c];
+                            if(m) {++pn;dn+=std::popcount(m);en+=rw.more[c];}
+                            if(c==0) ab+=it.air_bytes;
+                        }
+                        p_off[idx]=pn;d_off[idx]=dn;e_off[idx]=en;
+                        if(c==0) e_off[total_ch+1+g]=ab;
+                    },[&ex,sorted,n_live,glo,ghi,p_off,d_off,e_off,num_g,total_ch](Worker& r) {
+                        U64 air_b=0;
+                        for(Size g=0;g<num_g;++g) air_b+=e_off[total_ch+1+g];
+                        ex.self->closure.air_payload=air_b;
+                        xla::associative_scan(r,total_ch,p_off,[&ex,sorted,n_live,glo,ghi,p_off,d_off,e_off,num_g,total_ch](Worker& s1,Size n_pairs) {
+                            xla::associative_scan(s1,total_ch,d_off,[&ex,sorted,n_live,glo,ghi,p_off,d_off,e_off,num_g,total_ch,n_pairs](Worker& s2,Size n_digits) {
+                                xla::associative_scan(s2,total_ch,e_off,[&ex,sorted,n_live,glo,ghi,p_off,d_off,e_off,num_g,total_ch,n_pairs,n_digits](Worker& s3,Size n_carry) {
+                                    pack_channel_slices(s3,ex,sorted,n_live,glo,ghi,p_off,d_off,e_off,num_g,total_ch,n_pairs,n_digits,n_carry);
+                                });
+                            });
+                        });
+                    });
+            });
+    }
+
+    static void pack_channel_slices(Worker& w,Exec& ex,RankItem* sorted,Size n_live,
+                                    U32* glo,U32* ghi,Size* p_off,Size* d_off,Size* e_off,
+                                    Size num_g,Size total_ch,Size n_pairs,Size n_digits,Size n_carry) {
+        auto& self=*ex.self;
+        auto& slab=w.team->pages();
+        auto& ps=ex.pack_scratch;
+        ps.enter(w.output);
+
+        auto* high=zeros<U64>(ps,(self.g.depth+1)*4);
+        U64 act_ch=0,thru=0;
+        for(Size gid=0;gid<num_g;++gid) {
+            const U32 d=self.g.group_depth[gid],t=self.g.group_tick[gid];
+            for(U32 c=0;c<4;++c) if(d_off[gid*4+c+1]>d_off[gid*4+c]) {
+                ++act_ch;
+                auto& h=high[d*4+c];
+                h=std::max(h,U64(t)+1);
+            }
+        }
+        for(Size i=0;i<(self.g.depth+1)*4;++i) thru+=high[i];
+        self.closure.active_channels=act_ch;
+        self.closure.through=thru;
+
+        auto* bounds=ps.array<U32>(num_g*2);
+        for(Size g=0;g<num_g;++g) {bounds[g*2]=glo[g];bounds[g*2+1]=ghi[g];}
+        const Size meta_words=num_g*2+3*(total_ch+1);
+        auto* meta=ps.array<U64>(meta_words);
+        std::copy_n(self.g.group_meta,num_g*2,meta);
+        std::copy_n(p_off,total_ch+1,meta+num_g*2);
+        std::copy_n(d_off,total_ch+1,meta+num_g*2+(total_ch+1));
+        std::copy_n(e_off,total_ch+1,meta+num_g*2+2*(total_ch+1));
+
+        auto* pairs=n_pairs?ps.array<ClaimPair>(n_pairs):nullptr;
+        auto* digits=n_digits?w.output.array<U8>(n_digits):nullptr;
+        auto* carry=n_carry?w.output.array<U8>(n_carry):nullptr;
+
+        Vectors vp{};
+        vp.args.shape[0]=total_ch;
+        vp.threads=total_ch*32;vp.row_threads=32;
+        vp.set(w,0,slab.data(),1);
+        vp.set(w,1,reinterpret_cast<U64*>(sorted),n_live*3);
+        vp.set(w,2,bounds,num_g*2);
+        vp.set(w,3,meta,meta_words);
+        if(n_pairs) vp.set(w,4,reinterpret_cast<U64*>(pairs),n_pairs*2);
+        else vp.set(w,4,reinterpret_cast<U64*>(slab.data()),1);
+        if(n_digits) vp.output(w,5,digits,n_digits);
+        else vp.set(w,5,slab.data(),1);
+        if(n_carry) vp.output(w,6,carry,n_carry);
+        else vp.set(w,6,slab.data(),1);
+
+        vp.map(w,{Kernel::ChannelPack,n_pairs+n_digits+n_carry,
+                  n_live*36+n_pairs*16+n_digits+n_carry,n_live*16+n_digits+n_carry},
+            {total_ch,0,0,std::max<Size>(1,total_ch/16),64},
+            [&slab,&g=self.g,sorted,bounds,p_off,d_off,e_off,pairs,digits,carry](Worker&,Size idx) {
+                const Size gid=idx>>2,c=idx&3;
+                const U32 lo=bounds[gid*2],hi=bounds[gid*2+1];
+                if(lo==hi) return;
+                const U64 site_base=g.group_meta[gid*2]+c*g.group_meta[gid*2+1];
+                Size pat=p_off[idx],dat=d_off[idx],eat=e_off[idx];
+                for(U32 j=lo;j<hi;++j) {
+                    const auto& it=sorted[j];
+                    const auto& rw=*reinterpret_cast<const RankWord*>(slab.data()+it.word);
+                    const U16 m=rw.mask[c];
+                    if(!m) continue;
+                    pairs[pat++]={site_base+it.base,m};
+                    const U8* pay=rw.payload();
+                    for(Size q=0;q<c;++q) pay+=std::popcount(rw.mask[q])+rw.more[q];
+                    const Size dn=std::popcount(m);
+                    copy_bytes(digits+dat,pay,dn);
+                    dat+=dn;
+                    if(const Size ex_n=rw.more[c]) {
+                        copy_bytes(carry+eat,pay+dn,ex_n);
+                        eat+=ex_n;
+                    }
+                }
+            },[&ex,pairs,digits,carry,p_off,d_off,e_off,n_digits,n_carry](Worker& q) {
+                ex.coeff_arena.retire(q.output);
+                compact_and_collapse(q,ex,pairs,digits,carry,d_off,n_digits,n_carry,p_off,e_off);
+            });
+    }
+
+    static void compact_and_collapse(Worker& w,Exec& ex,ClaimPair* pairs,U8* digits,U8* carry,
+                                     Size* d_off,Size,Size,Size* p_off=nullptr,Size* e_off=nullptr) {
+        auto& self=*ex.self;
+        auto& ps=ex.pack_scratch;
+        ps.enter(w.output);
+        const Size L=self.g.layers;
+
+        Size n_oct=1;
+        if(e_off) for(Size id=0;id<L;++id) {
+            const Size ch0=4*Size(self.g.layer_g_lo[id]),ch1=4*Size(self.g.layer_g_hi[id]);
+            if(d_off[ch1]>d_off[ch0] && e_off[ch1]>e_off[ch0]) ++n_oct;
+        }
+        OctetsMap oct{ps.array<OctetRow>(n_oct)};
+        oct.append(ps,ex.clock_buf,self.clock_size);
+        auto* carry_row_idx=zeros<Size>(ps,L);
+        if(e_off) for(Size id=0;id<L;++id) {
+            const Size ch0=4*Size(self.g.layer_g_lo[id]),ch1=4*Size(self.g.layer_g_hi[id]);
+            if(d_off[ch1]>d_off[ch0] && e_off[ch1]>e_off[ch0]) {
+                carry_row_idx[id]=oct.count;
+                oct.append(ps,carry+e_off[ch0],e_off[ch1]-e_off[ch0]);
+            }
+        }
+        oct.run(w,[&ex,oct,carry_row_idx,pairs,digits,carry,p_off,d_off,e_off](Worker& q) {
+            auto& s=q.team->pages();
+            auto& p=ex.pack_scratch;
+            p.enter(q.output);
+            const auto& g=ex.self->g;
+            const Size L=g.layers;
+
+            Size total_cols=pyramid_height(ex.self->clock_size);
+            if(d_off) for(Size id=0;id<L;++id) {
+                const Size ch0=4*Size(g.layer_g_lo[id]),ch1=4*Size(g.layer_g_hi[id]);
+                if(d_off[ch1]==d_off[ch0]) continue;
+                total_cols+=pyramid_height(g.domain[id].extent);
+                if(Size cri=carry_row_idx[id])
+                    if(oct.rows[cri].used) total_cols+=pyramid_height(oct.rows[cri].count);
+            }
+            MaskProjection mp{p.array<MaskColumn>(total_cols)};
+            const U32 clock_h=pyramid_height(ex.self->clock_size);
+            const Size clock_words=ceil_div(ex.self->clock_size,64);
+            auto* clock_cols=mp.append(p,ex.self->clock_size,clock_h,clock_words,
+                                       ClaimSource::Words,oct.rows[0].masks,clock_words);
+
+            auto** layer_cols=zeros<MaskColumn*>(p,L);
+            auto** carry_cols=zeros<MaskColumn*>(p,L);
+            if(d_off) for(Size id=0;id<L;++id) {
+                const Size ch0=4*Size(g.layer_g_lo[id]),ch1=4*Size(g.layer_g_hi[id]);
+                const Size vlen=d_off[ch1]-d_off[ch0];
+                if(!vlen) continue;
+                const Size p0=p_off[ch0],plen=p_off[ch1]-p0;
+                const U64 ext=g.domain[id].extent;
+                const U32 lh=pyramid_height(ext);
+                const U64 sp=pairs[p0+plen-1].site-pairs[p0].site+16;
+                layer_cols[id]=mp.append(p,ext,lh,std::min<Size>(plen*2,vlen),
+                    ClaimSource::Pairs,byte_offset(s,pairs+p0),plen,0,0,sp);
+                if(Size cri=carry_row_idx[id]) if(oct.rows[cri].used) {
+                    const Size clen=oct.rows[cri].count,cw=ceil_div(clen,64);
+                    carry_cols[id]=mp.append(p,clen,pyramid_height(clen),cw,
+                        ClaimSource::Words,oct.rows[cri].masks,cw);
+                }
+            }
+            mp.run(q,{s.data(),s.reserved()},
+                [&ex,oct,clock_cols,layer_cols,carry_cols,carry_row_idx,digits,carry,d_off,e_off](Worker& r) {
+                    assemble_closures(r,ex,oct,clock_cols,layer_cols,carry_cols,carry_row_idx,digits,carry,d_off,e_off);
+                });
+        });
+    }
+
+    static void assemble_closures(Worker& w,Exec& ex,OctetsMap oct,MaskColumn* clock_cols,
+                                  MaskColumn** layer_cols,MaskColumn** carry_cols,Size* carry_row_idx,
+                                  U8* digits,U8* carry,Size* d_off,Size* e_off) {
+        auto& self=*ex.self;
+        const auto& slab=w.team->pages();
+        auto& out=w.output;
+        const Size L=self.g.layers;
+        const U8 spec=make_val_spec(8,false);
+
+        auto slab_lit=[&](const U8* src,Size n)->Bytes {
+            if(!n) return {};
+            auto* dst=out.array<U8>(n);
+            copy_bytes(dst,src,n);
+            return {dst,n};
+        };
+
+        const Size max_spans=6+L*8;
+        auto* spans=zeros<SpanSlice>(out,max_spans);
+        auto* layer_end_span=zeros<Size>(out,L);
+        Size ns=0;
+        auto push=[&](SpanKind kind,Bytes data,Size lid,U16 sc,const U16* hsc=nullptr) {
+            if(data.empty()) return;
+            auto& s=spans[ns++];
+            s.kind=kind;s.data=data;s.layer_id=lid;s.scope=sc;s.header_scopes=hsc;
+        };
+        auto push_header=[&](ScopeBindings inherited,U64 extent,Bytes meta,bool leaf,
+                             bool valued,ScopeKey& key,Size lid) {
+            auto* before=out.array<U16>(sizeof(Header::data));
+            auto* h=out.make<Header>(inherited,extent,spec,U8(BIT_EXTENT|BIT_SPEC),meta.size(),
+                                     disclosure_bits(true,valued,leaf),&key,before);
+            push(SPAN_HEADER,h->bytes(),lid,0,before);
+            if(!meta.empty()) {
+                push(SPAN_META,meta,lid,key.before(FR_META));
+                key.metadata(meta);
+            }
+        };
+
+        // 1. "CCA3" magic + "HC01" root timing enclosure.
+        static constexpr U8 hc01[]={'H','C','0','1'};
+        const Bytes close_b=slab_lit(&kClose,1);
+        push(SPAN_HEADER,slab_lit(kMagic,4),SIZE_MAX,ScopeKey{}.before(FR_MAGIC));
+
+        ScopeKey base_key{};
+        push_header({0,0xff,false},self.clock_size,slab_lit(hc01,4),false,true,base_key,SIZE_MAX);
+        const Size clock_used=oct.rows[0].used;
+        push(SPAN_SUPPORT,flatten_support(out,slab,clock_cols,pyramid_height(self.clock_size),
+                                          self.clock_size,clock_used!=0),
+             SIZE_MAX,base_key.before(FR_SUPPORT));
+        push(SPAN_VALUES,{ex.clock_buf,clock_used},SIZE_MAX,base_key.before(FR_VALUES));
+
+        // 2. Active spatial/temporal coefficient closures (0 .. L-1).
+        if(d_off) for(Size id=0;id<L;++id) {
+            const Size ch0=4*Size(self.g.layer_g_lo[id]),ch1=4*Size(self.g.layer_g_hi[id]);
+            const Size v0=d_off[ch0],vlen=d_off[ch1]-v0;
+            if(!vlen) continue;
+            ++self.closure.active_layers;
+            (id&1?self.closure.motion_values:self.closure.image_values)+=vlen;
+            const U64 ext=self.g.domain[id].extent;
+            ScopeKey lkey=base_key;
+            auto* kbuf=out.array<U8>(10);
+            const Size kn=Size(number(kbuf,id)-kbuf);
+            push_header({self.clock_size,spec,self.clock_size!=0},ext,{kbuf,kn},false,true,lkey,id);
+            push(SPAN_SUPPORT,flatten_support(out,slab,layer_cols[id],pyramid_height(ext),ext,true),
+                 id,lkey.before(FR_SUPPORT));
+            push(SPAN_VALUES,{digits+v0,vlen},id,lkey.before(FR_VALUES));
+
+            if(Size cri=carry_row_idx[id]) {
+                const Size c0=e_off[ch0],clen=oct.rows[cri].count,cused=oct.rows[cri].used;
+                self.closure.carry_bytes+=clen;
+                const ScopeKey saved=lkey;
+                const bool live=cused!=0;
+                push_header({ext,spec,ext!=0},clen,{},true,live,lkey,id);
+                push(SPAN_SUPPORT,flatten_support(out,slab,carry_cols[id],
+                                                  live?pyramid_height(clen):0,clen,live),
+                     id,lkey.before(FR_SUPPORT));
+                if(live) push(SPAN_VALUES,{carry+c0,cused},id,lkey.before(FR_VALUES));
+                lkey=saved;
+            }
+            push(SPAN_CLOSE,close_b,id,lkey.before(FR_BODY));
+            layer_end_span[id]=ns;
+        }
+
+        // 3. Close root HC01 enclosure.
+        push(SPAN_CLOSE,close_b,SIZE_MAX,base_key.before(FR_BODY));
+        ex.pack_scratch.retire(out);
+
+        self.closure.spans=spans;
+        self.closure.span_count=ns;
+        Size woff=0;
+        for(Size i=0;i<ns;++i) {
+            spans[i].wire_offset=woff;
+            woff+=spans[i].data.size();
+        }
+        self.closure.wire_bytes=woff;
+
+        auto build_stages=[&]() {
+            auto* st=out.array<StageEntry>(L/2);
+            Size sc=0;
+            for(Size i=0;i<L;i+=2) {
+                const Size end_s=layer_end_span[i+1]?layer_end_span[i+1]:layer_end_span[i];
+                if(!end_s) continue;
+                const auto& last=spans[end_s-1];
+                st[sc++]={i/2,last.wire_offset+last.data.size(),last.words.dst+last.words.count};
+            }
+            self.closure.stages=st;
+            self.closure.stage_count=sc;
+        };
+
+        if(!self.closure.vocab) {
+            build_stages();
+            const Sink sink=ex.sink;
+            ex.pipe_arena.retire(out);
+            if(sink.kind==Sink::ByteDestination && !sink.bytes.empty()) {
+                if(sink.bytes.size()<self.closure.wire_bytes)
+                    throw std::length_error("CCC byte destination");
+                for(Size i=0;i<ns;++i)
+                    tiles::transfer(w,spans[i].data,
+                        sink.bytes.subspan(spans[i].wire_offset,spans[i].data.size()),{},0,[](Worker&){});
+            }
+            return;
+        }
+
+        // 4. Single batched clodtok dictionary build + place across all spans.
+        auto** items=out.array<clodtok::Interval*>(ns);
+        for(Size i=0;i<ns;++i) {
+            spans[i].words.input=spans[i].data;
+            items[i]=&spans[i].words;
+        }
+        const Sink sink=ex.sink;
+        Exec* ex_ptr=&ex;
+        clodtok::build_batch(w,*self.closure.vocab,{items,ns},
+            To<Size>::bind(w,[&self,spans,ns,items,layer_end_span,L,sink,ex_ptr](Worker& q,Size) {
+                Size id_off=0;
+                for(Size i=0;i<ns;++i) {
+                    spans[i].words.dst=id_off;
+                    id_off+=spans[i].words.count;
+                }
+                self.closure.id_count=id_off;
+
+                auto* st=q.output.array<StageEntry>(L/2);
+                Size sc=0;
+                for(Size i=0;i<L;i+=2) {
+                    const Size end_s=layer_end_span[i+1]?layer_end_span[i+1]:layer_end_span[i];
+                    if(!end_s) continue;
+                    const auto& last=spans[end_s-1];
+                    st[sc++]={i/2,last.wire_offset+last.data.size(),last.words.dst+last.words.count};
+                }
+                self.closure.stages=st;
+                self.closure.stage_count=sc;
+                ex_ptr->pipe_arena.retire(q.output);
+
+                if(sink.kind==Sink::IDDestination && sink.ids.empty()) return;
+                std::span<U16*> dsts{};
+                if(sink.kind==Sink::IDDestination) {
+                    if(sink.ids.size()<id_off || (!sink.scopes.empty() && sink.scopes.size()<id_off))
+                        throw std::length_error("CCC ID destination");
+                    auto** dp=q.output.array<U16*>(ns);
+                    for(Size i=0;i<ns;++i) dp[i]=sink.ids.data()+spans[i].words.dst;
+                    dsts={dp,ns};
+                }
+                if(sink.kind==Sink::TrainingWindow) sink.window->open(ns);
+                clodtok::place_batch(q,*self.closure.vocab,{items,ns},dsts,
+                    To<Size>::bind(q,[&self,spans,ns,sink](Worker& r,Size) {
+                        self.closure.placed_ids=true;
+                        for(Size i=0;i<ns;++i) {
+                            const auto& s=spans[i];
+                            if(sink.kind==Sink::Replay)
+                                clodtok::Expansion{s.words.encoded,self.closure.vocab}.into(r,s.decoded);
+                            if(sink.kind==Sink::TrainingWindow) {
+                                const Size depth=s.layer_id==SIZE_MAX?SIZE_MAX:s.layer_id/2;
+                                s.scoped(*self.closure.vocab,[&](auto z,U16 sc) {
+                                    sink.window->add(r,i,depth,s.kind,z,sc);
+                                });
+                            } else if(!sink.scopes.empty()) {
+                                s.scoped(*self.closure.vocab,[&](auto z,U16 sc) {
+                                    tiles::transfer(r,{},{},sink.scopes.subspan(z.rank,z.items.size()),
+                                                    sc,[](Worker&){});
+                                });
+                            }
+                        }
+                    }));
+            }));
     }
 };
 
