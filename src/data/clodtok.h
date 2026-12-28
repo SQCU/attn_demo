@@ -1190,7 +1190,7 @@ struct Sequence {
                 const Size left=predecessor_rows(Size(g.longest),Size(p->span.lo!=0));
                 const Size right=2*Size(p->span.hi<g.size);
                 row.threads+=32*(left+right);
-                if(projected) table=storage.array<U32>((row.threads/32)*(g.planes+4));
+                table=storage.array<U32>((row.threads/32)*(g.planes+4));
             }
             auto input=g.index?0:local(g.source);
             if(!batch.resident && !g.index) input=g.views->x.offset;
