@@ -348,41 +348,11 @@ struct Endpoint {
                   src,lut,lut+b.arcs,lut+b.children,lut+b.off},l.op.rows*32);
         cb.after(l);
     }
-    void phrases(Launch& l,Allocation& slab,Command& cb) {
-        const auto& p=*l.op.phrases;
-        const Pipeline body=library->maps[unsigned(Kernel::Phrases)];
-        const auto base=slab.memory.gpuAddress;
-        const auto stride=Size(p.n)*4;
-        auto cfg=[&](unsigned m){return slab.translate(p.cfg[m]);};
-        auto step=[&](Pipeline fn,std::initializer_list<MTLGPUAddress> b,bool fence) {
-            if(fence) cb.boundary();
-            cb.encode(fn,b,p.n);
-        };
-        step(body,{cfg(0),base+p.links,base+p.up,base+p.dist[0],base+p.root[0]},false);
-        for(unsigned k=0;k<p.rounds;++k)
-            step(body,{cfg(1),base+p.up+k*stride,base+p.up+(k+1)*stride,
-                       base+p.dist[k&1],base+p.dist[(k+1)&1],
-                       base+p.root[k&1],base+p.root[(k+1)&1]},true);
-        step(body,{cfg(2),base+p.links,base+p.root[p.rounds&1],base+p.col},true);
-        step(body,{cfg(3),base+p.links,base+p.col,base+p.same[0],base+p.sdist[0],
-                   base+p.edge[0],base+p.run[0],base+p.hold[0]},true);
-        for(unsigned k=0;k<p.rounds;++k)
-            step(body,{cfg(4),base+p.same[k&1],base+p.same[(k+1)&1],
-                       base+p.sdist[k&1],base+p.sdist[(k+1)&1],
-                       base+p.edge[k&1],base+p.edge[(k+1)&1]},true);
-        for(unsigned k=0;k<p.rounds;++k)
-            step(body,{cfg(5),base+p.up+k*stride,
-                       base+p.run[k&1],base+p.run[(k+1)&1],
-                       base+p.hold[k&1],base+p.hold[(k+1)&1]},true);
-        step(body,{cfg(6),base+p.links,base+p.dist[p.rounds&1],base+p.col,
-                   base+p.sdist[p.rounds&1],base+p.edge[p.rounds&1],base+p.up,base+p.words},true);
-    }
     void dispatch_abi(Launch& l,Allocation& slab,Command& cb,Allocation* plane,
                       bool gather,Size pitch) {
         const auto layout=signature(l.op.kind).layout;
         const auto k=unsigned(l.op.kind);
         auto base=slab.memory.gpuAddress;
-        if(l.op.phrases) return phrases(l,slab,cb);
         if(layout==GeometryABI::Dictionary) return dictionary(l,slab,cb,plane,!plane || gather);
         if(layout==GeometryABI::Spatial || (plane && signature(l.op.kind).contract==Contract::Haar))
             return planes(l,slab,cb,plane,gather);

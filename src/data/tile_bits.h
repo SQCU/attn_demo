@@ -152,33 +152,15 @@ struct LowBand {
     Slot32 site,stride,initial,root;
 };
 constexpr Slot32 neutral_bgra=0xff808080u;
-struct CarryMap {
-    Slot64 input,output,offsets;
-    Slot32 count,clocks;
-};
 template<class T> inline T insert_carry(T mode,T tick,T next) {
     return ((mode==2)|(mode==3))&(tick+1<next);
 }
-struct ClaimRows {Slot64 points,lines,time,claims,index,words,maps;};
 // Payload bytes produced by direct AIR or its tensor epilogue travel
 // with the result to its existing channel reduction. They are never
 // part of the order key, the sparse mask, or the canonical stream.
 struct RankItem {Slot32 tick,air_bytes;Slot64 base,word;};
 struct RankSegment {Slot64 offset,base,end;};
 struct DirectoryMap {Slot64 source,output,parts,words,stride;};
-// A presence ballot selects occupied results, then the beginnings
-// of equal-key groups in their stable order. Each pass has one
-// ordinal per 32 candidates and no per-candidate position array.
-enum class HeadKey : Slot64 { Present, Tick, LowRow, LowTick };
-struct RecordMap {
-    Slot64 source,segments,positions,masks,bases,output,count;
-    HeadKey key;
-};
-struct ChannelRow {
-    Slot64 input,count,output;
-    Slot32 digits[4],more[4];
-    Slot64 column;
-};
 // Four channels, one digit and at most two excess bytes per channel.
 template<class T> inline auto spatial_stride(T columns) {
     return sizeof(RankHeader)+12*columns;
@@ -259,54 +241,9 @@ struct BufferView {
 // Transpose of a live pair of bit matrices. Rows are changes of two
 // masks, columns are the beginnings of maximal common supports. There
 // are popcount(starts) output pairs for this invocation, no empty tiles.
-// A column owns at most 32 compressed sub-blocks. A link below 256
-// is its own literal. All other links name an earlier phrase in the
-// same reset interval, in the global ordinal coordinates of the frame.
-struct CodeWindow {
-    Slot64 lengths,source,links,blocks;
-    Slot32 bits,minimum,epoch,head,capacity,carry,filled,reserved;
-};
-struct PhraseTable {
-    Slot64 links,words,starts,hints;
-    Slot32 count,extent,alpha,used,active,skipped;
-};
 template<class T> inline auto width_change(T width,T clear) {
     return ((clear*0+1)<<width)-(clear+1);
 }
-template<class T> inline auto code_link(T ordinal,T epoch,T symbol,T clear) {
-    return ordinal-epoch+symbol+254-clear;
-}
-// Compressed phrase index. The last run length and phrase length occupy
-// 12 bits each, followed by an eight-bit palette index. Both references
-// name shorter prefixes in the same immutable index.
-// AIR reads the (end,parent) and (term,jump) pairs as 64-bit units.
-struct alignas(Slot64) IndexedWord {
-    Slot32 end,parent,term,jump;
-    Slot32 size() const {return (term>>12)&4095;}
-    Slot32 tail() const {return term&4095;}
-    Slot32 index() const {return term>>24;}
-};
-// Every 128 decoded positions share one hint into the monotone phrase
-// ends. Only a nonempty intersection has an IndexedHit. Its destination
-// is a prefix within one square, never an offset into an index plane.
-struct IndexedShape {
-    Slot64 words,hints,starts,hits,counts;
-    Slot32 width,height,x,y,right,bottom,columns,interlace;
-    static constexpr unsigned shift=7;
-};
-struct IndexedHit {
-    Slot32 first,begin,shape;
-    Slot32 left() const {return shape&31;}
-    Slot32 length() const {return ((shape>>5)&31)+1;}
-    Slot32 count() const {return ((shape>>10)&31)+1;}
-    Slot32 line() const {return (shape>>15)&31;}
-    Slot32 offset() const {return (shape>>20)&2047;}
-};
-struct IndexedGroup {Slot64 hits,output,offsets,base;};
-struct IndexedRows {
-    Slot64 words,palette,groups,spans;
-    Slot32 alpha,colours;
-};
 // With field[0] the unsigned key, each row owns a contiguous run of
 // records. The prefix array is in (key digit, input row) order.
 struct DigitRun {
@@ -316,10 +253,8 @@ struct DigitRun {
     static constexpr unsigned radix=32,depth=5;
 };
 // A sparse row domain is a mask and one page offset per set bit.
-// Indexed input initially supplies unsorted source-row offsets. After
-// rank projection every entry points to [draw, starts, colours...].
+// Each entry points to [draw, starts, colours...].
 struct alignas(Slot64) PaintCounts {Slot32 rows,sites,runs,invalid;};
-struct RowProjection {Slot64 source,destination;Slot32 count,pad;};
 struct Epoch {
     Slot64 index;
     Slot32 rows,discard;
