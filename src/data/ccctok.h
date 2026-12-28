@@ -2256,7 +2256,7 @@ static inline std::vector<U8> beam_enclosures(
     cur = std::max(cur, hi);
   }
   if (cur < f.wire.size()) { keep.emplace_back(cur, f.wire.size()); total += f.wire.size() - cur; }
-  std::vector<U8> out(size_t(total));
+  std::vector<U8> out(static_cast<size_t>(total));
   if (keep.empty()) return out;
   if (keep.size() == 1) {
     auto [lo, hi] = keep[0];
