@@ -363,7 +363,7 @@ let build_clodtok_viterbi () =
       let base = simd_or f (ifelse f (lane ==: !%0) (fun () -> atomic_add f squeue !%1 !%32) (fun () -> !%0)) in
       let hb = base <: nq in if_ f (hb &: ((base +: lane) <: nq)) (fun () ->
         let qb = !%4 +: ((base +: lane) *: !%3) in let cp = solve (ld f squeue qb) (ld f squeue (qb +: !%1)) in
-        ignore (atomic_add f spans ((ld f squeue (qb +: !%2) <<: !%2) +: !%2) cp)); [sel f hb !%1 !%0])))))
+        ignore (atomic_add f spans ((ld f squeue (qb +: !%2) <<: !%2) +: !%2) cp)); [sel f hb !%1 !%0]))))
 let build_scan_spans () =
   with_ops "scan_spans" [ty_gi32; ty_gi32; ty_gi32; ty_gi32; ty_gi32] 1 32 (fun f (!%) _ _ (+:) _ _ _ _ (<<:) _ _ _ _ _ (==:) _ _ _ (<:) _ _ _ _ _ ->
     let pbuf, smeta, spans, ibounds, squeue = arg f 0, arg f 1, arg f 2, arg f 3, arg f 4 in let lane = tid f and ns = ld f smeta !%2 and is_p0 = ld f pbuf !%0 ==: !%0 in
