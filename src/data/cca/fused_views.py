@@ -347,7 +347,7 @@ class AppleTileEngine:
             '    tensor<fp16, [16, 16, 1, 1]> w = const()[name=string("w"), val=tensor<fp16, [16, 16, 1, 1]>(BLOBFILE(path=string("@model_path/weights/p.bin"), offset=uint64(64)))];\n'
             f'    tensor<fp16, [1, 16, 1, {cols}]> y = conv(dilations=st, groups=gr, pad=pd, pad_type=pt, strides=st, weight=w, x=x)[name=string("prefix")];\n  }} -> (y);\n}}\n'
         ).encode("utf-8")
-        w_bytes = bytes(torch.tril(torch.ones((16, 16), dtype=torch.float16)).contiguous().view(torch.uint8).tolist())
+        w_bytes = bytes(torch.tril(torch.ones((16, 16), dtype=torch.float16)).contiguous().view(torch.uint8).reshape(-1).tolist())
         blob = bytearray(128 + len(w_bytes))
         blob[0], blob[4], blob[64:69], blob[80], blob[128:] = 1, 2, b"\xef\xbe\xad\xde\x01", 128, w_bytes
         struct.pack_into("<Q", blob, 72, len(w_bytes))
