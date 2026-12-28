@@ -565,7 +565,7 @@ struct Phrases {
                         e=eq?ed[prev]:U32(i);
                         rv=rn[prev]+U32(!eq && c!=a);
                         hv=hl[prev]+U32(c==a);
-                        if(len>16) {
+                        if(len>=16 && !(len&15)) {
                             U32 at=prev;
                             for(unsigned s=1;s<16;++s) at=links[at]-256;
                             up16[i]=at;
@@ -579,7 +579,8 @@ struct Phrases {
                     U32 jmp=ref<256?U32(i):ref-256;
                     if(len>32 && !(len&1)) {
                         const U32 goal=std::has_single_bit(len)?len/2:(len&(len-1));
-                        U32 steps=len-goal,at=U32(i);
+                        U32 steps=len-goal,at=U32(i),cl=len;
+                        while(steps && (cl&15)) {at=links[at]-256;--cl;--steps;}
                         while(steps>=16) {at=up16[at];steps-=16;}
                         while(steps--) at=links[at]-256;
                         jmp=at;

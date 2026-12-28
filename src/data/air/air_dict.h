@@ -551,6 +551,197 @@ struct Cover {
             d.offsets.store(j,choose(header!=0,(header&0xffffffff00000000ULL)|state[1].u64(),0));
         });
     }
+
+    // Fused single-dispatch Match: 1 warp owns an entire leaf (e.g. 16 KB).
+    // Rolling 32-byte SSA windows hold (hits, crossed, over, m, byte) in
+    // registers with zero bitplane or correction DRAM traffic and zero
+    // inter-dispatch barriers. Exact same Selection + offsets output.
+    using FusedRow=std::array<V,5>; // hits, crossed, over, m, a
+    FusedRow eval_row(V row_abs,V row_ok) {
+        V lane=r.lane(),bit=1<<lane,pos=row_abs+lane.u64();
+        V z=zero;
+        return r.where(row_ok,std::array{z,z,z,r.u32(1),z},[&]{
+            d.pos=pos;
+            V a=d.byte(min(pos,d.size-1));
+            V adj=intrinsic("air.simd_shuffle_down.u.i8",TY_I8,a.u8(),r.u32(1).u16()).u32();
+            V b=r.where((lane==31)&(pos+1<d.size),adj,[&]{return d.byte(pos+1);});
+            V m=r.where(pos<d.size,r.u32(1),[&]{return d.longest(a,b);});
+            V end=lane+m;
+            V interior=choose(end>=32,none,below(end&31))&((0-bit)<<1);
+            V cr=unite(interior);
+            V over=simd_max(max(end,r.u32(32)))-32;
+            V res=d.close(a,b,m,cr^none,over);
+            V hits=unite(choose(res>1,bit,0));
+            V cr_out=unite(choose(res==m,interior,0));
+            return std::array{hits,cr_out,over,res,a};
+        });
+    }
+    static V step_in(V in_prev,V over_prev) {
+        return max(over_prev,choose(in_prev>32,in_prev-32,zero_lit(in_prev)));
+    }
+    static V zero_lit(V v){return v.literal(0);}
+    static V mask_in(V cr,V cap) {return cr|choose(cap>=32,cr.literal(UINT32_MAX),below(cap&31));}
+    V reg_resolve(V base0,const FusedRow& r0,const FusedRow& r1,
+                  V shift,V l,V h,V live,V starts,V upper) {
+        V lane=r.lane(),bit=1<<lane,span=upper&(0-(1<<l));
+        V idx=(lane+shift)&31,lo_sel=lane+shift<32;
+        V m_win=choose(lo_sel,shuffle(r0[3],idx),shuffle(r1[3],idx));
+        V m=choose(((starts>>lane)&1)!=0,m_win,r.u32(1)),n=h-l;
+        V whole=shuffle(m,l)==n;
+        V pairs=(unite(choose(m>2,bit,0))&span)==0;
+        V even=pairs&((n&1)==0);
+        V three=pairs&(n==3),ready=whole|even|three;
+        V answer=choose(even,span&(0x55555555u<<(l&1)),zero);
+        V pending=live&(ready==0);
+        V need=unite(choose(pending|(live&three),bit,0));
+        return r.where(need!=0,answer,[&]{
+            V a=choose(lo_sel,shuffle(r0[4],idx),shuffle(r1[4],idx));
+            V b=shuffle(a,(lane+1)&31);
+            V node=choose((m>1)&live,d.root(a,b),0);
+            V rank=r.where(live&three,zero,[&]{return d.off.load(d.entries+1+d.terminal(node));});
+            V left=tiles::prefer_first(shuffle(rank,l),shuffle(rank,(l+1)&31));
+            V direct=choose(three,1<<((l+1+left.u32())&31),answer);
+            (void)base0;
+            V path=r.where(unite(choose(pending,bit,0))!=0,zero,[&]{
+                return settle(h,pending,m,a,node);
+            });
+            return choose(pending,path,direct);
+        });
+    }
+    std::array<V,2> solve_pair(V row_abs,const FusedRow& r0,const FusedRow& r1,V in0,V in1) {
+        V lane=r.lane(),bit=1<<lane;
+        V c=mask_in(r0[1],in0),n=mask_in(r1[1],in1);
+        V cuts=c^none,reach=cuts;
+        for(unsigned k=1;k<32;k*=2) reach=reach|(reach>>k);
+        V last=pop(reach)-1;
+        auto out=r.loop(std::array{tz(cuts),r.u64(0),r.u64(0)},
+            [&](auto x){return x[0]<32;},[&](auto x){
+                V shift=x[0];
+                V blocked=(join(c,n)>>shift.u64()).u32();
+                V starts=(join(r0[0],r1[0])>>shift.u64()).u32();
+                V overlap=blocked&starts&((x[2]>>shift.u64()).u32()^none);
+                auto ans=r.where(overlap!=0,std::array{zero,zero},[&]{
+                    V ct=blocked^none,bf=ct&(bit|(bit-1));
+                    for(unsigned k=1;k<32;k*=2) bf=bf|(bf>>k);
+                    V l=pop(bf)-1,tail=ct&(0-(bit<<1)),h=tz(tail);
+                    V contiguous=(tail&(0-tail))-1;
+                    V valid=(tail!=0)|(((n>>(shift&31))&1)==0);
+                    V contest=(overlap&contiguous&(0-(1<<l)))!=0;
+                    V live=valid&(l+shift<32)&contest;
+                    V path=reg_resolve(row_abs+shift.u64(),r0,r1,shift,l,h,live,starts,contiguous);
+                    V extra=unite(choose(live&(lane==l),path&blocked,0));
+                    V consumed=unite(choose(live,bit,0))&overlap;
+                    return std::array{extra,consumed};
+                });
+                V more=x[1]|(ans[0].u64()<<shift.u64());
+                V done=x[2]|(ans[1].u64()<<shift.u64());
+                V next=choose(((n&1)!=0)&(last>shift),last,32);
+                return std::array{next,more,done};
+            });
+        return {out[1],out[2]};
+    }
+    V boundary_reg(V has_l,V has_r,V in_r,const FusedRow& rl,const FusedRow& rr,
+                   V c_l,V c_r,V dl_hi,V dr_lo,V ml_hi,V mr_lo) {
+        return r.where(in_r!=0,zero,[&]{
+            V u=c_l^none;
+            for(unsigned k=1;k<32;k*=2) u=u|(u>>k);
+            V start=pop(u)-1,end=tz(c_r^none);
+            V hits=rl[0]&c_l&(0-(1<<(start&31)));
+            V tail=rr[0]&c_r&(((c_r^none)&(0-(c_r^none)))-1);
+            V conflict=(hits&(dl_hi^none))|(tail&(dr_lo^none));
+            V exact=has_l&has_r&(u!=0)&(end<=start)&(conflict==0);
+            V chosen=tz((c_r^none)|mr_lo);
+            (void)ml_hi;
+            return choose(exact,in_r|(chosen<<8),65535);
+        });
+    }
+    void fused_leaf() {
+        V lane=r.lane(),leaf=d.gid>>5;
+        V bytes=1<<d.leaf_shift,first=leaf*bytes;
+        V count=min(bytes,d.count.u32()-first);
+        V words=(count+63)>>6;
+        V leaf_abs=d.shape.load(4)+first.u64();
+        V end_abs=d.shape.load(4)+d.count;
+        V index=leaf_abs>>6;
+        V bound=d.shape.as(TY_GI32).load(12)-1;
+        V has_prev=leaf_abs!=0;
+        V row_limit=end_abs+choose(end_abs<d.size,r.u64(64),r.u64(0));
+        V init_base=max(leaf_abs,bound.u64())-bound.u64();
+        // Propagate incoming reach across any predecessor rows before row -1.
+        V prev_in=r.loop(std::array{choose(has_prev,init_base&~r.u64(31),leaf_abs),zero},
+            [&](auto x){return x[0]+32<leaf_abs;},[&](auto x){
+                auto pr=eval_row(x[0],r.u32(1));
+                return std::array{x[0]+32,step_in(x[1],pr[2])};
+            })[1];
+        // Initialize row -1 (if leaf_abs > 0) and row 0, row 1.
+        V z=zero;
+        FusedRow rp=eval_row(choose(has_prev,leaf_abs-32,z),has_prev);
+        FusedRow r0=eval_row(leaf_abs,leaf_abs<row_limit);
+        V in0=choose(has_prev,step_in(prev_in,rp[2]),z);
+        V in1=step_in(in0,r0[2]);
+        FusedRow r1=eval_row(leaf_abs+32,leaf_abs+32<row_limit);
+        V in2=step_in(in1,r1[2]);
+        auto cp=r.where(has_prev,std::array{r.u64(0),r.u64(0)},
+                        [&]{return solve_pair(leaf_abs-32,rp,r0,prev_in,in0);});
+        auto c0p=solve_pair(leaf_abs,r0,r1,in0,in1);
+        V ml_prev=(cp[0]>>32).u32(),dl_prev=(cp[1]>>32).u32();
+        V left_b=boundary_reg(has_prev,leaf_abs<row_limit,in0,rp,r0,
+                              mask_in(rp[1],prev_in),mask_in(r0[1],in0),
+                              dl_prev,c0p[1].u32(),ml_prev,c0p[0].u32());
+        // State: i, rank, fail, in0, in1, in2, r0(5), r1(5), cp_hi(2), c0p(2), prev_in1
+        auto st=r.loop(std::array{
+            zero,zero,zero,in0,in1,in2,
+            r0[0],r0[1],r0[2],r0[3],r0[4],
+            r1[0],r1[1],r1[2],r1[3],r1[4],
+            ml_prev,dl_prev,c0p[0],c0p[1],zero},
+            [&](auto x){return x[0]<words;},[&](auto x){
+                V i=x[0],base=leaf_abs+i.u64()*64;
+                FusedRow a0{x[6],x[7],x[8],x[9],x[10]};
+                FusedRow a1{x[11],x[12],x[13],x[14],x[15]};
+                V ci0=x[3],ci1=x[4],ci2=x[5];
+                FusedRow a2=eval_row(base+64,base+64<row_limit);
+                V ci3=step_in(ci2,a2[2]);
+                FusedRow a3=eval_row(base+96,base+96<row_limit);
+                V ci4=step_in(ci3,a3[2]);
+                auto s1=solve_pair(base+32,a1,a2,ci1,ci2);
+                auto s2=solve_pair(base+64,a2,a3,ci2,ci3);
+                V more0=x[18].u32()|x[16],done0=x[19].u32()|x[17];
+                V more1=s1[0].u32()|(x[18]>>32).u32(),done1=s1[1].u32()|(x[19]>>32).u32();
+                V more2=s2[0].u32()|(s1[0]>>32).u32();
+                V cr0=mask_in(a0[1],ci0),cr1=mask_in(a1[1],ci1),cr2=mask_in(a2[1],ci2);
+                V sa=(cr0^none)|more0,sb=(cr1^none)|more1;
+                V left_c=cr0&a0[0]&(done0^none),right_c=cr1&a1[0]&(done1^none);
+                V ends=tz((cr2^none)|more2);
+                V extent=min(r.u32(64),count-i*64);
+                V mask=choose(extent==64,r.u64(UINT64_MAX),(r.u64(1)<<(extent&63).u64())-1);
+                V start=join(sa,sb)&mask;
+                V total=pop(start).u32();
+                V contested=(left_c!=0)|(right_c!=0)|(ends==32);
+                r.when(lane==0,[&]{
+                    V at=(index+i.u64())*2;
+                    d.selection.store(at,start);
+                    V reach=ends|(ci0<<8)|(ci2<<16)|(contested.u32()<<31);
+                    d.selection.store(at+1,join(x[1],reach));
+                });
+                return std::array{
+                    i+1,x[1]+total,x[2]|contested.u32(),ci2,ci3,ci4,
+                    a2[0],a2[1],a2[2],a2[3],a2[4],
+                    a3[0],a3[1],a3[2],a3[3],a3[4],
+                    (s1[0]>>32).u32(),(s1[1]>>32).u32(),s2[0],s2[1],ci1};
+            });
+        // Right boundary uses last row (rl) and row words*2 (rr).
+        V end_row=leaf_abs+words.u64()*64;
+        FusedRow rl=eval_row(end_row-32,end_row-32<row_limit);
+        FusedRow rr{st[6],st[7],st[8],st[9],st[10]};
+        V right_b=boundary_reg(words!=0,end_row<row_limit,st[3],rl,rr,
+                               mask_in(rl[1],st[20]),mask_in(rr[1],st[3]),
+                               st[17],st[19].u32(),st[16],st[18].u32());
+        r.when(lane==0,[&]{
+            V valid=(st[2]==0)&(left_b!=65535)&(right_b!=65535);
+            d.offsets.store((d.shape.load(4)>>d.leaf_shift.u64())+leaf.u64(),
+                            choose(valid,join(st[1],left_b|(right_b<<16)),0));
+        });
+    }
 };
 template<auto F,bool Group=false> void cover(Region& r) {
     Dictionary::init(r);

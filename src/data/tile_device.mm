@@ -272,7 +272,7 @@ struct Endpoint {
             ++pipe->operations;
             ++encoded;
             auto* next=last->next;
-            if(!next && pipe->batch && encoded<32 && pipe->ready->head.load(std::memory_order_acquire))
+            if(!next && pipe->batch && encoded<128 && pipe->ready->head.load(std::memory_order_acquire))
                 next=last->next=pipe->ready->take();
             if(!next) break;
             mixed|=next->op.kind!=current->op.kind;
@@ -457,15 +457,18 @@ struct Endpoint {
         auto op=l.op.kind;
         const bool match=op==Kernel::Match,measure=op==Kernel::Measure;
         Pipeline body=library->maps[unsigned(op)];
-        if(match && !gather) body=library->coverage_out;
-        if(measure && plane) body=gather?library->width_in:library->width_out;
-        if(plane && op==Kernel::Select) body=gather?library->start_in:library->start_out;
-        if(plane && op==Kernel::Expand) body=gather?library->size_in:library->size_out;
-        Size n=(gather || (!match && !measure))?batch.threads:batch.blocks;
-        if(gather && match) {
+        if(match && !plane) {body=library->fused_match;}
+        else {
+            if(match && !gather) body=library->coverage_out;
+            if(measure && plane) body=gather?library->width_in:library->width_out;
+            if(plane && op==Kernel::Select) body=gather?library->start_in:library->start_out;
+            if(plane && op==Kernel::Expand) body=gather?library->size_in:library->size_out;
+        }
+        Size n=(match && !plane)?batch.blocks:((gather || (!match && !measure))?batch.threads:batch.blocks);
+        if(plane && gather && match) {
             if(depth<2) cb.after(l);
             if(depth==1) body=library->cover;
-            if(depth==2) {body=plane?library->coverage_in:library->coverage;n=batch.blocks;}
+            if(depth==2) {body=library->coverage_in;n=batch.blocks;}
         }
         if(measure && !plane) {
             if(!depth) cb.after(l);
