@@ -1289,7 +1289,7 @@ struct Claims {
         Size j=0;
         for(auto* p=list;p;p=p->neighbour)
             sorted[j++]={p->source->tick,p->counts.rows,p,byte_offset(slab,p->offsets),0,p->source->dispose};
-        if(n>1) std::sort(sorted,sorted+n,[](const Claim& x,const Claim& y){return x.tick<y.tick;});
+        if(n>1) std::stable_sort(sorted,sorted+n,[](const Claim& x,const Claim& y){return x.tick<y.tick;});
         Size gaps=0;
         for(Size i=0;i<n;++i)
             gaps+=insert_carry(sorted[i].dispose,sorted[i].tick,i+1<n?sorted[i+1].tick:clocks);
@@ -1308,7 +1308,7 @@ struct Claims {
         if(!n) {ready(w,{});return;}
         const auto& slab=w.team->pages();
         if(n>1) std::stable_sort(lows,lows+n,[](const Low& x,const Low& y){
-            const U64 kx=(U64(x.tick)<<32)|(x.site>>5),ky=(U64(y.tick)<<32)|(y.site>>5);
+            const U64 kx=(U64(x.tick)<<32)|x.site,ky=(U64(y.tick)<<32)|y.site;
             return kx<ky;
         });
         Size ticks=0,lines=0;
