@@ -3190,8 +3190,6 @@ inline void Neighbourhood::summarize(Worker& w) {
     result.first=result.pages.array<Track>(entries);
     result.size=entries;
     const auto d=owner->depth;
-    const auto* raw=reinterpret_cast<const Byte*>(items);
-    const auto start_off=byte_offset(slab,items);
     const Byte* pdata=slab.data();
     U64 air_bytes=0;
     Size out_idx=0,group_lo=0;
@@ -3209,23 +3207,60 @@ inline void Neighbourhood::summarize(Worker& w) {
                 more_n[c]+=rw.more[c];
             }
         }
+        const auto t=k?g.pivot[k-1].tick:0;
+        const auto extent=g.domain[g.layer(d,t)].extent;
+        const auto base=g.address(d,t),width=g.axis[d].width;
+        const auto h=pyramid_height(extent);
+        const auto span=grp[count-1].base-grp[0].base+16;
         U8 *dbuf[4]{},*ebuf[4]{};
         U64 *mbuf[4]{};
         Size used[4]{};
+        U64 *mdst[4][12]{};
+        U64 mlen[4][12]{},mlast[4][12]{},mfirst[4][12]{};
+        MaskColumn* mcols[4]{};
         for(U32 c=0;c<4;++c) if(digits_n[c]) {
             dbuf[c]=ranks.array<U8>(digits_n[c]);
             if(more_n[c]) {
                 ebuf[c]=ranks.array<U8>(more_n[c]);
                 mbuf[c]=zeros<U64>(ranks,ceil_div(more_n[c],64));
             }
+            mcols[c]=staging.array<MaskColumn>(h);
+            const Size cap=std::min<Size>(count*2,digits_n[c]);
+            Slot64 ext=extent,sp=span;
+            for(U32 lv=0;lv<h;++lv) {
+                ext=ceil_div(ext,64);sp=ceil_div(sp,64);
+                mdst[c][lv]=ranks.array<U64>(std::min<Size>({cap,Size(ext),Size(sp)+1}));
+            }
         }
+        auto push_key=[&](U32 c,Slot64 key,Slot64 bits) {
+            if(!bits) return;
+            if(mlen[c][0] && key==mlast[c][0]) {mdst[c][0][mlen[c][0]-1]|=bits;return;}
+            if(!mlen[c][0]) mfirst[c][0]=key;
+            mlast[c][0]=key;
+            mdst[c][0][mlen[c][0]++]=bits;
+            Slot64 child=key;
+            for(U32 lv=1;lv<h;++lv) {
+                const Slot64 pk=child>>6,pb=Slot64(1)<<(child&63);
+                if(mlen[c][lv] && pk==mlast[c][lv]) {mdst[c][lv][mlen[c][lv]-1]|=pb;break;}
+                if(!mlen[c][lv]) mfirst[c][lv]=pk;
+                mlast[c][lv]=pk;
+                mdst[c][lv][mlen[c][lv]++]=pb;
+                child=pk;
+            }
+        };
         U32 dpos[4]{},mpos[4]{};
         for(Size j=0;j<count;++j) {
+            const auto gbase=grp[j].base;
             const auto& rw=*reinterpret_cast<const RankWord*>(pdata+grp[j].word);
             const auto* p=rw.payload();
             for(U32 c=0;c<4;++c) {
                 const U16 m=rw.mask[c];
                 if(!m) continue;
+                const Slot64 site=base+c*width+gbase;
+                const unsigned s=unsigned(site&63);
+                const Slot64 k0=site>>6;
+                push_key(c,k0,Slot64(m)<<s);
+                if(s) push_key(c,k0+1,Slot64(m)>>(64-s));
                 const Size dn=Size(std::popcount(m));
                 auto* dst=dbuf[c]+dpos[c];
                 for(Size q=0;q<dn;++q) dst[q]=p[q];
@@ -3243,21 +3278,14 @@ inline void Neighbourhood::summarize(Worker& w) {
                 }
             }
         }
-        const auto t=k?g.pivot[k-1].tick:0;
-        const auto extent=g.domain[g.layer(d,t)].extent;
-        const auto base=g.address(d,t),width=g.axis[d].width;
-        const auto h=pyramid_height(extent);
-        const auto span=grp[count-1].base-grp[0].base+16;
         auto& tr=result.first[out_idx++];
         tr={k,{}};
-        const auto grp_off=byte_offset(slab,grp)-start_off;
         for(U32 c=0;c<4;++c) if(digits_n[c]) {
-            MaskProjection masks{staging.array<MaskColumn>(h)};
-            masks.append(ranks,extent,h,std::min<Size>(count*2,digits_n[c]),
-                         ClaimSource::Channel,grp_off,count,base+c*width,c,span);
-            for(Size lv=0;lv<masks.count;++lv) MaskProjection::project(raw,slab,masks.first[lv]);
+            for(U32 lv=0;lv<h;++lv)
+                mcols[c][lv]={0,0,0,0,byte_offset(slab,mdst[c][lv]),
+                              mfirst[c][lv],mlast[c][lv],mlen[c][lv],0};
             auto& f=*(tr.channel[c]=w.output.make<Fragment>());
-            f.support=Placement{masks.first,h}.release(Plain{w.output},&readers);
+            f.support=Placement{mcols[c],h}.release(Plain{w.output},&readers);
             f.digits=ByteRun::published(w.output,{{dbuf[c],digits_n[c]},&readers});
             if(more_n[c]) {
                 f.extra={tiles::Run<CarryMask>::published(w.output,
