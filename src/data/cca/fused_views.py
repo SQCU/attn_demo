@@ -524,6 +524,7 @@ class AppleTileEngine:
                         err = ctypes.c_void_p(0)
                         ane_planes += int(bool(self._call(ctypes.c_bool, self.ane_model, b"evaluateWithQoS:options:request:error:", (ctypes.c_uint, ctypes.c_void_p, ctypes.c_void_p, ctypes.POINTER(ctypes.c_void_p)), 21, self._empty_d, self._ane_sync_req, ctypes.byref(err))))
                 cb1 = self._call(ctypes.c_void_p, self.queue, b"commandBuffer")
+                self._call(None, cb1, b"encodeWaitForEvent:value:", (ctypes.c_void_p, ctypes.c_uint64), self.shared_ev, ev0)
                 enc1 = self._call(ctypes.c_void_p, cb1, b"computeCommandEncoder")
                 self._dispatch_indirect(enc1, "clodtok_viterbi", ((ab, _OFF_WIRE), (ab, _M_SMETA), (ab, _OFF_VMETA), (ab, _OFF_VPOOL), (ab, _M_P0), (ab, _OFF_SPANS), (ab, _OFF_SQUEUE), (ab, _OFF_DP_PK)), ab, _M_IND + 24, 32); self._barrier(enc1)
                 self._dispatch(enc1, "clodtok_viterbi", ((ab, _OFF_WIRE), (ab, _M_SMETA), (ab, _OFF_VMETA), (ab, _OFF_VPOOL), (ab, _M_P1), (ab, _OFF_SPANS), (ab, _OFF_SQUEUE), (ab, _OFF_DP_PK)), 640, 32); self._barrier(enc1)
