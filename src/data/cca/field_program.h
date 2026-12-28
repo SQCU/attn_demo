@@ -1280,87 +1280,76 @@ struct Claims {
     }
     // Only ranks of present facts participate. Temporary assignments
     // create one carry in a genuine gap, regardless of the gap's length.
-    static void indexed(Worker& w,Arena& a,Arena& retained,Paint* list,U32 clocks,To<Claims> out) {
-        Size n=0,possible=0;
-        for(auto* p=list;p;p=p->neighbour) {
-            ++n;
-            possible+=insert_carry(p->source->dispose,p->source->tick,clocks);
-        }
-        possible=std::min(possible,clocks-n);
-        const U32 bits=std::bit_width(clocks-1);
-        // A radix pass exchanges two views. Retain exactly the final
-        // one when disposal leaves the stream unchanged.
-        const bool odd=n>1 && (ceil_div(bits,DigitRun::depth)&1);
-        auto* x=(possible || odd?a:retained).array<Claim>(n);
+    static void indexed(Worker& w,Arena&,Arena& retained,Paint* list,U32 clocks,To<Claims> out) {
+        Size n=0;
+        for(auto* p=list;p;p=p->neighbour) ++n;
+        if(!n) {out(w,{});return;}
+        const auto& slab=w.team->pages();
+        auto* sorted=retained.array<Claim>(n);
         Size j=0;
         for(auto* p=list;p;p=p->neighbour)
-            x[j++]={p->source->tick,p->counts.rows,p,byte_offset(*a.backing(),p->offsets),0,p->source->dispose};
-        Order::by_key(w,a,x,n,bits,[=,&a,&retained](Worker& q,Claim* ordered) {
-            if(!possible) {out(q,{ordered,n});return;}
-            a.enter(q.output);
-            const auto& s=q.team->pages();
-            const Size groups=ceil_div(n,32);
-            auto* offsets=a.array<Size>(groups+1);
-            auto* m=a.make<CarryMap>(byte_offset(s,ordered),U64(0),byte_offset(s,offsets),U32(n),clocks);
-            auto place=[=,&retained](Worker& u,Size gaps) {
-                retained.enter(u.output);
-                auto* claims=retained.array<Claim>(n+gaps);
-                m->output=byte_offset(u.team->pages(),claims)|1;
-                RowPool::offer_broadcast(u,Kernel::Carry,project_carries,m,groups,n,
-                    (2*n+gaps)*sizeof(Claim)+8*groups,8*n,[=](Worker& t){
-                        out(t,{claims,n+(groups==1?offsets[0]:gaps)});
-                    });
-            };
-            if(groups==1) {place(q,possible);return;}
-            RowPool::offer_broadcast(q,Kernel::Carry,project_carries,m,groups,n,8*n+8*groups,6*n,
-                [=](Worker& t){tiles::ranks(t,groups,offsets,place);});
-        },odd && !possible?&retained:nullptr);
-    }
-    // Row and clock starts come from the same stable rank query used
-    // for coefficient records. Each clock owns at most 32 spatial rows.
-    static void bind(const Pages& p,BufferView x,BufferView,Range rows) {
-        const auto& m=*tiles::row<ClaimRows>(p,x,0);
-        auto address=[&](U64 off){return p.data()+off;};
-        auto* lows=reinterpret_cast<const Low*>(address(m.points));
-        auto* first=reinterpret_cast<const Size*>(address(m.lines));
-        auto* time=reinterpret_cast<const Size*>(address(m.time));
-        auto* index=reinterpret_cast<U64*>(address(m.index));
-        auto* targets=reinterpret_cast<RowProjection*>(address(m.maps));
-        auto* claims=reinterpret_cast<Claim*>(address(m.claims));
-        for(Size i=rows.lo;i<rows.hi;++i) {
-            const Size lo=time[i],hi=time[i+1];
-            U32 mask=0;
-            for(Size k=lo;k<hi;++k) {
-                const Size j=first[k];
-                targets[k]={m.points+j*sizeof(Low),m.words+4*(j+2*k),U32(first[k+1]-j),0};
-                mask|=1u<<(lows[j].site>>5);
-            }
-            for(Size k=lo;k<hi;++k) {
-                U32 y=lows[first[k]].site>>5;
-                index[lo+std::popcount(mask&((1u<<y)-1))]=targets[k].destination;
-            }
-            claims[i]={lows[first[lo]].tick,mask,nullptr,m.index+8*lo,U32(sizeof(Low)*(first[hi]-first[lo])),0};
+            sorted[j++]={p->source->tick,p->counts.rows,p,byte_offset(slab,p->offsets),0,p->source->dispose};
+        if(n>1) std::sort(sorted,sorted+n,[](const Claim& x,const Claim& y){return x.tick<y.tick;});
+        Size gaps=0;
+        for(Size i=0;i<n;++i)
+            gaps+=insert_carry(sorted[i].dispose,sorted[i].tick,i+1<n?sorted[i+1].tick:clocks);
+        if(!gaps) {out(w,{sorted,n});return;}
+        auto* claims=retained.array<Claim>(n+gaps);
+        Size dst=0;
+        for(Size i=0;i<n;++i) {
+            claims[dst++]=sorted[i];
+            const auto next=i+1<n?sorted[i+1].tick:clocks;
+            if(insert_carry(sorted[i].dispose,sorted[i].tick,next))
+                claims[dst++]={sorted[i].tick+1,0,nullptr,0,0,0};
         }
+        out(w,{claims,dst});
     }
     static void inherited(Worker& w,Arena& a,Arena& retained,Low* lows,Size n,To<Claims> ready) {
         if(!n) {ready(w,{});return;}
-        Records::boundaries(w,a,lows,n,nullptr,[=,&a,&retained](Worker& q,Size* first,Size lines){
-            a.enter(q.output);
-            Records::boundaries(q,a,lows,lines,first,[=,&a,&retained](Worker& r,Size* time,Size ticks) {
-                a.enter(r.output);
-                const auto& s=r.team->pages();
-                retained.enter(r.output);
-                auto* claims=retained.array<Claim>(ticks);
-                auto* maps=a.array<RowProjection>(lines);
-                auto* m=a.make<ClaimRows>(byte_offset(s,lows),byte_offset(s,first),byte_offset(s,time),
-                    byte_offset(s,claims),byte_offset(s,a.array<U64>(lines)),
-                    byte_offset(s,a.array<U32>(n+lines*2)),byte_offset(s,maps));
-                RowPool::offer_broadcast(r,Kernel::ClaimRows,bind,m,ticks,lines,lines*(sizeof(RowProjection)+28)+48*ticks,
-                    12*lines,[=](Worker& u){
-                        project_rows<true>(u,maps,lines,n,[=](Worker& v){ready(v,{claims,ticks});});
-                    });
-            });
+        const auto& slab=w.team->pages();
+        if(n>1) std::stable_sort(lows,lows+n,[](const Low& x,const Low& y){
+            const U64 kx=(U64(x.tick)<<32)|(x.site>>5),ky=(U64(y.tick)<<32)|(y.site>>5);
+            return kx<ky;
         });
+        Size ticks=0,lines=0;
+        for(Size i=0;i<n;) {
+            const U32 t=lows[i].tick;
+            ++ticks;
+            while(i<n && lows[i].tick==t) {
+                const U32 y=lows[i].site>>5;
+                ++lines;
+                while(i<n && lows[i].tick==t && (lows[i].site>>5)==y) ++i;
+            }
+        }
+        retained.enter(w.output);
+        auto* claims=retained.array<Claim>(ticks);
+        auto* index=a.array<U64>(lines);
+        auto* words=a.array<U32>(n+lines*2);
+        Size ti=0,li=0,wi=0;
+        for(Size i=0;i<n;) {
+            const U32 t=lows[i].tick;
+            const Size i0=i,l0=li;
+            U32 rmask=0;
+            while(i<n && lows[i].tick==t) {
+                const U32 y=lows[i].site>>5;
+                const Size s0=i;
+                U32 cmask=0;
+                auto* dst=words+wi;
+                U32* outv=dst+2;
+                while(i<n && lows[i].tick==t && (lows[i].site>>5)==y) {
+                    const U32 bit=1u<<(lows[i].site&31);
+                    cmask|=bit;
+                    outv[std::popcount(cmask&(bit-1))]=lows[i].colour;
+                    ++i;
+                }
+                dst[0]=cmask;dst[1]=cmask;
+                index[li++]=byte_offset(slab,dst);
+                wi+=2+(i-s0);
+                rmask|=1u<<y;
+            }
+            claims[ti++]={t,rmask,nullptr,byte_offset(slab,index+l0),U32(sizeof(Low)*(i-i0)),0};
+        }
+        ready(w,{claims,ticks});
     }
 };
 
@@ -1414,9 +1403,8 @@ struct ComposeInterval {
         };
         auto* show=merge(right.shown);
         auto* pass=right.shown==right.carry?show:merge(right.carry);
-        auto send=[=](Worker& q){publish(q,Interval{show,pass,true});};
-        if(!n) {send(w);return;}
-        RowPool::offer_tiled(w,Kernel::Overlay,Patch::overlay,maps,n,work,n*(sizeof(BlendMap)+48)+work*8,work*10,send);
+        for(Size i=0;i<n;++i) Patch::overlay(slab,borrow(slab,maps+i,1,sizeof(BlendMap)/8,8),{});
+        publish(w,Interval{show,pass,true});
     }
 };
 
@@ -1547,10 +1535,10 @@ struct Panel {
             *stripe={steps,runs,{}};
             maps[k]={byte_offset(slab,epochs),byte_offset(slab,steps),byte_offset(slab,runs),
                        byte_offset(slab,&stripe->mask),m&-m,Slot16(events.size()),Slot16(k)};
+            bind_strip(slab,borrow(slab,maps+k,1,sizeof(StripMap)/8,8),{});
             ++k;++stripe;steps+=events.size();runs+=events.size();
         }
-        RowPool::offer_tiled(w,Kernel::Bind,bind_strip,maps,n,lanes,
-            n*(sizeof(StripMap)+8)+lanes*(sizeof(Epoch)+16+sizeof(Step)+sizeof(U64)),12*lanes,done,nullptr,2*events.size());
+        done(w);
     }
     // Each set bit names one change in one column. The physical output
     // contains only representatives. Refinements of an inherited run
@@ -1615,12 +1603,11 @@ struct Panel {
             const auto starts=p->mask.boundary&p->mask.occupied;
             const auto k=std::popcount(starts);
             p->temporal=pages.array<TimeBits>(k);
-            tasks[i++]={byte_offset(slab,p->step),byte_offset(slab,p->temporal),starts,U16(events.size()),U16(work*width)};
-            work+=k;
+            tasks[i]={byte_offset(slab,p->step),byte_offset(slab,p->temporal),starts,U16(events.size()),U16(work*width)};
+            transpose(slab,borrow(slab,tasks+i,1,sizeof(Incidence)/8,8),{});
+            ++i;work+=k;
         }
-        const Size bytes=n*(sizeof(Incidence)+events.size()*sizeof(Step))+work*sizeof(TimeBits);
-        const auto lanes=work*events.size();
-        RowPool::offer_tiled(w,Kernel::Incidence,transpose,tasks,n,lanes,bytes,4*lanes,ready,nullptr,work*width);
+        ready(w);
     }
     static Site event_site(const TimeView& a,const Byte* base,U32 pos) {
         const U32 through=pos|(pos-1);
@@ -1680,14 +1667,9 @@ struct Panel {
                 offset(&end->row[y]),keeps?0:offset(&visible->row[y])};
             work+=k;
         }
-        auto done=[=](Worker& q){send(q,Interval{visible,end,true});};
-        if(!n) {done(w);return;}
-        const Size bytes=sizeof(EndpointMap)*n+40*work;
-        if(bytes<=hardware().l1) {
-            for(Size i=0;i<n;++i) endpoint(slab,borrow(slab,maps+i,1,sizeof(EndpointMap)/8,8),{});
-            done(w);return;
-        }
-        RowPool::offer_tiled(w,Kernel::Endpoint,endpoint,maps,n,work,bytes,work*20,done);
+        if(!n) {send(w,Interval{visible,end,true});return;}
+        for(Size i=0;i<n;++i) endpoint(slab,borrow(slab,maps+i,1,sizeof(EndpointMap)/8,8),{});
+        send(w,Interval{visible,end,true});
     }
     static void emit_row(const Pages& slab,BufferView view,BufferView) {
         const auto& a=*tiles::row<TimelineMap>(slab,view,0);
@@ -1760,12 +1742,8 @@ struct Panel {
                 shown.mask,shown.starts,shown.colour,pass.mask,pass.starts,pass.colour,
                 offset(plane.rows[y]),offset(values),offset(&plane.band[y])};
         }
-        const Size bytes=n*sizeof(TimelineMap)+work*20;
-        if(bytes<=hardware().l1) {
-            for(Size i=0;i<n;++i) emit_row(slab,borrow(slab,maps+i,1,sizeof(TimelineMap)/8,8),{});
-            done(w);return;
-        }
-        RowPool::offer_tiled(w,Kernel::Timeline,emit_row,maps,n,work,bytes,work*24,done);
+        for(Size i=0;i<n;++i) emit_row(slab,borrow(slab,maps+i,1,sizeof(TimelineMap)/8,8),{});
+        done(w);
     }
 };
 
@@ -1850,13 +1828,9 @@ inline void low_band(const Pages& s,BufferView x,BufferView) {
 template<class Done>
 inline void low_bands(Worker& w,LowBand* rows,Size size,Size lanes,Done done) {
     if(!lanes) {done(w);return;}
-    const Size bytes=size*sizeof(LowBand)+lanes*24;
-    if(bytes<=hardware().l1) {
-        auto& slab=w.team->pages();
-        for(Size i=0;i<size;++i) low_band(slab,borrow(slab,rows+i,1,sizeof(LowBand)/8,8),{});
-        done(w);return;
-    }
-    RowPool::offer_tiled(w,Kernel::LowBand,low_band,rows,size,lanes,bytes,12*lanes,done);
+    auto& slab=w.team->pages();
+    for(Size i=0;i<size;++i) low_band(slab,borrow(slab,rows+i,1,sizeof(LowBand)/8,8),{});
+    done(w);
 }
 
 // A pair of 32-column rows contracts into 16 support lanes. All ranks
@@ -2033,14 +2007,9 @@ template<class Done> struct Spatial {
             groups[ng++]={y,input};
             slots+=n;work+=p+capacity;
         }
-        auto publish=[this](Worker& r){consume(r);};
-        if(!ng) {publish(w);return;}
-        auto bytes=ng*sizeof(tiles::Support)+slots*sizeof(SiteRun)+work*(sizeof(LiftSite)+4);
-        if(bytes<=hardware().l1) {
-            for(Size i=0;i<ng;++i) support_row(slab,borrow(slab,rows+i,1,sizeof(tiles::Support)/8,8),{});
-            consume(w);return;
-        }
-        RowPool::offer_tiled(w,Kernel::Support,support_row,rows,ng,work,bytes,64*work,publish);
+        if(!ng) {consume(w);return;}
+        for(Size i=0;i<ng;++i) support_row(slab,borrow(slab,rows+i,1,sizeof(tiles::Support)/8,8),{});
+        consume(w);
     }
 
     void consume(Worker& w) {
@@ -2256,11 +2225,7 @@ struct TimeGrid {
         low_bands(w,rows,parts,n,[this,&square,ready,data,n](Worker& lane) {
             for(auto* p=square.child;p;p=p->sibling) p->consumed(lane);
             square.analysis.enter(lane.output);
-            Order::by_key(lane,square.analysis,data,n,std::bit_width(geometry->n-1),
-                [ready,&square,n](Worker& q,Low* sorted){
-                    square.analysis.enter(q.output);
-                    Claims::inherited(q,square.analysis,square.history,sorted,n,ready);
-                });
+            Claims::inherited(lane,square.analysis,square.history,data,n,ready);
         });
     }
 
@@ -2906,9 +2871,10 @@ struct Layer {
             if(!count) {done(q,{});return;}
             MaskProjection op{q.output.array<MaskColumn>(h)};
             op.append(q.output,n,h,max,ClaimSource::Pairs,0,count,0,0,p->size);
-            op.run(q,{reinterpret_cast<Byte*>(claims),count*sizeof(ClaimPair)},[=](Worker& r) {
-                done(r,Placement{op.first,h}.release(Plain{r.output}));
-            });
+            auto* raw=reinterpret_cast<const Byte*>(claims);
+            auto& slab=q.team->pages();
+            for(Size i=0;i<op.count;++i) MaskProjection::project(raw,slab,op.first[i]);
+            done(q,Placement{op.first,h}.release(Plain{q.output}));
         };
         auto combine=[](Worker& q,Support l,Support r){l.merge(Plain{q.output},r);return l;};
         Parts::transform(w,run.root,0,0,32,local,combine,To<Support>::bind(w,[this,run](Worker& q,Support mask) {
