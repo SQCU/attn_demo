@@ -249,16 +249,12 @@ template<class T> inline T wire_address(T j,T rank,T carry) {
     return ((word_header_bytes+7)*j+rank+carry)&~Slot64(7);
 }
 struct SpanView {Slot64 displacement,end;};
-// Shape and strides of a physical view follow Mesh section 2.
-// All offsets are byte offsets relative to the named storage, even when
-// a smaller physical row is a slice of the original.
-enum mesh_tile_dtype : uint8_t {TILE_U8,TILE_I16,TILE_I32,TILE_I64,TILE_F32,TILE_F64,TILE_BIT1,TILE_F16};
-struct mesh_tile {
-    Slot32 slab_idx,base_page;
-    Slot64 byte_off;
-    Slot32 rows,cols,stride_r,stride_c;
-    uint8_t dtype,owner_rank;
-    Slot16 flags;
+// Strided 2D buffer view (JAX/XLA/MLIR memref): untyped bytes at
+// (base ? base : arena_base) + offset with extents sizes[2] and byte
+// strides strides[2]. No typing, slab-role, ownership, or protection tags.
+struct BufferView {
+    Slot64 base,offset;
+    Slot32 sizes[2],strides[2];
 };
 // Transpose of a live pair of bit matrices. Rows are changes of two
 // masks, columns are the beginnings of maximal common supports. There

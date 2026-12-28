@@ -28,7 +28,7 @@ struct RunStats {
 };
 
 struct Arguments {
-    mesh_tile x,y,rank_view;
+    BufferView x,y,rank_view;
     Size phase;
     const void* ranks=nullptr;
     const void* source=nullptr;
@@ -37,7 +37,7 @@ struct Arguments {
 // Up to seven borrowed vectors and the scalar parameters of an element
 // map. Read-only short literals live with the arguments at submission.
 struct Port {
-    mesh_tile view{};
+    BufferView view{};
     const void *pointer=nullptr,*allocation=nullptr,*dictionary=nullptr;
 };
 struct Arrays {
@@ -89,10 +89,10 @@ struct Operation {
     Size columns=0;
     const Arrays* arrays=nullptr;
     const Port* source=nullptr;
-    mesh_tile segments{};
+    BufferView segments{};
 };
 struct Launch {
-    mesh_tile x,y;
+    BufferView x,y;
     Operation op;
     Ticket receive;
     Launch* next=nullptr;
@@ -108,7 +108,7 @@ struct Launch {
     std::atomic<Size> parts{1};
     Size count=0;
     Router::Route route{};
-    using RowFn=void(*)(const Pages&,mesh_tile,mesh_tile);
+    using RowFn=void(*)(const Pages&,BufferView,BufferView);
     RowFn lower=nullptr;
     // Owned through device publication. Multiple dispatches in one
     // command never share the same writable set of scalar parameters.
@@ -124,10 +124,10 @@ struct Launch {
         peer=suffix=q;
         q->receive=receive;
         q->op=op;q->lower=lower;
-        q->x=slice(x,n,0,x.rows-n,x.cols);
+        q->x=slice(x,n,0,x.sizes[0]-n,x.sizes[1]);
         q->op.lanes-=sites;
         q->op.isolated_rows-=std::min(n,op.isolated_rows);
-        x.rows=Slot32(n);
+        x.sizes[0]=Slot32(n);
         op.lanes=sites;
         op.isolated_rows=std::min(n,op.isolated_rows);
         return q;
@@ -192,7 +192,7 @@ struct alignas(128) Stream {
     std::atomic<bool> busy{false};
     bool batch=false;
     void* state=nullptr;
-    mesh_tile resident_input{};
+    BufferView resident_input{};
     Size commands=0,operations=0,mixed=0,edges=0,boundaries=0;
     uint64_t active_ns=0,gpu_ns=0,mixed_ns=0;
     Router* pool=nullptr;
@@ -319,7 +319,7 @@ struct Devices {
     // partial submission as queued service, or a hold on one of its slots.
     void dispatch(Worker& w,Launch& a) const {
         Size slices=0,n=0;
-        for(auto* p=&a;p;p=p->peer) {++slices;n+=p->x.rows;}
+        for(auto* p=&a;p;p=p->peer) {++slices;n+=p->x.sizes[0];}
         const Size sites=a.count;
         a.route=pool.route({Kernel::Lift,sites,n*sizeof(LiftRun)+sites*sizeof(LiftSite),
                             4*lift_nonzeros()*sites,true,w.team->size(),spatial,16});
@@ -348,7 +348,7 @@ struct Devices {
             auto* item=p;
             p=p->peer;
             const auto grain=std::max<Size>(1,hardware().l1/(4*sizeof(LiftSite)*16));
-            Grid grid{item->x.rows,0,0,grain,sizeof(LiftRun)};
+            Grid grid{item->x.sizes[0],0,0,grain,sizeof(LiftRun)};
             map_rows(w,item->slab(),item->x,{},grid,item->lower,[&a,left](Worker& r) {
                 r.arrived(*left,[&a](Worker&){a.op.complete=true;a.publish();});
             });
@@ -370,7 +370,7 @@ struct Devices {
             const Size start=rows->first;
             if(x->op.lanes>spatial-prefix) {
                 const Size limit=start+spatial-prefix;
-                auto* split=std::upper_bound(rows,rows+x->x.rows,limit,
+                auto* split=std::upper_bound(rows,rows+x->x.sizes[0],limit,
                     [](Size k,const LiftRun& r){return k<r.first;})-1;
                 if(split==rows) break;
                 auto* tail=x->divide(split-rows,split->first-start);
@@ -403,7 +403,7 @@ struct Devices {
     // The program accepts independent surfaces. A complete spatial
     // plane retains its destination through brief bursts of ready work.
     template<class F>
-    Launch* packet(Worker& w,mesh_tile x,mesh_tile y,Operation op,F done) const {
+    Launch* packet(Worker& w,BufferView x,BufferView y,Operation op,F done) const {
         auto* item=w.output.make<Launch>();
         item->x=x;item->y=y;item->op=op;
         item->receive=w.defer(w.id,[item,done](Worker& q){
@@ -414,9 +414,9 @@ struct Devices {
         return item;
     }
     template<class F>
-    void apply(Worker& w,mesh_tile x,mesh_tile y,Operation op,F done) const {
+    void apply(Worker& w,BufferView x,BufferView y,Operation op,F done) const {
         auto* item=packet(w,x,y,op,done);
-        if(op.segments.rows) {
+        if(op.segments.sizes[0]) {
             const auto& start=*row<ClockRow>(w.team->pages(),op.segments,0);
             item->shape[1]=Slot32(start.first+start.column);
         }
@@ -427,7 +427,7 @@ struct Devices {
     // A contraction has one signature over views. Only its lowerings see
     // the execution resource. The consumer receives the same result view.
     template<class F,class Done>
-    void lift_grid(Worker& w,mesh_tile x,Operation op,F f,Done done) {
+    void lift_grid(Worker& w,BufferView x,Operation op,F f,Done done) {
         auto* item=packet(w,x,{},op,done);
         item->lower=f;
         if(ane.depth) lift(w,*item);
@@ -438,7 +438,7 @@ struct Devices {
         return {n,0,0,std::max<Size>(1,hardware().l1/4/per_row),per_row};
     }
     template<class F,class Done>
-    void rows(Worker& w,mesh_tile x,mesh_tile y,Router::Route choice,
+    void rows(Worker& w,BufferView x,BufferView y,Router::Route choice,
               Operation op,Grid grid,F f,Done done) {
         pool.launch(w,choice,[=](Worker& q,auto ready) {
             map_rows(q,q.team->pages(),x,y,grid,f,[=](Worker& lane) {
@@ -459,7 +459,7 @@ struct Devices {
 Devices& devices();
 void resident(Pages&);
 const void* mapped_pages(Pages&);
-const void* bind(Worker&,mesh_tile,const void*);
+const void* bind(Worker&,BufferView,const void*);
 std::shared_ptr<void> compile_table(std::span<const Slot16>,std::span<const Thirds>,std::span<const Arc>,
                     std::span<const Successors>,std::span<const Slot32>,std::span<const Slot32>,std::span<const __int128>,Bytes);
 #else
@@ -467,7 +467,7 @@ inline std::shared_ptr<void> compile_table(std::span<const Slot16>,std::span<con
                     std::span<const Successors>,std::span<const Slot32>,std::span<const Slot32>,std::span<const __int128>,Bytes){return {};}
 inline void resident(Pages&){}
 inline const void* mapped_pages(Pages&){return nullptr;}
-inline const void* bind(Worker&,mesh_tile,const void*) {return nullptr;}
+inline const void* bind(Worker&,BufferView,const void*) {return nullptr;}
 inline Devices& devices() {static Devices d;return d;}
 #endif
 } // namespace cca::tiles

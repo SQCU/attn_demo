@@ -9,21 +9,19 @@ namespace cca::tiles {
 
 // External buffers need one allocation binding. Scalar literal inputs
 // may share an executable page, which must never become a GPU buffer.
-inline Port bind_port(Worker& w,mesh_tile view,const void* pointer) {
-    if(view.slab_idx==source_slab && bytes(view)<=sizeof(mesh_tile)) {
+inline Port bind_port(Worker& w,BufferView view,const void* pointer) {
+    if(view.base && bytes(view)<=sizeof(BufferView)) {
         auto* arg=w.output.array<Byte>(bytes(view));
         copy_bytes(arg,static_cast<const Byte*>(pointer),bytes(view));
-        view=borrow(w.team->pages(),arg,view.rows,view.cols,view.stride_c,
-                    mesh_tile_dtype(view.dtype));
+        view=borrow(w.team->pages(),arg,view.sizes[0],view.sizes[1],view.strides[1]);
     }
     return {view,pointer,tiles::bind(w,view,pointer)};
 }
 
 // Borrow an already paged input or output arena once for the whole
 // computation. Each descriptor carries a displacement in this address space.
-inline Port page_port(Pages& pages,Slot32 slab=source_slab) {
-    auto view=strided(slab,0,pages.reserved()/page_size,page_size,page_size,1,
-                      TILE_U8,slab==source_slab?read_only:0);
+inline Port page_port(Pages& pages) {
+    auto view=strided(uintptr_t(pages.data()),0,pages.reserved()/page_size,page_size,page_size,1);
     return {view,pages.data(),mapped_pages(pages)};
 }
 
@@ -47,7 +45,7 @@ template<class B,class Issue> void coalesce(Worker& w,Kernel kind,B item,Issue i
 }
 struct RowPool {
     struct Part {
-        mesh_tile x;
+        BufferView x;
         Part* next;
         void* context;
         void (*complete)(Worker&,void*);
@@ -85,8 +83,8 @@ struct RowPool {
     // The only temporary on an indirect issue is an endpoint ballot per
     // 64 rows and a displacement per contributor. Each workgroup reads
     // the original slab without copying its task, input or output rows.
-    static const Byte* source(const Pages& s,mesh_tile y) {
-        return y.rows?static_cast<const Byte*>(row<Port>(s,y,0)->pointer):s.data();
+    static const Byte* source(const Pages& s,BufferView y) {
+        return y.sizes[0]?static_cast<const Byte*>(row<Port>(s,y,0)->pointer):s.data();
     }
     // A cut is a slice of the same borrowed descriptors used by the
     // rank directory. A stride-zero descriptor broadcasts its operands
@@ -96,7 +94,7 @@ struct RowPool {
         Size lo=0;
         template<class Visit> void take(Size n,bool product,Visit visit) {
             while(n) {
-                const Size limit=product?1:part->x.rows;
+                const Size limit=product?1:part->x.sizes[0];
                 const Size k=std::min(n,limit-lo);
                 visit(part->x,Range{lo,lo+k});
                 lo+=k;n-=k;
@@ -104,17 +102,17 @@ struct RowPool {
             }
         }
         template<class F>
-        void evaluate(Worker& worker,mesh_tile y,F f,Size count,bool product) const {
+        void evaluate(Worker& worker,BufferView y,F f,Size count,bool product) const {
             auto& slab=worker.team->pages();
             auto current=*this;
-            current.take(count,product,[&](mesh_tile x,Range rows) {
-                if constexpr(std::is_invocable_v<F,Worker&,mesh_tile,mesh_tile>)
+            current.take(count,product,[&](BufferView x,Range rows) {
+                if constexpr(std::is_invocable_v<F,Worker&,BufferView,BufferView>)
                     f(worker,x,y);
-                else if constexpr(std::is_invocable_v<F,const Pages&,mesh_tile,mesh_tile,Range>)
+                else if constexpr(std::is_invocable_v<F,const Pages&,BufferView,BufferView,Range>)
                     f(slab,x,y,rows);
                 else if(product) f(slab,x,y);
                 else for(Size j=rows.lo;j<rows.hi;++j)
-                    f(slab,slice(x,j,0,1,x.cols),y);
+                    f(slab,slice(x,j,0,1,x.sizes[1]),y);
             });
         }
     };
@@ -125,9 +123,9 @@ struct RowPool {
     static Size origin(const Pages& s,Kernel k,const Part& p,Size i) {
         if(!i) return 0;
         if(auto w=columns_per_row(k)) return w*i;
-        if(i==p.x.rows) return p.columns;
+        if(i==p.x.sizes[0]) return p.columns;
         auto* q=tiles::row<Slot64>(s,p.x,i);
-        auto x=q[p.x.cols-1];
+        auto x=q[p.x.sizes[1]-1];
         return k==Kernel::Incidence?x>>48:k==Kernel::Layout?x>>32:x;
     }
     struct Window {
@@ -140,7 +138,7 @@ struct RowPool {
             Window face{begin,0,0,0,0};
             for(auto x=begin;x.part;x={x.part->next}) {
                 auto& p=*x.part;
-                Size i=x.lo,end=p.x.rows,base=origin(s,k,p,i);
+                Size i=x.lo,end=p.x.sizes[0],base=origin(s,k,p,i);
                 Size stop=base+pitch-face.columns;
                 auto total=origin(s,k,p,end);
                 if(total>stop) {
@@ -160,14 +158,14 @@ struct RowPool {
                 face.rows+=end-i;++face.parts;
                 face.columns+=total-base;
                 face.used+=width && p.columns?std::min(total,p.columns)-std::min(base,p.columns):total-base;
-                if(end<p.x.rows || face.columns==pitch) break;
+                if(end<p.x.sizes[0] || face.columns==pitch) break;
             }
             return face;
         }
         void consume(Window prefix) {
             rows-=prefix.rows;columns-=prefix.columns;used-=prefix.used;
             parts-=prefix.parts;
-            begin.take(prefix.rows,false,[](mesh_tile,Range){});
+            begin.take(prefix.rows,false,[](BufferView,Range){});
             parts+=begin.lo!=0;
         }
     };
@@ -178,14 +176,14 @@ struct RowPool {
         tmp->enter(w.output);
         SpanDirectory index(*tmp,v.rows);
         const bool projected=choice.engine==Engine::Ane;
-        const bool numbered=v.begin.part->x.stride_r==0;
+        const bool numbered=v.begin.part->x.strides[0]==0;
         const auto k=choice.kind;
         const Size fixed=columns_per_row(k),pitch=(numbered || projected)?2:1;
         auto* shifts=tmp->array<Slot64>(pitch*v.parts);
         Size base=0,at=0,columns=0;
         auto p=v.begin;
-        p.take(v.rows,false,[&](mesh_tile x,Range rows) {
-            shifts[at++]=(x.byte_off>>3)+(rows.lo-base)*(x.stride_r>>3);
+        p.take(v.rows,false,[&](BufferView x,Range rows) {
+            shifts[at++]=(x.offset>>3)+(rows.lo-base)*(x.strides[0]>>3);
             if(pitch==2) {
                 // A numbered descriptor subtracts the first row ordinal.
                 // A ragged projection adds its own column ordinal. Both
@@ -198,8 +196,8 @@ struct RowPool {
             base+=rows.hi-rows.lo;
             index.end(base);
         });
-        auto x=borrow(slab,index.data,index.words,2,8,TILE_I64);
-        auto y=borrow(slab,shifts,v.parts,pitch,8,TILE_I64);
+        auto x=borrow(slab,index.data,index.words,2,8);
+        auto y=borrow(slab,shifts,v.parts,pitch,8);
         Operation work{k,nullptr,0,choice.lanes};
         work.engine=choice.engine;work.rows=v.rows;
         work.columns=v.columns;
@@ -242,7 +240,7 @@ struct RowPool {
             auto* input=b.source;
             pool.launch(w,r,[v,input,f=lower,product,groups=r.parallel](Worker& q,auto publish) {
                 auto& slab=q.team->pages();
-                const auto y=input?borrow(slab,input,1,1,sizeof(Port),TILE_U8):mesh_tile{};
+                const auto y=input?borrow(slab,input,1,1,sizeof(Port)):BufferView{};
                 auto begin=v.begin;
                 const Size items=product?v.parts:v.rows;
                 if(groups<=1) {
@@ -259,7 +257,7 @@ struct RowPool {
                         t.arrived(*open,*completed);
                     };
                     if(i+1==groups) {run(q);return;}
-                    begin.take(n,product,[](mesh_tile,Range){});
+                    begin.take(n,product,[](BufferView,Range){});
                     q.submit(q.near(i+1),run);
                 }
             },[v,input,r](Worker& q,Engine,auto publish){submit(q,v,input,r,publish);},send);
@@ -269,22 +267,22 @@ struct RowPool {
     // operands. Combine just the currently ready descriptors. A flush
     // at the end of the ready stack also works for a singleton.
     template<class F,class Done>
-    static void offer(Worker& w,Kernel kind,F lower,mesh_tile x,
+    static void offer(Worker& w,Kernel kind,F lower,BufferView x,
                       Size lanes,Size bytes,Size ops,Done done,const Port* source=nullptr,Size columns=0) {
         auto* p=w.output.make<Part>(x,nullptr,w.output.make<Done>(done),[](Worker& q,void* p){
             auto publish=*static_cast<Done*>(p);
             publish(q);
         });
         p->columns=columns;
-        Bundle item{lanes,1,Size(x.rows),bytes,ops,p,p,columns,source};
+        Bundle item{lanes,1,Size(x.sizes[0]),bytes,ops,p,p,columns,source};
         coalesce(w,kind,item,[kind,lower](Worker& q,Bundle group){issue(q,group,kind,lower);});
     }
     template<class T,class F,class Done>
     static void offer_tiled(Worker& w,Kernel kind,F lower,const T* data,Size n,
                             Size lanes,Size bytes,Size ops,Done done,
-                            const Port* source=nullptr,Size columns=0,Slot32 foreign=source_slab) {
+                            const Port* source=nullptr,Size columns=0) {
         static_assert(sizeof(T)%8==0);
-        auto x=borrow(w.team->pages(),data,n,sizeof(T)/8,8,TILE_I64,foreign);
+        auto x=borrow(w.team->pages(),data,n,sizeof(T)/8,8);
         offer(w,kind,lower,x,lanes,bytes,ops,done,source,columns);
     }
     template<class T,class F,class Done>
@@ -292,8 +290,8 @@ struct RowPool {
                                 Size lanes,Size bytes,Size ops,Done done,
                                 const Port* source=nullptr,Size columns=0) {
         static_assert(sizeof(T)%8==0);
-        auto x=borrow(w.team->pages(),data,1,sizeof(T)/8,8,TILE_I64);
-        x.rows=Slot32(rows);x.stride_r=0;
+        auto x=borrow(w.team->pages(),data,1,sizeof(T)/8,8);
+        x.sizes[0]=Slot32(rows);x.strides[0]=0;
         offer(w,kind,lower,x,lanes,bytes,ops,done,source,columns);
     }
 };
@@ -311,17 +309,17 @@ struct Vectors {
         for(auto& p:args.port) p=bind_port(w,p.view,p.pointer);
         bound=true;
     }
-    template<class T> void set(Worker& w,unsigned i,T* p,Size n,mesh_tile_dtype type,bool input) {
+    template<class T> void set(Worker& w,unsigned i,T* p,Size n) {
         if(!n) return;
         representable&=n<=UINT32_MAX;
-        const auto view=borrow(w.team->pages(),p,n,1,sizeof(T),type,input?source_slab:target_slab);
+        const auto view=borrow(w.team->pages(),p,n,1,sizeof(T));
         args.port[i]={view,p};
     }
     void input(Worker& w,unsigned i,const void* data,Size n) {
-        set(w,i,static_cast<const Byte*>(data),n,TILE_U8,true);
+        set(w,i,static_cast<const Byte*>(data),n);
     }
     void output(Worker& w,unsigned i,void* data,Size n) {
-        set(w,i,static_cast<Byte*>(data),n,TILE_U8,false);
+        set(w,i,static_cast<Byte*>(data),n);
     }
     template<class Done>
     void submit(Worker& w,Demand demand,Engine e,Done publish) const {
@@ -399,7 +397,7 @@ struct Ordinals {
     To<Size> end;
     bool tagged=false;
     template<bool Down>
-    static void apply(const Pages& slab,mesh_tile x,mesh_tile,Range rows) {
+    static void apply(const Pages& slab,BufferView x,BufferView,Range rows) {
         auto& run=*row<RankRun>(slab,x,0);
         auto* p=reinterpret_cast<Size*>(slab.data()+run.values);
         auto* parents=reinterpret_cast<Size*>(slab.data()+run.parents);
@@ -539,11 +537,11 @@ inline void targets(Worker& w,std::span<const Slot16> src,Slot16 key,
     const Size bytes=write?12:8,grain=std::bit_floor(hardware().l1/bytes);
     v.row_threads=grain;
     v.args.shape[0]=key;v.args.shape[1]=skip;v.args.shape[2]=m;v.args.shape[3]=Slot64(write)|(Slot64(n)<<1);
-    v.set(w,0,src.data(),n,TILE_I16,true);
-    if(write) v.set(w,1,y.data(),n,TILE_I16,false);
-    v.set(w,2,x.data(),m,TILE_I16,false);
-    if(write) v.set(w,3,scopes.data(),m,TILE_I16,false);
-    v.set(w,4,weight.data(),n,TILE_F32,false);
+    v.set(w,0,src.data(),n);
+    if(write) v.set(w,1,y.data(),n);
+    v.set(w,2,x.data(),m);
+    if(write) v.set(w,3,scopes.data(),m);
+    v.set(w,4,weight.data(),n);
     v.map(w,{Kernel::Targets,n,n*bytes,n},
         {ceil_div(n,grain),0,0,1,grain*bytes},[=](Worker&,Size j) {
             const auto lo=j*grain,hi=std::min(n,lo+grain);
@@ -569,7 +567,7 @@ struct Order {
     Slot32 words,bits;
     To<Byte*> done;
 
-    template<bool Place> static void move(const Pages& slab,mesh_tile x,mesh_tile) {
+    template<bool Place> static void move(const Pages& slab,BufferView x,BufferView) {
         const auto& r=*row<DigitRun>(slab,x,0);
         const Byte* input=slab.data()+r.source;
         const auto stride=4*r.words;
@@ -612,7 +610,7 @@ struct Order {
         };
         auto issue=[this,shift,columns](Worker& lane) {
             auto& pages=lane.team->pages();
-            const auto x=borrow(pages,runs,n,sizeof(DigitRun)/8,8,TILE_I64);
+            const auto x=borrow(pages,runs,n,sizeof(DigitRun)/8,8);
             auto place=[this,x,shift,columns](Worker& q,Size) {
                 const auto traffic=8*words*count+sizeof(DigitRun)*n+8*DigitRun::radix*(n>1?n:0);
                 RowPool::offer(q,Kernel::Permute,move<true>,x,count,traffic,12*count,
@@ -670,14 +668,14 @@ struct Bindings {
         v.threads=align(n,32);
         v.args.shape[0]=lo;v.args.shape[1]=extent;
         v.args.shape[2]=n;v.args.shape[3]=mode;
-        if(entries) v.set(w,0,entries,n,TILE_I64,step!=BindingPrefix);
+        if(entries) v.set(w,0,entries,n);
         else {
-            v.set(w,0,sites.data(),n,TILE_I64,true);
-            v.set(w,1,values.data(),n,TILE_I64,true);
+            v.set(w,0,sites.data(),n);
+            v.set(w,1,values.data(),n);
         }
-        if(parent) v.set(w,3,parent,ceil_div(n,32),TILE_I64,step!=BindingFold);
+        if(parent) v.set(w,3,parent,ceil_div(n,32));
         if(!step) {
-            if(wide) v.set(w,2,reinterpret_cast<int64_t*>(out),extent,TILE_I64,false);
+            if(wide) v.set(w,2,reinterpret_cast<int64_t*>(out),extent);
             else v.output(w,2,out,extent);
         }
         const Size bytes=16+(step==BindingFold?1:step?8:wide?8:differential?2:1);
@@ -730,11 +728,11 @@ struct Bindings {
         v.threads=align(n,32);
         v.args.shape[0]=lo;v.args.shape[1]=extent;
         v.args.shape[2]=n;v.args.shape[3]=Size(entries!=nullptr);
-        v.set(w,0,sites.data(),n,TILE_I64,true);
-        v.set(w,1,ranks,ceil_div(n,32),TILE_I64,entries!=nullptr);
+        v.set(w,0,sites.data(),n);
+        v.set(w,1,ranks,ceil_div(n,32));
         if(entries) {
-            v.set(w,2,values.data(),n,TILE_I64,true);
-            v.set(w,3,entries,ranks[ceil_div(n,32)],TILE_I64,false);
+            v.set(w,2,values.data(),n);
+            v.set(w,3,entries,ranks[ceil_div(n,32)]);
         }
         const Size grain=hardware().l1/128;
         v.row_threads=grain;
@@ -794,10 +792,10 @@ struct Refinements {
         v.threads=align(out.size(),32);
         v.args.shape[0]=out.size();
         v.args.shape[1]=steps.size();
-        v.set(w,0,sites.data(),sites.size(),TILE_I64,true);
-        v.set(w,1,values.data(),values.size(),TILE_I64,true);
-        v.set(w,2,steps.data(),steps.size(),TILE_I64,true);
-        v.set(w,3,out.data(),out.size(),TILE_I64,false);
+        v.set(w,0,sites.data(),sites.size());
+        v.set(w,1,values.data(),values.size());
+        v.set(w,2,steps.data(),steps.size());
+        v.set(w,3,out.data(),out.size());
         const auto grain=std::bit_floor(hardware().l1/(sizeof(int64_t)*4));
         v.row_threads=grain;
         v.repeats=steps.size();
@@ -834,7 +832,7 @@ struct OctetsMap {
         rows[count++]={byte_offset(s,data),n,byte_offset(s,bitmap),0,columns};
         bytes+=n;columns+=ceil_div(n,1024);
     }
-    static void apply(const Pages& s,mesh_tile x,mesh_tile) {
+    static void apply(const Pages& s,BufferView x,BufferView) {
         auto& a=*row<OctetRow>(s,x,0);
         auto* data=s.data()+a.input;
         auto* masks=reinterpret_cast<Slot64*>(s.data()+a.masks);
@@ -849,7 +847,7 @@ struct OctetsMap {
     template<class Ready> void run(Worker& w,Ready ready) const {
         if(!count) {ready(w);return;}
         RowPool::offer_tiled(w,Kernel::Compact,apply,rows,count,bytes,
-            2*bytes+count*sizeof(OctetRow),3*bytes,ready,nullptr,columns,target_slab);
+            2*bytes+count*sizeof(OctetRow),3*bytes,ready,nullptr,columns);
     }
 };
 struct MaskProjection {
@@ -912,21 +910,20 @@ struct MaskProjection {
         lanes+=n*height;
         return begin;
     }
-    static void apply(const Pages& pages,mesh_tile x,mesh_tile y) {
+    static void apply(const Pages& pages,BufferView x,BufferView y) {
         project(RowPool::source(pages,y),pages,*row<MaskColumn>(pages,x,0));
     }
     template<class Done>
     void run(Worker& w,Bytes records,Done done) const {
         if(!count || !lanes) {done(w);return;}
         auto& pages=w.team->pages();
-        auto x=borrow(pages,first,count,sizeof(MaskColumn)/8,8,TILE_I64,target_slab);
-        const auto raw=borrow(pages,records.data(),records.size(),1,1,TILE_U8);
+        const auto raw=borrow(pages,records.data(),records.size(),1,1);
         const Port* source=nullptr;
-        if(raw.slab_idx==local_slab)
-            for(Size i=0;i<count;++i) first[i].input+=raw.byte_off;
+        if(!raw.base)
+            for(Size i=0;i<count;++i) first[i].input+=raw.offset;
         else source=w.output.make<Port>(raw,records.data());
         const Size work=lanes*8+count*sizeof(MaskColumn);
-        RowPool::offer_tiled(w,Kernel::Collapse,apply,first,count,lanes,work,lanes*8,done,source,columns,target_slab);
+        RowPool::offer_tiled(w,Kernel::Collapse,apply,first,count,lanes,work,lanes*8,done,source,columns);
     }
 };
 
@@ -934,7 +931,7 @@ struct MaskProjection {
 // Each word holds its first owner and one end bit per local position.
 // The last member of either input descriptor is its exclusive end.
 struct Directory {
-    static void expand(const Pages& s,mesh_tile x,mesh_tile,Range rows) {
+    static void expand(const Pages& s,BufferView x,BufferView,Range rows) {
         const auto& a=*tiles::row<DirectoryMap>(s,x,0);
         auto* dst=reinterpret_cast<SpanIndex*>(s.data()+a.output);
         auto* src=reinterpret_cast<const Slot64*>(s.data()+a.source);
@@ -991,7 +988,7 @@ struct Records {
         if(lines) op->map.segments=byte_offset(w.team->pages(),lines);
         op->select<Size>(w,a,done);
     }
-    template<bool Place> static void apply(const Pages& slab,mesh_tile view,mesh_tile,Range rows) {
+    template<bool Place> static void apply(const Pages& slab,BufferView view,BufferView,Range rows) {
         const auto& a=*row<RecordMap>(slab,view,0);
         auto ptr=[&](Size at){return slab.data()+at;};
         const auto* src=reinterpret_cast<const RankItem*>(ptr(a.source));
@@ -1121,10 +1118,10 @@ struct ByteTrees {
     Vectors ports(Worker& w,bool reading) const {
         Vectors v{};
         v.args.shape[0]=size;v.args.shape[1]=words;v.args.shape[2]=prior.size();
-        v.set(w,0,roots,size,TILE_I64,true);
+        v.set(w,0,roots,size);
         v.input(w,1,wire.data(),wire.size());
-        if(local) v.set(w,2,local,words,TILE_I16,reading);
-        v.set(w,3,block,ceil_div(words,32),TILE_I64,reading);
+        if(local) v.set(w,2,local,words);
+        v.set(w,3,block,ceil_div(words,32));
         if(reading) {
             v.input(w,4,prior.data(),prior.size());
             v.output(w,5,output.data(),output.size());
@@ -1176,11 +1173,11 @@ struct ByteTrees {
         Vectors v{};
         v.args.shape[0]=shift;v.args.shape[1]=bases==nullptr;
         v.threads=words*32;
-        if(bases) v.set(w,0,bases,words,TILE_I64,true);
+        if(bases) v.set(w,0,bases,words);
         v.input(w,1,wire.data(),wire.size());
-        v.set(w,2,local,words,TILE_I16,true);
-        v.set(w,3,block,ceil_div(words,32),TILE_I64,true);
-        v.set(w,4,sites,total,TILE_I64,false);
+        v.set(w,2,local,words);
+        v.set(w,3,block,ceil_div(words,32));
+        v.set(w,4,sites,total);
         v.map(w,{Kernel::TreeSites,total,18*words+8*total,3*total},
               {words,0,0,1,18+8*ceil_div(total,words)},
               [op=*this,bases,sites,shift](Worker&,Size i) {

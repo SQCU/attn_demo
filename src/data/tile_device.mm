@@ -6,6 +6,7 @@
 #import <objc/message.h>
 #include <dlfcn.h>
 #include <mesh-tile-sched.hpp>
+#include <mutex>
 #include <string>
 
 #include "tile_device.h"
@@ -21,21 +22,52 @@ void require(bool ok,NSString* where,NSError* error=nil) {
     }
 }
 
-struct Allocation {
-    id<MTLBuffer> memory;
-    id<MTLResidencySet> resident;
-    void retain_pages() {
-        if(resident) return;
+// One global residency set attached once to every queue before processing.
+// Buffers are pinned at creation; commands never mutate or commit residency.
+struct PinnedSet {
+    id<MTLResidencySet> set=nil;
+    std::mutex lock;
+    void open(id<MTLDevice> d) {
+        std::lock_guard guard(lock);
+        if(set) return;
         NSError* error=nil;
-        resident=[memory.device newResidencySetWithDescriptor:[MTLResidencySetDescriptor new] error:&error];
-        require(resident!=nil,@"tile residency",error);
-        [resident addAllocation:memory];[resident commit];
-        [resident requestResidency];
+        auto desc=[MTLResidencySetDescriptor new];
+        desc.initialCapacity=64;
+        set=[d newResidencySetWithDescriptor:desc error:&error];
+        require(set!=nil,@"global residency",error);
+        [set commit];
+        [set requestResidency];
     }
-    ~Allocation(){[resident endResidency];}
+    void add(id<MTLBuffer> m) {
+        std::lock_guard guard(lock);
+        [set addAllocation:m];
+        [set commit];
+        [set requestResidency];
+    }
+    void remove(id<MTLBuffer> m) {
+        std::lock_guard guard(lock);
+        if(set) {[set removeAllocation:m];[set commit];}
+    }
+};
+inline std::shared_ptr<PinnedSet>& pinned_set() {
+    static auto instance=std::make_shared<PinnedSet>();
+    return instance;
+}
+
+struct Allocation {
+    id<MTLBuffer> memory=nil;
+    std::shared_ptr<PinnedSet> owner;
+    void retain_pages() {
+        if(owner) return;
+        owner=pinned_set();
+        owner->open(memory.device);
+        owner->add(memory);
+    }
+    ~Allocation(){if(owner && memory) owner->remove(memory);}
     void attach(id<MTLBuffer> m) {
         require(m!=nil,@"shared tile storage");
         memory=m;
+        retain_pages();
     }
     void borrow(id<MTLDevice> d,const void* address,Size n) {
         const auto ptr=uintptr_t(address),lo=ptr&~uintptr_t(vm_page_size-1);
@@ -102,25 +134,17 @@ struct Command {
     id<MTL4CommandBuffer> command;
     id<MTL4ArgumentTable> args;
     id<MTL4ComputeCommandEncoder> enc;
-    // The driver caps residency SETS per command. The number of
-    // allocations in one set can follow the ragged publication list.
-    // Its lifetime ends at this command's feedback, before any owner
-    // can reuse or free the borrowed memory.
-    id<MTLResidencySet> working;
-    void use(const Allocation& a) {[working addAllocation:a.memory];}
-    void discharge() {[working removeAllAllocations];[working commit];}
     void open(id<MTLDevice> d,Queue q) {
         queue=q;
+        auto& pin=pinned_set();
+        pin->open(d);
+        [queue addResidencySet:pin->set];
         command=[d newCommandBuffer];
         arena=[d newCommandAllocator];
         auto desc=[MTL4ArgumentTableDescriptor new];
         desc.maxBufferBindCount=13;
         NSError* error=nil;
         args=[d newArgumentTableWithDescriptor:desc error:&error];
-        auto set=[MTLResidencySetDescriptor new];
-        set.initialCapacity=hardware().workers*4;
-        working=[d newResidencySetWithDescriptor:set error:&error];
-        require(working!=nil,@"command page set",error);
         require(q && command && arena && args,@"AIR argument table",error);
     }
     Launch* pending=nullptr;
@@ -128,11 +152,10 @@ struct Command {
         job.consumer=pending;
         pending=&job;
     }
-    void begin(Allocation& slab) {
+    void begin() {
         pending=nullptr;
         [arena reset];
         [command beginCommandBufferWithAllocator:arena];
-        use(slab);
         enc=[command computeCommandEncoder];
         [enc setArgumentTable:args];
     }
@@ -152,8 +175,6 @@ struct Command {
     void end() {
         [enc endEncoding];
         enc=nil;
-        [working commit];
-        [command useResidencySet:working];
         [command endCommandBuffer];
     }
     void commit(MTL4CommitOptions* opts=nil) {
@@ -214,7 +235,6 @@ struct Endpoint {
                         uint64_t(elapsed>0?elapsed*1e9:0);
             if(self->since) self->current->op.scatter_ns=uint64_t(elapsed>0?elapsed*1e9:0);
             if(info.error) NSLog(@"AIR dispatch %@",info.error);
-            self->out.discharge();
             self->landed(!info.error,ns);
         };
         stream.state=op;
@@ -232,7 +252,6 @@ struct Endpoint {
                 t.record(m);
                 t.submit_commands();
             } catch(...) {
-                t.out.discharge();
                 t.pipe->complete(*t.current,*t.last,false,0);
             }
         }
@@ -242,11 +261,10 @@ struct Endpoint {
         // A submission owns a detached list. Independent kernel kinds
         // can share the encoder since each owns disjoint output views.
         mixed=false;
-        out.begin(first);
+        out.begin();
         ++pipe->commands;
         for(;;) {
             auto& slab=last==current?first:mapping(library->device,last->slab());
-            if(&slab!=&first) out.use(slab);
             lower(*last,slab);
             ++pipe->operations;
             auto* next=last->next;
@@ -278,34 +296,27 @@ struct Endpoint {
                     auto n=l.op.rows*32;
                     if(current==last && (!plane || l.op.kind!=Kernel::Settle)) {cb.launch(fn,n);continue;}
                     auto base=slab.memory.gpuAddress;
-                    if(plane) cb.encode(fn,{base+l.x.byte_off,base+l.y.byte_off,base,
+                    if(plane) cb.encode(fn,{base+l.x.offset,base+l.y.offset,base,
                                            slab.translate(l.shape),plane->memory.gpuAddress+2*l.op.origin},n);
-                    else cb.encode(fn,{base+l.x.byte_off,base+l.y.byte_off,base},n);
+                    else cb.encode(fn,{base+l.x.offset,base+l.y.offset,base},n);
                 }
             }
         }
     }
-    static MTLGPUAddress address(Command& cmd,Allocation& page,mesh_tile x,const void* remote,const void* mapping) {
-        if(x.slab_idx==local_slab) return page.memory.gpuAddress+x.byte_off;
-        auto& a=*static_cast<const Allocation*>(mapping);
-        cmd.use(a);
-        return a.translate(remote);
-    }
-    MTLGPUAddress address(Allocation& page,mesh_tile x,const void* remote,const void* mapping) {
-        return address(out,page,x,remote,mapping);
+    static MTLGPUAddress address(Allocation& page,BufferView x,const void* remote,const void* mapping) {
+        if(!x.base) return page.memory.gpuAddress+x.offset;
+        return static_cast<const Allocation*>(mapping)->translate(remote);
     }
     // The driver snapshots argument bindings at each dispatch. A plane
     // may cover many page sets, with a different base and origin each.
     // The only shared coordinate is a range of independent tensor columns.
     void planes(Launch& l,Allocation& slab,Command& cb,Allocation* plane,bool gather) {
-        if(plane) cb.use(*plane);
         auto enc=cb.enc;
         for(auto* q=&l;q;q=q->peer) {
             if(gather && !q->op.tensor_sites) continue;
             auto& here=q==&l?slab:mapping(library->device,q->slab());
-            if(q!=&l) cb.use(here);
             auto base=here.memory.gpuAddress;
-            [cb.args setAddress:base+q->x.byte_off atIndex:0];
+            [cb.args setAddress:base+q->x.offset atIndex:0];
             [cb.args setAddress:here.translate(q->shape) atIndex:1];
             [cb.args setAddress:plane?plane->memory.gpuAddress:base atIndex:2];
             [cb.args setAddress:base atIndex:3];
@@ -315,10 +326,10 @@ struct Endpoint {
                 [enc dispatchThreads:MTLSizeMake(rows*16,1,1)
                        threadsPerThreadgroup:MTLSizeMake(128,1,1)];
             };
-            if(gather) run(library->gather,std::min(Size(q->x.rows),q->op.tensor_sites));
+            if(gather) run(library->gather,std::min(Size(q->x.sizes[0]),q->op.tensor_sites));
             else {
                 run(library->isolated,q->op.isolated_rows);
-                run(library->maps[unsigned(Kernel::Lift)],Size(q->x.rows)-q->op.isolated_rows);
+                run(library->maps[unsigned(Kernel::Lift)],Size(q->x.sizes[0])-q->op.isolated_rows);
             }
         }
     }
@@ -326,9 +337,8 @@ struct Endpoint {
         auto& p=*l.op.source;
         auto& b=*static_cast<const Book*>(p.dictionary);
         const auto base=slab.memory.gpuAddress,lut=b.memory.gpuAddress;
-        auto src=address(cb,slab,p.view,p.pointer,p.allocation);
-        cb.use(b);
-        cb.encode(library->maps[unsigned(l.op.kind)],{base+l.x.byte_off,base+l.y.byte_off,base,
+        auto src=address(slab,p.view,p.pointer,p.allocation);
+        cb.encode(library->maps[unsigned(l.op.kind)],{base+l.x.offset,base+l.y.offset,base,
                   src,lut,lut+b.arcs,lut+b.children,lut+b.off},l.op.rows*32);
         cb.after(l);
     }
@@ -340,7 +350,7 @@ struct Endpoint {
         if(layout==GeometryABI::Dictionary) return dictionary(l,slab,cb,plane,!plane || gather);
         if(layout==GeometryABI::Spatial || (plane && signature(l.op.kind).contract==Contract::Haar))
             return planes(l,slab,cb,plane,gather);
-        if(plane) {l.shape[0]=Slot32(pitch);cb.use(*plane);}
+        if(plane) l.shape[0]=Slot32(pitch);
         const auto body=plane?(gather?library->before[k]:library->after[k]):library->maps[k];
         const auto surf=plane?plane->memory.gpuAddress+2*l.op.origin:0;
         switch(layout) {
@@ -348,8 +358,7 @@ struct Endpoint {
             const auto& a=*l.op.arrays;
             auto port=[&](unsigned i) {
                 const auto& b=a.port[i];
-                return plane?address(cb,slab,b.view,b.pointer,b.allocation)
-                            :address(slab,b.view,b.pointer,b.allocation);
+                return address(slab,b.view,b.pointer,b.allocation);
             };
             if(plane)
                 cb.encode(body,{slab.translate(a.shape),port(0),port(1),port(2),
@@ -361,13 +370,12 @@ struct Endpoint {
         }
         case GeometryABI::BorrowedRows: {
             const auto* p=l.op.source;
-            const auto source=p?(plane?address(cb,slab,p->view,p->pointer,p->allocation)
-                                      :address(slab,p->view,p->pointer,p->allocation)):base;
+            const auto source=p?address(slab,p->view,p->pointer,p->allocation):base;
             if(plane)
-                cb.encode(body,{base+l.x.byte_off,base+l.y.byte_off,base,
+                cb.encode(body,{base+l.x.offset,base+l.y.offset,base,
                           slab.translate(l.shape),surf,source},l.op.rows*32);
             else
-                cb.encode(body,{base+l.x.byte_off,base+l.y.byte_off,base,source},l.op.rows*32);
+                cb.encode(body,{base+l.x.offset,base+l.y.offset,base,source},l.op.rows*32);
             return;
         }
         case GeometryABI::Paths:
@@ -375,11 +383,11 @@ struct Endpoint {
             if(plane) {
                 const bool pair=gather;
                 cb.encode(pair?library->maps[k]:body,
-                          {base+l.x.byte_off,base+l.y.byte_off,base,slab.translate(l.shape),surf},
+                          {base+l.x.offset,base+l.y.offset,base,slab.translate(l.shape),surf},
                           l.op.rows*32);
                 if(pair) cb.after(l);
             } else {
-                cb.encode(body,{base+l.x.byte_off,base+l.y.byte_off,base},l.op.rows*32);
+                cb.encode(body,{base+l.x.offset,base+l.y.offset,base},l.op.rows*32);
                 cb.after(l);
             }
             return;
@@ -387,20 +395,20 @@ struct Endpoint {
         case GeometryABI::Ranks32:
         case GeometryABI::Ranks16: {
             const auto a=(layout==GeometryABI::Rows16 && plane && gather)?l.op.segments:l.x;
-            const Size lanes=layout==GeometryABI::Rows16?Size(a.rows)*16:
+            const Size lanes=layout==GeometryABI::Rows16?Size(a.sizes[0])*16:
                              l.op.rows*(layout==GeometryABI::Ranks32?32:16);
             if(plane)
-                cb.encode(body,{base+a.byte_off,base+l.y.byte_off,base,
+                cb.encode(body,{base+a.offset,base+l.y.offset,base,
                           slab.translate(l.shape),surf},lanes);
             else
-                cb.encode(body,{base+l.x.byte_off,base+l.y.byte_off,base},lanes);
+                cb.encode(body,{base+l.x.offset,base+l.y.offset,base},lanes);
             return;
         }
         case GeometryABI::Probe: {
             auto* shape=l.shape;
-            shape[0]=l.x.rows-1;shape[1]=Slot32(l.op.lanes/l.x.rows);
-            cb.encode(body,{base+l.x.byte_off,base+l.op.origin,
-                      slab.translate(shape),base+l.y.byte_off},l.x.rows);
+            shape[0]=l.x.sizes[0]-1;shape[1]=Slot32(l.op.lanes/l.x.sizes[0]);
+            cb.encode(body,{base+l.x.offset,base+l.op.origin,
+                      slab.translate(shape),base+l.y.offset},l.x.sizes[0]);
             return;
         }
         default: return;
@@ -430,18 +438,14 @@ struct Endpoint {
         if(depth && current==last) {cb.launch(body,n);return;}
         auto& g=*batch.first;
         auto& b=*static_cast<const Book*>(g.table);
-        if(!depth) {
-            cb.use(b);
-            if(plane) cb.use(*plane);
-        }
         const auto lut=b.memory.gpuAddress,base=slab.memory.gpuAddress;
         auto ref=[&](const void* p){return p?slab.translate(p):base;};
         auto src=base,dst=base,ranks=base;
         if(!batch.resident) {
             auto& v=*g.views;
-            if(v.x.slab_idx!=local_slab) src=address(cb,slab,v.x,g.source,v.source);
-            if(v.y.slab_idx!=local_slab) dst=address(cb,slab,v.y,g.dst,v.destination);
-            if(v.ranks) ranks=address(cb,slab,v.rank_view,g.offsets,v.ranks);
+            if(v.x.base) src=address(slab,v.x,g.source,v.source);
+            if(v.y.base) dst=address(slab,v.y,g.dst,v.destination);
+            if(v.ranks) ranks=address(slab,v.rank_view,g.offsets,v.ranks);
         }
         cb.encode(body,{ref(batch.shapes),src,ref(batch.rows),ref(batch.groups),lut,lut+b.arcs,
             lut+b.children,base,ranks,lut+b.off,lut+b.pool,dst,plane?plane->memory.gpuAddress+2*l.op.origin:base},
@@ -455,15 +459,10 @@ Result message(id object,const char* selector,A... args) {
         (object,sel_registerName(selector),args...);
 }
 
-struct Transform;
-// A program owns submission only until the driver accepts the request.
-// Planes and commands are independently owned through the last AIR read.
+// Shared ANE MIL model handle; all requests dispatch async FW-to-FW directly.
 struct Program {
     static constexpr unsigned slots=4;
     st_ane::StAneStreamLane model;
-    std::atomic<unsigned> ready{0};
-    Transform* surface[slots];
-    void post(unsigned slot);
 };
 
 struct Transform:Endpoint {
@@ -474,17 +473,16 @@ struct Transform:Endpoint {
     st_ane::StAneSurfaceBank result;
     Command in;
     Allocation x,y;
-    id mapping_request,consumed,request;
-    MTL4CommitFeedbackHandler publish;
-    std::atomic<unsigned> finished{0};
-    std::atomic<uint64_t> awaiting{0};
+    id mapping_request,produced,consumed,request;
     uint64_t elapsed=0;
     NSDictionary* policy;
     NSArray *input,*output,*index;
-    Class signal_cls,bundle_cls,request_cls;
+    Class wait_cls,signal_cls,bundle_cls,request_cls;
+    std::atomic<unsigned> finished{0};
+    std::atomic<uint64_t> awaiting{0};
     uint64_t seq=0,submitted=0;
     void bind(Archive& a,Stream& stream,Program& p,unsigned i,Size cells) {
-        program=&p;slot=i;p.surface[i]=this;pitch=2*cells;
+        program=&p;slot=i;pitch=2*cells;
         auto& lane=p.model;
         auto d=a.device;
         auto q=[d newMTL4CommandQueue];
@@ -495,25 +493,15 @@ struct Transform:Endpoint {
         auto& source=ring.slot_for(1);
         auto& dest=result.slots.front();
         x.attach(source.mtl_buf);y.attach(dest.mtl_buf);
-        x.retain_pages();y.retain_pages();
         input=@[source.ane_obj];output=@[dest.ane_obj];index=@[@0];
-        auto* self=this;
-        publish=^(id<MTL4CommitFeedback> info) {
-            auto elapsed=info.GPUEndTime-info.GPUStartTime;
-            self->current->op.ready_ns=st_tile::now_ns()-self->since;
-            self->current->op.gather_ns=uint64_t(elapsed>0?elapsed*1e9:0);
-            self->in.discharge();
-            if(info.error) {
-                self->out.discharge();
-                NSLog(@"AIR acquisition %@",info.error);
-                self->request=nil;
-                self->pipe->complete(*self->current,*self->last,false,st_tile::now_ns()-self->since);
-            } else self->program->post(self->slot);
-        };
+        produced=message(ring.produced_ev,"IOSurfaceSharedEvent");
         consumed=message(ring.consumed_ev,"IOSurfaceSharedEvent");
+        wait_cls=NSClassFromString(@"_ANESharedWaitEvent");
         signal_cls=NSClassFromString(@"_ANESharedSignalEvent");
         bundle_cls=NSClassFromString(@"_ANESharedEvents");
         request_cls=NSClassFromString(@"_ANERequest");
+        require(produced && consumed && wait_cls && signal_cls && bundle_cls && request_cls,
+                @"ANE FW-to-FW shared event bridge");
         policy=@{lane.kDisFence:@YES,lane.kFW2FW:@YES};
         mapping_request=lane.create_request(source.ane_obj,dest.ane_obj);
         require(lane.premap_request(mapping_request),@"ANE DART mappings");
@@ -525,18 +513,25 @@ struct Transform:Endpoint {
         // input surface. No gather or output reader on this command.
         @autoreleasepool {
             ++seq;since=st_tile::now_ns();
-            prepare_request();
-            program->post(slot);
+            finished.store(0,std::memory_order_relaxed);
+            prepare_request(false);
+            if(enqueue_fw()) arrive(1,true);
         }
     }
     void submit_commands() {
-        // The input completion supplies only ready work to the program.
-        // Output commands are pre-encoded and issued by the ANE reply.
+        // Hostless GPU -> ANE -> GPU firmware-to-firmware chain via native
+        // MTLSharedEvent / IOSurfaceSharedEvent. All three legs are queued
+        // back-to-back with zero CPU wait or GCD hop between them.
         since=st_tile::now_ns();
-        commit_with(in,publish);
+        finished.store(0,std::memory_order_relaxed);
+        in.commit();
+        [in.queue signalEvent:ring.produced_ev value:seq];
+        if(!enqueue_fw()) return;
+        [out.queue waitForEvent:ring.consumed_ev value:seq];
+        commit_output();
     }
-    // Firmware completion and CPU return from processRequest may race.
-    // Either event can release the surface, but only after seeing both.
+    // ANE completion callback and GPU output feedback may race; release
+    // the surface only after both arrive (or immediately on Basis).
     void arrive(unsigned event,bool ok) {
         auto prior=finished.fetch_or(event|(ok?0u:4u),std::memory_order_acq_rel);
         if(!prior) return;
@@ -545,8 +540,6 @@ struct Transform:Endpoint {
         const auto service=op.gather_ns+op.reply_ns+op.scatter_ns;
         pipe->pool->handoff(Engine::Ane,elapsed,service);
         if(triangular(signature(op.kind).contract)) {
-            // One feedback interval, hence one rate sample only when
-            // the launch contains a homogeneous set of contractions.
             Size n=0;
             const Size lanes=batch_cost(true,&n);
             pipe->pool->contracted(n,mixed);
@@ -561,17 +554,19 @@ struct Transform:Endpoint {
         if(!awaiting.compare_exchange_strong(epoch,0,std::memory_order_acq_rel)) return;
         const auto now=st_tile::now_ns();
         current->op.reply_ns=now-submitted;
-        if(!ok) {
-            out.discharge();
-            NSLog(@"ANE contraction %@",error);
-        }
-        if(!ok || current->op.kind==Kernel::Basis) landed(ok,now-since);
-        else commit_output();
+        if(!ok) NSLog(@"ANE contraction %@",error);
+        if(current->op.kind==Kernel::Basis) elapsed=now-since;
+        arrive(2,ok);
     }
-    void prepare_request() {
+    void prepare_request(bool wait_gpu=true) {
         id sk=message(signal_cls,"signalEventWithValue:symbolIndex:eventType:sharedEvent:",
                         seq,uint32_t(0),int64_t(0),consumed);
-        id events=message(bundle_cls,"sharedEventsWithSignalEvents:waitEvents:",@[sk],@[]);
+        NSArray* waits=@[];
+        if(wait_gpu) {
+            id wk=message(wait_cls,"waitEventWithValue:sharedEvent:",seq,produced);
+            waits=@[wk];
+        }
+        id events=message(bundle_cls,"sharedEventsWithSignalEvents:waitEvents:",@[sk],waits);
         request=message(request_cls,
              "requestWithInputs:inputIndices:outputs:outputIndices:weightsBuffer:perfStats:procedureIndex:sharedEvents:",
              input,index,output,index,nil,nil,@0,events);
@@ -581,20 +576,27 @@ struct Transform:Endpoint {
             self->answer(epoch,ok,error);
         });
     }
-    void enqueue() {
+    bool enqueue_fw() {
         auto& lane=program->model;
-        unsigned status=0;
         NSError* error=nil;
         submitted=st_tile::now_ns();
-        current->op.queue_ns=submitted-since-current->op.ready_ns;
+        current->op.ready_ns=submitted-since;
+        current->op.queue_ns=0;
         awaiting.store(seq,std::memory_order_release);
-        const auto ok=message<BOOL>(lane.prog_obj,
-              "processRequest:model:qos:qIndex:modelStringID:options:returnValue:error:",
-              request,lane.model_obj,21u,lane.qos_q_idx,lane.string_id,policy,&status,&error);
+        const auto ok=message<BOOL>(lane.in_mem_model,
+              "evaluateWithQoS:options:request:error:",
+              21u,policy,request,&error);
         current->op.submit_ns=st_tile::now_ns()-submitted;
         request=nil;
-        if(!ok) answer(seq,false,error);
-        arrive(2,ok);
+        if(!ok || error) {
+            if(awaiting.compare_exchange_strong(seq,0,std::memory_order_acq_rel)) {
+                NSLog(@"ANE FW-to-FW dispatch %@",error);
+                elapsed=st_tile::now_ns()-since;
+                pipe->complete(*current,*last,false,elapsed);
+            }
+            return false;
+        }
+        return true;
     }
     void project(Launch& l,Allocation& slab,Command& cb,Allocation& plane,bool gather) {
         dispatch_abi(l,slab,cb,&plane,gather,pitch);
@@ -604,11 +606,10 @@ struct Transform:Endpoint {
         // ready union. The plane is strided by pitch, each view is bound
         // at its own column origin. No intermediate repacking or copy.
         mixed=false;
-        in.begin(slab);
-        out.begin(slab);
+        in.begin();
+        out.begin();
         for(;;) {
             auto& here=last==current?slab:mapping(library->device,last->slab());
-            if(&here!=&slab) {in.use(here);out.use(here);}
             project(*last,here,in,x,true);
             project(*last,here,out,y,false);
             auto* next=last->next;
@@ -619,31 +620,11 @@ struct Transform:Endpoint {
         subsequent(slab,in,&x);
         in.end();
         ++seq;
-        pipe->resident_input=strided(surface_slab,0,16,pitch,2*pitch,2,TILE_F16,read_only);
-        prepare_request();
+        pipe->resident_input=strided(uintptr_t(x.memory.contents),0,16,pitch,2*pitch,2);
+        prepare_request(true);
         out.end();
     }
 };
-
-void Program::post(unsigned slot) {
-    constexpr unsigned owner=1u<<slots;
-    auto before=ready.fetch_or(owner|(1u<<slot),std::memory_order_acq_rel);
-    if(before&owner) return;
-    dispatch_async_f(dispatch_get_global_queue(QOS_CLASS_USER_INTERACTIVE,0),this,[](void* opaque) {
-        auto& p=*static_cast<Program*>(opaque);
-        constexpr unsigned busy=1u<<slots;
-        for(;;) {
-            auto bits=p.ready.exchange(busy,std::memory_order_acq_rel)&(busy-1);
-            if(!bits) {
-                auto marker=busy;
-                if(p.ready.compare_exchange_strong(marker,0,std::memory_order_acq_rel)) return;
-            }
-            for(;bits;bits&=bits-1) @autoreleasepool {
-                p.surface[std::countr_zero(bits)]->enqueue();
-            }
-        }
-    });
-}
 
 // H tensor O is the 16 by 16 linear part of the spatial lift. Each
 // intermediate is a sum of at most eight signed bytes, bounded by 2040.
@@ -737,8 +718,8 @@ void resident(Pages& pages) {
 const void* mapped_pages(Pages& pages) {
     @autoreleasepool {return &mapping(machine().archive.device,pages);}
 }
-const void* bind(Worker& w,mesh_tile x,const void* src) {
-    if(x.slab_idx==local_slab) return nullptr;
+const void* bind(Worker& w,BufferView x,const void* src) {
+    if(!x.base) return nullptr;
     @autoreleasepool {
         auto d=machine().archive.device;
         if(auto* p=w.destination.backing();p && byte_offset(*p,src)<p->reserved()) return &mapping(d,*p);

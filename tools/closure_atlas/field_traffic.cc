@@ -102,7 +102,7 @@ void spatial(const Vocab& v,const char* path,U32 requests) {
     std::vector<Size> planes;
     for(Size i=0;i<dev.ane.depth;++i) {
         auto tile=dev.ane.plane[i].resident_input;
-        if(!tile.rows) continue;
+        if(!tile.sizes[0]) continue;
         planes.push_back(i);
     }
     tiles::Team team;
@@ -144,10 +144,10 @@ void spatial(const Vocab& v,const char* path,U32 requests) {
 // prefix of one released value body, interpreted as packed lanes. This
 // measures arithmetic and transport alone. It never produces corpus IDs.
 struct Periodic {
-    tiles::mesh_tile x,y;
+    tiles::BufferView x,y;
     Size weights,taps;
     void offer(tiles::Worker& w,U32 remaining) const {
-        tiles::devices().apply(w,x,y,{tiles::Kernel::Periodic,nullptr,weights,x.rows*taps},
+        tiles::devices().apply(w,x,y,{tiles::Kernel::Periodic,nullptr,weights,x.sizes[0]*taps},
             [this,remaining](tiles::Worker& lane,const tiles::Operation&) {
                 if(remaining>1) offer(lane,remaining-1);
             });
@@ -173,14 +173,13 @@ void ridge(const Vocab& v,const char* path,U32 rounds) {
         if(index<n*8) tiles::copy_bytes(reinterpret_cast<U8*>(data)+index,x.items.data(),
                                         std::min(n*8-index,x.items.size()));
     });
-    auto x=tiles::borrow(page,data,n,4,2,tiles::TILE_I16);
+    auto x=tiles::borrow(page,data,n,4,2);
     auto* requests=first.output.array<Periodic>(ports);
     program::Geometry g{};
     for(Size i=0;i<ports;++i) {
         auto* dest=first.output.array<U64>(4*n);
         requests[i].x=x;
-        requests[i].y=tiles::strided(tiles::target_slab,tiles::byte_offset(page,dest),
-                                    n,4,8,8*n,tiles::TILE_I64);
+        requests[i].y=tiles::strided(0,tiles::byte_offset(page,dest),n,4,8,8*n);
     }
     field_counters::Controller bus;
     std::cout<<"rows\tstreams\ttaps\trepeats\telapsed_s\tlogical_GB_s\tsigned_Gop_s"

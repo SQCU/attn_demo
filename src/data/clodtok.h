@@ -1002,13 +1002,13 @@ struct Sequence {
         using namespace tiles;
         const auto& pages=w.team->pages();
         const bool inverse=op==Kind::Expand || op==Kind::Measure;
-        auto x=g.index?strided(local_slab,0,ceil_div(g.size,64),64,64,1,TILE_U8,read_only):
-               inverse?borrow(pages,g.source,g.size,1,2,TILE_I16):
-                       borrow(pages,g.source,g.size,1,1,TILE_U8);
-        auto y=op==Kind::Match?mesh_tile{}:
-               op==Kind::Select?borrow(pages,g.dst,g.words,1,2,TILE_I16,target_slab):
-               op==Kind::Measure?borrow(pages,g.dst,ceil_div(g.size,32),1,4,TILE_I32,target_slab):
-                                 borrow(pages,g.dst,g.words,1,1,TILE_U8,target_slab);
+        auto x=g.index?strided(0,0,ceil_div(g.size,64),64,64,1):
+               inverse?borrow(pages,g.source,g.size,1,2):
+                       borrow(pages,g.source,g.size,1,1);
+        auto y=op==Kind::Match?BufferView{}:
+               op==Kind::Select?borrow(pages,g.dst,g.words,1,2):
+               op==Kind::Measure?borrow(pages,g.dst,ceil_div(g.size,32),1,4):
+                                 borrow(pages,g.dst,g.words,1,1);
         if(!g.views || g.views->phase!=w.team->phase()) {
             g.views=w.output.make<Arguments>();
             g.views->phase=w.team->phase();
@@ -1016,7 +1016,7 @@ struct Sequence {
             g.views->source=port.allocation;
             g.views->x=port.view;
             if(inverse) {
-                auto rank=borrow(pages,g.offsets,ceil_div(g.size,32)+1,1,8,TILE_I64,target_slab);
+                auto rank=borrow(pages,g.offsets,ceil_div(g.size,32)+1,1,8);
                 g.views->rank_view=rank;
                 g.views->ranks=tiles::bind(w,rank,g.offsets);
             }
@@ -1193,7 +1193,7 @@ struct Sequence {
                 table=storage.array<U32>((row.threads/32)*(g.planes+4));
             }
             auto input=g.index?0:local(g.source);
-            if(!batch.resident && !g.index) input=g.views->x.byte_off;
+            if(!batch.resident && !g.index) input=g.views->x.offset;
             shapes[n++]={g.size,match?p->length():g.words,U32(std::countr_zero(g.grain)),U32(g.reverse),
                          g.entries,U32(g.index!=nullptr),p->span.lo,g.planes,g.extended,g.longest,
                          U32(projected?devices().pool.columns:0),U32(base),U32(steps),U32(bias),
@@ -1205,7 +1205,7 @@ struct Sequence {
         auto* strips=storage.make<Stripes>(&first,shapes,primary.data,secondary.data,base,steps,batch.resident);
         Operation task{op,strips,0,batch.size};
         task.engine=e;task.columns=bias;
-        auto x=borrow(slab,shapes,n,sizeof(Stripe)/8,8,TILE_I64);
+        auto x=borrow(slab,shapes,n,sizeof(Stripe)/8,8);
         devices().apply(w,x,{},task,[signal,batch](Worker& lane,const Operation& o) {
             signal->route.complete();
             signal->scratch.retire(lane.output);
@@ -1362,7 +1362,7 @@ struct Scratch {
     std::vector<U8> marked;
 };
 
-inline void seam_rows(const tiles::Pages& slab,tiles::mesh_tile x,tiles::mesh_tile) {
+inline void seam_rows(const tiles::Pages& slab,tiles::BufferView x,tiles::BufferView) {
     const auto& p=*tiles::row<tiles::PathProduct>(slab,x,0);
     auto ptr=[&](U64 off){return reinterpret_cast<Path*>(slab.data()+off);};
     Product a{ptr(p.left),0,U16(p.rows),U16(p.inner),0};
@@ -1379,7 +1379,7 @@ struct WordInput {
     const Vocab* book;
     Input source;
 };
-template<bool R> inline void word_rows(Worker& w,tiles::mesh_tile tile,tiles::mesh_tile) {
+template<bool R> inline void word_rows(Worker& w,tiles::BufferView tile,tiles::BufferView) {
     auto& s=w.team->pages();
     const auto& p=*tiles::row<tiles::PathProduct>(s,tile,0);
     const auto& in=*reinterpret_cast<const WordInput*>(s.data()+p.left);
@@ -1400,7 +1400,7 @@ template<bool R> inline void word_rows(Worker& w,tiles::mesh_tile tile,tiles::me
     }
     w.temporary.restore(scratch);
 }
-inline void word_ranks(const tiles::Pages& s,tiles::mesh_tile tile,tiles::mesh_tile) {
+inline void word_ranks(const tiles::Pages& s,tiles::BufferView tile,tiles::BufferView) {
     const auto& q=*tiles::row<tiles::WordRank>(s,tile,0);
     auto* out=reinterpret_cast<tiles::Selection*>(s.data()+q.selection);
     if(q.resolved) {
@@ -1444,20 +1444,20 @@ template<bool R> struct Partition {
         input->view={x.size,0,addr(x.parts),addr(x.slot),book.size,U32(R)|(U32(x.slot!=nullptr)<<1)};
         input->book=&book;input->source=x;
         auto& port=input->port;
-        if(x.slot) port.view=borrow(slab,slab.data(),1,1,1,TILE_U8);
+        if(x.slot) port.view=borrow(slab,slab.data(),1,1,1);
         else {
-            port.view=borrow(slab,x.linear.data(),x.size,1,1,TILE_U8);
+            port.view=borrow(slab,x.linear.data(),x.size,1,1);
             port.pointer=x.linear.data();
-            if(port.view.slab_idx!=local_slab) {
+            if(port.view.base) {
                 if(g.views) {
                     port.allocation=g.views->source;
                     port.view=g.views->x;
                 } else if(g.table) port=bind_port(w,port.view,port.pointer);
             }
         }
-        if(port.view.slab_idx==local_slab) {
-            input->view.source=port.view.byte_off;
-            port.view.byte_off=0;port.pointer=nullptr;
+        if(!port.view.base) {
+            input->view.source=port.view.offset;
+            port.view.offset=0;port.pointer=nullptr;
         }
         port.dictionary=g.table;
         struct Run {U32 lo;U16 count,rows,cols;bool contested;};
@@ -2762,13 +2762,13 @@ struct EngramMap {
     void emit(tiles::Worker& w) const {
         using namespace tiles;
         Vectors v{};
-        v.set(w,0,ids,n,TILE_I16,true);
-        v.set(w,1,scopes,n,TILE_I16,true);
-        v.set(w,2,tree,2*leaves,TILE_I64,true);
-        v.set(w,3,serial,12*n,TILE_I64,false);
-        v.set(w,4,enclosure,8*n,TILE_I64,false);
-        v.set(w,5,mixed,4*n,TILE_I64,false);
-        v.set(w,6,output,24*n,TILE_I32,false);
+        v.set(w,0,ids,n);
+        v.set(w,1,scopes,n);
+        v.set(w,2,tree,2*leaves);
+        v.set(w,3,serial,12*n);
+        v.set(w,4,enclosure,8*n);
+        v.set(w,5,mixed,4*n);
+        v.set(w,6,output,24*n);
         v.args.shape[0]=n;v.args.shape[1]=leaves;v.args.shape[2]=buckets;
         v.threads=n;v.row_threads=1;
         v.map(w,{Kernel::Engram,n,292*n,768*n},{n,0,0,32,292},
@@ -2779,8 +2779,8 @@ struct EngramMap {
         const auto group=std::min<Size>(32,base);
         const bool input=base==leaves;
         Vectors v{};
-        v.set(w,0,scopes,n,TILE_I16,true);
-        v.set(w,1,tree,2*leaves,TILE_I64,false);
+        v.set(w,0,scopes,n);
+        v.set(w,1,tree,2*leaves);
         v.args.shape[0]=n;v.args.shape[1]=base;v.args.shape[2]=input;
         v.threads=align(base,32);
         v.map(w,{Kernel::ScopeIndex,base,16*base+(input?2*n:0),base+(input?n:0)},

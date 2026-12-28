@@ -1401,42 +1401,34 @@ auto ordered_scan(Arena& table,Worker& w,Size n,T identity,
     return Scan<T,Product,Visit,Done>::start(table,w,n,identity,product,visit,done);
 }
 
-// Mesh /mesh0-paged compiler specification, sections 2 and 3.
-// The binding carries the storage. The descriptor carries only the
-// coordinates of the borrowed view. No row has an owning container.
-
-constexpr Slot32 local_slab=0,source_slab=1,target_slab=2,surface_slab=3;
-constexpr uint16_t read_only=2;
-
-inline mesh_tile strided(Slot32 slab,Size at,Size rows,Size columns,
-                         Size major,Size minor,mesh_tile_dtype type,Slot16 flags=0) {
-    return {slab,Slot32(at/page_size),at,Slot32(rows),Slot32(columns),
-            Slot32(major),Slot32(minor),uint8_t(type),0,flags};
+// JAX/XLA/MLIR strided buffer view helpers over untyped byte arenas.
+// base == 0 denotes the active pre-allocated arena; nonzero is an external
+// or device-surface base pointer. No ownership or protection tags live here.
+inline BufferView strided(Slot64 base,Size offset,Size rows,Size cols,
+                          Size stride_r,Size stride_c) {
+    return {base,offset,{Slot32(rows),Slot32(cols)},{Slot32(stride_r),Slot32(stride_c)}};
 }
-inline mesh_tile slice(mesh_tile x,Size i,Size j,Size rows,Size columns) {
-    x.byte_off+=i*x.stride_r+j*x.stride_c;
-    x.base_page=Slot32(x.byte_off/page_size);
-    x.rows=Slot32(rows);x.cols=Slot32(columns);
+inline BufferView slice(BufferView x,Size i,Size j,Size rows,Size cols) {
+    x.offset+=i*x.strides[0]+j*x.strides[1];
+    x.sizes[0]=Slot32(rows);x.sizes[1]=Slot32(cols);
     return x;
 }
-inline Size bytes(const mesh_tile& x) {
-    return x.rows && x.cols?Size(x.rows-1)*x.stride_r+Size(x.cols)*x.stride_c:0;
+inline Size bytes(const BufferView& x) {
+    return x.sizes[0] && x.sizes[1]?Size(x.sizes[0]-1)*x.strides[0]+Size(x.sizes[1])*x.strides[1]:0;
 }
-inline Byte* resolve(const Pages& pages,mesh_tile x) {
-    return pages.data()+Size(x.base_page)*page_size+(x.byte_off%page_size);
+inline Byte* resolve(const Pages& pages,BufferView x) {
+    return (x.base?reinterpret_cast<Byte*>(x.base):pages.data())+x.offset;
 }
-template<class T> inline T* row(const Pages& p,mesh_tile x,Size i) {
-    return reinterpret_cast<T*>(resolve(p,x)+i*x.stride_r);
+template<class T> inline T* row(const Pages& p,BufferView x,Size i) {
+    return reinterpret_cast<T*>(resolve(p,x)+i*x.strides[0]);
 }
 inline Size byte_offset(const Pages& p,const void* ptr) {
     return uintptr_t(ptr)-uintptr_t(p.data());
 }
-inline mesh_tile borrow(const Pages& p,const void* base,Size rows,Size columns,
-                        Size element,mesh_tile_dtype type,Slot32 foreign=source_slab) {
-    auto offset=byte_offset(p,base);
-    bool local=offset<p.reserved();
-    return strided(local?local_slab:foreign,local?offset:0,rows,columns,
-                   columns*element,element,type,foreign==source_slab?read_only:0);
+inline BufferView borrow(const Pages& p,const void* ptr,Size rows,Size cols,Size elem) {
+    auto offset=byte_offset(p,ptr);
+    bool in_arena=offset<p.reserved();
+    return strided(in_arena?0:uintptr_t(ptr),in_arena?offset:0,rows,cols,cols*elem,elem);
 }
 
 // The issuer already has each operand's endpoint. Advance the rank
@@ -1458,9 +1450,9 @@ struct SpanDirectory {
 // Map rows of x with a borrowed second operand. The sparse relation in
 // the first row selects, by rank, the corresponding entries of y.
 template<class F,class Done>
-inline void map_rows(Worker& w,const Pages& pages,mesh_tile x,mesh_tile y,Grid grid,F f,Done done) {
+inline void map_rows(Worker& w,const Pages& pages,BufferView x,BufferView y,Grid grid,F f,Done done) {
     map_tiles(w,grid,
-        [=,&pages](Worker&,Size i){f(pages,slice(x,i,0,1,x.cols),y);},done);
+        [=,&pages](Worker&,Size i){f(pages,slice(x,i,0,1,x.sizes[1]),y);},done);
 }
 
 // Physical scheduling of a Mesh operation over borrowed tile views.

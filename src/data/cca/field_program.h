@@ -284,7 +284,7 @@ struct Slice;
 // One row is final on crossing a spatial tile or a source scanline.
 // The header is followed by a start mask and exactly popcount(starts)
 // colours. Frame order, including interlace, never revisits this row.
-template<bool Low> inline void project_row(const Pages& slab,mesh_tile view,mesh_tile) {
+template<bool Low> inline void project_row(const Pages& slab,BufferView view,BufferView) {
     const auto& a=*tiles::row<RowProjection>(slab,view,0);
     auto* base=slab.data();
     if constexpr(Low) {
@@ -379,7 +379,7 @@ struct Source {
     U64 indices;
     void parse_view(Worker& w,Bytes input) {
         auto& a=w.output;
-        auto view=borrow(w.team->pages(),input.data(),input.size(),1,1,TILE_U8);
+        auto view=borrow(w.team->pages(),input.data(),input.size(),1,1);
         auto* port=a.make<Port>(bind_port(w,view,input.data()));
         Reader r{input};
         auto* file=r.take(13);
@@ -457,7 +457,7 @@ inline IndexedWord select_run(const IndexedWord* words,IndexedWord word,U32 pos)
 // No lane ever grows a dictionary. A new definition always points to
 // the preceding observation, including the KwKwK case.
 struct Phrases {
-    static void codes(const Pages& s,mesh_tile x,mesh_tile y) {
+    static void codes(const Pages& s,BufferView x,BufferView y) {
         auto& a=*tiles::row<CodeWindow>(s,x,0);
         auto* dst=reinterpret_cast<U32*>(s.data()+a.links);
         const auto* len=s.data()+a.lengths;
@@ -536,7 +536,8 @@ struct Phrases {
             v.args.shape[2]=extra;v.args.shape[3]=alpha;
             unsigned i=0;
             for(auto [ptr,cnt,in]:bufs) {
-                if(ptr && cnt) v.set(q,i,ptr,cnt,TILE_I32,in);
+                (void)in;
+                if(ptr && cnt) v.set(q,i,ptr,cnt);
                 ++i;
             }
             v.map(q,{Kernel::Phrases,m,bytes,ops},grid_for(q,m,8),fn,next);
@@ -705,7 +706,7 @@ struct Phrases {
 // bounds each search by 128 phrases even on a literal source. Phrases
 // straddling two cuts contribute capacity to both. The emitted palette
 // starts can only be fewer after clipping and coalescing equal runs.
-inline void index_shape(const Pages& slab,mesh_tile view,mesh_tile,Range rows) {
+inline void index_shape(const Pages& slab,BufferView view,BufferView,Range rows) {
     const auto& a=*tiles::row<IndexedShape>(slab,view,0);
     auto* words=reinterpret_cast<const IndexedWord*>(slab.data()+a.words);
     auto* hints=reinterpret_cast<const U32*>(slab.data()+a.hints);
@@ -747,7 +748,7 @@ inline void index_shape(const Pages& slab,mesh_tile view,mesh_tile,Range rows) {
         counts[j]=occupied|(slots<<6);
     }
 }
-inline void index_rows(const Pages& slab,mesh_tile view,mesh_tile y,Range rows) {
+inline void index_rows(const Pages& slab,BufferView view,BufferView y,Range rows) {
     const auto& r=*tiles::row<IndexedRows>(slab,view,0);
     auto* words=reinterpret_cast<const IndexedWord*>(slab.data()+r.words);
     const Palette palette{RowPool::source(slab,y)+r.palette,r.colours};
@@ -920,7 +921,7 @@ struct Claim {
 struct Claims {
     Claim* data;
     Size size;
-    static void project_carries(const Pages& s,mesh_tile x,mesh_tile,Range rows) {
+    static void project_carries(const Pages& s,BufferView x,BufferView,Range rows) {
         const auto& a=*tiles::row<CarryMap>(s,x,0);
         auto* source=reinterpret_cast<Claim*>(s.data()+a.input);
         auto* target=reinterpret_cast<Claim*>(s.data()+(a.output&~U64(1)));
@@ -981,7 +982,7 @@ struct Claims {
     }
     // Row and clock starts come from the same stable rank query used
     // for coefficient records. Each clock owns at most 32 spatial rows.
-    static void bind(const Pages& p,mesh_tile x,mesh_tile,Range rows) {
+    static void bind(const Pages& p,BufferView x,BufferView,Range rows) {
         const auto& m=*tiles::row<ClaimRows>(p,x,0);
         auto address=[&](U64 off){return p.data()+off;};
         auto* lows=reinterpret_cast<const Low*>(address(m.points));
@@ -1030,7 +1031,7 @@ struct Claims {
 struct Patch {
     using Row=PatchRow;
     Row row[side];
-    static void overlay(const Pages& slab,mesh_tile view,mesh_tile) {
+    static void overlay(const Pages& slab,BufferView view,BufferView) {
         const auto& a=*tiles::row<BlendMap>(slab,view,0);
         auto* base=slab.data();
         auto load=[&](U64 x)->Row& {return *reinterpret_cast<Row*>(base+x);};
@@ -1144,7 +1145,7 @@ struct Panel {
 
     // Bind time records by rank. An unoccupied strip has no Step,
     // no offsets and no temporal incidence, even inside a large square.
-    static void bind_strip(const Pages& slab,mesh_tile view,mesh_tile) {
+    static void bind_strip(const Pages& slab,BufferView view,BufferView) {
         const auto& a=*tiles::row<StripMap>(slab,view,0);
         auto* base=slab.data();
         auto* epochs=reinterpret_cast<const Epoch*>(base+a.events);
@@ -1218,7 +1219,7 @@ struct Panel {
     // Each set bit names one change in one column. The physical output
     // contains only representatives. Refinements of an inherited run
     // recover the same column by predecessor rank at either input cut.
-    static void transpose(const Pages& slab,mesh_tile view,mesh_tile) {
+    static void transpose(const Pages& slab,BufferView view,BufferView) {
         auto a=*tiles::row<Incidence>(slab,view,0);
         auto* domain=reinterpret_cast<const Step*>(slab.data()+a.step);
         auto* out=reinterpret_cast<TimeBits*>(slab.data()+a.output);
@@ -1300,7 +1301,7 @@ struct Panel {
         }
         return {bits.draw,bits.clear,reinterpret_cast<const U64*>(base+a.runs),base,through};
     }
-    static void endpoint(const Pages& slab,mesh_tile view,mesh_tile) {
+    static void endpoint(const Pages& slab,BufferView view,BufferView) {
         const auto& item=*tiles::row<EndpointMap>(slab,view,0);
         const auto& a=item.view;
         auto* base=slab.data();
@@ -1347,7 +1348,7 @@ struct Panel {
         if(!n) {done(w);return;}
         RowPool::offer_tiled(w,Kernel::Endpoint,endpoint,maps,n,work,sizeof(EndpointMap)*n+40*work,work*20,done);
     }
-    static void emit_row(const Pages& slab,mesh_tile view,mesh_tile) {
+    static void emit_row(const Pages& slab,BufferView view,BufferView) {
         const auto& a=*tiles::row<TimelineMap>(slab,view,0);
         auto* base=slab.data();
         auto u32=[&](U64 off){return reinterpret_cast<U32*>(base+off);};
@@ -1472,7 +1473,7 @@ struct Signal {
 // A parent owns the disjoint destinations of its child low rows.
 // Only the root projects deltas here. All other rows retain the
 // time and value views produced by the last occupied spatial rank.
-inline void low_band(const Pages& s,mesh_tile x,mesh_tile) {
+inline void low_band(const Pages& s,BufferView x,BufferView) {
     const auto& r=*row<LowBand>(s,x,0);
     const auto* values=reinterpret_cast<const U32*>(s.data()+r.values);
     auto time=[&](U32 i){return *reinterpret_cast<const U32*>(s.data()+r.ticks+i*r.stride);};
@@ -1508,7 +1509,7 @@ inline void low_bands(Worker& w,LowBand* rows,Size size,Size lanes,Done done) {
 // A pair of 32-column rows contracts into 16 support lanes. All ranks
 // address their original timelines. The same operation publishes the
 // next sparse low row and the detail inputs at their final locations.
-inline void support_row(const Pages& slab,mesh_tile view,mesh_tile) {
+inline void support_row(const Pages& slab,BufferView view,BufferView) {
     const auto& a=*row<tiles::Support>(slab,view,0);
     const auto* empty=reinterpret_cast<const U32*>(slab.data()+a.empty);
     auto* heads=reinterpret_cast<Timeline*>(slab.data()+a.heads);
@@ -2063,9 +2064,9 @@ struct Projector {
     ClockRow* clocks=nullptr;
     Part* part=nullptr;
     Size nc=0,nr=0,np=0;
-    mesh_tile x{},y{};
+    BufferView x{},y{};
 
-    static void fold(const Pages& slab,mesh_tile view,mesh_tile) {
+    static void fold(const Pages& slab,BufferView view,BufferView) {
         auto& a=*row<ClockRow>(slab,view,0);
         const auto* src=reinterpret_cast<const SampleRun*>(slab.data()+a.runs);
         const auto* filters=reinterpret_cast<const FilterSpan*>(slab.data()+a.filters);
@@ -2100,7 +2101,7 @@ struct Projector {
         a.sources=ns;a.direct=nd;a.targets=nr;
         a.changes=changes;a.products=terms;a.operations=ops;a.quads=packed;
     }
-    static void contrast(const Pages& slab,mesh_tile view,mesh_tile) {
+    static void contrast(const Pages& slab,BufferView view,BufferView) {
         auto& a=*row<ClockRow>(slab,view,0);
         const auto* filters=reinterpret_cast<const FilterSpan*>(slab.data()+a.filters);
         auto* p=reinterpret_cast<const Point*>(slab.data()+a.points)+a.first;
@@ -2165,7 +2166,7 @@ struct Projector {
         part=table.array<Part>(intervals);
         auto* runs=table.array<SampleRun>(parts);
         points=table.array<Point>(samples);
-        y=borrow(slab,points,samples,2,8,TILE_I64);
+        y=borrow(slab,points,samples,2,8);
         const auto filters=byte_offset(slab,g.supports);
         Size offset=0,columns=0;
         for(auto* s:input) {
@@ -2182,7 +2183,7 @@ struct Projector {
                 if(observe) observe_row(w,*s,i,offset-lo,*rank);
                 auto& a=clocks[nc];
                 a.runs=byte_offset(slab,first);a.parts=runs-first;a.bound=offset-lo;
-                a.filters=filters;a.points=y.byte_off;a.first=lo;a.column=base;
+                a.filters=filters;a.points=y.offset;a.first=lo;a.column=base;
                 part[nc++]={s,rank};
             }
         }
@@ -2212,10 +2213,10 @@ struct Projector {
         if(!units) {done(w);return;}
         table.enter(w.output);
         rows=table.array<Measurement>(nr);
-        if(nr) x=borrow(slab,rows,nr,4,8,TILE_I64);
+        if(nr) x=borrow(slab,rows,nr,4,8);
         Size first=0;
         for(auto& a:std::span(clocks,nc)) {
-            a.measures=x.byte_off+first*sizeof(Measurement);
+            a.measures=x.offset+first*sizeof(Measurement);
             first+=a.targets;
         }
         auto bytes=nc*sizeof(ClockRow)+nr*sizeof(Measurement)+units*sizeof(ResultCell)+np*sizeof(Point);
@@ -2245,7 +2246,7 @@ struct Projector {
             },nullptr,columns);
     }
     // The exact integer product over the same pair of interval views.
-    static void contract(const Pages& slab,mesh_tile a,mesh_tile b) {
+    static void contract(const Pages& slab,BufferView a,BufferView b) {
         const auto m=*row<Measurement>(slab,a,0);
         const auto* points=row<Point>(slab,b,0);
         const auto* weights=reinterpret_cast<const I64*>(slab.data());
@@ -2311,7 +2312,7 @@ inline std::span<const Ranked> records(const Pages& slab,const Columns& x) {
     return {reinterpret_cast<const Ranked*>(slab.data()+x.input),Size(x.count)};
 }
 
-inline void inventory(const Pages& slab,mesh_tile input,mesh_tile) {
+inline void inventory(const Pages& slab,BufferView input,BufferView) {
     auto& x=*tiles::row<Columns>(slab,input,0);
     x.output=0;
 #if defined(__aarch64__)
@@ -2337,7 +2338,7 @@ inline void inventory(const Pages& slab,mesh_tile input,mesh_tile) {
     }
 #endif
 }
-inline void weave(const Pages& slab,mesh_tile input,mesh_tile) {
+inline void weave(const Pages& slab,BufferView input,BufferView) {
     const auto& x=*tiles::row<Columns>(slab,input,0);
     auto* base=slab.data()+x.output;
     U8 *data[4],*extra[4];
@@ -3070,7 +3071,7 @@ struct Machine {
     void contract(Worker& w,Batch& b) {
         auto& p=b.projector;
         if(!p.nr) {publish(w,b);return;}
-        auto segments=borrow(w.team->pages(),p.clocks,p.nc,sizeof(ClockRow)/8,8,TILE_I64);
+        auto segments=borrow(w.team->pages(),p.clocks,p.nc,sizeof(ClockRow)/8,8);
         const auto product=geometry->wide?Kernel::Wide:Kernel::Project;
         const ClockRow zero{};
         auto endpoint=[&](Size i)->const ClockRow& {return i?p.clocks[i-1]:zero;};
@@ -3079,7 +3080,7 @@ struct Machine {
         };
         auto grid=[&](Range x,Size bytes) {
             return Devices::row_grid(endpoint(x.hi).targets-endpoint(x.lo).targets,bytes,
-                                     p.x.stride_r+p.y.stride_r);
+                                     p.x.strides[0]+p.y.strides[0]);
         };
         auto price=[&](Range x) {
             const auto& a=endpoint(x.lo);
@@ -3114,11 +3115,11 @@ struct Machine {
             const auto& z=endpoint(x.hi);
             const Size terms=z.products-a.products,slots=z.capacity-a.capacity;
             Operation op{product,nullptr,0,d.lanes};
-            op.segments=slice(segments,x.lo,0,x.hi-x.lo,segments.cols);
+            op.segments=slice(segments,x.lo,0,x.hi-x.lo,segments.sizes[1]);
             op.columns=d.columns;
-            auto measures=slice(p.x,a.targets,0,z.targets-a.targets,p.x.cols);
+            auto measures=slice(p.x,a.targets,0,z.targets-a.targets,p.x.sizes[1]);
             engines->rows(w,measures,p.y,route,op,grid(x,d.bytes),Projector::contract,
-                [&b,pending,terms,slots,n=measures.rows,bytes=d.bytes](Worker& q,const Operation& result) {
+                [&b,pending,terms,slots,n=measures.sizes[0],bytes=d.bytes](Worker& q,const Operation& result) {
                     auto& cost=b.cost();
                     auto add=[&](uint64_t& x,uint64_t n) {
                         if(pending) std::atomic_ref<uint64_t>(x).fetch_add(n,std::memory_order_relaxed);
@@ -3138,7 +3139,7 @@ struct Machine {
                 });
         });
     }
-    static void lift_row(const Pages& slab,mesh_tile view,mesh_tile) {
+    static void lift_row(const Pages& slab,BufferView view,BufferView) {
         auto& r=*row<LiftRun>(slab,view,0);
         auto* cells=reinterpret_cast<LiftSite*>(slab.data()+r.offset);
         U32 head=0,mask[3]{},channels[3]{},n[3]{};
@@ -3177,7 +3178,7 @@ struct Machine {
                               (at<<16)|mask[j]};
         }
     }
-    static void layout(const Pages& slab,mesh_tile x,mesh_tile) {
+    static void layout(const Pages& slab,BufferView x,BufferView) {
         const auto& a=*row<LiftLayout>(slab,x,0);
         auto at=[&](Size p){return slab.data()+p;};
         const auto* input=reinterpret_cast<const SiteRun*>(at(a.runs));
@@ -3239,7 +3240,7 @@ struct Machine {
     }
     void apply_lift(Worker& w,Batch& b,LiftRun* runs,Size n,Size sites,Size solo) {
         auto& slab=w.team->pages();
-        auto x=borrow(slab,runs,n,4,8,TILE_I64);
+        auto x=borrow(slab,runs,n,4,8);
         Operation op{Kernel::Lift,nullptr,0,sites};
         op.isolated_rows=solo;
         engines->lift_grid(w,x,op,lift_row,

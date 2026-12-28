@@ -331,7 +331,7 @@ struct Recovery {
         }
         w.temporary.restore(local);
     }
-    static void solve(const tiles::Pages& p,tiles::mesh_tile x,tiles::mesh_tile y) {
+    static void solve(const tiles::Pages& p,tiles::BufferView x,tiles::BufferView y) {
         auto& r=*tiles::row<Row>(p,x,0);
         auto* out=values(p,r.values);
         const auto* raw=reinterpret_cast<const Word*>(tiles::RowPool::source(p,y)+r.word);
@@ -357,7 +357,7 @@ struct Recovery {
         }
         r.occupied=live;r.word=carries;
     }
-    static void digits(const tiles::Pages& p,tiles::mesh_tile x,tiles::mesh_tile y) {
+    static void digits(const tiles::Pages& p,tiles::BufferView x,tiles::BufferView y) {
         const auto& d=*tiles::row<Row>(p,x,0);
         auto* data=const_cast<tiles::Byte*>(tiles::RowPool::source(p,y))+d.target;
         auto* carry=data+std::popcount(d.occupied);
@@ -396,7 +396,7 @@ struct Recovery {
                 sites+=count;bytes+=count+r.word;
             }
             if(!n) {release(w);continue;}
-            auto view=tiles::borrow(w.team->pages(),L.row.data,n,sizeof(Row)/8,8,tiles::TILE_I64);
+            auto view=tiles::borrow(w.team->pages(),L.row.data,n,sizeof(Row)/8,8);
             tiles::RowPool::offer(w,tiles::Kernel::Redigit,digits,view,sites,
                       sizeof(Row)*n+8*sites+bytes,6*sites+3*bytes,release,target);
         }
@@ -406,7 +406,7 @@ struct Recovery {
         if(!depth) return commit(w,done);
         auto& L=level[--depth];
         auto n=L.row.size();
-        auto rows=tiles::borrow(w.team->pages(),L.row.data,n,sizeof(Row)/8,8,tiles::TILE_I64);
+        auto rows=tiles::borrow(w.team->pages(),L.row.data,n,sizeof(Row)/8,8);
         const auto bytes=sizeof(Row)*n+16*L.sites+sizeof(Edge)*L.links+8*L.terms;
         tiles::RowPool::offer(w,tiles::Kernel::Recover,solve,rows,L.sites,bytes,2*L.terms+8*L.sites,
                               [this,done](W& q){advance(q,done);},input);
@@ -427,7 +427,7 @@ struct Layout {
         auto& team=tiles::Team::local();
         auto& w=team.begin(&out.storage.pages());
         auto* src=w.output.make<tiles::Port>(tiles::page_port(coded.storage.pages()));
-        auto* dst=w.output.make<tiles::Port>(tiles::page_port(out.storage.pages(),tiles::target_slab));
+        auto* dst=w.output.make<tiles::Port>(tiles::page_port(out.storage.pages()));
         const auto jobs=source.jobs.size();
         // Size panels by occupied words, respecting the address boundary
         // of each job. Long time series remain intact, including the tail.
@@ -480,7 +480,7 @@ class Renderer {
     using W=tiles::Worker;
     using Slab=tiles::Pages;
     using Size=tiles::Size;
-    using View=tiles::mesh_tile;
+    using View=tiles::BufferView;
     struct State {
         tiles::Team team;
         Layer* layers;
@@ -633,7 +633,7 @@ public:
         else {
             auto& s=team.pages();
             auto* remote=w.output.make<tiles::Port>(tiles::page_port(src));
-            auto grid=tiles::borrow(s,rows,n,sizeof(Delta)/8,8,tiles::TILE_I64);
+            auto grid=tiles::borrow(s,rows,n,sizeof(Delta)/8,8);
             tiles::RowPool::offer(w,tiles::Kernel::Accumulate,accumulate,grid,live,
                 n*(sizeof(Delta)+sizeof(Word)+sizeof(Cell))+live*9,live*12,[this,out](W& q){surface(q,out);},remote);
         }
@@ -683,8 +683,8 @@ struct ReadLayer {
             v.args.shape[0]=carry.size();
             v.threads=32*blocks;
             v.input(w,0,carry.data(),carry.size());
-            v.set(w,1,marks,blocks,TILE_I64,false);
-            v.set(w,2,stops,blocks,TILE_I64,false);
+            v.set(w,1,marks,blocks);
+            v.set(w,2,stops,blocks);
             v.map(w,{Kernel::WireStops,carry.size(),carry.size()+16*blocks,2*carry.size()},
                   {blocks,0,0,1,80},[this](W&,Size j) {
                 auto bytes=carry.subspan(j*64,std::min<Size>(64,carry.size()-j*64));
@@ -755,12 +755,12 @@ struct ReadLayer {
         v.args.shape[3]=geom->domain[id].slots;
         v.threads=32*n;
         v.input(w,0,wire.data(),wire.size());
-        v.set(w,1,local,words,TILE_I16,true);
-        v.set(w,2,block,ceil_div(words,32),TILE_I64,true);
-        v.set(w,3,parents,words,TILE_I64,true);
-        v.set(w,4,sections,geom->domain[id].slots,TILE_I64,true);
-        v.set(w,5,leaves,n,TILE_I64,false);
-        v.set(w,6,positions,n,TILE_I64,false);
+        v.set(w,1,local,words);
+        v.set(w,2,block,ceil_div(words,32));
+        v.set(w,3,parents,words);
+        v.set(w,4,sections,geom->domain[id].slots);
+        v.set(w,5,leaves,n);
+        v.set(w,6,positions,n);
         v.map(w,{Kernel::WireLeaves,size(),n*(sizeof(Leaf)+26)+size(),size()*10},
               {n,0,0,1,sizeof(Leaf)+90},[this,block,local](W&,Size i) {
             const auto j=i+internal;
@@ -785,13 +785,13 @@ struct ReadLayer {
         Vectors v{};
         v.args.shape[0]=n;v.args.shape[1]=geom->domain[id].slots;
         v.threads=n*32;
-        v.set(w,0,leaves,n,TILE_I64,true);
-        v.set(w,1,positions,n,TILE_I64,true);
-        v.set(w,2,sections,geom->domain[id].slots,TILE_I64,true);
-        if(id&1) v.set(w,3,geom->pivot,geom->n-1,TILE_I32,true);
-        v.set(w,4,entries,items,TILE_I64,false);
-        v.set(w,5,escapes,items,TILE_I64,false);
-        v.set(w,6,starts,items,TILE_I64,false);
+        v.set(w,0,leaves,n);
+        v.set(w,1,positions,n);
+        v.set(w,2,sections,geom->domain[id].slots);
+        if(id&1) v.set(w,3,geom->pivot,geom->n-1);
+        v.set(w,4,entries,items);
+        v.set(w,5,escapes,items);
+        v.set(w,6,starts,items);
         v.map(w,{Kernel::WireWords,items,(sizeof(Leaf)+8)*n+(sizeof(Entry)+16)*items,items*24},
               {n,0,0,1,sizeof(Leaf)+sizeof(Entry)+24},[this](W&,Size i) {
             const auto& p=leaves[i];
@@ -847,7 +847,7 @@ struct ReadLayer {
         Vectors v{};
         v.args.shape[0]=at(shape);v.args.shape[1]=items;
         v.args.shape[2]=uintptr_t(output);v.args.shape[3]=blocks;
-        v.set(w,0,s.data(),1,TILE_U8,false);
+        v.set(w,0,s.data(),1);
         v.input(w,1,digits(),size());
         v.input(w,2,carry.data(),carry.size());
         v.output(w,3,output,bytes);

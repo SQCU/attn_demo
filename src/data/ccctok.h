@@ -193,7 +193,7 @@ static inline void unpack_values(const U8* src,U64 n,U8 spec,I64* dst) {
     v.repeats=sign && width!=0;
     v.args.shape[0]=n;
     v.input(w,0,src,bytes);
-    v.set(w,2,dst,n,TILE_I64,false);
+    v.set(w,2,dst,n);
     v.map(w,{Kernel::Unpack,n,bytes+8*n,4*n},
           {ceil_div(n,grain),0,0,1,grain*8},[=](Worker&,Size j) {
       const U64 stop=std::min<U64>(n,(j+1)*grain);
@@ -297,8 +297,8 @@ struct ScopeTrace {
       for(Size base=0;base<out.size();base+=segment) {
         auto part=out.subspan(base,std::min(segment,out.size()-base));
         Vectors v{};
-        v.set(w,0,changes.data(),changes.size(),TILE_I64,true);
-        v.set(w,1,part.data(),part.size(),TILE_I16,false);
+        v.set(w,0,changes.data(),changes.size());
+        v.set(w,1,part.data(),part.size());
         v.args.shape[0]=changes.size();v.args.shape[1]=base;
         v.args.shape[2]=part.size();
         v.row_threads=grain;v.threads=align(part.size(),32);
@@ -586,9 +586,9 @@ struct SectionWriter {
         (sign && !octets?tiles::Zigzag:0)|(sign && !observed?tiles::OmitZero:0)|
         (U64(width)<<8)|(U64(plane)<<16);
     if(octets) v.input(w,0,e.raw_bytes.data(),fields);
-    else v.set(w,0,x.data(),fields,tiles::TILE_I64,true);
+    else v.set(w,0,x.data(),fields);
     v.input(w,1,e.prior_bytes.data(),prior);
-    v.set(w,2,rows,words,tiles::TILE_I64,packing);
+    v.set(w,2,rows,words);
     return v;
   }
   void inspect(size_t j) {
@@ -935,8 +935,8 @@ static inline void append_progressive_enclosure(std::vector<U8>& wire,U32 kind_t
   pass.args.shape[1]=grain;
   pass.args.shape[2]=min_plane;
   pass.args.shape[3]=n;
-  pass.set(w,0,dense.data(),dense.size(),tiles::TILE_I64,true);
-  pass.set(w,1,parts,64*n+1,tiles::TILE_I64,false);
+  pass.set(w,0,dense.data(),dense.size());
+  pass.set(w,1,parts,64*n+1);
   auto each=[&](size_t j,auto emit) {
     const auto end=std::min(dense.size(),(j+1)*grain);
     for(size_t i=j*grain;i<end;i+=64) {
@@ -956,8 +956,8 @@ static inline void append_progressive_enclosure(std::vector<U8>& wire,U32 kind_t
     if(!active) return;
     sites=store.arena().array<U64>(active);
     values=store.arena().array<I64>(active);
-    pass.set(lane,2,sites,active,tiles::TILE_I64,false);
-    pass.set(lane,3,values,active,tiles::TILE_I64,false);
+    pass.set(lane,2,sites,active);
+    pass.set(lane,3,values,active);
     pass.map(lane,{tiles::Kernel::Scatter,dense.size(),
              dense.size_bytes()+64*n*sizeof(size_t)+active*16,dense.size()*6},rows,
        [&](W&,size_t j) {
