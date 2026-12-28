@@ -1144,14 +1144,6 @@ inline Bytes flatten_support(Arena& a,const Pages& slab,const MaskColumn* cols,
     const U32 root_w=root_support_bytes(extent,occupied?BIT_VALUES:0);
     if(!root_w) return {};
     if(!h || !cols[0].length) return {zeros<U8>(a,root_w),root_w};
-    if(h==1 && root_w==8) {
-        auto* p=slab.data()+cols[0].destination;
-        if constexpr(std::endian::native!=std::endian::little) {
-            auto* w=reinterpret_cast<U64*>(p);
-            w[0]=__builtin_bswap64(w[0]);
-        }
-        return {p,8};
-    }
     Size total=root_w;
     for(U32 i=0;i+1<h;++i) total+=8*Size(cols[i].length);
     auto* out=a.array<U8>(total);
@@ -1447,93 +1439,117 @@ struct Graph {
 
     static void launch_decode(Worker& w,Exec& ex) {
         auto& self=*ex.self;
-        const auto& slab=w.team->pages();
         const U32 F=self.source.size;
         ex.decode_scratch.enter(w.output);
+        ex.decode_arena.enter(w.output);
         ex.pipe_arena.enter(w.output);
 
-        auto* tasks=ex.decode_scratch.array<FrameTask>(F);
-        auto* all_stats=ex.decode_scratch.array<U64>(Size(F)*3);
         ex.frame_claims=zeros<FrameClaim*>(ex.pipe_arena,F);
+        auto* all_stats=ex.pipe_arena.array<U64>(Size(F)*3);
         ex.frame_stats=ex.pipe_arena.array<U64*>(F);
-        Size total_pixels=0,total_encoded=0,total_scr=0,total_ntiles=0;
-
+        Size total_ntiles=0;
         for(U32 t=0;t<F;++t) {
+            ex.frame_stats[t]=all_stats+Size(t)*3;
             const auto& f=self.source.frames[t];
             const Size extent=Size(f.width)*f.height;
             const Size cap=std::min(extent,8*f.encoded/(f.code_bits+1));
             if(!cap) throw std::invalid_argument("short index plane");
             const U32 lo=f.x/side,hi=U32(ceil_div(f.right,side));
             const U32 cols=f.start<f.stop?(hi-lo):0;
-            const U32 ntiles=(f.stop-f.start)*cols;
-            const Size rbuf_off=align(Size(29696)+Size(ntiles)*272,Size(8));
-            const Size scr_bytes=ntiles?rbuf_off+align(Size(f.width)+32,Size(8))+4096*sizeof(U64):8;
-            total_scr+=align(scr_bytes,Size(8));
-            total_ntiles+=ntiles;
-            total_pixels+=extent;
-            total_encoded+=f.encoded;
+            total_ntiles+=(f.stop-f.start)*cols;
         }
-        auto* all_scr=static_cast<Byte*>(ex.decode_scratch.get(total_scr,8));
-        Size scr_pos=0;
+        auto* all_clm=total_ntiles?ex.decode_arena.array<FrameClaim>(total_ntiles):nullptr;
+        Size clm_pos=0;
         for(U32 t=0;t<F;++t) {
             const auto& f=self.source.frames[t];
             const U32 lo=f.x/side,hi=U32(ceil_div(f.right,side));
             const U32 cols=f.start<f.stop?(hi-lo):0;
             const U32 ntiles=(f.stop-f.start)*cols;
+            if(ntiles) {ex.frame_claims[t]=all_clm+clm_pos;clm_pos+=ntiles;}
+        }
+        step_decode_window(w,ex,0);
+    }
+
+    static void step_decode_window(Worker& w,Exec& ex,U32 t0) {
+        auto& self=*ex.self;
+        const U32 F=self.source.size;
+        if(t0>=F) {after_decode(w,ex);return;}
+        const auto& slab=w.team->pages();
+        ex.decode_scratch.enter(w.output);
+        ex.decode_scratch.rewind();
+
+        constexpr U32 kMaxWin=32;
+        constexpr Size kMaxScrBytes=Size(1536)<<10;
+        U32 t1=t0;
+        Size total_scr=0,total_pixels=0,total_encoded=0;
+        while(t1<F && t1-t0<kMaxWin) {
+            const auto& f=self.source.frames[t1];
+            const U32 lo=f.x/side,hi=U32(ceil_div(f.right,side));
+            const U32 cols=f.start<f.stop?(hi-lo):0;
+            const U32 ntiles=(f.stop-f.start)*cols;
             const Size rbuf_off=align(Size(29696)+Size(ntiles)*272,Size(8));
-            const Size scr_bytes=align(ntiles?rbuf_off+align(Size(f.width)+32,Size(8))+4096*sizeof(U64):Size(8),Size(8));
+            const Size sb=align(ntiles?rbuf_off+align(Size(f.width)+32,Size(8))+4096*sizeof(U64):Size(8),Size(8));
+            if(t1>t0 && total_scr+sb>kMaxScrBytes) break;
+            total_scr+=sb;
+            total_pixels+=Size(f.width)*f.height;
+            total_encoded+=f.encoded;
+            ++t1;
+        }
+        const U32 wn=t1-t0;
+        auto* tasks=ex.decode_scratch.array<FrameTask>(wn);
+        auto* all_scr=static_cast<Byte*>(ex.decode_scratch.get(total_scr,8));
+        Size scr_pos=0;
+        for(U32 i=0;i<wn;++i) {
+            const U32 t=t0+i;
+            const auto& f=self.source.frames[t];
+            const U32 lo=f.x/side,hi=U32(ceil_div(f.right,side));
+            const U32 cols=f.start<f.stop?(hi-lo):0;
+            const U32 ntiles=(f.stop-f.start)*cols;
+            const Size rbuf_off=align(Size(29696)+Size(ntiles)*272,Size(8));
+            const Size sb=align(ntiles?rbuf_off+align(Size(f.width)+32,Size(8))+4096*sizeof(U64):Size(8),Size(8));
             auto* scr=all_scr+scr_pos;
-            scr_pos+=scr_bytes;
-            auto* st=all_stats+Size(t)*3;
-            ex.frame_stats[t]=st;
+            scr_pos+=sb;
             const Size pal_off=f.colors.count?Size(f.colors.base-ex.release.source.data()):0;
             const U32 flags=f.code_bits|(f.dispose<<8)|(f.transparent<<16)|(U32(f.interlaced)<<28);
-            tasks[t]={
+            tasks[i]={
                 f.data_off,
                 (f.num_blocks?byte_offset(slab,f.lengths):0)|(U64(f.num_blocks)<<40),
                 pal_off|(U64(f.colors.count)<<48),
-                byte_offset(slab,scr),
-                0,
-                0,
-                byte_offset(slab,st),
+                byte_offset(slab,scr),0,0,byte_offset(slab,ex.frame_stats[t]),
                 t,f.x,f.y,f.width,f.height,f.right,f.bottom,f.start,f.stop,flags
             };
         }
-        xla::map(w,Kernel::DecodeFrame,lower::decode_frame,tasks,F,
-                 total_pixels,total_encoded+F*sizeof(FrameTask),total_pixels*8,
-                 [&ex,tasks,F,total_ntiles,total_pixels,total_encoded](Worker& q) {
+        xla::map(w,Kernel::DecodeFrame,lower::decode_frame,tasks,wn,
+                 total_pixels,total_encoded+wn*sizeof(FrameTask),total_pixels*8,
+                 [&ex,tasks,t0,t1,wn,total_pixels,total_encoded](Worker& q) {
                      auto& self=*ex.self;
                      const auto& s=q.team->pages();
                      ex.decode_arena.enter(q.output);
                      U32 bad=0;
-                     Size total_u64=0;
-                     for(U32 t=0;t<F;++t) {
+                     Size win_u64=0;
+                     bool any_tiles=false;
+                     for(U32 t=t0;t<t1;++t) {
                          const U64 st2=ex.frame_stats[t][2];
                          bad|=U32(st2);
-                         total_u64+=ceil_div(Size(st2>>32),2);
+                         win_u64+=ceil_div(Size(st2>>32),2);
+                         any_tiles|=ex.frame_claims[t]!=nullptr;
                      }
                      if(bad&2) {ex.decode_scratch.retire(q.output);throw std::invalid_argument("absent indexed colour");}
                      if(bad&1) {ex.decode_scratch.retire(q.output);throw std::invalid_argument("short index plane");}
-                     auto* all_clm=total_ntiles?ex.decode_arena.array<FrameClaim>(total_ntiles):nullptr;
-                     auto* all_pool=total_ntiles?ex.decode_arena.array<U64>(total_u64+1):nullptr;
-                     Size clm_pos=0,pool_pos=0;
-                     for(U32 t=0;t<F;++t) {
-                         const auto& f=self.source.frames[t];
-                         const U32 lo=f.x/side,hi=U32(ceil_div(f.right,side));
-                         const U32 cols=f.start<f.stop?(hi-lo):0;
-                         const U32 ntiles=(f.stop-f.start)*cols;
-                         if(!ntiles) continue;
-                         auto* clm=all_clm+clm_pos;
-                         clm_pos+=ntiles;
-                         ex.frame_claims[t]=clm;
-                         auto* pool=all_pool+pool_pos;
+                     auto* win_pool=any_tiles?ex.decode_arena.array<U64>(win_u64+1):nullptr;
+                     Size pool_pos=0;
+                     for(U32 i=0;i<wn;++i) {
+                         const U32 t=t0+i;
+                         auto* clm=ex.frame_claims[t];
+                         if(!clm) continue;
+                         auto* pool=win_pool+pool_pos;
                          pool_pos+=ceil_div(Size(ex.frame_stats[t][2]>>32),2);
-                         tasks[t].claims=byte_offset(s,clm);
-                         tasks[t].pool=byte_offset(s,pool);
+                         tasks[i].claims=byte_offset(s,clm);
+                         tasks[i].pool=byte_offset(s,pool);
                      }
-                     xla::map(q,Kernel::DecodeFrame,lower::decode_frame,tasks,F,
-                              total_pixels,total_encoded+total_u64*8,total_pixels*12,
-                              [&ex](Worker& r){after_decode(r,ex);},self.source.raw_port);
+                     xla::map(q,Kernel::DecodeFrame,lower::decode_frame,tasks,wn,
+                              total_pixels,total_encoded+win_u64*8,total_pixels*12,
+                              [&ex,t1](Worker& r){step_decode_window(r,ex,t1);},self.source.raw_port);
                  },self.source.raw_port);
     }
 

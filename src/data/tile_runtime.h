@@ -114,7 +114,7 @@ struct Mapping {
     ~Mapping(){clear();}
     void clear(){if(buffer) drop(std::exchange(buffer,nullptr));}
 };
-inline Size workspace_pages() {return option("CCCTOK_PAGES",Size(1)<<18);}
+inline Size workspace_pages() {return option("CCCTOK_PAGES",Size(1)<<19);}
 
 // Backing storage is registered only once for the whole request pool.
 // The bitmap counts cache-sized extents, not documents. A request
@@ -1378,7 +1378,7 @@ struct Router {
         if(op.kind==Kernel::Periodic) return e==Engine::Air;
         if(op.kind==Kernel::Basis) return e==Engine::Ane;
         if(e==Engine::Vector) return true;
-        if(!op.shared) return false;
+        if(!op.shared || op.bytes<=hardware().l1) return false;
         return e==Engine::Air || (op.plane && op.lanes<=op.plane &&
             signature(op.kind).contract!=Contract::None);
     }
