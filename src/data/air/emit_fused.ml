@@ -91,7 +91,7 @@ let lzw_refill f (!%) (+:) (-:) (<<:) (|:) (&:) (>:) (>=:) (<:) raw lend cs bp b
   let f2 = (bbits <: cs) &: (brem >=: !%2) &: ((bp +: !%1) <: lend) in
   let bp0, rm0, bf0, bb0 = ifelse f f2 (fun () -> bp +: !%2) (fun () -> bp), sel f f2 (brem -: !%2) brem,
     ifelse f f2 (fun () -> bbuf |: (ld16u f raw bp <<: bbits)) (fun () -> bbuf), sel f f2 (bbits +: !%16) bbits in
-  while_ f [bp0; rm0; bf0; bb0; !%0] (fun rl -> (List.nth rl 3 <: cs) &: (List.nth rl 4 ==: i32 f 0)) (fun rl -> match rl with [p; rm; bf; bb; _] ->
+  while_ f [bp0; rm0; bf0; bb0; !%0] (fun rl -> (List.nth rl 3 <: cs) &: cmp f 32 (List.nth rl 4) !%0) (fun rl -> match rl with [p; rm; bf; bb; _] ->
     let hb = rm >: !%0 in let p1 = sel f hb p (p +: !%1) and rm1 = ifelse f hb (fun () -> rm) (fun () -> sel f (p <: lend) (ld8u f raw p) !%0) in
     let ok = (rm1 >: !%0) &: (p1 <: lend) in let ab = ifelse f ok (fun () -> ld8u f raw p1) (fun () -> !%0) in
     [sel f ok (p1 +: !%1) p1; sel f ok (rm1 -: !%1) !%0; bf |: (ab <<: bb); sel f ok (bb +: !%8) bb; sel f ok !%0 !%1] | _ -> failwith "r")
