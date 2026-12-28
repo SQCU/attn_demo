@@ -10,7 +10,8 @@
 #include <string>
 
 #include "tile_device.h"
-#include "ccctok_air.inc"
+extern "C" const unsigned char ccctok_air[];
+extern "C" const unsigned char ccctok_air_end[];
 
 namespace cca::tiles {
 namespace {
@@ -107,7 +108,7 @@ struct Archive {
         device=MTLCreateSystemDefaultDevice();
         require(device!=nil,@"AIR device");
         NSError* error=nil;
-        auto data=dispatch_data_create(ccctok_air,sizeof(ccctok_air),
+        auto data=dispatch_data_create(ccctok_air,size_t(ccctok_air_end-ccctok_air),
                   dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0),^{});
         auto library=[device newLibraryWithData:data error:&error];
         require(library!=nil,@"Mesh AIR archive",error);

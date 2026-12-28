@@ -5,7 +5,7 @@
 #include "air_dict.h"
 #include "air_codec.h"
 
-int main() {
+int main(int argc,char** argv) {
     using namespace cca::air;
     constexpr Module program[]={
 #define CCC_TILE(op,tag,layout,contract,name,emit) {#name,emit},
@@ -39,9 +39,11 @@ int main() {
     if(mesh_air_emit_mtlb_archive(&abi,blobs.data(),count,nullptr,0,&length)) return 1;
     std::vector<uint8_t> library(length);
     if(mesh_air_emit_mtlb_archive(&abi,blobs.data(),count,library.data(),library.size(),&length)) return 1;
-    std::puts("alignas(16) static constexpr unsigned char ccctok_air[]={");
-    for(size_t i=0;i<length;++i)
-        std::printf("0x%02x,%c",library[i],i%16==15?'\n':' ');
-    std::puts("\n};");
-    return std::ferror(stdout)!=0;
+    if(argc>1) {
+        FILE* out=std::fopen(argv[1],"wb");
+        if(!out) return 1;
+        const bool ok=std::fwrite(library.data(),1,length,out)==length;
+        return std::fclose(out)!=0 || !ok;
+    }
+    return std::fwrite(library.data(),1,length,stdout)!=length;
 }
