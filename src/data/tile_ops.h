@@ -9,8 +9,8 @@ namespace cca::tiles {
 
 // External buffers need one allocation binding. Scalar literal inputs
 // may share an executable page, which must never become a GPU buffer.
-inline Port bind_port(Worker& w,BufferView view,const void* pointer) {
-    if(view.base && bytes(view)<=sizeof(BufferView)) {
+inline Port bind_port(Worker& w,BufferView view,const void* pointer,bool writable=false) {
+    if(!writable && view.base && bytes(view)<=sizeof(BufferView)) {
         auto* arg=w.output.array<Byte>(bytes(view));
         copy_bytes(arg,static_cast<const Byte*>(pointer),bytes(view));
         view=borrow(w.team->pages(),arg,view.sizes[0],view.sizes[1],view.strides[1]);
@@ -304,14 +304,19 @@ struct Vectors {
     // Logical rows can contain several complete warps. Tensor widths
     // are per warp, with one column group per repeated field.
     Size row_threads=32,repeats=1;
+    uint8_t writable_mask=0;
     bool representable=true,bound=false;
     void bind(Worker& w) {
-        for(auto& p:args.port) p=bind_port(w,p.view,p.pointer);
+        for(unsigned i=0;i<std::size(args.port);++i) {
+            auto& p=args.port[i];
+            p=bind_port(w,p.view,p.pointer,(writable_mask>>i)&1);
+        }
         bound=true;
     }
     template<class T> void set(Worker& w,unsigned i,T* p,Size n) {
         if(!n) return;
         representable&=n<=UINT32_MAX;
+        if constexpr(!std::is_const_v<T>) writable_mask|=uint8_t(1u<<i);
         const auto view=borrow(w.team->pages(),p,n,1,sizeof(T));
         args.port[i]={view,p};
     }
@@ -325,7 +330,10 @@ struct Vectors {
     void submit(Worker& w,Demand demand,Engine e,Done publish) const {
         auto* a=w.output.make<Arrays>(args);
         a->shape[5]=devices().pool.columns;
-        if(!bound) for(auto& p:a->port) p=bind_port(w,p.view,p.pointer);
+        if(!bound) for(unsigned i=0;i<std::size(a->port);++i) {
+            auto& p=a->port[i];
+            p=bind_port(w,p.view,p.pointer,(writable_mask>>i)&1);
+        }
         Operation op{demand.kind,nullptr,0,demand.lanes};
         op.arrays=a;op.rows=threads;op.engine=e;
         op.columns=demand.columns;

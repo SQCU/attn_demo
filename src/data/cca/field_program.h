@@ -1587,11 +1587,13 @@ struct Graph {
         ex.pipe_arena.enter(w.output);
 
         const Size budget=hardware().l1/2;
-        ex.sq_p_lo=pa.array<U32>(bl.count);
-        ex.sq_p_hi=pa.array<U32>(bl.count);
+        ex.sq_p_lo=ex.pipe_arena.array<U32>(bl.count);
+        ex.sq_p_hi=ex.pipe_arena.array<U32>(bl.count);
+        ex.end_shown=ex.end_carry=nullptr;
+        ex.prefixes=nullptr;
         Size total_panels=0;
         U32 max_p=0;
-        auto* dummy=pa.make<FrameClaim>(FrameClaim{});
+        auto* dummy=ex.pipe_arena.make<FrameClaim>(FrameClaim{});
         for(U32 sq=0;sq<bl.count;++sq) {
             auto sp=ex.tile_claims[sq];
             if(sp.empty()) ex.tile_claims[sq]=sp={dummy,1};
@@ -1880,6 +1882,8 @@ struct Graph {
     }
 
     static void after_timelines(Worker& w,Exec& ex) {
+        ex.end_shown=ex.end_carry=nullptr;
+        ex.prefixes=nullptr;
         ex.panel_arena.retire(w.output);
         if(ex.cur_lv==0) ex.decode_arena.retire(w.output);
         ex.cur_k=0;
