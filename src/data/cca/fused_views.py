@@ -44,9 +44,10 @@ class VocabTables(NamedTuple):
     vocab_size: int
     max_len: int
     atom_order: int
+    b1_bloom: torch.Tensor
     pair_tab: torch.Tensor
     piece_meta: torch.Tensor
-    piece_credits: torch.Tensor
+    piece_deltas: torch.Tensor
     id_offsets: torch.Tensor
     all_bytes: torch.Tensor
 
@@ -162,9 +163,10 @@ def pack_ccv1_tables(ccv1_bytes: bytes) -> VocabTables:
     mant = (bits_t & ((1 << 52) - 1)) | ((((bits_t >> 52) & 0x7FF) != 0).to(torch.int64) << 52)
     weights = torch.where(shifts >= 63, torch.zeros_like(mant), (mant << 9) >> shifts)
     s_list = torch.where(bits_t < 0, -weights, weights).tolist()
-    credits = torch.tensor(
-        [0] * 256 + [
-            0 if method == 1 else (s_list[i] - sum(s_list[b] for b in raw_words[i])) >> 20
+    step64 = 1 << 48
+    deltas = torch.tensor(
+        [step64] * 256 + [
+            step64 - (0 if method == 1 else (s_list[i] - sum(s_list[b] for b in raw_words[i])) >> 30)
             for i in range(256, count)
         ], dtype=torch.int64,
     )
@@ -173,7 +175,10 @@ def pack_ccv1_tables(ccv1_bytes: bytes) -> VocabTables:
     id_offs[1:] = torch.cumsum(id_lens, dim=0)
     all_b = torch.frombuffer(bytearray(b"".join(raw_words)), dtype=torch.uint8).clone()
     comp_ids = torch.arange(256, count, dtype=torch.int32)
+    bloom_l = [0] * 256
     if comp_ids.numel() and method > 0:
+        for i in range(256, count):
+            bloom_l[raw_words[i][0]] |= 1 << (raw_words[i][1] & 31)
         pairs = torch.tensor([(raw_words[i][0] << 8) | raw_words[i][1] for i in range(256, count)], dtype=torch.int64)
         order = torch.argsort(pairs, stable=True)
         sorted_id = comp_ids[order]
@@ -191,7 +196,8 @@ def pack_ccv1_tables(ccv1_bytes: bytes) -> VocabTables:
         pair_tab = (starts & 0xFFFF) | (cnts << 16)
     else:
         pmeta, pair_tab = torch.zeros((0, 4), dtype=torch.int32), torch.zeros(65536, dtype=torch.int32)
-    return VocabTables(method, count, int(id_lens.max().item()), 127, pair_tab, pmeta, credits, id_offs, all_b)
+    b1_bloom = torch.tensor([v if v < (1 << 31) else v - (1 << 32) for v in bloom_l], dtype=torch.int32)
+    return VocabTables(method, count, int(id_lens.max().item()), 127, b1_bloom, pair_tab, pmeta, deltas, id_offs, all_b)
 
 
 def detokenize_ids_view(ids_u16: torch.Tensor, vocab: VocabTables) -> torch.Tensor:
@@ -466,7 +472,7 @@ class AppleTileEngine:
         if cached is not None:
             return cached
         hdr = torch.tensor([vocab.method, vocab.vocab_size, vocab.max_len, vocab.piece_meta.shape[0]], dtype=torch.int32)
-        meta_i32 = torch.cat((hdr, vocab.pair_tab, torch.tensor([vocab.atom_order, 0], dtype=torch.int32), vocab.piece_credits.view(torch.int32), vocab.piece_meta.reshape(-1))).contiguous()
+        meta_i32 = torch.cat((hdr, vocab.b1_bloom, vocab.pair_tab, torch.tensor([vocab.atom_order, 0], dtype=torch.int32), vocab.piece_deltas.view(torch.int32), vocab.piece_meta.reshape(-1))).contiguous()
         t_meta, b_meta = self.alloc_pinned(meta_i32.numel() * 4, slot=90)
         t_meta[:meta_i32.numel() * 4].view(torch.int32).copy_(meta_i32)
         t_pool, b_pool = self.alloc_pinned(max(64, vocab.all_bytes.numel()), slot=91)
@@ -533,13 +539,12 @@ class AppleTileEngine:
         _, b_smap = self.alloc_pinned(max(64, slots_total * 4), slot=18)
         _, b_kr2 = self.alloc_pinned(max(64, s_count * 8), slot=19)
         t_smeta[:16].view(torch.int32).copy_(torch.tensor([0, 0, s_count, 0], dtype=torch.int32))
-        b_vmeta = b_vpool = b_dp_pk = b_dp_cnt = b_dp_sc = b_ids = b_scopes = b_ibounds = 0
+        b_vmeta = b_vpool = b_dp_pk = b_dp_cs = b_ids = b_scopes = b_ibounds = 0
         t_ids = t_scopes = t_ibounds = t_wire
         if want_ids and vocab is not None:
             b_vmeta, b_vpool = self.pin_vocab(vocab)
             _, b_dp_pk = self.alloc_pinned(max_wire * 4, slot=13)
-            _, b_dp_cnt = self.alloc_pinned(max_wire * 4, slot=29)
-            _, b_dp_sc = self.alloc_pinned(max_wire * 8, slot=14)
+            _, b_dp_cs = self.alloc_pinned(max_wire * 8, slot=14)
             t_ids, b_ids = self.alloc_pinned(max_wire * 2, slot=15)
             t_scopes, b_scopes = self.alloc_pinned(max_wire * 2, slot=16)
             t_ibounds, b_ibounds = self.alloc_pinned(max(64, s_count * 8), slot=17)
@@ -561,7 +566,7 @@ class AppleTileEngine:
             self._dispatch_groups(enc, "pack_streams", (b_tout, b_tpool, b_smeta, b_smap, b_kr2, b_wire, b_wscope, b_spans), slots_total, 32)
             if want_ids and vocab is not None:
                 self._barrier(enc)
-                self._dispatch_groups(enc, "clodtok_viterbi", (b_wire, b_smeta, b_vmeta, b_vpool, b_spans, b_dp_pk, b_dp_cnt, b_dp_sc), sp_groups, 64)
+                self._dispatch_groups(enc, "clodtok_viterbi", (b_wire, b_smeta, b_vmeta, b_vpool, b_spans, b_dp_pk, b_dp_cs), sp_groups, 64)
                 self._barrier(enc)
                 self._dispatch_groups(enc, "scan_spans", (self._b_p0, b_smeta, b_spans, b_ibounds), s_count, 32)
                 self._barrier(enc)
@@ -605,8 +610,7 @@ class AppleTileEngine:
         t_sp, b_sp = self.alloc_pinned(max(64, n_sp * 16), slot=23)
         t_sp[:n_sp * 16].view(torch.int32).copy_(spans_i32.to(torch.int32).contiguous().reshape(-1))
         _, b_dp_pk = self.alloc_pinned(max(64, w_len * 4), slot=24)
-        _, b_dp_cnt = self.alloc_pinned(max(64, w_len * 4), slot=30)
-        _, b_dp_sc = self.alloc_pinned(max(64, w_len * 8), slot=25)
+        _, b_dp_cs = self.alloc_pinned(max(64, w_len * 8), slot=25)
         t_ids, b_ids = self.alloc_pinned(max(64, w_len * 2), slot=26)
         t_sc, b_sc = self.alloc_pinned(max(64, w_len * 2), slot=27)
         _, b_ib = self.alloc_pinned(64, slot=28)
@@ -615,7 +619,7 @@ class AppleTileEngine:
         for _ in range(rounds):
             cb = self._call(ctypes.c_void_p, self.queue, b"commandBuffer")
             enc = self._call(ctypes.c_void_p, cb, b"computeCommandEncoder")
-            self._dispatch_groups(enc, "clodtok_viterbi", (b_w, b_sm, b_vmeta, b_vpool, b_sp, b_dp_pk, b_dp_cnt, b_dp_sc), sp_groups, 64)
+            self._dispatch_groups(enc, "clodtok_viterbi", (b_w, b_sm, b_vmeta, b_vpool, b_sp, b_dp_pk, b_dp_cs), sp_groups, 64)
             self._barrier(enc)
             self._dispatch_groups(enc, "scan_spans", (self._b_p0, b_sm, b_sp, b_ib), 1, 32)
             self._barrier(enc)
