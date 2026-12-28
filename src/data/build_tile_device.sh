@@ -12,6 +12,9 @@ fi
 # The scheduler in Mesh still uses the original quoted include name.
 # Resolve it in the build directory to Mesh's own companion header.
 ln -sfn "$mesh/rdma/mesh-ane-stream.hpp" st_ane_stream.hpp
+if [ ! -f "$mesh/rdma/mesh-tile-sched.hpp" ]; then
+    git -C "$mesh" show 11f6c1994f16ffe64a17cc97727b85e4e16cca65:rdma/mesh-tile-sched.hpp > mesh-tile-sched.hpp
+fi
 # The instruction builder is a private C API. Pin it as a unit, including
 # all its headers, even when another job is editing the Mesh checkout.
 revision=2b2fce015a6e0c7cab5d37ee3a4784d5a3a65004
