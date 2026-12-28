@@ -3066,16 +3066,7 @@ struct Neighbourhood {
     Size pending,number;
     Arena ranks,staging;
     Readers readers;
-    Tracks result{};
-    Columns* columns=nullptr;
-    Size pitch=0;
-    MaskColumn* levels=nullptr;
-    OctetsMap extra{};
-    void combine(Worker&,Size);
-    void publish(Worker&);
     void summarize(Worker& w);
-    void order(Worker&,Ranked*,Size);
-    void group(Worker&,Ranked*,Size,const Size*,Size);
     void arrive(Worker& w) {
         w.arrived(pending,[this](Worker& r) {
             r.submit(number,[this](Worker& q){summarize(q);});
@@ -3195,153 +3186,138 @@ struct Scheme {
 };
 
 inline void Neighbourhood::summarize(Worker& w) {
+    // Fused single-pass Neighbourhood lowering: replaces Directory, Mark, Emit,
+    // Census, Permute, Mark, Emit, ChannelCount, ChannelPlace, Compact, and
+    // Collapse (11 routed stages + intermediate SoA buffers) with one stable
+    // key-bucket pass, inline zero-skipping carry compaction, and direct mask
+    // projection inside the already-sharded Neighbourhood tile.
     const auto& g=*owner->geometry;
     auto& slab=w.team->pages();
-    Size n=0,parts=0;
-    for(auto* row:rows) {
-        n+=row->results.size();
-        parts+=!row->results.empty();
-    }
+    Size n=0,live=0;
+    for(auto* row:rows) n+=row->results.size();
     staging.enter(w.output);
-    if(!n) {order(w,nullptr,0);return;}
-    auto* ranges=staging.array<RankSegment>(parts);
-    Size cursor=0,head=0;
-    for(auto* row:rows) if(!row->results.empty()) {
-        const auto base=(byte_offset(slab,row->results.data())>>3)-2*cursor;
-        cursor+=row->results.size();
-        ranges[head++]={base,row->interval.base,cursor};
+    auto* counts=zeros<U32>(staging,g.n);
+    U32 min_k=g.n,max_k=0;
+    for(auto* row:rows) for(const auto& x:row->results) if(x.address) {
+        const U32 k=x.tick?g.position[x.tick]+1:0;
+        ++counts[k];++live;
+        if(k<min_k) min_k=k;
+        if(k>max_k) max_k=k;
     }
-    Directory::index(w,staging,ranges,parts,n,[this,&g,n,ranges](Worker& q,SpanIndex* index) {
-        staging.enter(q.output);
-        auto* selected=staging.make<Records>();
-        selected->open(q,staging,n,index,ranges,g.position);
-        selected->select<Ranked>(q,staging,[this](Worker& r,Ranked* items,Size live){
-            order(r,items,live);
-        });
-    });
-}
-inline void Neighbourhood::order(Worker& w,Ranked* items,Size live) {
-    const auto& g=*owner->geometry;
     readers={1,this,[](void* ctx,Worker& lane) {
-        auto* n=static_cast<Neighbourhood*>(ctx);
-        n->ranks.retire(lane.output);
+        static_cast<Neighbourhood*>(ctx)->ranks.retire(lane.output);
     }};
+    Tracks result{};
+    if(!live) {
+        for(auto* row:rows) {
+            auto* p=row->owner;
+            w.arrived(p->fragments,[p](Worker& q){p->labels.retire(q.output);});
+        }
+        staging.retire(w.output);
+        for(auto* row:rows) row->owner->users.drop(w);
+        readers.drop(w);
+        owner->neighbours.offer(w,number,result);
+        return;
+    }
+    std::atomic_ref<U64>(owner->occupied).fetch_add(live,std::memory_order_relaxed);
+    auto* cursor=staging.array<U32>(g.n);
+    auto* items=staging.array<Ranked>(live);
+    Size entries=0,pos=0;
+    for(U32 k=min_k;k<=max_k;++k) if(counts[k]) {
+        cursor[k]=U32(pos);pos+=counts[k];++entries;
+    }
     for(auto* row:rows) {
+        const auto base=row->interval.base;
+        for(const auto& x:row->results) if(x.address) {
+            const U32 k=x.tick?g.position[x.tick]+1:0;
+            items[cursor[k]++]={k,x.air_bytes,base,x.address};
+        }
         auto* p=row->owner;
         w.arrived(p->fragments,[p](Worker& q){p->labels.retire(q.output);});
     }
-    if(!live) {publish(w);return;}
-    std::atomic_ref<U64>(owner->occupied).fetch_add(live,std::memory_order_relaxed);
-    staging.enter(w.output);
-    Order::by_key(w,staging,items,live,std::bit_width(g.n-1),
-        [this,live](Worker& q,Ranked* sorted) {
-            if(sorted[0].tick==sorted[live-1].tick) {
-                Size limits[]={0,live};
-                group(q,sorted,live,limits,1);
-                return;
-            }
-            staging.enter(q.output);
-            auto* boundaries=staging.make<Records>();
-            boundaries->open(q,staging,live,sorted);
-            boundaries->select<Size>(q,staging,[=,this](Worker& r,Size* starts,Size count){
-                group(r,sorted,live,starts,count);
-            });
-        });
-}
-inline void Neighbourhood::group(Worker& w,Ranked* items,Size live,const Size* starts,Size entries) {
-    const auto& slab=w.team->pages();
-    staging.enter(w.output);
+    ranks.enter(w.output);
     result.pages.enter(w.output);
     result.first=result.pages.array<Track>(entries);
     result.size=entries;
-    columns=staging.array<Columns>(entries);
-    for(Size j=0;j<entries;++j) {
-        const Size start=starts[j],count=starts[j+1]-start;
-        columns[j]={byte_offset(slab,items+start),count};
-        columns[j].column=pitch;
-        pitch+=12*ceil_div(count,16);
-        result.first[j]={items[start].tick,{}};
-    }
-    const Size count_bytes=live*(sizeof(Ranked)+sizeof(RankWord))+entries*sizeof(Columns);
-    if(count_bytes<=hardware().l1) {
-        for(Size j=0;j<entries;++j) inventory(slab,borrow(slab,columns+j,1,sizeof(Columns)/8,8),{});
-        combine(w,live);return;
-    }
-    RowPool::offer_tiled(w,Kernel::ChannelCount,inventory,columns,entries,live,
-                   count_bytes,12*live,
-                   [this,live](Worker& q){combine(q,live);},nullptr,pitch);
-}
-static inline U32 level_height(const Geometry& g,U32 d,U32 key) {
-    return pyramid_height(g.domain[g.layer(d,key?g.pivot[key-1].tick:0)].extent);
-}
-inline void Neighbourhood::combine(Worker& w,Size live) {
-    ranks.enter(w.output);
-    const auto& slab=w.team->pages();
-    const auto& g=*owner->geometry;
     const auto d=owner->depth;
-    Size total=0,n=0,parts=0,air_bytes=0;
-    for(Size i=0;i<result.size;++i) {
-        auto& p=columns[i];
-        const auto h=level_height(g,d,result.first[i].key);
-        Size bytes=0;
-        for(U32 c=0;c<4;++c) {
-            bytes+=p.digits[c]+p.more[c];
-            if(p.digits[c]) n+=h;
-            parts+=p.more[c]!=0;
+    const auto* raw=reinterpret_cast<const Byte*>(items);
+    const auto start_off=byte_offset(slab,items);
+    const Byte* pdata=slab.data();
+    U64 air_bytes=0;
+    Size out_idx=0,group_lo=0;
+    for(U32 k=min_k;k<=max_k;++k) {
+        const Size count=counts[k];
+        if(!count) continue;
+        const auto* grp=items+group_lo;
+        U32 digits_n[4]{},more_n[4]{};
+        for(Size j=0;j<count;++j) {
+            const auto& r=grp[j];
+            air_bytes+=r.air_bytes;
+            const auto& rw=*reinterpret_cast<const RankWord*>(pdata+r.word);
+            for(U32 c=0;c<4;++c) {
+                if(rw.mask[c]) digits_n[c]+=U32(std::popcount(rw.mask[c]));
+                more_n[c]+=rw.more[c];
+            }
         }
-        air_bytes+=p.output;
-        p.output=byte_offset(slab,ranks.array<U8>(bytes));
-        total+=bytes;
-    }
-    staging.enter(w.output);
-    if(air_bytes) std::atomic_ref<U64>(owner->air_payload).fetch_add(air_bytes,std::memory_order_relaxed);
-    levels=staging.array<MaskColumn>(n);
-    extra.rows=staging.array<OctetRow>(parts);
-    MaskProjection masks{levels};
-    auto start=columns[0].input;
-    for(Size i=0;i<result.size;++i) {
-        const auto& p=columns[i];
-        const auto k=result.first[i].key;
+        U8 *dbuf[4]{},*ebuf[4]{};
+        U64 *mbuf[4]{};
+        Size used[4]{};
+        for(U32 c=0;c<4;++c) if(digits_n[c]) {
+            dbuf[c]=ranks.array<U8>(digits_n[c]);
+            if(more_n[c]) {
+                ebuf[c]=ranks.array<U8>(more_n[c]);
+                mbuf[c]=zeros<U64>(ranks,ceil_div(more_n[c],64));
+            }
+        }
+        U32 dpos[4]{},mpos[4]{};
+        for(Size j=0;j<count;++j) {
+            const auto& rw=*reinterpret_cast<const RankWord*>(pdata+grp[j].word);
+            const auto* p=rw.payload();
+            for(U32 c=0;c<4;++c) {
+                const U16 m=rw.mask[c];
+                if(!m) continue;
+                const Size dn=Size(std::popcount(m));
+                auto* dst=dbuf[c]+dpos[c];
+                for(Size q=0;q<dn;++q) dst[q]=p[q];
+                dpos[c]+=U32(dn);p+=dn;
+                if(const U32 ex=rw.more[c]) {
+                    auto* ed=ebuf[c];
+                    auto* em=mbuf[c];
+                    U32 mp=mpos[c];
+                    Size u=used[c];
+                    for(U32 q=0;q<ex;++q,++mp) {
+                        const U8 b=p[q];
+                        if(b) {ed[u++]=b;em[mp>>6]|=U64(1)<<(mp&63);}
+                    }
+                    mpos[c]=mp;used[c]=u;p+=ex;
+                }
+            }
+        }
         const auto t=k?g.pivot[k-1].tick:0;
         const auto extent=g.domain[g.layer(d,t)].extent;
         const auto base=g.address(d,t),width=g.axis[d].width;
         const auto h=pyramid_height(extent);
-        const auto domain=records(slab,p);
-        const auto span=domain.back().base-domain.front().base+16;
-        auto* cursor=slab.data()+p.output;
-        for(U32 c=0;c<4;++c) if(p.digits[c]) {
-            cursor+=p.digits[c];
-            if(p.more[c]) extra.append(ranks,cursor,p.more[c]);
-            cursor+=p.more[c];
-            masks.append(ranks,extent,h,std::min<Size>(p.count*2,p.digits[c]),
-                         ClaimSource::Channel,p.input-start,p.count,base+c*width,c,span);
+        const auto span=grp[count-1].base-grp[0].base+16;
+        auto& tr=result.first[out_idx++];
+        tr={k,{}};
+        const auto grp_off=byte_offset(slab,grp)-start_off;
+        for(U32 c=0;c<4;++c) if(digits_n[c]) {
+            MaskProjection masks{staging.array<MaskColumn>(h)};
+            masks.append(ranks,extent,h,std::min<Size>(count*2,digits_n[c]),
+                         ClaimSource::Channel,grp_off,count,base+c*width,c,span);
+            for(Size lv=0;lv<masks.count;++lv) MaskProjection::project(raw,slab,masks.first[lv]);
+            auto& f=*(tr.channel[c]=w.output.make<Fragment>());
+            f.support=Placement{masks.first,h}.release(Plain{w.output},&readers);
+            f.digits=ByteRun::published(w.output,{{dbuf[c],digits_n[c]},&readers});
+            if(more_n[c]) {
+                f.extra={tiles::Run<CarryMask>::published(w.output,
+                    {{mbuf[c],ceil_div(more_n[c],64)},more_n[c],&readers}),
+                    ByteRun::published(w.output,{{ebuf[c],used[c]},&readers})};
+            }
         }
+        group_lo+=count;
     }
-    const Size place_bytes=live*(sizeof(Ranked)+sizeof(RankWord))+result.size*sizeof(Columns)+2*total;
-    if(place_bytes<=hardware().l1) {
-        const auto* raw=slab.data()+start;
-        for(Size i=0;i<result.size;++i) weave(slab,borrow(slab,columns+i,1,sizeof(Columns)/8,8),{});
-        for(Size i=0;i<parts;++i) OctetsMap::apply(slab,borrow(slab,extra.rows+i,1,sizeof(OctetRow)/8,8),{});
-        for(Size i=0;i<masks.count;++i) MaskProjection::project(raw,slab,masks.first[i]);
-        publish(w);return;
-    }
-    pending=2;
-    auto done=[this](Worker& q){q.arrived(pending,[this](Worker& r){publish(r);});};
-    RowPool::offer_tiled(w,Kernel::ChannelPlace,weave,columns,result.size,total,
-                   place_bytes,
-                   16*live+2*total,[this,done](Worker& q){extra.run(q,done);},nullptr,pitch);
-    masks.run(w,{slab.data()+start,live*sizeof(Ranked)},done);
-}
-inline void Neighbourhood::publish(Worker& w) {
-    ranks.enter(w.output);
-    const auto& g=*owner->geometry;
-    const auto d=owner->depth;
-    auto* level=levels;
-    auto* more=extra.rows;
-    for(Size i=0;i<result.size;++i) {
-        auto& x=result.first[i];
-        x.disclose(w,level,level_height(g,d,x.key),columns[i],more,readers);
-    }
+    if(air_bytes) std::atomic_ref<U64>(owner->air_payload).fetch_add(air_bytes,std::memory_order_relaxed);
     staging.retire(w.output);
     for(auto* row:rows) row->owner->users.drop(w);
     readers.drop(w);
