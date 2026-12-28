@@ -530,7 +530,7 @@ class AppleTileEngine:
 
         max_wire, max_spans = max(8 << 20, s_count * 64 + slots_total * 1536), s_count * 5 + slots_total * 4
         _, b_pix = self.alloc_pinned(max(64, pix_words * 4), slot=3)
-        _, b_scr = self.alloc_pinned(max(64, f_total * 8448 * 4), slot=4)
+        _, b_scr = self.alloc_pinned(max(64, f_total * 8192 * 4), slot=4)
         _, b_work = self.alloc_pinned(max(64, k_total * 2048 * 4), slot=5)
         _, b_dpool = self.alloc_pinned(max(64, slots_total * 8192), slot=31)
         _, b_tpool = self.alloc_pinned(max_wire, slot=6)
@@ -551,10 +551,10 @@ class AppleTileEngine:
             t_ids, b_ids = self.alloc_pinned(max_wire * 2, slot=15)
             t_scopes, b_scopes = self.alloc_pinned(max_wire * 2, slot=16)
             t_ibounds, b_ibounds = self.alloc_pinned(max(64, s_count * 8), slot=17)
-            t_squeue, b_squeue = self.alloc_pinned((4 + max_spans * 2) * 4, slot=32)
-            t_squeue[:8].zero_()
+            t_squeue, b_squeue = self.alloc_pinned((16 + max_spans * 4) * 4, slot=32)
+            t_squeue[:32].zero_()
 
-        sp_groups, q_groups, cbs, ane_planes = (max_spans + 63) // 64, max(1, (slots_total * 2 + s_count + 63) // 64), [], 0
+        sp32_groups, sp_groups, cbs, ane_planes = (max_spans + 31) // 32, (max_spans + 63) // 64, [], 0
         t_tout[:16].zero_()
         t0 = time.perf_counter()
         for _ in range(rounds):
@@ -573,11 +573,9 @@ class AppleTileEngine:
             self._dispatch_groups(enc, "pack_streams", (b_tout, b_tpool, b_smeta, b_smap, b_kr2, b_wire, b_wscope, b_spans), slots_total, 32)
             if want_ids and vocab is not None:
                 self._barrier(enc)
-                self._dispatch_groups(enc, "clodtok_viterbi", (b_wire, b_smeta, b_vmeta, b_vpool, self._b_p0, b_spans, b_squeue, b_dp_pk, b_dp_cs), sp_groups, 64)
+                self._dispatch_groups(enc, "clodtok_viterbi", (b_wire, b_smeta, b_vmeta, b_vpool, self._b_p0, b_spans, b_squeue, b_dp_pk, b_dp_cs), sp32_groups, 32)
                 self._barrier(enc)
-                self._dispatch_groups(enc, "clodtok_viterbi", (b_wire, b_smeta, b_vmeta, b_vpool, self._b_p1, b_spans, b_squeue, b_dp_pk, b_dp_cs), q_groups, 64)
-                self._barrier(enc)
-                self._dispatch_groups(enc, "clodtok_viterbi", (b_wire, b_smeta, b_vmeta, b_vpool, self._b_p2, b_spans, b_squeue, b_dp_pk, b_dp_cs), q_groups, 64)
+                self._dispatch_groups(enc, "clodtok_viterbi", (b_wire, b_smeta, b_vmeta, b_vpool, self._b_p1, b_spans, b_squeue, b_dp_pk, b_dp_cs), 1280, 32)
                 self._barrier(enc)
                 self._dispatch_groups(enc, "scan_spans", (self._b_p0, b_smeta, b_spans, b_ibounds, b_squeue), s_count, 32)
                 self._barrier(enc)
@@ -625,18 +623,16 @@ class AppleTileEngine:
         t_ids, b_ids = self.alloc_pinned(max(64, w_len * 2), slot=26)
         t_sc, b_sc = self.alloc_pinned(max(64, w_len * 2), slot=27)
         _, b_ib = self.alloc_pinned(64, slot=28)
-        t_sq, b_sq = self.alloc_pinned((4 + n_sp * 2) * 4, slot=33)
-        t_sq[:8].zero_()
-        sp_groups, cbs = max(1, (n_sp + 63) // 64), []
+        t_sq, b_sq = self.alloc_pinned((16 + n_sp * 4) * 4, slot=33)
+        t_sq[:32].zero_()
+        sp32_groups, sp_groups, w_groups, cbs = max(1, (n_sp + 31) // 32), max(1, (n_sp + 63) // 64), min(1280, max(1, (n_sp + 31) // 32)), []
         t0 = time.perf_counter()
         for _ in range(rounds):
             cb = self._call(ctypes.c_void_p, self.queue, b"commandBuffer")
             enc = self._call(ctypes.c_void_p, cb, b"computeCommandEncoder")
-            self._dispatch_groups(enc, "clodtok_viterbi", (b_w, b_sm, b_vmeta, b_vpool, self._b_p0, b_sp, b_sq, b_dp_pk, b_dp_cs), sp_groups, 64)
+            self._dispatch_groups(enc, "clodtok_viterbi", (b_w, b_sm, b_vmeta, b_vpool, self._b_p0, b_sp, b_sq, b_dp_pk, b_dp_cs), sp32_groups, 32)
             self._barrier(enc)
-            self._dispatch_groups(enc, "clodtok_viterbi", (b_w, b_sm, b_vmeta, b_vpool, self._b_p1, b_sp, b_sq, b_dp_pk, b_dp_cs), sp_groups, 64)
-            self._barrier(enc)
-            self._dispatch_groups(enc, "clodtok_viterbi", (b_w, b_sm, b_vmeta, b_vpool, self._b_p2, b_sp, b_sq, b_dp_pk, b_dp_cs), sp_groups, 64)
+            self._dispatch_groups(enc, "clodtok_viterbi", (b_w, b_sm, b_vmeta, b_vpool, self._b_p1, b_sp, b_sq, b_dp_pk, b_dp_cs), w_groups, 32)
             self._barrier(enc)
             self._dispatch_groups(enc, "scan_spans", (self._b_p0, b_sm, b_sp, b_ib, b_sq), 1, 32)
             self._barrier(enc)
