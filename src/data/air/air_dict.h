@@ -468,8 +468,7 @@ struct Cover {
         });
         // Multi-row constant runs with uncrossed boundaries resolve directly
         // from the periodic repeated-symbol table without hitting CPU settle.
-        V need_run=(d.reverse==0)&((output[2].u32()^(c&field(j,tiles::Candidates)))!=0)&
-                   (field(j,tiles::Changes)==0)&((j*32+32)<=d.size.u32()-origin.u32());
+        V need_run=r.u32(0)!=0;
         auto final_pair=r.where(need_run,std::array{output[1],output[2]},[&]{
             V sym=d.byte(origin+(j*32).u64());
             V rep=rep_base(),meta=rep.load(sym);
