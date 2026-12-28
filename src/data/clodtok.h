@@ -509,30 +509,11 @@ inline void cca::Vocab::compile_powers() {
             arenas[c].retire(lane.output);
         },[](tiles::Worker&){});
     });
-    // Pack exact j=0 masks and verified periodicity per repeated symbol for AIR.
+    // Pack exact j=0 masks per repeated symbol for closed constant runs in AIR.
     for(U32 c=0;c<256;++c) if(const auto [off,w]=repeated[c];w>=2) {
         const U64 table_off=U64(rep_table.size());
-        U64 masks[64];
-        for(U32 i=0;i<64;++i) {
-            masks[i]=powers[off+i*w].value;
-            rep_table.push_back(masks[i]);
-        }
-        // Verify period P=w on the exact compiled mask sequence (leading or trailing).
-        U32 period=0,n0=0,lead=0;
-        if(method!=1) {
-            bool ok_lead=true,ok_trail=true;
-            U32 t_lead=0,t_trail=0;
-            for(U32 n=w+1;n<=64;++n) {
-                const bool ml=masks[n-1]==(U64(1)|(masks[n-1-w]<<w));
-                const bool mt=masks[n-1]==(masks[n-1-w]|(U64(1)<<(n-w)));
-                if(!ml) t_lead=n-w;
-                if(!mt) t_trail=n-w;
-            }
-            if(t_lead+w<=48) {period=w;n0=t_lead;lead=1;}
-            else if(t_trail+w<=48) {period=w;n0=t_trail;lead=0;}
-            (void)ok_lead;(void)ok_trail;
-        }
-        rep_table[c]=table_off|(U64(w)<<32)|(U64(period)<<40)|(U64(n0)<<48)|(U64(lead)<<63);
+        for(U32 i=0;i<64;++i) rep_table.push_back(powers[off+i*w].value);
+        rep_table[c]=table_off|(U64(w)<<32);
     }
 }
 namespace cca::clodtok {

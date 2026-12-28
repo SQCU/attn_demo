@@ -466,81 +466,9 @@ struct Cover {
             V next=choose(((n&1)!=0)&(last>shift),last,32);
             return std::array{next,more,complete};
         });
-        // Multi-row constant runs with uncrossed boundaries resolve directly
-        // from the periodic repeated-symbol table without hitting CPU settle.
-        V need_run=r.u32(0)!=0;
-        auto final_pair=r.where(need_run,std::array{output[1],output[2]},[&]{
-            V sym=d.byte(origin+(j*32).u64());
-            V rep=rep_base(),meta=rep.load(sym);
-            V roff=meta.u32().u64();
-            V period=(meta>>40).u32()&255,n0=(meta>>48).u32()&255,lead=(meta>>63).u32();
-            return r.where(period!=0,std::array{output[1],output[2]},[&]{
-                // Scan backwards 32 rows (1024 bytes) at a time for last change < j*32.
-                auto back=r.loop(std::array{j,zero,zero},
-                    [&](auto s){return (s[1]==0)&(s[0]>0);},[&](auto s){
-                        V base=choose(s[0]>=32,s[0]-32,zero);
-                        V idx=base+lane;
-                        V hit=r.where(idx<s[0],zero,[&]{return field(idx,tiles::Changes);});
-                        V m=unite(choose((idx<s[0])&(hit!=0),bit,0));
-                        V hi=choose(m!=0,pop((m&(0-m))-1),zero);
-                        // highest set bit in m
-                        V mr=m;for(unsigned sh=1;sh<32;sh*=2) mr=mr|(mr>>sh);
-                        V top=pop(mr)-1;
-                        V fidx=base+top,fchg=shuffle(hit,top);
-                        V fcr=fchg;for(unsigned sh=1;sh<32;sh*=2) fcr=fcr|(fcr>>sh);
-                        V fbit=pop(fcr)-1;
-                        return std::array{base,choose(m!=0,r.u32(1),zero),
-                                          choose(m!=0,fidx*32+fbit+1,s[2])};
-                    });
-                // Scan forwards 32 rows (1024 bytes) at a time for first change >= j*32.
-                auto fwd=r.loop(std::array{j,zero,rows*32},
-                    [&](auto s){return (s[1]==0)&(s[0]<rows);},[&](auto s){
-                        V idx=s[0]+lane;
-                        V hit=r.where(idx<rows,zero,[&]{return field(idx,tiles::Changes);});
-                        V m=unite(choose((idx<rows)&(hit!=0),bit,0));
-                        V low=tz(m);
-                        V fidx=s[0]+low,fchg=shuffle(hit,low);
-                        V fbit=tz(fchg);
-                        return std::array{s[0]+32,choose(m!=0,r.u32(1),zero),
-                                          choose(m!=0,fidx*32+fbit+1,s[2])};
-                    });
-                V L=back[2],R=min(fwd[2],(d.size-origin).u32());
-                V lok=(back[1]!=0)|(origin==0);
-                V rok=(fwd[1]!=0)|((origin+(rows*32).u64())>=d.size);
-                V lcut=(crossed(L>>5)&(1<<(L&31)))==0;
-                V rpos=R,rlimit=(d.size-origin).u32();
-                V rcut=(rpos==rlimit)|((crossed(rpos>>5)&(1<<(rpos&31)))==0);
-                V ok=lok&rok&lcut&rcut&(R>L);
-                return r.where(ok,std::array{output[1],output[2]},[&]{
-                    V N=R-L,pos=j*32+lane;
-                    V rem=(N-n0)%period;
-                    V end_len=n0+rem;
-                    V sbit=r.where(N<=64,zero,[&]{
-                        return ((rep.load(roff+(N-1).u64())>>(pos-L).u64()).u32())&1;
-                    });
-                    V lbit=r.where(N>64,zero,[&]{
-                        V el=max(end_len,r.u32(1));
-                        return r.either(lead!=0,[&]{
-                            V ts=R-end_len;
-                            return std::array{r.where(pos<ts,
-                                ((rep.load(roff+(el-1).u64())>>(pos-ts).u64()).u32())&1,
-                                [&]{return (((pos-L)%period)==0).u32();})};
-                        },[&]{
-                            V he=L+end_len;
-                            return std::array{r.where(pos<he,
-                                (((pos-he)%period)==0).u32(),
-                                [&]{return ((rep.load(roff+(el-1).u64())>>(pos-L).u64()).u32())&1;})};
-                        })[0];
-                    });
-                    V smask=unite(choose(choose(N<=64,sbit,lbit)!=0,bit,0));
-                    return std::array{(output[1]&0xffffffff00000000ULL)|smask.u64(),
-                                      output[2]|r.u64(0xffffffffULL)};
-                });
-            });
-        });
         r.when(lane==0,[&]{
-            correction.store(j*2,final_pair[0]);
-            correction.store(j*2+1,final_pair[1]);
+            correction.store(j*2,output[1]);
+            correction.store(j*2+1,output[2]);
         });
     }
     V correction_at(V j,unsigned i) {
