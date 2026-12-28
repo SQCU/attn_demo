@@ -175,8 +175,8 @@ inline void cca::Vocab::compile_powers() {
     std::array<Symbol,256> built{};
     std::array<tiles::Arena,256> arenas;
     auto& team=tiles::Team::local();
+    tiles::Team::Scratch scratch(team);
     {
-        tiles::Team::Scratch scratch(team);
         auto& w=team.resume();
         const tiles::Grid grid{256,0,0,1,64*16*sizeof(Path)};
         tiles::map_tiles(w,grid,[&](tiles::Worker& lane,tiles::Size c) {
@@ -188,6 +188,7 @@ inline void cca::Vocab::compile_powers() {
             }
             if(width==1) return;
             auto& local=arenas[c];
+            local.enter(lane.output);
             auto* edges=local.array<Path>(width*width);
             std::fill_n(edges,width*width,Path{0,0,absent,0});
             Product step{edges,0,U16(width),U16(width),0};
@@ -207,7 +208,6 @@ inline void cca::Vocab::compile_powers() {
                 row=join<true>(local,row,step,nullptr,cur);
             }
             built[c]={width,dst};
-            (void)lane;
         },[](tiles::Worker&){});
         team.finish();
     }
@@ -218,12 +218,12 @@ inline void cca::Vocab::compile_powers() {
     }
     powers.resize(total);
     if(total) {
-        tiles::Team::Scratch scratch(team);
         auto& w=team.resume();
         const tiles::Grid grid{256,0,0,std::max<tiles::Size>(1,256/std::max<tiles::Size>(1,team.size())),64};
-        tiles::map_tiles(w,grid,[&](tiles::Worker&,tiles::Size c) {
-            if(built[c].width)
-                std::copy_n(built[c].data,64*built[c].width,powers.data()+repeated[c].offset);
+        tiles::map_tiles(w,grid,[&](tiles::Worker& lane,tiles::Size c) {
+            if(!built[c].width) return;
+            std::copy_n(built[c].data,64*built[c].width,powers.data()+repeated[c].offset);
+            arenas[c].retire(lane.output);
         },[](tiles::Worker&){});
         team.finish();
     }
