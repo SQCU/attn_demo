@@ -588,36 +588,32 @@ struct Phrases {
                                 else {self.s->same_done=k+1;self.sums(r,0);}
                             });
                 }
+                void finish_up(Worker& w) const {
+                    const U32* r0=s->root.at(s->up_done);
+                    map_tiles(w,grid_for(w,s->n,28),[self=*this,r0](Worker&,Size i) {
+                        const U32 ref=self.s->links[i];
+                        const U32 c=ref<256?ref:r0[(ref-256)+1==i?ref-256:ref-255];
+                        self.s->col[i]=c;
+                    },[self=*this](Worker& r) {
+                        map_tiles(r,grid_for(r,self.s->n,28),[self](Worker&,Size i) {
+                            const U32 ref=self.s->links[i],c=self.s->col[i];
+                            const bool lit=ref<256;
+                            const U32 prev=lit?0:ref-256;
+                            const bool eq=!lit && c==self.s->col[prev];
+                            self.s->same.buf[0][i]=eq?prev:inf;
+                            self.s->sdist.buf[0][i]=1;self.s->edge.buf[0][i]=U32(i);
+                            self.s->run.buf[0][i]=!eq && c!=self.s->alpha;
+                            self.s->hold.buf[0][i]=c==self.s->alpha;
+                        },[self](Worker& t){self.same_step(t,0);});
+                    });
+                }
                 void up_step(Worker& w,unsigned k) const {
-                    if(k>=s->rounds) {
-                        s->up_done=s->rounds;
-                        const U32* r0=s->root.at(s->up_done);
-                        map_tiles(w,grid_for(w,s->n,28),[self=*this,r0](Worker&,Size i) {
-                            const U32 ref=self.s->links[i];
-                            const U32 c=ref<256?ref:r0[(ref-256)+1==i?ref-256:ref-255];
-                            self.s->col[i]=c;
-                        },[self=*this](Worker& r) {
-                            map_tiles(r,grid_for(r,self.s->n,28),[self](Worker&,Size i) {
-                                const U32 ref=self.s->links[i],c=self.s->col[i];
-                                const bool lit=ref<256;
-                                const U32 prev=lit?0:ref-256;
-                                const bool eq=!lit && c==self.s->col[prev];
-                                self.s->same.buf[0][i]=eq?prev:inf;
-                                self.s->sdist.buf[0][i]=1;self.s->edge.buf[0][i]=U32(i);
-                                self.s->run.buf[0][i]=!eq && c!=self.s->alpha;
-                                self.s->hold.buf[0][i]=c==self.s->alpha;
-                            },[self](Worker& t){self.same_step(t,0);});
-                        });
-                        return;
-                    }
+                    if(k>=s->rounds) {s->up_done=s->rounds;finish_up(w);return;}
                     jump_fn(w,s->up+Size(k)*s->n,s->up+Size(k+1)*s->n,
                             s->dist.at(k),s->dist.at(k+1),s->root.at(k),s->root.at(k+1),
                             [self=*this,k](Worker& r,bool more) {
                                 if(more) self.up_step(r,k+1);
-                                else {
-                                    self.s->up_done=k+1;
-                                    self.up_step(r,self.s->rounds);
-                                }
+                                else {self.s->up_done=k+1;self.finish_up(r);}
                             });
                 }
             };
