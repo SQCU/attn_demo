@@ -247,8 +247,8 @@ struct CodeWindow {
     Slot32 bits,minimum,epoch,head,capacity,carry,filled,reserved;
 };
 struct PhraseTable {
-    Slot64 links,first,words,bases,starts,groups,hints;
-    Slot32 count,extent,alpha,used;
+    Slot64 links,first,holds,words,starts,hints;
+    Slot32 count,extent,alpha,used,active,skipped;
 };
 template<class T> inline auto width_change(T width,T clear) {
     return ((clear*0+1)<<width)-(clear+1);
@@ -270,7 +270,7 @@ struct alignas(Slot64) IndexedWord {
 // ends. Only a nonempty intersection has an IndexedHit. Its destination
 // is a prefix within one square, never an offset into an index plane.
 struct IndexedShape {
-    Slot64 words,hints,starts,hits,counts,groups;
+    Slot64 words,hints,starts,hits,counts;
     Slot32 width,height,x,y,right,bottom,columns,interlace;
     static constexpr unsigned shift=7;
 };

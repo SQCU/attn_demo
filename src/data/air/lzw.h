@@ -76,74 +76,92 @@ struct Lzw {
         });
     }
 
-    // A code of ordinal i either contains a byte or names j < i.
-    // The traversal reads one link per decoded colour, with no frame
-    // plane. Repeated dictionary references share the same input links.
-    template<int Phase> static void phrases(Region& r) {
-        Rank32<Phase> a(r,0);
-        V p=a.slab.addr(a.row),s=a.slab,j=(r.gid()>>5).u64()-a.origin;
-        V i=(j<<5)+a.lane.u64(),active=i<p.load(7).u32().u64();
-        V links=s.as(TY_GI32).addr(p.load(0)>>2);
-        V v=r.where(active,r.u32(0),[&]{return links.load(i);});
-        auto h=r.loop(std::array{v,active.u32()},[](auto q){return q[0]>=256;},
-            [&](auto q){return std::array{links.load(q[0]-256),q[1]+1};});
-        V extent=prefix(a,h[1]);
-        if constexpr(Phase==1) return;
-        V total=shuffle(extent,r.u32(31));
-        r.when(a.lane==0,[&]{s.store((p.load(3)>>3)+j,total.u64());});
-        r.when(active,[&]{
-            V w=(p.load(2)>>3)+2*i;
-            s.as(TY_GI8).store(p.load(1)+i,h[0].u8());
-            s.store(w,extent.u64());
-            s.store(w+1,h[1].u64()<<12);
-        });
-    }
-
-    template<int Phase> static void runs(Region& r) {
-        Rank32<Phase> a(r,0);
-        V p=a.slab.addr(a.row),s=a.slab,j=(r.gid()>>5).u64()-a.origin;
-        V i=(j<<5)+a.lane.u64(),limit=p.load(7),extent=(limit>>32).u32();
-        V valid=i<limit.u32().u64(),alpha=s.as(TY_GI32).load(2*a.row+16),zero=r.u32(0);
-        V base=s.load((p.load(3)>>3)+j).u32();
-        V w=(p.load(2)>>3)+2*i;
-        V end=base+r.where(valid,zero,[&]{return s.load(w).u32();});
-        V length=r.where(valid,zero,[&]{return s.load(w+1).u32()>>12;});
-        V origin=end-length,live=valid&(origin<extent),kept=min(end,extent);
-        V first=s.as(TY_GI8).addr(p.load(1)),link=s.as(TY_GI32).addr(p.load(0)>>2);
-        V less=length&(length-1);
-        V goal=choose((length>32)&((length&1)==0),choose(less==0,length>>1,less),length-1);
-        V unknown=r.u32(256);
-        auto state=r.loop(std::array{choose(live,length,0),i.u32(),unknown,i.u32(),i.u32(),zero,unknown,zero,zero},
-            [&](auto q){return q[0]!=0;},[&](auto q) {
-                V t=q[0],k=q[1],ref=link.load(k);
-                V c=r.where(ref>=256,ref,[&]{return first.load(ref-255).u32();});
-                V col=choose(t==length,c,q[6]);
-                V suffix=t+q[5]==length;
-                V back=choose(suffix&(c!=col),k,q[3]);
-                V jump=choose(t==goal,k,q[4]);
-                V tail=q[5]+(suffix&(c==col)).u32();
-                V skipped=q[7]+((c==alpha)&(t<=kept-origin)).u32();
-                V count=q[8]+((c!=q[2])&(c!=alpha)).u32();
-                return std::array{t-1,ref-256,c,back,jump,tail,col,skipped,count};
-            });
-        V rank=prefix(a,state[8]);
-        if constexpr(Phase==1) return;
-        V total=shuffle(rank,r.u32(31));
-        V skipped=intrinsic("air.simd_sum.u.i32",TY_I32,state[7]);
-        r.when(a.lane==0,[&]{s.store((p.load(5)>>3)+j,total.u64()|(skipped.u64()<<32));});
-        r.when(live,[&]{
-            s.store(w,end.u64()|(state[3].u64()<<32));
-            V term=state[5]|(length<<12)|(state[6]<<24);
-            s.store(w+1,term.u64()|(state[4].u64()<<32));
-            V u=s.as(TY_GI32);
-            u.store((p.load(4)>>2)+i+1,rank);
+    // Single O(codes) recurrence per frame over immutable code links:
+    // no dictionary buffer and no O(pixels) root-walking passes.
+    // The last letter of phrase i referencing prev is first[prev+1]
+    // (or first[prev] for the KwKwK case prev+1 == i).
+    static void phrases(Region& r) {
+        Rank32<0> a(r,sizeof(tiles::PhraseTable)/8);
+        V s=a.slab,row=a.row;
+        r.when(a.lane==0,[&]{
+            V p=s.addr(row),u=s.as(TY_GI32);
+            V links=u.addr(p.load(0)>>2);
+            V first=s.as(TY_GI8).addr(p.load(1));
+            V holds=s.as(TY_GI16).addr(p.load(2)>>1);
+            V words=s.addr(p.load(3)>>3);
+            V starts=u.addr(p.load(4)>>2);
+            V hints=u.addr(p.load(5)>>2);
+            V limit=p.load(6),count=limit.u32(),extent=(limit>>32).u32();
+            V alpha=p.load(7).u32(),zero=r.u32(0),one=r.u32(1);
             constexpr unsigned shift=tiles::IndexedShape::shift;
-            auto initial=(origin+((1u<<shift)-1))>>shift;
-            r.loop(std::array{initial},[&](auto q){return (q[0]<<shift)<kept;},[&](auto q){
-                u.store((p.load(6)>>2)+q[0].u64(),i.u32());
-                return std::array{q[0]+1};
-            });
-            r.when(kept==extent,[&]{u.store(2*a.row+17,i.u32()+1);});
+            starts.store(zero,zero);
+            auto st=r.loop(std::array{zero,zero,zero,zero,zero},
+                [&](auto q){return (q[0]<count)&(q[1]<extent);},
+                [&](auto q) {
+                    V i=q[0],decoded=q[1],hint=q[2],skipped=q[3],active=q[4];
+                    V ref=links.load(i);
+                    auto entry=r.either(ref<256,[&]{
+                        return std::array{one,one,i,i,ref,ref,
+                                          (ref!=alpha).u32(),(ref==alpha).u32()};
+                    },[&]{
+                        V prev=ref-256,pw=prev.u64()*2;
+                        V pterm=words.load(pw+1).u32();
+                        V plen=(pterm>>12)&4095,ptail=pterm&4095,plast=pterm>>24;
+                        V phead=first.load(prev).u32();
+                        V col=r.where(prev+1==i,phead,[&]{return first.load(prev+1).u32();});
+                        V len=plen+1,same=col==plast;
+                        V tail=choose(same,ptail+1,one);
+                        V parent=choose(same,(words.load(pw)>>32).u32(),prev);
+                        V pruns=starts.load(prev+1)-starts.load(prev);
+                        V run_count=pruns+((same==0)&(col!=alpha)).u32();
+                        V hcount=holds.load(prev).u32()+(col==alpha).u32();
+                        V jump=r.where((len>32)&((len&1)==0),prev,[&]{
+                            V less=len&(len-1),goal=choose(less==0,len>>1,less);
+                            return r.loop(std::array{prev},[&](auto j){
+                                return ((words.load(j[0].u64()*2+1).u32()>>12)&4095)>goal;
+                            },[&](auto j){
+                                return std::array{(words.load(j[0].u64()*2+1)>>32).u32()};
+                            })[0];
+                        });
+                        return std::array{len,tail,parent,jump,col,phead,run_count,hcount};
+                    });
+                    V len=entry[0],tail=entry[1],parent=entry[2],jump=entry[3];
+                    V col=entry[4],head=entry[5],run_count=entry[6],hcount=entry[7];
+                    V end=decoded+len,term=tail|(len<<12)|(col<<24),w=i.u64()*2;
+                    first.store(i,head.u8());
+                    holds.store(i,hcount.u16());
+                    words.store(w,end.u64()|(parent.u64()<<32));
+                    words.store(w+1,term.u64()|(jump.u64()<<32));
+                    V next_active=active+run_count;
+                    starts.store(i+1,next_active);
+                    V next_skipped=skipped+hcount;
+                    V cap=min(end,extent);
+                    V next_hint=r.loop(std::array{hint},[&](auto h){return (h[0]<<shift)<cap;},
+                        [&](auto h){hints.store(h[0],i);return std::array{h[0]+1};})[0];
+                    next_skipped=r.where(end>extent,next_skipped,[&]{
+                        return r.loop(std::array{end,next_skipped},[&](auto t){return t[0]>extent;},[&](auto t){
+                            V pos=t[0]-1-decoded;
+                            auto sel=r.loop(std::array{term,parent,jump},
+                                [&](auto b){return pos<((b[0]>>12)&4095)-(b[0]&4095);},
+                                [&](auto b){
+                                    V jw=b[2].u64()*2,jt=words.load(jw+1).u32();
+                                    V jsize=(jt>>12)&4095,cut=((b[0]>>12)&4095)-(b[0]&4095);
+                                    V take=(pos<jsize)&(jsize<cut);
+                                    V next=choose(take,b[2],b[1]).u64()*2;
+                                    return std::array{words.load(next+1).u32(),
+                                                      (words.load(next)>>32).u32(),
+                                                      (words.load(next+1)>>32).u32()};
+                                });
+                            return std::array{t[0]-1,t[1]-((sel[0]>>24)==alpha).u32()};
+                        })[1];
+                    });
+                    return std::array{i+1,end,next_hint,next_skipped,next_active};
+                });
+            V ok=st[1]>=extent;
+            V used=choose(ok,st[0],zero);
+            r.when(ok,[&]{hints.store(st[2],used);});
+            u.store(2*row+15,used);
+            s.store(row+8,st[4].u64()|(st[3].u64()<<32));
         });
     }
 };

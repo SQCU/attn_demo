@@ -326,6 +326,7 @@ std::vector<std::tuple<uint64_t, uint64_t, uint32_t, uint32_t>> strip_llvm_bc_by
     blen = support::endian::read32le(bytes.data() + 12);
     if (base < 20 || base > len || blen > len - base) throw std::runtime_error("invalid bitcode wrapper");
   }
+  if (blen < 4) throw std::runtime_error("expected LLVM bitcode");
   BitstreamCursor cursor(bytes.substr(base, blen));
   auto magic = cursor.Read(32);
   if (!magic || *magic != 0xdec04342) throw std::runtime_error("expected LLVM bitcode");
