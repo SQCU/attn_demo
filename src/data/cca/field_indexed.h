@@ -265,6 +265,7 @@ struct Phrases {
         Size n,extent,alpha;
         unsigned rounds;
         Done done;
+        explicit ExpandState(Done d):done(d){}
         static constexpr U32 inf=UINT32_MAX;
         static Grid grid_for(Worker& q,Size m,Size elem) {
             return {m,0,0,std::max<Size>(1,ceil_div(m,std::max<Size>(1,q.team->size())*4)),elem};
@@ -394,7 +395,7 @@ struct Phrases {
                            run_sz[i]=run[i];
                            hold_sz[i]=hold[i];
                        },[this](Worker& t){
-                           auto* left=t.output.make<Size>(3);
+                           auto* left=t.output.make<Size>(Size(3));
                            auto after=[this,left](Worker& u){
                                u.arrived(*left,[this](Worker& v){finish_indices(v);});
                            };
@@ -439,7 +440,7 @@ struct Phrases {
                 };
                 if(end_last<=extent) {build_hints(r,skipped);return;}
                 const Size tail_n=end_last-extent;
-                auto* drop=scratch.make<std::atomic<U32>>(0);
+                auto* drop=scratch.make<std::atomic<U32>>(U32(0));
                 const IndexedWord last_word=words[last_idx];
                 map_tiles(r,grid_for(r,tail_n,8),[this,drop,last_word,decoded_last](Worker&,Size k){
                     if(select_run(words,last_word,U32(extent+k)-decoded_last).index()==alpha)
@@ -456,8 +457,8 @@ struct Phrases {
         const unsigned rounds=n>1?std::min<unsigned>(12,std::bit_width(std::min<Size>(n-1,4094))):0;
         const Size planes=std::max<Size>(1,rounds+1);
         auto& slab=w.team->pages();
-        auto* st=w.output.make<ExpandState<Done>>();
-        st->p=p;st->n=n;st->extent=extent;st->alpha=alpha;st->rounds=rounds;st->done=done;
+        auto* st=w.output.make<ExpandState<Done>>(done);
+        st->p=p;st->n=n;st->extent=extent;st->alpha=alpha;st->rounds=rounds;
         st->links=reinterpret_cast<U32*>(slab.data()+p->links);
         st->words=reinterpret_cast<IndexedWord*>(slab.data()+p->words);
         st->starts=reinterpret_cast<U32*>(slab.data()+p->starts);
