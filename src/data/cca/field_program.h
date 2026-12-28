@@ -2511,15 +2511,8 @@ struct Projector {
                 part[nc++]={s,rank};
             }
         }
-        const auto bytes=sizeof(ClockRow)*nc+sizeof(SampleRun)*parts+2*sizeof(Point)*samples;
-        RowPool::offer_tiled(w,Kernel::FoldClock,fold,clocks,nc,samples,bytes,20*samples,
-            [this,&table,done](Worker& q){assign(q,table,done);},nullptr,columns);
-    }
-
-    template<class Done> void assign(Worker& w,Arena& table,Done done) {
-        const auto& slab=w.team->pages();
-        Size columns=0,units=0;
         for(Size i=0;i<nc;++i) {
+            fold(slab,borrow(slab,clocks+i,1,sizeof(ClockRow)/8,8),{});
             auto& a=clocks[i];
             auto [square,rank]=part[i];
             auto& out=*square->dest;
@@ -2530,44 +2523,34 @@ struct Projector {
             const auto n=a.targets+a.direct;
             rank->results={out.labels.array<ResultCell>(n),n};
             a.results=n?byte_offset(slab,rank->results.data()):0;
-            a.column=columns;columns+=ceil_div(a.sources,16);
+            a.column=0;
             nr+=a.targets;np+=a.sources;
-            units+=n;
         }
-        if(!units) {done(w);return;}
-        table.enter(w.output);
-        rows=table.array<Measurement>(nr);
-        if(nr) x=borrow(slab,rows,nr,4,8);
-        Size first=0;
-        for(auto& a:std::span(clocks,nc)) {
+        if(nr) {
+            rows=table.array<Measurement>(nr);
+            x=borrow(slab,rows,nr,4,8);
+        }
+        Size first=0,pfirst=0;
+        for(Size i=0;i<nc;++i) {
+            auto& a=clocks[i];
             a.measures=x.offset+first*sizeof(Measurement);
             first+=a.targets;
+            if(a.targets+a.direct) contrast(slab,borrow(slab,clocks+i,1,sizeof(ClockRow)/8,8),{});
+            a.column=pfirst-a.first;
+            pfirst+=a.sources;
+            if(a.storage) {
+                auto& pages=part[i].owner->dest->pages;
+                pages.enter(w.output);
+                a.storage=byte_offset(slab,pages.get(a.storage,alignof(RankWord)));
+            }
+            if(i) {
+                const auto& prev=clocks[i-1];
+                a.targets+=prev.targets;a.operations+=prev.operations;
+                a.products+=prev.products;a.quads+=prev.quads;
+                a.capacity+=prev.capacity;
+            }
         }
-        auto bytes=nc*sizeof(ClockRow)+nr*sizeof(Measurement)+units*sizeof(ResultCell)+np*sizeof(Point);
-        RowPool::offer_tiled(w,Kernel::Contrast,contrast,clocks,nc,units,bytes,units*12,
-            [this,done](Worker& q) {
-                const auto& slab=q.team->pages();
-                Size first=0;
-                for(Size i=0;i<nc;++i) {
-                    auto& a=clocks[i];
-                    a.column=first-a.first;
-                    first+=a.sources;
-                    if(a.storage) {
-                        auto& pages=part[i].owner->dest->pages;
-                        pages.enter(q.output);
-                        a.storage=byte_offset(slab,pages.get(a.storage,alignof(RankWord)));
-                    }
-                    // The count columns have no remaining local readers.
-                    // Reuse them as exact endpoints for ragged subviews.
-                    if(i) {
-                        const auto& prev=clocks[i-1];
-                        a.targets+=prev.targets;a.operations+=prev.operations;
-                        a.products+=prev.products;a.quads+=prev.quads;
-                        a.capacity+=prev.capacity;
-                    }
-                }
-                done(q);
-            },nullptr,columns);
+        done(w);
     }
     // The exact integer product over the same pair of interval views.
     static void contract(const Pages& slab,BufferView a,BufferView b) {
@@ -3567,11 +3550,8 @@ struct Machine {
                 columns+=3*ceil_div(a.count,16);
             }
         }
-        const auto bytes=ng*sizeof(LiftLayout)+n*(sizeof(SiteRun)+sizeof(LiftRun));
-        RowPool::offer_tiled(w,Kernel::Layout,layout,map,ng,n,bytes,n*16,
-            [this,&b,runs,n,sites,solo=Size(front-runs)](Worker& q) {
-                apply_lift(q,b,runs,n,sites,solo);
-            },nullptr,columns);
+        for(Size i=0;i<ng;++i) layout(slab,borrow(slab,map+i,1,sizeof(LiftLayout)/8,8),{});
+        apply_lift(w,b,runs,n,sites,Size(front-runs));
     }
     void apply_lift(Worker& w,Batch& b,LiftRun* runs,Size n,Size sites,Size solo) {
         auto& slab=w.team->pages();
