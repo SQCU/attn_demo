@@ -31,6 +31,7 @@ work=$(mktemp -d "$out/scratch.XXXXXXXX")
 trap 'rm -rf "$work"' EXIT
 # Force one output per original display. Hold times and loop data belong
 # to the common side information for these reference elementary streams.
+: > "$work/metrics.tsv"
 while IFS="$tab" read -r file status w h n rest; do
   if [ "$file" = path ]; then continue; fi
   if [ "$status" != ok ]; then echo "$file failed field replay" >&2; exit 1; fi
@@ -61,7 +62,9 @@ while IFS="$tab" read -r file status w h n rest; do
   encode -c:v ljpeg -pix_fmt "$channels" -f image2pipe "$work/ljpg"
   decode mjpeg "$work/ljpg" bgra "$work/ljpg.bgra"
   if cmp -s "$work/in" "$work/ljpg.bgra"; then lx=1;else lx=0;fi
-  awk -F "$tab" -v p="$file" -v j="$(size "$work/ljpg")" -v x="$(size "$work/rgb")" -v a="$alpha" \
-    -v je="$lx" -v xe="$xx" 'BEGIN{OFS="\t"} $1==p {print p,$3,$4,$5,$24,$14,$17,j,x,a,je,xe}' \
-    "$out/motion.tsv" >> "$out/reference.tsv"
+  printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$file" "$(size "$work/ljpg")" "$(size "$work/rgb")" "$alpha" "$lx" "$xx" >> "$work/metrics.tsv"
 done < "$out/motion.tsv"
+awk -F "$tab" 'BEGIN{OFS="\t"}
+  NR==FNR { j[$1]=$2; x[$1]=$3; a[$1]=$4; je[$1]=$5; xe[$1]=$6; next }
+  $1 in j { print $1,$3,$4,$5,$24,$14,$17,j[$1],x[$1],a[$1],je[$1],xe[$1] }
+' "$work/metrics.tsv" "$out/motion.tsv" >> "$out/reference.tsv"

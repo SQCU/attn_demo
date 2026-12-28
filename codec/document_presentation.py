@@ -33,6 +33,7 @@ from codec.named_tensor_arrival import (
     consume_named_tensor_arrival,
 )
 from src.artifact_publication import publish_file_atomic
+from src.data.dataset_service import cpu_tensor_byte_view
 from codec.repository_paths import repository_reference
 from codec.task_basis_formats import DifferenceColor, TASK_BASIS_SOURCE_FORM_ARTIFACT_FORMAT
 from codec.task_basis_selection_serialization import (
@@ -513,9 +514,18 @@ def _write_rgb_plane(
         .mul(255.0)
         .round()
         .to(torch.uint8)
-        .numpy()
+        .contiguous()
     )
-    image = Image.fromarray(pixels, mode="RGB")
+    pixel_view = cpu_tensor_byte_view(pixels)
+    image = Image.frombuffer(
+        "RGB",
+        (width, height),
+        pixel_view.view,
+        "raw",
+        "RGB",
+        0,
+        1,
+    )
     write_png_atomic(output_path, image)
 
 
@@ -555,15 +565,15 @@ def _write_waveform(
         .mul(32767.0)
         .round()
         .to(torch.int16)
-        .numpy()
-        .tobytes()
+        .contiguous()
     )
+    pcm_view = cpu_tensor_byte_view(pcm)
     def write_waveform(output) -> None:
         with wave.open(output, "wb") as waveform:
             waveform.setnchannels(channel_count)
             waveform.setsampwidth(2)
             waveform.setframerate(sample_rate)
-            waveform.writeframes(pcm)
+            waveform.writeframes(pcm_view.view)
 
     publish_file_atomic(output_path, write_waveform)
 

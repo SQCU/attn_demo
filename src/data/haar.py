@@ -7,7 +7,7 @@ import triton
 import triton.language as tl
 
 from .sampled_fields import PackedSampledFields
-from .finite_schedule import INVERSE_SQRT2, butterfly_fold, butterfly_unfold
+from .finite_schedule import INVERSE_SQRT2
 from .source_sampling import exclusive_prefix_offsets
 
 
@@ -117,6 +117,15 @@ def packed_haar_transform_document_scalar_counts(
     )
 
 
+def _arena_layout(
+    layer_value_counts: tuple[int, ...] | list[int],
+) -> tuple[torch.Tensor, int]:
+    prefix = exclusive_prefix_offsets(
+        torch.tensor(layer_value_counts[1:], dtype=torch.int64)
+    )
+    return torch.cat((prefix.new_zeros(1), prefix[:-1])), int(prefix[-1])
+
+
 def packed_haar_analysis_schedule(
     source_shapes: torch.Tensor,
     level_counts: torch.Tensor,
@@ -159,11 +168,7 @@ def packed_haar_analysis_schedule(
             rounding_mode="floor",
         )
 
-    arena_offsets = [0]
-    arena_value_count = 0
-    for count in layer_value_counts[1:]:
-        arena_offsets.append(arena_value_count)
-        arena_value_count += count
+    arena_offsets, arena_value_count = _arena_layout(layer_value_counts)
     target_device = torch.device(device)
     return PackedHaarAnalysisSchedule(
         level_counts=levels.to(device=target_device),
@@ -171,11 +176,7 @@ def packed_haar_analysis_schedule(
             layer_document_offsets
         ).to(device=target_device),
         layer_shapes=torch.stack(layer_shapes).to(device=target_device),
-        layer_value_offsets=torch.tensor(
-            arena_offsets,
-            dtype=torch.int64,
-            device=target_device,
-        ),
+        layer_value_offsets=arena_offsets.to(device=target_device),
         layer_document_value_counts=tuple(layer_document_value_counts),
         layer_value_counts=tuple(layer_value_counts),
         maximum_level_count=maximum_level_count,
@@ -214,17 +215,13 @@ def select_packed_haar_analysis_schedule_documents(
     )
     projected_counts = projected_counts[: maximum_level_count + 1]
     layer_value_counts = tuple(sum(counts) for counts in projected_counts)
-    layer_document_offsets = []
-    for counts in projected_counts:
-        offsets = [0]
-        for count in counts:
-            offsets.append(offsets[-1] + count)
-        layer_document_offsets.append(offsets)
-    arena_offsets = [0]
-    arena_value_count = 0
-    for count in layer_value_counts[1:]:
-        arena_offsets.append(arena_value_count)
-        arena_value_count += count
+    layer_document_offsets = torch.stack(
+        tuple(
+            exclusive_prefix_offsets(torch.tensor(counts, dtype=torch.int64))
+            for counts in projected_counts
+        )
+    )
+    arena_offsets, arena_value_count = _arena_layout(layer_value_counts)
 
     positions = torch.tensor(
         document_positions,
@@ -233,18 +230,14 @@ def select_packed_haar_analysis_schedule_documents(
     )
     return PackedHaarAnalysisSchedule(
         level_counts=schedule.level_counts.index_select(0, positions),
-        layer_document_offsets=torch.tensor(
-            layer_document_offsets,
-            dtype=torch.int64,
-            device=schedule.layer_document_offsets.device,
+        layer_document_offsets=layer_document_offsets.to(
+            device=schedule.layer_document_offsets.device
         ),
         layer_shapes=schedule.layer_shapes[
             : maximum_level_count + 1
         ].index_select(1, positions),
-        layer_value_offsets=torch.tensor(
-            arena_offsets,
-            dtype=torch.int64,
-            device=schedule.layer_value_offsets.device,
+        layer_value_offsets=arena_offsets.to(
+            device=schedule.layer_value_offsets.device
         ),
         layer_document_value_counts=projected_counts,
         layer_value_counts=layer_value_counts,
@@ -985,7 +978,5 @@ __all__ = [
     "packed_haar_transform_document_scalar_counts",
     "select_packed_haar_transform_values",
     "select_packed_haar_analysis_schedule_documents",
-    "butterfly_fold",
-    "butterfly_unfold",
     "synthesize_packed_haar_coefficients_",
 ]

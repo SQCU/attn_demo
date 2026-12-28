@@ -7,7 +7,7 @@ import math
 
 import torch
 
-from codec.literal_numeric import literal_integer, literal_real
+from src.literal_numeric import literal_integer, literal_real
 from .finite_schedule import exclusive_prefix_offsets
 
 
@@ -17,6 +17,18 @@ def _signed64(value: int) -> int:
 
 def _logical_right_shift(values: torch.Tensor, bits: int) -> torch.Tensor:
     return torch.bitwise_and(values >> bits, (1 << (64 - bits)) - 1)
+
+
+_UINT64_MASK = (1 << 64) - 1
+
+
+def mix_uint64_scalar(value: int) -> int:
+    """Mix one scalar integer with SplitMix64 without allocating a tensor."""
+
+    z = (int(value) + 0x9E3779B97F4A7C15) & _UINT64_MASK
+    z = ((z ^ (z >> 30)) * 0xBF58476D1CE4E5B9) & _UINT64_MASK
+    z = ((z ^ (z >> 27)) * 0x94D049BB133111EB) & _UINT64_MASK
+    return (z ^ (z >> 31)) & _UINT64_MASK
 
 
 def mix_uint64(values: torch.Tensor) -> torch.Tensor:

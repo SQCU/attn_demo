@@ -8,7 +8,7 @@ from typing import NamedTuple, TypeAlias
 
 import torch
 
-from codec.literal_numeric import literal_integer, literal_real, literal_string
+from src.literal_numeric import literal_integer, literal_real, literal_string
 
 from .dataset_service import (
     DatasetClient,
@@ -18,6 +18,10 @@ from .dataset_service import (
     content_addressed_dataset_descriptor_from_mapping,
     dataset_discovery_config_from_mapping,
     open_dataset_client,
+)
+from .raster_catalog_source import (
+    RasterCatalogQueryDepth,
+    target_coarsest_minimum_level_depths,
 )
 from .source_sampling import mix_uint64, unsigned_remainder
 from .task_basis_types import namedtuple_from_exact_mapping, positive_real
@@ -47,7 +51,6 @@ from .text_sparse_scene import (
     TextLayoutDistribution,
     layout_distribution_from_configuration,
 )
-from .finite_schedule import positive_int64_bit_lengths
 from .tinystories_corpus import (
     compile_uniform_tinystories_record_schedule,
     load_tinystories_corpus_artifact,
@@ -84,11 +87,6 @@ class OpenDyadicConstantBudgetGeometry(NamedTuple):
     depth_step_probability: float
 
 
-class TargetCoarsestMinimumLevelLaw(NamedTuple):
-    target_coarsest_dimension: int
-    minimum_levels: int
-
-
 class TinyStoriesChromaticPolicy(NamedTuple):
     probability: float
     contrast: float
@@ -108,7 +106,7 @@ class TinyStoriesSourceConfiguration(NamedTuple):
     sampling_seed: int
     layout_distribution: TextLayoutDistribution
     geometry: OpenDyadicConstantBudgetGeometry
-    query_depth: TargetCoarsestMinimumLevelLaw
+    query_depth: RasterCatalogQueryDepth
     foreground_rgb: tuple[RGB, ...]
     chromatic: TinyStoriesChromaticPolicy
     background: SolidTextBackground
@@ -296,9 +294,9 @@ def _geometry_from_mapping(values: object) -> OpenDyadicConstantBudgetGeometry:
     return geometry
 
 
-def _query_depth_from_mapping(values: object) -> TargetCoarsestMinimumLevelLaw:
+def _query_depth_from_mapping(values: object) -> RasterCatalogQueryDepth:
     law = namedtuple_from_exact_mapping(
-        TargetCoarsestMinimumLevelLaw,
+        RasterCatalogQueryDepth,
         values,
         tag=("case", "target_coarsest_minimum_levels_v1"),
         validators={
@@ -312,6 +310,12 @@ def _query_depth_from_mapping(values: object) -> TargetCoarsestMinimumLevelLaw:
     return law
 
 
+def _chromatic_delay_pixels(values: object) -> tuple[float, ...]:
+    if not isinstance(values, list):
+        raise TypeError(f"unsupported TinyStories chromatic delay pixels {values!r}")
+    return tuple(literal_real(item, "chromatic delay") for item in values)
+
+
 def _chromatic_from_mapping(values: object) -> TinyStoriesChromaticPolicy:
     policy = namedtuple_from_exact_mapping(
         TinyStoriesChromaticPolicy,
@@ -319,11 +323,7 @@ def _chromatic_from_mapping(values: object) -> TinyStoriesChromaticPolicy:
         validators={
             "probability": lambda v: literal_real(v, "chromatic probability"),
             "contrast": lambda v: literal_real(v, "chromatic contrast"),
-            "delay_pixels": lambda v: (
-                tuple(literal_real(item, "chromatic delay") for item in v)
-                if isinstance(v, list)
-                else (_ for _ in ()).throw(TypeError(f"unsupported TinyStories chromatic policy {values!r}"))
-            ),
+            "delay_pixels": _chromatic_delay_pixels,
         },
         scope="TinyStories chromatic policy",
     )
@@ -490,7 +490,7 @@ def _source_draws(
 
 def tinystories_query_depths(
     query_grid_sizes: torch.Tensor,
-    law: TargetCoarsestMinimumLevelLaw,
+    law: RasterCatalogQueryDepth,
 ) -> torch.Tensor:
     """Apply the historical target-coarsest/minimum-level integer law."""
 
@@ -507,15 +507,7 @@ def tinystories_query_depths(
             )
     if bool(torch.any(query_grid_sizes <= 0)):
         raise ValueError("TinyStories query-grid dimensions must be positive")
-    coarsest_extents = torch.div(
-        query_grid_sizes.amax(dim=1) + law.target_coarsest_dimension - 1,
-        law.target_coarsest_dimension,
-        rounding_mode="floor",
-    )
-    sampled_levels = positive_int64_bit_lengths(
-        coarsest_extents - 1,
-    )
-    return sampled_levels.clamp_min(law.minimum_levels)
+    return target_coarsest_minimum_level_depths(query_grid_sizes, law)
 
 
 def compile_tinystories_geometry_schedule(
@@ -742,7 +734,6 @@ __all__ = [
     "open_tinystories_source",
     "plan_tinystories_haar_source",
     "SolidTextBackground",
-    "TargetCoarsestMinimumLevelLaw",
     "tinystories_solid_background_rgb",
     "tinystories_query_depths",
     "tinystories_source_configuration_from_mapping",

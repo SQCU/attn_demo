@@ -6,7 +6,7 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Literal, NamedTuple
 
-from codec.literal_numeric import (
+from src.literal_numeric import (
     literal_boolean,
     literal_fields,
     literal_integer,
@@ -21,7 +21,7 @@ from codec.task_basis_selection_serialization import (
     budget_mapping,
     pdf_from_value,
 )
-from src.data.immutable_artifact_identity import canonical_json_sha256
+from src.data.header import canonical_json_sha256
 from src.data.task_basis_types import (
     Budget,
     PDF,

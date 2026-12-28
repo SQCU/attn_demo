@@ -4,14 +4,12 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 
-from codec.literal_numeric import literal_integer
+from src.literal_numeric import literal_integer
 from codec.task_basis_selection_serialization import (
     budget_from_value,
     pdf_from_value,
 )
-from src.data.task_basis_types import (
-    Selection,
-)
+from src.data.header import Selection
 
 
 def selection_from_value(
@@ -50,6 +48,12 @@ def task_basis_member_presentation(
     match presentation:
         case {"members": Mapping(), **common}:
             member = task_basis_member(presentation, member_name)
+            overlap = common.keys() & member.keys()
+            if overlap:
+                raise ValueError(
+                    f"presentation member {member_name!r} overlaps common "
+                    f"keys: {sorted(overlap)!r}"
+                )
             return dict(common) | dict(member)
         case malformed:
             raise TypeError(

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 
-from codec.literal_numeric import literal_integer
+from src.literal_numeric import literal_integer
 from src.data.dataset_service import (
     dataset_discovery_config_from_mapping,
     dataset_discovery_config_mapping,
@@ -13,7 +13,7 @@ from src.data.frozen_epsilon_ztc_model_artifact import (
     frozen_epsilon_ztc_model_artifact_reference_from_mapping,
     frozen_epsilon_ztc_model_artifact_reference_mapping,
 )
-from src.data.immutable_artifact_identity import canonical_json_sha256
+from src.data.header import canonical_json_sha256
 from src.data.task_basis_types import (
     Budget,
     FrozenEpsilonPDF,
@@ -26,6 +26,10 @@ from src.data.task_basis_types import (
     UniformBudget,
     budget_interval,
 )
+
+
+_FROZEN_EPSILON_PDF_CASE = "frozen_epsilon_pdf_v1"
+_UNIFORM_INTEGER_BUDGET_CASE = "uniform_integer_budget_v1"
 
 
 def pdf_from_value(
@@ -44,11 +48,11 @@ def pdf_from_value(
         case "current_epsilon_pdf_v1":
             return CurrentEpsilonPDF()
         case {
-            "case": "frozen_epsilon_pdf_v1",
+            "case": case_name,
             "model_artifact": Mapping() as model_artifact,
             "discovery": Mapping() as discovery,
             **remaining,
-        }:
+        } if case_name == _FROZEN_EPSILON_PDF_CASE:
             match tuple(remaining):
                 case ():
                     discovery_config = dataset_discovery_config_from_mapping(
@@ -101,7 +105,7 @@ def pdf_mapping(
             discovery,
         ):
             return {
-                "case": "frozen_epsilon_pdf_v1",
+                "case": _FROZEN_EPSILON_PDF_CASE,
                 "model_artifact": (
                     frozen_epsilon_ztc_model_artifact_reference_mapping(
                         model_artifact
@@ -162,11 +166,11 @@ def budget_from_value(
             budget_interval(fixed)
             return fixed
         case {
-            "case": "uniform_integer_budget_v1",
+            "case": case_name,
             "minimum": minimum_value,
             "maximum": maximum_value,
             **remaining,
-        }:
+        } if case_name == _UNIFORM_INTEGER_BUDGET_CASE:
             match tuple(remaining):
                 case ():
                     minimum = literal_integer(
@@ -207,7 +211,7 @@ def budget_mapping(
             maximum=maximum,
         ):
             return {
-                "case": "uniform_integer_budget_v1",
+                "case": _UNIFORM_INTEGER_BUDGET_CASE,
                 "minimum": minimum,
                 "maximum": maximum,
             }

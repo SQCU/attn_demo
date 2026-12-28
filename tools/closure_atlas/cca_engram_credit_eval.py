@@ -27,7 +27,7 @@ _VENV_LIB = REPO_ROOT / ".venv" / "lib"
 if _VENV_LIB.is_dir() and str(_VENV_LIB) not in sys.path:
     sys.path.insert(0, str(_VENV_LIB))
 
-from src.artifact_publication import file_sha256, write_json_atomic
+from src.artifact_publication import bytes_sha256, file_sha256, write_json_atomic
 from src.data.header import DEFAULT_VOCAB_DIR, LiveCorpusLoader, LiveDocument, ccctok, clodtok
 
 SPLITS = ("pretrain_train", "pretrain_val", "chat_train", "chat_val")
@@ -41,7 +41,7 @@ _SIGN_BIT = -(1 << 63)
 class EvaluationSplit(NamedTuple):
     name: str
     docs: tuple[LiveDocument, ...]
-    wire_hashes: tuple[bytes, ...]
+    wire_hashes: tuple[str, ...]
 
 
 class EngramKeys(NamedTuple):
@@ -166,9 +166,10 @@ def load_population(loader: LiveCorpusLoader, name: str, count: int) -> tuple[Ev
     for ordinal, sample in enumerate(loader.iter_documents(split=split, is_chat=name.startswith("chat_"), raw=True, stop=count)):
         doc = loader.encode(ordinal, sample)
         docs.append(doc)
-        hashes.append(hashlib.sha256(sample.wire).digest())
+        wire_hex = bytes_sha256(sample.wire)
+        hashes.append(wire_hex)
         population.update(json.dumps((ordinal, doc.source, doc.parent_id, doc.modality, doc.raw_bytes, sample.prompt_byte_cut)).encode())
-        population.update(hashes[-1])
+        population.update(bytes.fromhex(wire_hex))
         raw_bytes += doc.raw_bytes
         wire_bytes += len(sample.wire)
         n_tok = len(_as_bytes(doc.ids_u16)) // 2
@@ -225,7 +226,7 @@ def extract_engram_keys(split: EvaluationSplit, num_buckets: int = 65536) -> Eng
 
     return EngramKeys(groups, targets, family("S", (2, 3, 4)), family("E", (2, 3, 4)), family("M", (3, 4)),
                       keys, buckets, bucket_cols, triples, zeros / max(1, triples),
-                      "header.engram_extract_keys", time.perf_counter() - t0)
+                      "clodtok.engram_extract_keys", time.perf_counter() - t0)
 
 
 def compute_frequency_metrics(
@@ -661,7 +662,7 @@ def _replay_population(split: EvaluationSplit, vocab, twin) -> dict[str, Any]:
             reader.push_id(tok)
         forest = reader.finish()
         wire = forest.wire
-        if (not forest.strict_valid or hashlib.sha256(wire).digest() != split.wire_hashes[d.ordinal]
+        if (not forest.strict_valid or bytes_sha256(wire) != split.wire_hashes[d.ordinal]
                 or forest.replay_leaves() != wire or clodtok.encode_ids(forest, vocab) != id_bytes):
             inverse_errors += 1
             witnesses.setdefault("inverse", d.ordinal)
@@ -830,7 +831,7 @@ def _compound_coverage(directory: Path) -> dict[str, Any]:
         for k, wit in lx.items():
             examples.setdefault(k, wit)
         comp += lcmp; ties += lst; coll += lcol; moved += lmv
-    return dict(dictionary_sha256=hashlib.sha256(raw).hexdigest(), pairs_per_route=n_words ** 2,
+    return dict(dictionary_sha256=bytes_sha256(raw), pairs_per_route=n_words ** 2,
                 routes=list(compounds), compounds={k: len(v) for k, v in compounds.items()},
                 competing=comp, score_ties=ties, collapsed=coll, moved=moved, errors=dict(errors), first_witnesses=examples)
 

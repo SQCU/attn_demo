@@ -6,7 +6,6 @@ import argparse
 from concurrent.futures import ThreadPoolExecutor
 from fractions import Fraction
 from io import BytesIO
-import json
 from pathlib import Path
 import random
 import re
@@ -18,7 +17,7 @@ import torch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from src.artifact_publication import file_sha256, write_bytes_atomic, write_json_atomic
+from src.artifact_publication import canonical_json_dumps, file_sha256, write_bytes_atomic, write_json_atomic
 from src.literal_json import literal_json_loads
 
 
@@ -104,7 +103,7 @@ def main() -> None:
             "rgb_presentation": {"case": "scalar_lane_positions_to_rgb_v1", "scalar_lane_positions": [0, 1, 2]},
             "provenance": provenance,
         })
-        print(json.dumps({"accepted": len(members), "attempts": len(attempts), **provenance}), flush=True)
+        print(canonical_json_dumps({"accepted": len(members), "attempts": len(attempts), **provenance}), flush=True)
         write_json_atomic(destination / "sampling_progress.json", {
             "media": media, "accepted_count": len(members), "attempt_count": len(attempts),
             "latest_attempt": attempts[-1],

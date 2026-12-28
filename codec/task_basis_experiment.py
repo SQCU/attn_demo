@@ -6,7 +6,7 @@ from typing import NamedTuple
 import torch
 
 from codec.sit_configuration_io import LoadedConfiguration
-from codec.literal_numeric import literal_integer
+from src.literal_numeric import literal_integer
 from codec.task_basis_configuration import (
     dtype_from_name,
     task_basis_sit_config_from_mapping,

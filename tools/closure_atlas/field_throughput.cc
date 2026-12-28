@@ -15,7 +15,7 @@ namespace pipe=cca::field::program;
 using U=U64;
 using std::invalid_argument;
 using Timer=std::chrono::steady_clock;
-using Stamp=tile_cost::Sample;
+using Stamp=field_counters::Sample;
 double ms(Timer::time_point a,Timer::time_point b) {return std::chrono::duration<double,std::milli>(b-a).count();}
 double ms(Stamp a,Stamp b) {return ms(a.at,b.at);}
 
@@ -230,7 +230,7 @@ struct Run {
     tiles::Requests requests;
     std::unique_ptr<Active[]> active;
     std::vector<tape::Mapping> source;
-    tile_cost::Controller bus;
+    field_counters::Controller bus;
     Timer::time_point cold,acquisition;
     double mapped,before;
     Stamp start;
@@ -318,7 +318,7 @@ struct Run {
         // independently. An endpoint in either direction uses fp16.
         const auto plane_flops=2.*2*16*16*d.ane_lanes/wall;
         const auto interface_gbs=2.*2*16*2*d.ane_lanes/wall*1e-9;
-        tile_cost::Roof::profile().report(field,traffic,plane_flops,interface_gbs,tokens/wall);
+        field_counters::Roof::profile().report(field,traffic,plane_flops,interface_gbs,tokens/wall);
         field("spatial_quads",quads);field("spatial_evaluations",classes);
         field("cpu_basis_sites",d.cpu_color);field("air_basis_sites",d.air_color);
         field("ane_basis_sites",d.ane_color);field("ane_plane_sites",d.ane_lanes);
@@ -351,7 +351,7 @@ struct Run {
         field("air_q32_rows",d.q32_rows);
         auto extent=d.q32_inputs+d.q32_outputs;
         field("air_q32_logical_bytes",extent);
-        tile_cost::Roof::profile().integer(field,2*d.gpu_lanes,extent,wall,tokens/wall);
+        field_counters::Roof::profile().integer(field,2*d.gpu_lanes,extent,wall,tokens/wall);
         field("active_q32_intops_s",2*(d.gpu_lanes+d.cpu_wide_lanes)/wall);
         field("ane_basis_interface_GB_s",interface_gbs);
         field("ane_conv_nonzero_flops_s",4.*tiles::lift_nonzeros()*d.ane_color/wall);
@@ -378,7 +378,7 @@ struct Run {
             field("ane_total_fill",double(live_columns)/columns);
             field("ane_total_active_FLOP_B",8.*live_columns/columns);
             field("ane_total_nonzero_FLOP_B",nonzero/(64.*columns));
-            const auto roof=tile_cost::Roof::profile();
+            const auto roof=field_counters::Roof::profile();
             if(roof.ane_bw>0 && roof.ane_t>0) {
                 const double bound=std::min(roof.ane_t*1000.,8.*roof.ane_bw);
                 field("ane_total_GFlop_s_roof",bound);

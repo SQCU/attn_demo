@@ -6,7 +6,7 @@ from collections.abc import Mapping, MutableMapping
 from copy import deepcopy
 from typing import NamedTuple
 
-from codec.literal_numeric import literal_fields
+from src.literal_numeric import literal_fields
 
 
 RECIPE_SCHEMA = "sit.execution-recipe/v3"
@@ -35,7 +35,7 @@ class _ExecutionRecipe(NamedTuple):
 
 def execution_recipe_from_mapping(values: object) -> _ExecutionRecipe:
     match values:
-        case {"schema": "sit.execution-recipe/v1"}:
+        case {"schema": schema} if schema == _RETIRED_SCHEMA_V1:
             raise ValueError(
                 f"SIT execution recipe schema {_RETIRED_SCHEMA_V1!r} is retired;"
                 f" migrate the recipe to {RECIPE_SCHEMA!r} by renaming"
@@ -46,7 +46,7 @@ def execution_recipe_from_mapping(values: object) -> _ExecutionRecipe:
                 " splitting native_kernel_target into"
                 " attention_native_kernel_target and ffn_native_kernel_target."
             )
-        case {"schema": "sit.execution-recipe/v2"}:
+        case {"schema": schema} if schema == _RETIRED_SCHEMA_V2:
             raise ValueError(
                 f"SIT execution recipe schema {_RETIRED_SCHEMA_V2!r} is retired;"
                 f" migrate the recipe to {RECIPE_SCHEMA!r} by splitting"
@@ -103,7 +103,11 @@ def apply_execution_recipe(
     """Return one graph whose physical arithmetic comes from one recipe."""
 
     retained = execution_recipe_from_mapping(recipe)
-    model = deepcopy(dict(model_configuration))
+    memo: dict[int, object] = {}
+    model = {
+        key: deepcopy(value, memo)
+        for key, value in model_configuration.items()
+    }
     row_growth = retained.row_plan_growth_factor
 
     for name in ("basis_row_embedding", "basis_row_unembedding"):

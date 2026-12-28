@@ -9,14 +9,13 @@ coefficient/model boundary.
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-import hashlib
 import shutil
 import subprocess
 from typing import NamedTuple
 
 import torch
 
-from src.artifact_publication import file_sha256
+from src.artifact_publication import bytes_sha256, file_sha256
 from src.literal_json import literal_json_loads
 
 from .audio_media import (
@@ -37,6 +36,7 @@ from .dataset_service import (
     DatasetDiscoveryConfig,
     content_addressed_dataset_descriptor_from_mapping,
     cpu_tensor_byte_view,
+    exact_blob,
     open_dataset_client,
     read_dataset_blob,
     read_dataset_ranges,
@@ -141,14 +141,6 @@ class FFmpegRuntime(NamedTuple):
     encoder_law: FFmpegLibopusEncoderLaw
 
 
-def _named_product_json_mapping(
-    product: tuple[object, ...],
-) -> dict[str, object]:
-    """Serialize a product only at the manifest's JSON publication boundary."""
-
-    return product._asdict()
-
-
 def inspect_ffmpeg_libopus_runtime(
     *,
     application: str,
@@ -182,12 +174,8 @@ def inspect_ffmpeg_libopus_runtime(
                 resolved,
                 FFmpegLibopusEncoderLaw(
                     ffmpeg_executable_sha256=file_sha256(resolved),
-                    ffmpeg_version_output_sha256=hashlib.sha256(
-                        version.stdout
-                    ).hexdigest(),
-                    ffmpeg_libopus_help_sha256=hashlib.sha256(
-                        encoder_help.stdout
-                    ).hexdigest(),
+                    ffmpeg_version_output_sha256=bytes_sha256(version.stdout),
+                    ffmpeg_libopus_help_sha256=bytes_sha256(encoder_help.stdout),
                     application=application,
                     vbr_mode=vbr_mode,
                     frame_duration_milliseconds=frame_duration_milliseconds,
@@ -282,12 +270,26 @@ def ffmpeg_opus_decoder_command(
             raise TypeError(f"unsupported Opus decoder law {unsupported!r}")
 
 
-def _field_validators(product_type: type[tuple], *, str_fields: frozenset[str] = frozenset()):
+_ENCODER_LAW_STR_FIELDS = frozenset({
+    "ffmpeg_executable_sha256",
+    "ffmpeg_version_output_sha256",
+    "ffmpeg_libopus_help_sha256",
+    "application",
+    "vbr_mode",
+})
+_TILE_STR_FIELDS = frozenset({"container_sha256", "decoded_f32le_sha256"})
+
+
+def _literal_field_validators(
+    product_type: type[tuple],
+    str_fields: frozenset[str],
+) -> dict[str, object]:
+    scope = product_type.__name__
     return {
         field: (
-            (lambda raw, _f=field: exact_literal_str(raw, f"{product_type.__name__}.{_f}"))
+            (lambda raw, _s=f"{scope}.{field}": exact_literal_str(raw, _s))
             if field in str_fields
-            else (lambda raw, _f=field: exact_literal_int(raw, f"{product_type.__name__}.{_f}"))
+            else (lambda raw, _s=f"{scope}.{field}": exact_literal_int(raw, _s))
         )
         for field in getattr(product_type, "_fields")
     }
@@ -300,15 +302,9 @@ def _encoder_law_from_mapping(
         FFmpegLibopusEncoderLaw,
         values,
         tag=("case", "ffmpeg_libopus_ogg_v1"),
-        validators=_field_validators(
+        validators=_literal_field_validators(
             FFmpegLibopusEncoderLaw,
-            str_fields=frozenset({
-                "ffmpeg_executable_sha256",
-                "ffmpeg_version_output_sha256",
-                "ffmpeg_libopus_help_sha256",
-                "application",
-                "vbr_mode",
-            }),
+            _ENCODER_LAW_STR_FIELDS,
         ),
         scope="Opus encoder law",
     )
@@ -317,33 +313,25 @@ def _encoder_law_from_mapping(
 def _decoder_law_from_mapping(
     values: Mapping[str, object],
 ) -> FFmpegOpusDecoderLaw:
-    def _exact(expected: str):
-        def _check(raw: object) -> str:
-            if raw != expected:
-                raise TypeError(f"unsupported Opus decoder law {values!r}")
-            return expected
-
-        return _check
-
-    return namedtuple_from_exact_mapping(
-        FFmpegOpusDecoderLaw,
-        values,
-        tag=("case", "ffmpeg_ogg_opus_to_f32le_v1"),
-        validators={
-            "output_scalar_format": _exact("float32_le_interleaved"),
-            "channel_order": _exact("source_order"),
-        },
-        scope="Opus decoder law",
-    )
+    match values:
+        case {
+            "case": "ffmpeg_ogg_opus_to_f32le_v1",
+            "output_scalar_format": "float32_le_interleaved" as scalar_format,
+            "channel_order": "source_order" as channel_order,
+            **remaining,
+        } if not remaining:
+            return FFmpegOpusDecoderLaw(scalar_format, channel_order)
+        case _:
+            raise TypeError(f"unsupported Opus decoder law {values!r}")
 
 
 def _tile_from_mapping(values: Mapping[str, object]) -> AudioOpusDonorTile:
     return namedtuple_from_exact_mapping(
         AudioOpusDonorTile,
         values,
-        validators=_field_validators(
+        validators=_literal_field_validators(
             AudioOpusDonorTile,
-            str_fields=frozenset({"container_sha256", "decoded_f32le_sha256"}),
+            _TILE_STR_FIELDS,
         ),
         scope="Opus donor tile",
     )
@@ -424,15 +412,13 @@ def audio_opus_donor_manifest_mapping(
         "channel_count": manifest.channel_count,
         "encoder_law": {
             "case": "ffmpeg_libopus_ogg_v1",
-            **_named_product_json_mapping(manifest.encoder_law),
+            **manifest.encoder_law._asdict(),
         },
         "decoder_law": {
             "case": "ffmpeg_ogg_opus_to_f32le_v1",
-            **_named_product_json_mapping(manifest.decoder_law),
+            **manifest.decoder_law._asdict(),
         },
-        "tiles": [
-            _named_product_json_mapping(tile) for tile in manifest.tiles
-        ],
+        "tiles": [tile._asdict() for tile in manifest.tiles],
     }
 
 
@@ -452,52 +438,49 @@ def _validate_opus_donor_manifest(
     media: AudioMediaPopulation,
     donor: DatasetClient,
 ) -> None:
-    packet_descriptor = {
-        blob.name: blob for blob in donor.descriptor.blobs
-    }[manifest.packet_blob]
-    media_indices = torch.tensor(
-        tuple(tile.source_media_index for tile in manifest.tiles),
-        dtype=torch.int64,
+    packet_descriptor = exact_blob(
+        donor,
+        manifest.packet_blob,
+        scope="Opus donor",
     )
-    match media_indices.shape[0]:
+    match len(manifest.tiles):
         case 0:
             raise ValueError("Opus donor manifest contains no tiles")
         case _:
             pass
+    (
+        media_indices,
+        artifact_ids,
+        media_starts,
+        corpus_starts,
+        sample_counts,
+        duration_classes,
+        decoded_counts,
+        byte_offsets,
+        byte_lengths,
+    ) = torch.tensor(
+        tuple(
+            (
+                tile.source_media_index,
+                tile.source_artifact_id,
+                tile.source_media_start_sample,
+                tile.source_corpus_start_sample,
+                tile.source_sample_count,
+                tile.duration_class_samples,
+                tile.decoded_sample_count,
+                tile.container_byte_offset,
+                tile.container_byte_length,
+            )
+            for tile in manifest.tiles
+        ),
+        dtype=torch.int64,
+    ).unbind(1)
     valid_media = media_indices.ge(0) & media_indices.lt(len(media.records))
     match bool(valid_media.all()):
         case True:
             pass
         case False:
             raise ValueError("Opus donor tile names an absent source media row")
-    artifact_ids = torch.tensor(
-        tuple(tile.source_artifact_id for tile in manifest.tiles),
-        dtype=torch.int64,
-    )
-    media_starts = torch.tensor(
-        tuple(tile.source_media_start_sample for tile in manifest.tiles),
-        dtype=torch.int64,
-    )
-    corpus_starts = torch.tensor(
-        tuple(tile.source_corpus_start_sample for tile in manifest.tiles),
-        dtype=torch.int64,
-    )
-    sample_counts = torch.tensor(
-        tuple(tile.source_sample_count for tile in manifest.tiles),
-        dtype=torch.int64,
-    )
-    decoded_counts = torch.tensor(
-        tuple(tile.decoded_sample_count for tile in manifest.tiles),
-        dtype=torch.int64,
-    )
-    byte_offsets = torch.tensor(
-        tuple(tile.container_byte_offset for tile in manifest.tiles),
-        dtype=torch.int64,
-    )
-    byte_lengths = torch.tensor(
-        tuple(tile.container_byte_length for tile in manifest.tiles),
-        dtype=torch.int64,
-    )
     expected_offsets = exclusive_prefix_offsets(byte_lengths)[:-1]
     _require_derivative_relation(
         "source_dataset_identity",
@@ -570,17 +553,7 @@ def _validate_opus_donor_manifest(
     )
     _require_derivative_relation(
         "duration_class_samples",
-        bool(
-            sample_counts.eq(
-                torch.tensor(
-                    tuple(
-                        tile.duration_class_samples
-                        for tile in manifest.tiles
-                    ),
-                    dtype=torch.int64,
-                )
-            ).all()
-        ),
+        bool(sample_counts.eq(duration_classes).all()),
     )
 
 
@@ -654,9 +627,25 @@ def _index_opus_donor_manifest(
         ),
         dtype=torch.int64,
     ).view(len(configured_bitrates), len(catalog))
-    catalog_tile_identities = torch.tensor(
-        tuple(tile.tile_identity for tile in catalog), dtype=torch.int64
-    )
+    (
+        catalog_tile_identities,
+        catalog_source_media_indices,
+        catalog_source_media_start_samples,
+        catalog_source_corpus_start_samples,
+        catalog_source_sample_counts,
+    ) = torch.tensor(
+        tuple(
+            (
+                tile.tile_identity,
+                tile.source_media_index,
+                tile.source_media_start_sample,
+                tile.source_corpus_start_sample,
+                tile.source_sample_count,
+            )
+            for tile in catalog
+        ),
+        dtype=torch.int64,
+    ).unbind(1)
     sorted_tile_identities, tile_identity_catalog_positions = torch.sort(
         catalog_tile_identities
     )
@@ -667,22 +656,10 @@ def _index_opus_donor_manifest(
         catalog_tile_identities=catalog_tile_identities,
         sorted_tile_identities=sorted_tile_identities,
         tile_identity_catalog_positions=tile_identity_catalog_positions,
-        catalog_source_media_indices=torch.tensor(
-            tuple(tile.source_media_index for tile in catalog),
-            dtype=torch.int64,
-        ),
-        catalog_source_media_start_samples=torch.tensor(
-            tuple(tile.source_media_start_sample for tile in catalog),
-            dtype=torch.int64,
-        ),
-        catalog_source_corpus_start_samples=torch.tensor(
-            tuple(tile.source_corpus_start_sample for tile in catalog),
-            dtype=torch.int64,
-        ),
-        catalog_source_sample_counts=torch.tensor(
-            tuple(tile.source_sample_count for tile in catalog),
-            dtype=torch.int64,
-        ),
+        catalog_source_media_indices=catalog_source_media_indices,
+        catalog_source_media_start_samples=catalog_source_media_start_samples,
+        catalog_source_corpus_start_samples=catalog_source_corpus_start_samples,
+        catalog_source_sample_counts=catalog_source_sample_counts,
         configured_bitrates=torch.tensor(
             configured_bitrates, dtype=torch.int64
         ),
@@ -909,8 +886,11 @@ def _decode_opus_tile(
 ) -> torch.Tensor:
     """Apply the manifest-declared decoder and verify its exact PCM digest."""
 
+    executable = shutil.which("ffmpeg")
+    if executable is None:
+        raise RuntimeError("ffmpeg is unavailable for Opus donor decode")
     command = ffmpeg_opus_decoder_command(
-        "ffmpeg",
+        executable,
         sample_rate=manifest.sample_rate,
         channel_count=manifest.channel_count,
         law=manifest.decoder_law,
@@ -933,7 +913,7 @@ def _decode_opus_tile(
     match (
         completed.returncode,
         len(decoded) == expected_bytes,
-        hashlib.sha256(decoded).hexdigest() == tile.decoded_f32le_sha256,
+        bytes_sha256(decoded) == tile.decoded_f32le_sha256,
     ):
         case (0, True, True):
             values = torch.frombuffer(
@@ -979,7 +959,7 @@ def decode_audio_opus_donor_selection(
     for tile, container in zip(tiles, containers, strict=True):
         container_view = cpu_tensor_byte_view(container)
         match (
-            hashlib.sha256(bytes(container_view.view)).hexdigest()
+            bytes_sha256(bytes(container_view.view))
             == tile.container_sha256
         ):
             case True:

@@ -7,7 +7,7 @@ from typing import NamedTuple
 
 import torch
 
-from codec.literal_numeric import literal_integer, literal_real
+from src.literal_numeric import literal_integer, literal_real
 
 from .audio_chirplet_analysis import (
     AudioPCMRequest,

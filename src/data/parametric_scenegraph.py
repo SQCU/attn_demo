@@ -15,7 +15,7 @@ import math
 from typing import NamedTuple
 
 import torch
-from codec.literal_numeric import literal_integer
+from src.literal_numeric import literal_integer
 
 from data.amongus_volumes import opus_a_volume, opus_b_volume
 from .header import (
@@ -196,8 +196,8 @@ def _sample_integer(
             value_range[1] + 1,
             (),
             generator=generator,
-            device=device,
-        ).to("cpu")
+            device=generator.device,
+        ).item()
     )
 
 
@@ -206,7 +206,7 @@ def sample_float(
     generator: torch.Generator,
     device: torch.device,
 ) -> float:
-    coordinate = float(torch.rand((), generator=generator, device=device).to("cpu"))
+    coordinate = float(torch.rand((), generator=generator, device=generator.device).item())
     return value_range[0] + coordinate * (value_range[1] - value_range[0])
 
 
@@ -214,14 +214,22 @@ def _sample_vector(
     ranges: tuple[tuple[float, float], ...],
     generator: torch.Generator,
     device: torch.device,
+    count: int | None = None,
 ) -> torch.Tensor:
     minimums = torch.tensor(tuple(value[0] for value in ranges), device=device)
     widths = torch.tensor(tuple(value[1] - value[0] for value in ranges), device=device)
-    return minimums + torch.rand(
+    if count is None:
+        return minimums + torch.rand(
+            len(ranges),
+            generator=generator,
+            device=device,
+        ) * widths
+    return minimums[None] + torch.rand(
+        count,
         len(ranges),
         generator=generator,
         device=device,
-    ) * widths
+    ) * widths[None]
 
 
 def sample_parametric_scene(
@@ -239,14 +247,19 @@ def sample_parametric_scene(
     )
     generator = torch.Generator(device=device)
     generator.manual_seed(seed)
+    scalar_generator = (
+        generator
+        if device.type == "cpu"
+        else torch.Generator(device="cpu").manual_seed(seed)
+    )
     volume_ordinal = _sample_integer(
         (0, len(config.volume_identities) - 1),
-        generator,
+        scalar_generator,
         device,
     )
     scatterer_count = _sample_integer(
         config.background_scatterer_count_range,
-        generator,
+        scalar_generator,
         device,
     )
     background_positions = torch.rand(
@@ -255,20 +268,12 @@ def sample_parametric_scene(
         generator=generator,
         device=device,
     )
-    background_scale_minimums = torch.tensor(
-        tuple(value[0] for value in config.background_scale_ranges),
-        device=device,
-    )
-    background_scale_widths = torch.tensor(
-        tuple(value[1] - value[0] for value in config.background_scale_ranges),
-        device=device,
-    )
-    background_scales = background_scale_minimums[None] + torch.rand(
+    background_scales = _sample_vector(
+        config.background_scale_ranges,
+        generator,
+        device,
         scatterer_count,
-        3,
-        generator=generator,
-        device=device,
-    ) * background_scale_widths[None]
+    )
     background_reflectivities = torch.empty(
         scatterer_count,
         device=device,
@@ -277,29 +282,21 @@ def sample_parametric_scene(
         config.background_reflectivity_range[1],
         generator=generator,
     )
-    background_rgb_minimums = torch.tensor(
-        tuple(value[0] for value in config.background_rgb_ranges),
-        device=device,
-    )
-    background_rgb_widths = torch.tensor(
-        tuple(value[1] - value[0] for value in config.background_rgb_ranges),
-        device=device,
-    )
-    background_rgb = background_rgb_minimums[None] + torch.rand(
+    background_rgb = _sample_vector(
+        config.background_rgb_ranges,
+        generator,
+        device,
         scatterer_count,
-        3,
-        generator=generator,
-        device=device,
-    ) * background_rgb_widths[None]
+    )
     return ParametricSceneSample(
         source_identity=int(source_identity),
         support_extents=tuple(
-            _sample_integer(value_range, generator, device)
+            _sample_integer(value_range, scalar_generator, device)
             for value_range in support_extent_ranges
         ),
         volume_identity=config.volume_identities[volume_ordinal],
         volume_extents=tuple(
-            _sample_integer(value_range, generator, device)
+            _sample_integer(value_range, scalar_generator, device)
             for value_range in config.volume_extent_ranges
         ),
         target_translation=_sample_vector(
@@ -329,7 +326,7 @@ def sample_parametric_scene(
             generator,
             device,
         ),
-        pivot_y=sample_float(config.pivot_y_range, generator, device),
+        pivot_y=sample_float(config.pivot_y_range, scalar_generator, device),
         emitter_translation=_sample_vector(
             config.emitter_translation_ranges,
             generator,
@@ -340,7 +337,7 @@ def sample_parametric_scene(
             generator,
             device,
         ),
-        target_gain=sample_float(config.target_gain_range, generator, device),
+        target_gain=sample_float(config.target_gain_range, scalar_generator, device),
         target_rgb=_sample_vector(config.target_rgb_ranges, generator, device),
         background_positions=background_positions,
         background_scales=background_scales,
@@ -348,12 +345,12 @@ def sample_parametric_scene(
         background_rgb=background_rgb,
         noise_standard_deviation=sample_float(
             config.noise_standard_deviation_range,
-            generator,
+            scalar_generator,
             device,
         ),
         receiver_dropout_probability=sample_float(
             config.receiver_dropout_probability_range,
-            generator,
+            scalar_generator,
             device,
         ),
         sampling_seed=seed,

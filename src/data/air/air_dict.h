@@ -8,6 +8,15 @@ namespace cca::air {
 // therefore has width <=4096. Sixteen radix-32 high digits sum to at
 // most 2048, sixteen low digits to at most 496. Every partial and final
 // result of the triangular contraction is an exact binary16 integer.
+inline void store_f16(V plane,V at,V x) {plane.store(at,x.u16().convert(TY_F16));}
+inline V load_f16(V plane,V at) {return plane.load(at).convert(TY_I16).u32();}
+template<unsigned Bits> inline void store_f16_pair(V plane,V at,V x) {
+    store_f16(plane,at,x&((1u<<Bits)-1));
+    store_f16(plane,at+1,x>>Bits);
+}
+template<unsigned Bits> inline V load_f16_pair(V plane,V at) {
+    return load_f16(plane,at)+(load_f16(plane,at+1)<<Bits);
+}
 inline auto lengths(Region& r,V src,V off,V pos,V size,V entries) {
     V id=src.load(min(pos,size-1)).u32(),valid=id<entries;
     V j=choose(valid,id,0),first=off.load(j);
@@ -76,15 +85,14 @@ struct Dictionary : Spelling {
         V bad=unite(choose((pos<size)&(id>=entries),1<<r.lane(),0));
         r.when(r.lane()==0,[&]{
             V j=gid>>5,at=column+(j&15)*pitch+2*(j>>4);
-            blocks.as(TY_GF16).store(at,(total&31).u16().convert(TY_F16));
-            blocks.as(TY_GF16).store(at+1,(total>>5).u16().convert(TY_F16));
+            store_f16_pair<5>(blocks.as(TY_GF16),at,total);
             r.when(pos<size,[&]{dst.as(TY_GI32).store(pos>>5,bad);});
         });
     }
     void scatter() {
         V j=gid,i=(shape.load(4)>>5)+j.u64();
-        V at=column+(j&15)*pitch+2*(j>>4),x=blocks.as(TY_GF16);
-        V total=x.load(at).convert(TY_I16).u32()+(x.load(at+1).convert(TY_I16).u32()<<5);
+        V at=column+(j&15)*pitch+2*(j>>4);
+        V total=load_f16_pair<5>(blocks.as(TY_GF16),at);
         V lane=r.lane(),left=shuffle(total,r.u32(15));
         V prev=shuffle(total,(lane-1)&31);
         V prefix=choose((lane&15)==0,0,prev)+choose(lane>=16,left,0);
@@ -191,7 +199,7 @@ struct Dictionary : Spelling {
 
     V element() const {return column+(gid>>4)+(gid&15)*pitch;}
     V inclusive() const {
-        return blocks.as(TY_GF16).load(element()).convert(TY_I16).u32();
+        return load_f16(blocks.as(TY_GF16),element());
     }
     // Each column is one exact 16-symbol prefix, on the same plane as
     // rank blocks and coverage. A start column inherits the popcount of
@@ -203,7 +211,7 @@ struct Dictionary : Spelling {
             V j=pos&63,prior=(r.u64(1)<<(j&48))-1;
             n=((word>>j)&1).u32()+choose((j&15)==0,pop(word&prior).u32(),0);
         } else n=lengths(r,src.as(TY_GI16),off,pos,size,entries)[1];
-        blocks.as(TY_GF16).store(element(),n.u16().convert(TY_F16));
+        store_f16(blocks.as(TY_GF16),element(),n);
     }
     template<bool Project> void select() {
         V j=pos>>6,k=pos&63;
@@ -505,7 +513,7 @@ struct Cover {
                 r.when(live,[&]{
                     V at=(index+i.u64())*2;
                     if constexpr(Project)
-                        d.blocks.as(TY_GF16).store(column(leaf,i),total.u16().convert(TY_F16));
+                        store_f16(d.blocks.as(TY_GF16),column(leaf,i),total);
                     d.selection.store(at,start);
                     V reach=ends|(entry<<8)|(exit<<16)|(contested.u32()<<31);
                     d.selection.store(at+1,join(offset,reach));
@@ -529,7 +537,7 @@ struct Cover {
         auto state=r.loop(std::array{zero,zero},[&](auto x){return x[0]<words;},[&](auto x) {
             V i=x[0]+lane,live=i<words;
             V total=r.where(live,zero,[&]{
-                return d.blocks.as(TY_GF16).load(column(leaf,i)).convert(TY_I16).u32();
+                return load_f16(d.blocks.as(TY_GF16),column(leaf,i));
             });
             V left=shuffle(total,r.u32(15)),prev=shuffle(total,(lane-1)&31);
             V begin=x[1]+choose(lane>=16,left,0);
@@ -773,17 +781,15 @@ template<bool Place,int Phase=0> void channels(Region& r) {
                 if constexpr(Phase==1) {
                     r.when(j<count,[&]{
                         V at=index+3*c;
-                        plane.store(at,digit.u16().convert(TY_F16));
-                        plane.store(at+1,(high&127).u16().convert(TY_F16));
-                        plane.store(at+2,(high>>7).u16().convert(TY_F16));
+                        store_f16(plane,at,digit);
+                        store_f16_pair<7>(plane,at+1,high);
                     });
                     continue;
                 }
                 if constexpr(Phase==2) {
                     V prefix=r.where(j<count,zero,[&]{
                         V at=index+3*c;
-                        auto read=[&](unsigned k){return plane.load(at+k).convert(TY_I16).u32();};
-                        return read(0)|((read(1)+(read(2)<<7))<<16);
+                        return load_f16(plane,at)|(load_f16_pair<7>(plane,at+1)<<16);
                     });
                     V both=prefix+choose(lane>=16,shuffle(prefix,r.u32(15)),0);
                     sum=shuffle(both,min(r.u32(31),(count-x[0]-1).u32()));

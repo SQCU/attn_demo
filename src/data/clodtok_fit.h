@@ -106,20 +106,40 @@ using Book = std::vector<Piece>;
 static inline std::vector<U8> serialize(const Book& book, U8 method) {
   if (method > 4 || book.size() < 256 || book.size() > 65536)
     throw std::invalid_argument("invalid CCV1 book");
-  std::vector<U8> out{'C','C','V','1',method,0,0,0,0};
-  store_le32(out.data()+5,U32(book.size()));
-  out.reserve(9+book.size()*16);
-  for (size_t i = 0; i < book.size(); ++i) {
-    const auto& p = book[i];
-    if (!p.length || p.length > kMaxPieceLen || !std::isfinite(p.score) ||
-        (i < 256 && (p.length != 1 || p.bytes[0] != U8(i))) || (i >= 256 && p.length == 1))
-      throw std::invalid_argument("invalid CCV1 entry");
-    const size_t base = out.size();
-    out.resize(base+12+p.length);
-    store_le32(out.data()+base,p.length);
-    std::memcpy(out.data()+base+4,&p.score,8);
-    std::memcpy(out.data()+base+12,p.bytes,p.length);
-  }
+  const size_t n = book.size();
+  std::vector<U8> out;
+  std::atomic<bool> invalid{false};
+  tiles::with_scratch([&](tiles::Team& team, tiles::Worker& w) {
+    auto* off = w.output.array<tiles::Size>(n + 1);
+    const tiles::Grid grid{n, 0, 0, std::max<size_t>(1, tiles::ceil_div(n, std::max<size_t>(1, team.size()) * 4)), sizeof(Piece)};
+    tiles::map_tiles(w, grid, [&](tiles::Worker&, tiles::Size i) {
+      const auto& p = book[i];
+      if (!p.length || p.length > kMaxPieceLen || !std::isfinite(p.score) ||
+          (i < 256 && (p.length != 1 || p.bytes[0] != U8(i))) || (i >= 256 && p.length == 1)) {
+        invalid.store(true, std::memory_order_relaxed);
+        off[i] = 0;
+        return;
+      }
+      off[i] = 12 + p.length;
+    }, [&](tiles::Worker& q) {
+      if (invalid.load(std::memory_order_relaxed)) return;
+      tiles::ranks(q, n, off, [&](tiles::Worker& lane, tiles::Size total) {
+        out.resize(9 + total);
+        std::memcpy(out.data(), "CCV1", 4);
+        out[4] = method;
+        store_le32(out.data() + 5, U32(n));
+        tiles::map_tiles(lane, grid, [&](tiles::Worker&, tiles::Size i) {
+          const auto& p = book[i];
+          const size_t base = 9 + off[i];
+          store_le32(out.data() + base, p.length);
+          std::memcpy(out.data() + base + 4, &p.score, 8);
+          std::memcpy(out.data() + base + 12, p.bytes, p.length);
+        }, [](tiles::Worker&) {});
+      });
+    });
+  });
+  if (invalid.load(std::memory_order_relaxed))
+    throw std::invalid_argument("invalid CCV1 entry");
   return out;
 }
 

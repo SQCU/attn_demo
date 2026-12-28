@@ -32,6 +32,7 @@ struct Session:Library {
         while (next<=tick && player->next()) ++next;
         auto& pixels=player->pixels;
         const auto& c=field->clock;
+        if (c.width==0 || c.height==0) return nullptr;
         auto bytes=CFDataCreate(nullptr,pixels.data(),pixels.size());
         auto provider=CGDataProviderCreateWithCFData(bytes);
         auto colors=CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
@@ -245,6 +246,7 @@ NSTextField* label(CGRect box,CGFloat pt,NSFontWeight weight=NSFontWeightRegular
     auto& c=_s->field->clock;
     const auto t=U(std::llround(_position.doubleValue));
     auto frame=_s->image(t);
+    if (!frame) {_image.image=nil;return;}
     _image.image=[[NSImage alloc] initWithCGImage:frame size:NSMakeSize(c.width,c.height)];
     CGImageRelease(frame);
     const double ms=1000.*c.delay[t]*c.unit_num/c.unit_den;
@@ -283,6 +285,7 @@ NSTextField* label(CGRect box,CGFloat pt,NSFontWeight weight=NSFontWeightRegular
 }
 - (void)capture:(NSString*)path {
     [self createWindow];
+    if (!_s->field) throw std::runtime_error("No field loaded for capture");
     [self display];
     auto view=_window.contentView;
     [view layoutSubtreeIfNeeded];

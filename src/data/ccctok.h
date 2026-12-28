@@ -2125,7 +2125,7 @@ static inline std::vector<U8> close_ancestors(
       closed[i] |= need_prefix[p];
       need_prefix[p] = closed[i];
     }
-    if (closed[i]) closed[p] = 1;
+    closed[p] |= closed[i];
   }
   return closed;
 }
@@ -2160,14 +2160,20 @@ static inline std::vector<U8> beam_enclosures(
     std::memcpy(out.data(), f.wire.data() + lo, size_t(hi - lo));
     return out;
   }
-  std::vector<size_t> off(keep.size() + 1, 0);
-  for (size_t i = 0; i < keep.size(); ++i) off[i + 1] = off[i] + size_t(keep[i].second - keep[i].first);
   tiles::with_scratch([&](tiles::Team& team, tiles::Worker& w) {
-    const tiles::Grid grid{keep.size(), 0, 0, std::max<size_t>(1, keep.size() / std::max<size_t>(1, team.size())), 64};
+    const size_t n = keep.size();
+    auto* off = w.output.array<tiles::Size>(n + 1);
+    const tiles::Grid grid{n, 0, 0, std::max<size_t>(1, tiles::ceil_div(n, std::max<size_t>(1, team.size()))), 64};
     tiles::map_tiles(w, grid, [&](tiles::Worker&, size_t i) {
-      auto [lo, hi] = keep[i];
-      std::memcpy(out.data() + off[i], f.wire.data() + lo, size_t(hi - lo));
-    }, [](tiles::Worker&) {});
+      off[i] = size_t(keep[i].second - keep[i].first);
+    }, [&](tiles::Worker& q) {
+      tiles::ranks(q, n, off, [&](tiles::Worker& lane, tiles::Size) {
+        tiles::map_tiles(lane, grid, [&](tiles::Worker&, size_t i) {
+          auto [lo, hi] = keep[i];
+          std::memcpy(out.data() + off[i], f.wire.data() + lo, size_t(hi - lo));
+        }, [](tiles::Worker&) {});
+      });
+    });
   });
   return out;
 }

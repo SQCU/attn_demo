@@ -6,19 +6,19 @@ from typing import NamedTuple
 
 import torch
 
-from codec.literal_numeric import literal_integer, literal_real
+from src.literal_numeric import literal_integer, literal_real
 from src.data.sources import dragonviews
 from src.data.header import (
     PackedHaarAnalysisSchedule,
     PackedHaarTransform,
     PackedSampledFields,
-    mix_uint64,
     packed_haar_analysis_schedule,
     packed_haar_transform,
     packed_haar_transform_document_scalar_counts,
     packed_sampled_field_geometry,
     select_packed_haar_analysis_schedule_documents,
 )
+from src.data.source_sampling import mix_uint64_scalar
 from src.data.task_basis_types import namedtuple_from_exact_mapping
 
 
@@ -134,6 +134,12 @@ def _dragon_shapes(values: object) -> tuple[tuple[int, int], ...]:
     return tuple(parsed)
 
 
+def _dragon_dtype(raw: object) -> str:
+    if raw == "float32":
+        return raw
+    raise TypeError(f"unsupported dragon dtype {raw!r}")
+
+
 def dragon_source_configuration_from_mapping(
     dataset_configuration: Mapping[str, object],
     source_configuration: Mapping[str, object],
@@ -168,7 +174,7 @@ def dragon_source_configuration_from_mapping(
             "crinkle_resolution": lambda v: literal_integer(v, "dragon crinkle resolution"),
             "channels": lambda v: literal_integer(v, "dragon channel count"),
             "sampling_seed": lambda v: literal_integer(v, "dragon sampling seed"),
-            "dtype": lambda v: v if v == "float32" else (_ for _ in ()).throw(TypeError(f"unsupported dragon dtype {v!r}")),
+            "dtype": _dragon_dtype,
             "haar": lambda raw: namedtuple_from_exact_mapping(
                 FixedDragonHaarLevelLaw,
                 raw,
@@ -463,5 +469,4 @@ def _stream_seed(base: int, sample_index: int, stream: int) -> int:
         + 0x9E3779B97F4A7C15 * int(sample_index)
         + 0xD1B54A32D192ED03 * (int(stream) + 1)
     ) & ((1 << 64) - 1)
-    signed = raw if raw < (1 << 63) else raw - (1 << 64)
-    return int(mix_uint64(torch.tensor((signed,), dtype=torch.int64))[0]) & ((1 << 63) - 1)
+    return mix_uint64_scalar(raw) & ((1 << 63) - 1)

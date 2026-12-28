@@ -17,7 +17,7 @@
 
 // Elapsed time, aggregate scheduled CPU cycles, retired instructions, and
 // edge controller counters. Core cycles and interconnect transfers differ.
-namespace tile_cost {
+namespace field_counters {
 struct Sample {
     using Clock=std::chrono::steady_clock;
     Clock::time_point at;
@@ -213,4 +213,4 @@ public:
 #else
 struct Controller {void begin(){} Traffic end(){return {};}};
 #endif
-} // namespace tile_cost
+} // namespace field_counters

@@ -75,10 +75,12 @@ struct Transfer {
         auto *p = slices.data()+first;
         int k = int(slices.size()-first);
         ssize_t bytes = send ? writev(fd,p,k) : readv(fd,p,k);
-        if(bytes<0 && (errno==EAGAIN || errno==EINTR)) return 0;
-        check(int(bytes),"collective I/O");
+        if(bytes<0) {
+            if(errno==EAGAIN || errno==EINTR) return 0;
+            check(-1,"collective I/O");
+        }
         if(!bytes) throw std::runtime_error("tensor peer closed its cable");
-        size_t left=bytes;
+        size_t left=size_t(bytes);
         while(left) {
             auto& item=slices[first];
             auto used=std::min(left,item.iov_len);
@@ -225,7 +227,11 @@ public:
         }
     }
     // Relay vertices do not count as contributors to another team's sum.
-    int rank() override {return slots[rank_]-1;}
+    int rank() override {
+        const int slot = slots.at(rank_);
+        if(slot<=0) throw std::logic_error("relay vertex has no team rank");
+        return slot-1;
+    }
     int size() override {return stripes;}
     // Stage one immutable shard per producer, in bounded strips, over the
     // outward half of the same trees. Used only before MLX dispatch.

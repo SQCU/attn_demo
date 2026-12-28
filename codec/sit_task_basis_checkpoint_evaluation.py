@@ -41,7 +41,7 @@ from codec.task_basis_formats import (
     TASK_BASIS_CHECKPOINT_FORMAT,
     TASK_BASIS_EVALUATION_FORMAT,
 )
-from codec.literal_numeric import literal_integer
+from src.literal_numeric import literal_integer
 from codec.task_basis_presentation import (
     task_basis_member,
     task_basis_member_presentation,
@@ -72,7 +72,6 @@ from codec.task_basis_source_operations import (
     task_basis_evaluation_context,
 )
 from src.data.header import (
-    same_pdf,
     PackedBasisRows,
     PackedCoefficientPreconditioning,
     Selection,
@@ -612,15 +611,11 @@ def _member_evaluation_state(
 def _distinct_selection_coordinates(
     members: tuple[MemberEvaluationState, ...],
 ) -> tuple[_SelectionCoordinate, ...]:
-    coordinates = []
-    for member in members:
-        for coordinate in member.population.selection_coordinates:
-            match coordinate in coordinates:
-                case True:
-                    pass
-                case False:
-                    coordinates.append(coordinate)
-    return tuple(coordinates)
+    return tuple(dict.fromkeys(
+        coordinate
+        for member in members
+        for coordinate in member.population.selection_coordinates
+    ))
 
 
 def _evaluate_selection(
@@ -700,6 +695,30 @@ def _evaluate_selection(
         )
 
 
+def _evaluation_report_envelope(
+    path: Path,
+    checkpoint: BoundTaskBasisCheckpoint,
+    policy: TaskBasisCheckpointPolicy,
+    *,
+    basis: str,
+    **fields: object,
+) -> dict[str, object]:
+    checkpoint_format, basis_execution = _checkpoint_report_policy(policy)
+    return {
+        "format": TASK_BASIS_EVALUATION_FORMAT,
+        "checkpoint_format": checkpoint_format,
+        "checkpoint": repository_reference(path),
+        "checkpoint_configuration_reference": (
+            checkpoint.configuration_reference
+        ),
+        "training_contract_sha256": checkpoint.training_contract_sha256,
+        "training_state": checkpoint.training_state,
+        "basis_execution": basis_execution,
+        "basis": basis,
+        **fields,
+    }
+
+
 def _write_member_evaluation(
     path: Path,
     checkpoint: BoundTaskBasisCheckpoint,
@@ -715,30 +734,21 @@ def _write_member_evaluation(
     ]
     member = state.population.member
     report_path = state.output_directory / "eval.json"
-    checkpoint_format, basis_execution = _checkpoint_report_policy(
-        checkpoint.policy
-    )
     write_json_atomic(
         report_path,
-        {
-            "format": TASK_BASIS_EVALUATION_FORMAT,
-            "checkpoint_format": checkpoint_format,
-            "checkpoint": repository_reference(path),
-            "checkpoint_configuration_reference": (
-                checkpoint.configuration_reference
-            ),
-            "training_contract_sha256": checkpoint.training_contract_sha256,
-            "training_state": checkpoint.training_state,
-            "basis_execution": basis_execution,
-            "source_member": member.name,
-            "basis": task_basis_source_case_name(member.source_case),
-            "source_contract": state.population.source_contract,
-            "interpretation": dict(
+        _evaluation_report_envelope(
+            path,
+            checkpoint,
+            checkpoint.policy,
+            basis=task_basis_source_case_name(member.source_case),
+            source_member=member.name,
+            source_contract=state.population.source_contract,
+            interpretation=dict(
                 task_basis_evaluation_context(member.source_case)
             ),
-            "source_identities": list(state.population.source_identities),
-            "outputs": reports,
-        },
+            source_identities=list(state.population.source_identities),
+            outputs=reports,
+        ),
         indent=2,
     )
     return report_path
@@ -860,18 +870,14 @@ def open_task_basis_checkpoint_evaluation_session(
         tuple(population.plan for population in populations),
         partitions,
     ))
-    pdfs = []
+    pdfs_by_key = {}
     for population in populations:
         for coordinate in population.selection_coordinates:
             pdf = coordinate.selection.pdf
-            match any(same_pdf(pdf, retained) for retained in pdfs):
-                case True:
-                    pass
-                case False:
-                    pdfs.append(pdf)
+            pdfs_by_key.setdefault((type(pdf), pdf), pdf)
     pdf_runtimes = tuple(
         open_pdf_runtime(pdf, model, device)
-        for pdf in pdfs
+        for pdf in pdfs_by_key.values()
     )
     return TaskBasisCheckpointEvaluationSession(
         configuration,
@@ -983,34 +989,25 @@ def evaluate_checkpoint_in_session(
     )
     aggregate_directory.mkdir(parents=True, exist_ok=True)
     report_path = aggregate_directory / "eval.json"
-    checkpoint_format, basis_execution = _checkpoint_report_policy(
-        session.policy
-    )
     write_json_atomic(
         report_path,
-        {
-            "format": TASK_BASIS_EVALUATION_FORMAT,
-            "checkpoint_format": checkpoint_format,
-            "checkpoint": repository_reference(path),
-            "checkpoint_configuration_reference": (
-                checkpoint.configuration_reference
-            ),
-            "training_contract_sha256": checkpoint.training_contract_sha256,
-            "training_state": checkpoint.training_state,
-            "basis_execution": basis_execution,
-            "basis": "task_basis_source_set_v1",
-            "evaluation_scope": session.evaluation_scope,
-            "source_member_names": list(member_names),
-            "source_member_count": len(member_names),
-            "model_contract": checkpoint.training_contract["model"],
-            "training_contract": checkpoint.training_contract["training"],
-            "resolved_training_contract": checkpoint.training_contract,
-            "checkpoint_model_state_finiteness": checkpoint.finiteness._asdict(),
-            "member_reports": {
+        _evaluation_report_envelope(
+            path,
+            checkpoint,
+            session.policy,
+            basis="task_basis_source_set_v1",
+            evaluation_scope=session.evaluation_scope,
+            source_member_names=list(member_names),
+            source_member_count=len(member_names),
+            model_contract=checkpoint.training_contract["model"],
+            training_contract=checkpoint.training_contract["training"],
+            resolved_training_contract=checkpoint.training_contract,
+            checkpoint_model_state_finiteness=checkpoint.finiteness._asdict(),
+            member_reports={
                 name: repository_reference(member_report)
                 for name, member_report in member_reports
             },
-        },
+        ),
         indent=2,
     )
     return report_path

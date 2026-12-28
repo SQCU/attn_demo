@@ -20,7 +20,7 @@ from typing import TYPE_CHECKING, NamedTuple
 
 from PIL import Image
 
-from codec.literal_numeric import (
+from src.literal_numeric import (
     literal_boolean,
     literal_integer,
     literal_real,
@@ -28,6 +28,7 @@ from codec.literal_numeric import (
 )
 from codec.repository_paths import ROOT
 from src.artifact_publication import file_sha256
+from src.data.immutable_artifact_identity import valid_sha256_identity
 
 if TYPE_CHECKING:
     from codec.document_presentation import SourceFormArtifactArrival
@@ -420,7 +421,7 @@ def text_terminal_metrics_receipt(
         literal_integer(version_return_code, "OCR version return code"),
         tuple(literal_string(item, "OCR command operand") for item in command),
     )
-    if not re.fullmatch(r"[0-9a-f]{64}", runtime.binary_sha256):
+    if not valid_sha256_identity(runtime.binary_sha256):
         raise ValueError("OCR executable identity is not a lowercase SHA-256")
     expected_distribution_names = (
         "character_recovery",
@@ -428,7 +429,7 @@ def text_terminal_metrics_receipt(
         "word_support",
         "mismatched_word_support",
     )
-    if tuple(distributions) != expected_distribution_names:
+    if set(distributions) != set(expected_distribution_names):
         raise ValueError(
             "TinyStories OCR distributions are not the declared metric relation"
         )
@@ -448,11 +449,10 @@ def text_terminal_metrics_receipt(
                     f"TinyStories OCR distribution {name!r} is malformed: "
                     f"{malformed!r}"
                 )
-        tuple(literal_real(item, f"OCR {name} value") for item in values)
-        tuple(
+        for item in values:
+            literal_real(item, f"OCR {name} value")
+        for item in (mean, standard_deviation, minimum, maximum):
             literal_real(item, f"OCR {name} summary")
-            for item in (mean, standard_deviation, minimum, maximum)
-        )
         if len(values) != len(documents):
             raise ValueError(
                 f"TinyStories OCR distribution {name!r} has a different extent"
@@ -464,7 +464,7 @@ def text_terminal_metrics_receipt(
                 "source_identity": source_identity,
                 "target_text": target_text,
                 "reconstruction_text": reconstruction_text,
-                "character_edit_distance": character_edit_distance,
+                "character_edit_distance": _,
                 "target_character_count": target_character_count,
                 "reconstruction_character_count": reconstruction_character_count,
                 "target_return_code": target_return_code,
@@ -504,15 +504,13 @@ def text_terminal_metrics_receipt(
         )
         literal_boolean(target_timed_out, "OCR target timeout")
         literal_boolean(reconstruction_timed_out, "OCR reconstruction timeout")
-        tuple(
+        for metric in (
+            document_character_recovery,
+            document_mismatch_recovery,
+            document_word_support,
+            document_mismatch_word_support,
+        ):
             literal_real(metric, "OCR document metric")
-            for metric in (
-                document_character_recovery,
-                document_mismatch_recovery,
-                document_word_support,
-                document_mismatch_word_support,
-            )
-        )
         source_identities.append(
             literal_integer(source_identity, "OCR source identity")
         )

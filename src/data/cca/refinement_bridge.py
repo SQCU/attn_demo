@@ -345,13 +345,12 @@ def _children_by_parent(enclosures) -> dict[int, list[int]]:
 
 
 def _descendants_in_order(enclosures, root_idx: int) -> list[int]:
+    in_subtree = {root_idx}
     out = []
     for i in range(root_idx + 1, len(enclosures)):
-        cur = int(enclosures[i].parent)
-        while cur != 0xFFFFFFFF and cur != root_idx:
-            cur = int(enclosures[cur].parent) if 0 <= cur < i else 0xFFFFFFFF
-        if cur != root_idx:
+        if int(enclosures[i].parent) not in in_subtree:
             break
+        in_subtree.add(i)
         out.append(i)
     return out
 
@@ -599,19 +598,30 @@ def lower_product_refinement_to_cca2(
         starts = torch.cat((torch.zeros(1, dtype=torch.int64), edges, torch.tensor([node_windows.numel()], dtype=torch.int64)))
     else:
         starts = torch.zeros(1, dtype=torch.int64)
-    offsets = torch.searchsorted(sorted_nodes, starts).tolist()
-    starts_l = starts.tolist()
-    for k in range(len(starts_l) - 1):
-        lo_o, hi_o = offsets[k], offsets[k + 1]
-        idx_k = ordered[lo_o:hi_o]
-        stages_k = node_stages[sorted_nodes[lo_o:hi_o]]
-        depth = int(node_stages[starts_l[k] : starts_l[k + 1]].max().item()) + 1
-        counts = torch.bincount(stages_k, minlength=depth).tolist()
-        parts = [part.reshape(-1) for part in q_rows[idx_k].split(counts)]
-        out.begin_enclosure(has_extent=True)
-        out.write_stages(_FOURCC_PRI1, _clamp_for_max_plane(parts, max_plane),
-                         progressive_bitplanes=progressive_bitplanes, min_plane=min_plane)
-        out.end_enclosure()
+    offsets_t = torch.searchsorted(sorted_nodes, starts)
+    offsets = offsets_t.tolist()
+    n_win = len(offsets) - 1
+    if n_win:
+        win_ids = torch.arange(n_win, dtype=torch.int64, device=node_stages.device)
+        node_seg = torch.repeat_interleave(win_ids, starts.diff())
+        win_depths = torch.zeros(n_win, dtype=torch.int64, device=node_stages.device).scatter_reduce_(
+            0, node_seg, node_stages, reduce="amax", include_self=True
+        ) + 1
+        depths_l = win_depths.tolist()
+        win_stage_base = torch.cat((torch.zeros(1, dtype=torch.int64, device=node_stages.device), win_depths.cumsum(0)[:-1]))
+        row_seg = torch.repeat_interleave(win_ids, offsets_t.diff())
+        all_row_stages = node_stages[sorted_nodes]
+        all_counts = torch.bincount(win_stage_base[row_seg] + all_row_stages, minlength=sum(depths_l)).tolist()
+        q_rows_ordered = q_rows[ordered]
+        c_pos = 0
+        for k, depth in enumerate(depths_l):
+            counts = all_counts[c_pos : c_pos + depth]
+            c_pos += depth
+            parts = [part.reshape(-1) for part in q_rows_ordered[offsets[k] : offsets[k + 1]].split(counts)]
+            out.begin_enclosure(has_extent=True)
+            out.write_stages(_FOURCC_PRI1, _clamp_for_max_plane(parts, max_plane),
+                             progressive_bitplanes=progressive_bitplanes, min_plane=min_plane)
+            out.end_enclosure()
     out.end_enclosure()
     if close_stream:
         out.write_close_stream()

@@ -4,13 +4,13 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from io import BytesIO
-import hashlib
 from typing import NamedTuple
 
 from PIL import Image
 import torch
 
-from codec.literal_numeric import literal_integer, literal_string
+from src.artifact_publication import bytes_sha256
+from src.literal_numeric import literal_integer, literal_string
 from src.literal_json import literal_json_loads
 
 from .dataset_service import (
@@ -60,10 +60,26 @@ RASTER_CATALOG_PAYLOAD_BLOB = "raster_payload.bin"
 
 
 class RasterCatalogQueryDepth(NamedTuple):
-    """Native-geometry dyadic depth operands owned by the raster source."""
+    """Native-geometry dyadic depth operands shared by dyadic raster sources."""
 
     target_coarsest_dimension: int
     minimum_levels: int
+
+
+def target_coarsest_minimum_level_depths(
+    grid_sizes: torch.Tensor,
+    law: RasterCatalogQueryDepth,
+) -> torch.Tensor:
+    """Compute dyadic query depths from grid extents and a coarsest target."""
+
+    coarsest_extents = torch.div(
+        grid_sizes.amax(dim=1) + law.target_coarsest_dimension - 1,
+        law.target_coarsest_dimension,
+        rounding_mode="floor",
+    )
+    return positive_int64_bit_lengths(
+        (coarsest_extents - 1).clamp_min(0)
+    ).clamp_min(law.minimum_levels)
 
 
 class RasterCatalogSourceConfiguration(NamedTuple):
@@ -296,7 +312,7 @@ def _raster_catalog_columns(
 ]:
     """Validate the location-independent catalog and retain compact columns."""
 
-    if hashlib.sha256(payload).hexdigest() != catalog_blob.sha256:
+    if bytes_sha256(payload) != catalog_blob.sha256:
         raise ValueError("raster catalog transport identity differs")
     match literal_json_loads(payload):
         case {
@@ -343,23 +359,15 @@ def _raster_catalog_columns(
     ):
         raise ValueError("immutable raster catalog authority is invalid")
 
-    dataset_blobs = {blob.name: blob for blob in dataset.descriptor.blobs}
-    match dataset_blobs.get(payload_blob_name):
-        case DatasetBlobDescriptor(
-            name=declared_name,
-            sha256=declared_sha256,
-            byte_length=declared_byte_length,
-        ) as payload_blob if (
-            declared_name == payload_blob_name
-            and declared_sha256 == payload_blob_sha256
-            and declared_byte_length == payload_blob_byte_length
-        ):
-            pass
-        case malformed:
-            raise ValueError(
-                f"raster payload differs from dataset blob {malformed!r}"
-            )
-    if set(dataset_blobs) != {catalog_blob.name, payload_blob.name}:
+    payload_blob = exact_blob(dataset, payload_blob_name, scope="raster payload")
+    if (
+        payload_blob.sha256 != payload_blob_sha256
+        or payload_blob.byte_length != payload_blob_byte_length
+    ):
+        raise ValueError(
+            f"raster payload differs from dataset blob {payload_blob!r}"
+        )
+    if len(dataset.descriptor.blobs) != 2 or catalog_blob.name == payload_blob.name:
         raise ValueError(
             "dataset descriptor must contain exactly the catalog and payload"
         )
@@ -630,12 +638,7 @@ def compile_raster_catalog_schedule(
         0,
         positions,
     )
-    law = source.query_depth
-    max_dims = shapes.amax(dim=1)
-    tiles = (max_dims + law.target_coarsest_dimension - 1) // law.target_coarsest_dimension
-    depths = positive_int64_bit_lengths((tiles - 1).clamp_min(0)).clamp_min(
-        law.minimum_levels
-    )
+    depths = target_coarsest_minimum_level_depths(shapes, source.query_depth)
     return _raster_catalog_schedule(
         identities,
         tuple(positions.tolist()),
@@ -692,7 +695,7 @@ def _decode_catalog_member(
     encoded = bytes(cpu_tensor_byte_view(payload).view)
     if (
         len(encoded) != int(source.byte_lengths[position])
-        or hashlib.sha256(encoded).hexdigest() != source.member_sha256[position]
+        or bytes_sha256(encoded) != source.member_sha256[position]
     ):
         raise ValueError(
             f"raster member {position} transport identity differs"
@@ -837,6 +840,7 @@ __all__ = [
     "RASTER_CATALOG_SAMPLE_MAPPING",
     "raster_catalog_source_configuration_from_mapping",
     "select_raster_catalog_schedule_interval",
+    "target_coarsest_minimum_level_depths",
     "RasterCatalogQueryDepth",
     "RasterCatalogMemberEncoding",
     "RasterCatalogSchedule",

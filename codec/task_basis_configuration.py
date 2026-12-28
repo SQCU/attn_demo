@@ -7,7 +7,7 @@ from de_fault_transformer.config import FFNConfig
 from de_fault_transformer.factorized_projection import IndependentProjectionConfig
 from de_fault_transformer.integer_metadata_rvq import IntegerMetadataRVQConfig
 
-from codec.literal_numeric import literal_fields, literal_string
+from src.literal_numeric import literal_fields, literal_string
 from codec.sit_execution_recipe import execution_recipe_from_mapping
 from src.dnn.modules.epsilon_ztc_estimator import EpsilonZTCEstimatorConfig
 from src.dnn.modules.sparse_packed_attention import ProjectedAttentionConfig

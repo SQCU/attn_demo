@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Generic, NamedTuple, TypeAlias, TypeVar
 
 import torch
 
-from codec.literal_numeric import literal_integer, literal_real
+from src.literal_numeric import literal_integer, literal_real
 
 if TYPE_CHECKING:
     from de_fault_transformer.integer_metadata_rvq import (

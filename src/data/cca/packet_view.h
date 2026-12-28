@@ -32,7 +32,8 @@ struct PacketView {
       const auto* stream=in.fmt->streams[i];
       const auto* p=stream->codecpar;
       const char* name=avcodec_get_name(p->codec_id);
-      number(i);number(std::strlen(name));bytes.insert(bytes.end(),name,name+std::strlen(name));
+      const size_t name_len=std::strlen(name);
+      number(i);number(name_len);bytes.insert(bytes.end(),name,name+name_len);
       number(p->codec_tag);time(stream->time_base.num);time(stream->time_base.den);
       number(p->width);number(p->height);number(p->sample_rate);number(p->ch_layout.nb_channels);
       number(p->extradata_size);
@@ -44,6 +45,10 @@ struct PacketView {
     if (!pkt) throw std::bad_alloc();
     int result;
     while ((result=av_read_frame(in.fmt,pkt.get()))>=0) {
+      if (pkt->stream_index<0 || U32(pkt->stream_index)>=in.fmt->nb_streams) {
+        av_packet_unref(pkt.get());
+        continue;
+      }
       const auto* p=in.fmt->streams[pkt->stream_index]->codecpar;
       number(pkt->stream_index);time(pkt->dts);time(pkt->pts);time(pkt->duration);
       number(pkt->flags);number(pkt->side_data_elems);number(pkt->size);

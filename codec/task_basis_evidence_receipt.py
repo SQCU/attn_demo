@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Literal, NamedTuple
 
 import codec.task_basis_formats as task_basis_formats
-from codec.literal_numeric import (
+from src.literal_numeric import (
     literal_fields,
     literal_integer,
     literal_mapping,

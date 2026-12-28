@@ -189,19 +189,8 @@ class CpuTensorByteView(NamedTuple):
     view: memoryview
 
 
-def _blob_payload(blobs: Sequence[DatasetBlobDescriptor]) -> list[dict[str, object]]:
-    return [
-        {
-            "name": blob.name,
-            "sha256": blob.sha256,
-            "byte_length": blob.byte_length,
-        }
-        for blob in blobs
-    ]
-
-
 def _dataset_digest(blobs: Sequence[DatasetBlobDescriptor]) -> str:
-    return canonical_json_sha256(_blob_payload(blobs))
+    return canonical_json_sha256([blob._asdict() for blob in blobs])
 
 
 def _validated_dataset_descriptor(
@@ -379,7 +368,7 @@ def dataset_discovery_config_mapping(
 ) -> dict[str, object]:
     """Serialize the one pure-data replica discovery product."""
 
-    values = {
+    return {
         **{
             name: value
             for name, value in config._asdict().items()
@@ -387,8 +376,6 @@ def dataset_discovery_config_mapping(
         },
         "seed_endpoints": list(config.seed_endpoints),
     }
-    dataset_discovery_config_from_mapping(values)
-    return values
 
 
 def open_local_dataset_replica(
@@ -437,7 +424,9 @@ def _request_frame(operation: int, descriptor: DatasetDescriptor | None, ranges=
     frame[_REQUEST.size:_REQUEST.size + len(identity)] = identity
     offset = _REQUEST.size + len(identity)
     for requested, _destination in ranges:
-        blob_position = next(i for i, blob in enumerate(descriptor.blobs) if blob.name == requested.blob_name)
+        blob_position = descriptor.blobs.index(
+            exact_blob(descriptor, requested.blob_name)
+        )
         _RANGE.pack_into(frame, offset, blob_position, requested.byte_offset, requested.byte_length)
         offset += _RANGE.size
     return frame
@@ -453,7 +442,7 @@ def dataset_descriptor_mapping(
         "format": DATASET_DESCRIPTOR_FORMAT,
         "identity": descriptor.identity,
         "digest": descriptor.digest,
-        "blobs": _blob_payload(descriptor.blobs),
+        "blobs": [blob._asdict() for blob in descriptor.blobs],
     }
 
 
@@ -789,24 +778,20 @@ def _validated_range_destination(
         or type(byte_length) is not int
     ):
         raise TypeError(f"malformed dataset byte range {requested!r}")
-    matches = tuple(
-        blob for blob in descriptor.blobs if blob.name == blob_name
-    )
+    blob = exact_blob(descriptor, blob_name)
     target = cpu_tensor_byte_view(destination)
-    match matches:
-        case (blob,) if (
-            byte_offset >= 0
-            and byte_length >= 0
-            and byte_offset + byte_length <= blob.byte_length
-            and len(target.view) == byte_length
-        ):
-            return requested, destination
-        case _:
-            raise ValueError(
-                f"dataset range/destination does not match blob {blob_name!r}: "
-                f"offset={byte_offset}, request_bytes={byte_length}, "
-                f"destination_bytes={len(target.view)}"
-            )
+    if (
+        byte_offset >= 0
+        and byte_length >= 0
+        and byte_offset + byte_length <= blob.byte_length
+        and len(target.view) == byte_length
+    ):
+        return requested, destination
+    raise ValueError(
+        f"dataset range/destination does not match blob {blob_name!r}: "
+        f"offset={byte_offset}, request_bytes={byte_length}, "
+        f"destination_bytes={len(target.view)}"
+    )
 
 
 def read_dataset_ranges(
@@ -946,28 +931,31 @@ def read_dataset_position_rows(
     )
     source_starts = packed_positions.index_select(0, range_starts)
     range_counts = range_stops - range_starts
-    descriptor_values = torch.stack(
+    source_starts_l, range_counts_l, dest_starts_l = torch.stack(
         (source_starts, range_counts, range_starts)
-    ).to(device="cpu")
+    ).to(device="cpu").tolist()
     row_bytes = row_scalar_count * scalar_dtype.itemsize
     ranges = tuple(
         DatasetByteRange(
             blob_name=blob_name,
-            byte_offset=int(descriptor_values[0, position]) * row_bytes,
-            byte_length=int(descriptor_values[1, position]) * row_bytes,
+            byte_offset=source_start * row_bytes,
+            byte_length=range_count * row_bytes,
         )
-        for position in range(descriptor_values.shape[1])
+        for source_start, range_count in zip(
+            source_starts_l,
+            range_counts_l,
+            strict=True,
+        )
     )
     destinations = tuple(
-        packed[
-            int(descriptor_values[2, position]) : (
-                int(descriptor_values[2, position])
-                + int(descriptor_values[1, position])
-            )
-        ]
+        packed[dest_start : dest_start + range_count]
         .view(torch.uint8)
         .reshape(-1)
-        for position in range(descriptor_values.shape[1])
+        for dest_start, range_count in zip(
+            dest_starts_l,
+            range_counts_l,
+            strict=True,
+        )
     )
     read_dataset_ranges(client, ranges, destinations)
     return (
@@ -985,17 +973,7 @@ def read_dataset_blob(
     *,
     maximum_byte_length: int | None = None,
 ) -> bytes:
-    matches = tuple(
-        item for item in client.descriptor.blobs if item.name == name
-    )
-    match matches:
-        case (blob,):
-            pass
-        case _:
-            raise ValueError(
-                f"dataset {client.descriptor.identity!r} does not declare "
-                f"one blob {name!r}"
-            )
+    blob = exact_blob(client, name)
     if maximum_byte_length is not None and (
         type(maximum_byte_length) is not int or maximum_byte_length < 0
     ):

@@ -15,6 +15,8 @@ from typing import NamedTuple
 
 import torch
 
+from .dataset_service import cpu_tensor_byte_view
+
 
 class ChirpletParameterChart(NamedTuple):
     rank: int
@@ -223,30 +225,48 @@ def fit_parametric_chirplets(coordinates, values, chart, atom_count, *, steps,
 
 
 _ARRAY_CODES = {8: "B", 16: "H", 32: "I"}
+_PACK_DTYPES = {8: torch.uint8, 16: torch.int16, 32: torch.int32}
+
+
+def _bit_group_layout(bits: int) -> tuple[int, int, torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
+    divisor = math.gcd(bits, 8)
+    group_symbols, group_bytes = 8 // divisor, bits // divisor
+    slots = torch.arange(group_symbols, dtype=torch.int64)
+    byte_pos = (slots * bits) // 8
+    bit_shift = (slots * bits) % 8
+    lane_count = (bit_shift + bits + 7) // 8
+    lanes = torch.arange(int(lane_count.max()), dtype=torch.int64)
+    return group_symbols, group_bytes, byte_pos, bit_shift, lane_count, lanes
+
+
+def _tensor_bytes(values: torch.Tensor) -> bytes:
+    byte_view = cpu_tensor_byte_view(values.contiguous())
+    return bytes(byte_view.view)
 
 
 def pack_chirplet_unsigned_codes(codes, bits) -> bytes:
     """Little-endian scalar bitstream using byte groups, without bit planes."""
     values = torch.as_tensor(codes, dtype=torch.int64, device="cpu").reshape(-1)
+    mask = (1 << bits) - 1
     if bits in _ARRAY_CODES:
-        arr = array(_ARRAY_CODES[bits], (values & ((1 << bits) - 1)).tolist())
-        if sys.byteorder != "little" and bits > 8:
-            arr.byteswap()
+        if sys.byteorder == "little" or bits == 8:
+            return _tensor_bytes((values & mask).to(_PACK_DTYPES[bits]))
+        arr = array(_ARRAY_CODES[bits], (values & mask).tolist())
+        arr.byteswap()
         return arr.tobytes()
     orig_len = values.numel()
-    divisor = math.gcd(bits, 8)
-    group_symbols, group_bytes = 8 // divisor, bits // divisor
+    if orig_len == 0:
+        return b""
+    group_symbols, group_bytes, byte_pos, bit_shift, _lane_count, lanes = _bit_group_layout(bits)
     if padding := (-orig_len) % group_symbols:
         values = torch.nn.functional.pad(values, (0, padding))
-    words = values.reshape(-1, group_symbols)
-    packed = torch.zeros((words.shape[0], group_bytes), dtype=torch.uint8)
-    mask = (1 << bits) - 1
-    for slot in range(group_symbols):
-        byte, shift = divmod(slot * bits, 8)
-        word = (words[:, slot] & mask) << shift
-        for lane in range((shift + bits + 7) // 8):
-            packed[:, byte + lane] |= ((word >> (8 * lane)) & 0xFF).to(torch.uint8)
-    return bytes(packed.reshape(-1)[:(orig_len * bits + 7) // 8].tolist())
+    words = (values.reshape(-1, group_symbols) & mask) << bit_shift[None, :]
+    lane_bytes = (words[:, :, None] >> (8 * lanes[None, None, :])) & 0xFF
+    dst = (byte_pos[:, None] + lanes[None, :]).reshape(-1)
+    valid = dst < group_bytes
+    packed = torch.zeros((words.shape[0], group_bytes), dtype=torch.int64)
+    packed.index_add_(1, dst[valid], lane_bytes.reshape(words.shape[0], -1)[:, valid])
+    return _tensor_bytes(packed.to(torch.uint8).reshape(-1)[: (orig_len * bits + 7) // 8])
 
 
 def unpack_chirplet_unsigned_codes(payload, count, bits) -> array:
@@ -256,23 +276,26 @@ def unpack_chirplet_unsigned_codes(payload, count, bits) -> array:
         if sys.byteorder != "little" and bits > 8:
             arr.byteswap()
         return arr
-    divisor = math.gcd(bits, 8)
-    group_symbols, group_bytes = 8 // divisor, bits // divisor
+    if count == 0:
+        return array("I")
+    group_symbols, group_bytes, byte_pos, bit_shift, lane_count, lanes = _bit_group_layout(bits)
     group_count = (count + group_symbols - 1) // group_symbols
     raw_len = (count * bits + 7) // 8
     raw = torch.frombuffer(bytearray(memoryview(payload)[:raw_len]), dtype=torch.uint8)
     if padding := group_count * group_bytes - raw.numel():
         raw = torch.nn.functional.pad(raw, (0, padding))
     packed = raw.reshape(group_count, group_bytes).to(torch.int64)
-    values = torch.empty((group_count, group_symbols), dtype=torch.int64)
-    mask = (1 << bits) - 1
-    for slot in range(group_symbols):
-        byte, shift = divmod(slot * bits, 8)
-        word = torch.zeros(group_count, dtype=torch.int64)
-        for lane in range((shift + bits + 7) // 8):
-            word |= packed[:, byte + lane] << (8 * lane)
-        values[:, slot] = (word >> shift) & mask
-    return array("I", values.reshape(-1)[:count].tolist())
+    byte_idx = (byte_pos[:, None] + lanes[None, :]).clamp_max(group_bytes - 1)
+    valid = lanes[None, :] < lane_count[:, None]
+    words = ((packed[:, byte_idx] << (8 * lanes[None, None, :])) * valid[None, :, :]).sum(-1)
+    values = ((words >> bit_shift[None, :]) & ((1 << bits) - 1)).reshape(-1)[:count]
+    out = array("I")
+    if sys.byteorder == "little":
+        byte_view = cpu_tensor_byte_view(values.to(torch.int32).contiguous())
+        out.frombytes(byte_view.view)
+    else:
+        out.extend(values.tolist())
+    return out
 
 
 CHIRPLET_HEADER = struct.Struct("<4sBBBBIff")

@@ -6,7 +6,7 @@ from typing import NamedTuple
 
 import torch
 
-from codec.literal_numeric import literal_integer, literal_real
+from src.literal_numeric import literal_integer, literal_real
 
 from .task_basis_types import exact_literal_str, namedtuple_from_exact_mapping
 

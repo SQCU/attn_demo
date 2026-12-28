@@ -19,7 +19,7 @@ from codec.coefficient_resolution_band_population import (  # noqa: E402
     measure_task_basis_source_coefficient_population,
 )
 from codec.sit_configuration_io import load_configuration  # noqa: E402
-from codec.literal_numeric import literal_integer  # noqa: E402
+from src.literal_numeric import literal_integer  # noqa: E402
 from codec.task_basis_source_operations import (  # noqa: E402
     open_task_basis_source,
 )
@@ -37,15 +37,24 @@ def _measurement_source_identities(values: object) -> tuple[int, ...]:
     match values:
         case {"source_identities": list() as identities, **remaining} \
                 if not remaining:
-            return tuple(int(identity) for identity in identities)
+            return tuple(
+                literal_integer(identity, "source identity")
+                for identity in identities
+            )
         case {
             "source_identity_interval": {
-                "first_source_identity": int() as first,
-                "source_identity_count": int() as count,
+                "first_source_identity": first_value,
+                "source_identity_count": count_value,
                 **interval_remaining,
             },
             **remaining,
-        } if not interval_remaining and not remaining and count > 0:
+        } if not interval_remaining and not remaining:
+            first = literal_integer(first_value, "first source identity")
+            count = literal_integer(count_value, "source identity count")
+            if count <= 0:
+                raise ValueError(
+                    f"source identity count must be positive, received {count}"
+                )
             return tuple(range(first, first + count))
         case malformed:
             raise TypeError(
@@ -116,10 +125,11 @@ def main() -> None:
             source_identities,
             documents_per_pack=arguments.documents_per_pack,
             maximum_rows_per_cover=arguments.maximum_rows_per_cover,
-            value_acquisition_byte_capacity=int(
+            value_acquisition_byte_capacity=literal_integer(
                 configuration["execution"]
                 ["task_basis_document_continuation"]
-                ["value_acquisition_byte_capacity"]
+                ["value_acquisition_byte_capacity"],
+                "value acquisition byte capacity",
             ),
         )
         populations.append(population)

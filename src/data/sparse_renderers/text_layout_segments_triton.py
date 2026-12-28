@@ -7,6 +7,37 @@ from ..ragged_search_triton import find_ragged_segment
 
 
 @triton.jit
+def _active_document_bytes(
+    source_offsets,
+    active_documents,
+    record_capacity,
+    documents,
+    BLOCK: tl.constexpr,
+):
+    byte = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
+    physical = byte < record_capacity
+    logical_stop = tl.load(source_offsets + documents)
+    live = physical & (byte < logical_stop)
+    document = find_ragged_segment(source_offsets, documents, byte, live)
+    active = live & (
+        tl.load(active_documents + document, mask=live, other=0) != 0
+    )
+    return byte, physical, document, active
+
+
+@triton.jit
+def _ascii_glyph_code(codepoint):
+    return tl.maximum(0, tl.minimum(codepoint.to(tl.int64) - 32, 94))
+
+
+@triton.jit
+def _phase_glyph_index(source_bytes, styles, byte, document, x_q6, mask):
+    code = _ascii_glyph_code(tl.load(source_bytes + byte, mask=mask, other=32))
+    style = tl.load(styles + document, mask=mask, other=0)
+    return (style * 95 + code) * 64 + (x_q6 & 63)
+
+
+@triton.jit
 def _character_line_x_q6(prefix, byte, line_start, active):
     """Subtract global prefixes at the same boundary, including line starts."""
 
@@ -35,27 +66,21 @@ def measure_text_characters_out(
     documents,
     BLOCK: tl.constexpr,
 ):
-    byte = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
-    physical = byte < record_capacity
-    logical_stop = tl.load(source_offsets + documents)
-    live = physical & (byte < logical_stop)
-    document = find_ragged_segment(source_offsets, documents, byte, live)
-    active = live & (
-        tl.load(active_documents + document, mask=live, other=0) != 0
+    byte, physical, document, active = _active_document_bytes(
+        source_offsets, active_documents, record_capacity, documents, BLOCK,
     )
     record_start = tl.load(record_starts + document, mask=active, other=0)
     record_stop = tl.load(record_stops + document, mask=active, other=0)
     active &= (byte >= record_start) & (byte < record_stop)
     codepoint = tl.load(source_bytes + byte, mask=active, other=32).to(tl.int64)
-    code = tl.maximum(0, tl.minimum(codepoint - 32, 94))
+    code = _ascii_glyph_code(codepoint)
     style = tl.load(styles + document, mask=active, other=0)
     glyph = style * 95 + code
     following = byte + 1
     has_next = active & (following < record_stop)
-    next_code = tl.load(
-        source_bytes + following, mask=has_next, other=32
-    ).to(tl.int64) - 32
-    next_code = tl.maximum(0, tl.minimum(next_code, 94))
+    next_code = _ascii_glyph_code(
+        tl.load(source_bytes + following, mask=has_next, other=32)
+    )
     advance_q6 = tl.where(
         has_next,
         tl.load(
@@ -106,13 +131,8 @@ def publish_text_word_starts_out(
     documents,
     BLOCK: tl.constexpr,
 ):
-    byte = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
-    physical = byte < record_capacity
-    logical_stop = tl.load(source_offsets + documents)
-    live = physical & (byte < logical_stop)
-    document = find_ragged_segment(source_offsets, documents, byte, live)
-    active = live & (
-        tl.load(active_documents + document, mask=live, other=0) != 0
+    byte, _physical, document, active = _active_document_bytes(
+        source_offsets, active_documents, record_capacity, documents, BLOCK,
     )
     record_start = tl.load(record_starts + document, mask=active, other=0)
     record_stop = tl.load(record_stops + document, mask=active, other=0)
@@ -148,13 +168,8 @@ def publish_text_word_stops_out(
     documents,
     BLOCK: tl.constexpr,
 ):
-    byte = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
-    physical = byte < record_capacity
-    logical_stop = tl.load(source_offsets + documents)
-    live = physical & (byte < logical_stop)
-    document = find_ragged_segment(source_offsets, documents, byte, live)
-    active = live & (
-        tl.load(active_documents + document, mask=live, other=0) != 0
+    byte, _physical, document, active = _active_document_bytes(
+        source_offsets, active_documents, record_capacity, documents, BLOCK,
     )
     record_start = tl.load(record_starts + document, mask=active, other=0)
     record_stop = tl.load(record_stops + document, mask=active, other=0)
@@ -238,13 +253,8 @@ def measure_text_glyphs_out(
     documents,
     BLOCK: tl.constexpr,
 ):
-    byte = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
-    physical = byte < record_capacity
-    logical_stop = tl.load(source_offsets + documents)
-    live = physical & (byte < logical_stop)
-    document = find_ragged_segment(source_offsets, documents, byte, live)
-    active = live & (
-        tl.load(active_documents + document, mask=live, other=0) != 0
+    byte, physical, document, active = _active_document_bytes(
+        source_offsets, active_documents, record_capacity, documents, BLOCK,
     )
     record_start = tl.load(record_starts + document, mask=active, other=0)
     consumed = tl.load(consumed_terminals + document, mask=active, other=0)
@@ -258,10 +268,9 @@ def measure_text_glyphs_out(
     x_q6 = _character_line_x_q6(
         character_advance_prefix_q6, byte, line_start, active,
     )
-    code = tl.load(source_bytes + byte, mask=active, other=32).to(tl.int64) - 32
-    code = tl.maximum(0, tl.minimum(code, 94))
-    style = tl.load(styles + document, mask=active, other=0)
-    phase_glyph = (style * 95 + code) * 64 + (x_q6 & 63)
+    phase_glyph = _phase_glyph_index(
+        source_bytes, styles, byte, document, x_q6, active,
+    )
     phase_box = glyph_phase_boxes + phase_glyph * 6
     emit = active & (tl.load(phase_box + 4, mask=active, other=0) > 0) & (
         tl.load(phase_box + 5, mask=active, other=0) > 0
@@ -294,13 +303,8 @@ def publish_text_glyphs_out(
     documents,
     BLOCK: tl.constexpr,
 ):
-    byte = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
-    physical = byte < record_capacity
-    logical_stop = tl.load(source_offsets + documents)
-    live = physical & (byte < logical_stop)
-    document = find_ragged_segment(source_offsets, documents, byte, live)
-    active = live & (
-        tl.load(active_documents + document, mask=live, other=0) != 0
+    byte, _physical, document, active = _active_document_bytes(
+        source_offsets, active_documents, record_capacity, documents, BLOCK,
     )
     record_start = tl.load(record_starts + document, mask=active, other=0)
     consumed = tl.load(consumed_terminals + document, mask=active, other=0)
@@ -324,10 +328,9 @@ def publish_text_glyphs_out(
     x_q6 = _character_line_x_q6(
         character_advance_prefix_q6, byte, line_start, emit,
     )
-    code = tl.load(source_bytes + byte, mask=emit, other=32).to(tl.int64) - 32
-    code = tl.maximum(0, tl.minimum(code, 94))
-    style = tl.load(styles + document, mask=emit, other=0)
-    phase_glyph = (style * 95 + code) * 64 + (x_q6 & 63)
+    phase_glyph = _phase_glyph_index(
+        source_bytes, styles, byte, document, x_q6, emit,
+    )
     phase_box = glyph_phase_boxes + phase_glyph * 6
     base = tl.load(output_offsets + document, mask=emit, other=0)
     record = base + 15 + glyph_index * 3

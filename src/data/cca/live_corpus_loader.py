@@ -6,15 +6,15 @@ from bisect import bisect_right
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from functools import cached_property
-import hashlib
 from itertools import accumulate, count, islice
-import json
 from pathlib import Path
 import sys
 from threading import RLock
 from typing import NamedTuple
 
 import torch
+
+from src.artifact_publication import bytes_sha256, canonical_json_dumps
 
 from ..header import clodtok
 from . import source_codecs as codecs
@@ -124,10 +124,10 @@ class LiveCorpusLoader:
 
     def provenance(self) -> dict:
         return {"vocab_name": self.vocab_name, "seed": self.seed, "curriculum_sha256": self.cfg.input_sha256,
-                "vocab_sha256": hashlib.sha256(self._book_bytes).hexdigest() if self.book else None}
+                "vocab_sha256": bytes_sha256(self._book_bytes) if self.book else None}
 
     def input_digest(self) -> bytes:
-        return hashlib.sha256(json.dumps(self.provenance(), sort_keys=True).encode()).digest()
+        return bytes.fromhex(bytes_sha256(canonical_json_dumps(self.provenance()).encode()))
 
     def _selection(self, ordinal: int, *, split: str = "train", is_chat: bool = False,
                    source: str | None = None, modality: str | None = None):
@@ -238,6 +238,6 @@ class LiveCorpusLoader:
                 torch.frombuffer(scopes, dtype=torch.uint16).view(shape),
                 torch.frombuffer(domains, dtype=torch.int32).view(shape) if packed else None,
                 mask_t,
-                int(torch.count_nonzero(mask_t).item()),
+                len(mask) - mask.count(0.0),
                 raw_bytes,
             )

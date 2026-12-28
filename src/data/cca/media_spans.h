@@ -1,8 +1,11 @@
 // Shared by the _cca_media binding and native archive analysis.
 #pragma once
+#include "../ccctok.h"
 #include <algorithm>
 #include <cstdint>
 #include <cstring>
+#include <memory>
+#include <new>
 #include <stdexcept>
 #include <string>
 #include <tuple>
@@ -63,15 +66,24 @@ struct InFmt {
       avio_context_free(&io);
       throw std::runtime_error("avformat_open_input failed");
     }
-    avformat_find_stream_info(fmt, nullptr);
+    if (avformat_find_stream_info(fmt, nullptr) < 0) {
+      avformat_close_input(&fmt);
+      av_freep(&io->buffer);
+      avio_context_free(&io);
+      throw std::runtime_error("avformat_find_stream_info failed");
+    }
   }
+  InFmt(const InFmt&) = delete;
+  InFmt& operator=(const InFmt&) = delete;
+  InFmt(InFmt&&) = delete;
+  InFmt& operator=(InFmt&&) = delete;
   ~InFmt() { if (fmt) avformat_close_input(&fmt); if (io) { av_freep(&io->buffer); avio_context_free(&io); } }
 };
 
 inline uint32_t role(int type,bool key) {
-  if (type==AVMEDIA_TYPE_VIDEO) return key ? 0x4B444956u : 0x50444956u;
-  if (type==AVMEDIA_TYPE_AUDIO) return 0x4B445541u;
-  return 0x41544144u;
+  if (type==AVMEDIA_TYPE_VIDEO) return key ? fourcc('V','I','D','K') : fourcc('V','I','D','P');
+  if (type==AVMEDIA_TYPE_AUDIO) return fourcc('A','U','D','K');
+  return fourcc('D','A','T','A');
 }
 
 // Upstream libavformat closure extractor: emits contiguous causal DAG from real
@@ -80,17 +92,22 @@ inline std::vector<std::tuple<uint64_t, uint64_t, uint32_t, uint32_t>> demux_spa
   InFmt in(p, len, "");
   struct PktSpan { uint64_t lo, hi; int st; bool key; int media; };
   std::vector<PktSpan> pkts;
-  AVPacket* pkt = av_packet_alloc();
-  while (av_read_frame(in.fmt, pkt) >= 0) {
+  auto drop = [](AVPacket* q) { av_packet_free(&q); };
+  std::unique_ptr<AVPacket, decltype(drop)> pkt(av_packet_alloc(), drop);
+  if (!pkt) throw std::bad_alloc();
+  while (av_read_frame(in.fmt, pkt.get()) >= 0) {
+    if (pkt->stream_index < 0 || unsigned(pkt->stream_index) >= in.fmt->nb_streams) {
+      av_packet_unref(pkt.get());
+      continue;
+    }
     if (pkt->pos >= 0 && pkt->size > 0 && uint64_t(pkt->pos) + uint64_t(pkt->size) <= len &&
         !std::memcmp(p+pkt->pos,pkt->data,pkt->size)) {
       int mt = in.fmt->streams[pkt->stream_index]->codecpar->codec_type;
       pkts.push_back({uint64_t(pkt->pos), uint64_t(pkt->pos + pkt->size), pkt->stream_index,
                       (pkt->flags & AV_PKT_FLAG_KEY) != 0, mt});
     }
-    av_packet_unref(pkt);
+    av_packet_unref(pkt.get());
   }
-  av_packet_free(&pkt);
   std::sort(pkts.begin(), pkts.end(), [](const PktSpan& a, const PktSpan& b) { return a.lo < b.lo; });
 
   std::vector<std::tuple<uint64_t, uint64_t, uint32_t, uint32_t>> out;
@@ -100,7 +117,7 @@ inline std::vector<std::tuple<uint64_t, uint64_t, uint32_t, uint32_t>> demux_spa
     if (pk.lo < cur) continue;
     if (pk.lo > cur) {
       out.emplace_back(cur, pk.lo, out.empty() ? UINT32_MAX : uint32_t(0),
-                       out.empty() ? 0x52444843u : 0x4D415246u); // CHDR / FRAM
+                       out.empty() ? fourcc('C','H','D','R') : fourcc('F','R','A','M'));
       cur = pk.lo;
     }
     uint32_t par = out.empty() ? UINT32_MAX : (pk.key ? uint32_t(0) : last_key[size_t(pk.st)]);
@@ -109,7 +126,7 @@ inline std::vector<std::tuple<uint64_t, uint64_t, uint32_t, uint32_t>> demux_spa
     if (pk.key) last_key[size_t(pk.st)] = id;
     cur = pk.hi;
   }
-  if (cur < len) out.emplace_back(cur, len, out.empty() ? UINT32_MAX : uint32_t(0), 0x4C494154u); // TAIL
+  if (cur < len) out.emplace_back(cur, len, out.empty() ? UINT32_MAX : uint32_t(0), fourcc('T','A','I','L'));
   return out;
 }
 

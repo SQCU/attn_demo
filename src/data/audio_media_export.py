@@ -63,11 +63,16 @@ def extract_normalized_audio_population(
                 stdout=subprocess.PIPE,
             )
             byte_count = 0
-            while chunk := child.stdout.read(8 * 1024 * 1024):
-                corpus.write(chunk)
-                byte_count += len(chunk)
-            child.stdout.close()
-            returncode = child.wait()
+            try:
+                while chunk := child.stdout.read(8 * 1024 * 1024):
+                    corpus.write(chunk)
+                    byte_count += len(chunk)
+            except BaseException:
+                child.kill()
+                raise
+            finally:
+                child.stdout.close()
+                returncode = child.wait()
             if returncode:
                 raise RuntimeError(
                     f"audio decode failed for {source} with status {returncode}"

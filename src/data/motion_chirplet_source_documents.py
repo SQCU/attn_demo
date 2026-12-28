@@ -7,7 +7,7 @@ from typing import NamedTuple
 
 import torch
 
-from codec.literal_numeric import literal_integer
+from src.literal_numeric import literal_integer
 
 from .header import (
     CompactFiniteProductLayout,

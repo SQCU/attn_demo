@@ -15,6 +15,23 @@ from typing import BinaryIO, TypeVar
 Publication = TypeVar("Publication")
 
 
+def bytes_sha256(payload: bytes | bytearray | memoryview) -> str:
+    """Return the lowercase SHA-256 hex digest of an in-memory byte buffer."""
+
+    return hashlib.sha256(payload).hexdigest()
+
+
+def canonical_json_dumps(values: object) -> str:
+    """Serialize one exact JSON product with mapping order removed."""
+
+    return json.dumps(
+        values,
+        sort_keys=True,
+        separators=(",", ":"),
+        allow_nan=False,
+    )
+
+
 def file_sha256(path: str | Path) -> str:
     """Return the SHA-256 identity of one file through bounded reads."""
 
@@ -115,6 +132,8 @@ def write_json_atomic(path: str | Path, value, indent: int = 1) -> None:
 __all__ = [
     "atomic_binary_publication",
     "atomic_path_publication",
+    "bytes_sha256",
+    "canonical_json_dumps",
     "flush_file_durable",
     "file_sha256",
     "publish_file_atomic",

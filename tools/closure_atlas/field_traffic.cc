@@ -106,7 +106,7 @@ void spatial(const Vocab& v,const char* path,U32 requests) {
         planes.push_back(i);
     }
     tiles::Team team;
-    tile_cost::Controller bus;
+    field_counters::Controller bus;
     std::cout<<"sites\tplanes\trequests\tseconds\tnominal_GFLOP_s\tnonzero_GFLOP_s"
              <<"\tinput_output_GB_s\tsubmit_s_sum\tcontroller_GB_s_low\tcontroller_GB_s_high\n";
     for(Size depth=1;depth<=planes.size();depth=std::min(depth*2,planes.size())) {
@@ -125,11 +125,11 @@ void spatial(const Vocab& v,const char* path,U32 requests) {
             });
         }
         bus.begin();
-        auto a=tile_cost::Sample::now();
+        auto a=field_counters::Sample::now();
         team.finish();
-        auto b=tile_cost::Sample::now();
+        auto b=field_counters::Sample::now();
         auto device=bus.end();
-        auto bw=device.bw[tile_cost::Traffic::Total];
+        auto bw=device.bw[field_counters::Traffic::Total];
         double s=std::chrono::duration<double>(b.at-a.at).count();
         const double sites=double(n*depth)*dev.spatial*1e-9/s;
         std::cout<<dev.spatial<<'\t'<<depth<<'\t'<<n*depth<<'\t'<<s<<'\t'<<1024*sites<<'\t'
@@ -182,7 +182,7 @@ void ridge(const Vocab& v,const char* path,U32 rounds) {
         requests[i].y=tiles::strided(tiles::target_slab,tiles::byte_offset(page,dest),
                                     n,4,8,8*n,tiles::TILE_I64);
     }
-    tile_cost::Controller bus;
+    field_counters::Controller bus;
     std::cout<<"rows\tstreams\ttaps\trepeats\telapsed_s\tlogical_GB_s\tsigned_Gop_s"
              <<"\tlogical_ops_B\tcontroller_GB_s_low\tcontroller_GB_s_high\tgpu_active\tgpu_top\n";
     for(U32 k=1;k<=512;k*=2) {
@@ -199,11 +199,11 @@ void ridge(const Vocab& v,const char* path,U32 rounds) {
         if(k==1) stream(1);
         auto count=U32(tiles::ceil_div(rounds,std::max(1u,k/16)));
         bus.begin();
-        auto a=tile_cost::Sample::now();
+        auto a=field_counters::Sample::now();
         stream(count);
-        auto b=tile_cost::Sample::now();
+        auto b=field_counters::Sample::now();
         auto device=bus.end();
-        auto bw=device.bw[tile_cost::Traffic::Total];
+        auto bw=device.bw[field_counters::Traffic::Total];
         double s=std::chrono::duration<double>(b.at-a.at).count();
         double work=double(ports)*count*8*n*k, volume=double(ports)*count*(40*n+8*k);
         std::cout<<n<<'\t'<<ports<<'\t'<<k<<'\t'<<count<<'\t'<<s<<'\t'<<volume/s*1e-9
@@ -238,7 +238,7 @@ void sequence(const Vocab& v,const char* path,const char* reference,U32 rounds,
         }
     }
     const auto& hw=tiles::hardware();
-    tile_cost::Controller bus;
+    field_counters::Controller bus;
     const Size mib=1u<<20;
     std::cout<<"workers\tbytes\tgrain\tids\toutput_bytes\titerations\tns\tcycles\tinstructions"
         "\tinput_GBs\tendpoint_GBs\tGIPS\tleaf_tiles\ttree_levels\tlocal_evaluations\tword_evaluations"
@@ -267,9 +267,9 @@ void sequence(const Vocab& v,const char* path,const char* reference,U32 rounds,
             const auto count=run(counters.data());
             run(nullptr);
             bus.begin();
-            auto start=tile_cost::Sample::now();
+            auto start=field_counters::Sample::now();
             for(U32 i=0;i<rounds;++i) run(nullptr);
-            auto stop=tile_cost::Sample::now();
+            auto stop=field_counters::Sample::now();
             auto forward=bus.end();
             double ns=std::chrono::duration<double,std::nano>(stop.at-start.at).count()/rounds;
             double retired=double(stop.instructions-start.instructions)/rounds;
@@ -309,9 +309,9 @@ void sequence(const Vocab& v,const char* path,const char* reference,U32 rounds,
             Buffer recovered;
             decoded.apply(directory,recovered);
             bus.begin();
-            auto t=tile_cost::Sample::now();
+            auto t=field_counters::Sample::now();
             for(U32 j=0;j<rounds;++j) decoded.apply(directory,recovered);
-            auto u=tile_cost::Sample::now();
+            auto u=field_counters::Sample::now();
             auto inverse=bus.end();
             const auto k=std::min(recovered.size(),width);
             U differences=std::max(recovered.size(),width)-k;
@@ -320,7 +320,7 @@ void sequence(const Vocab& v,const char* path,const char* reference,U32 rounds,
             auto expand=std::chrono::duration<double,std::nano>(u.at-t.at).count()/rounds;
             field(expand);field(directory.device_ns);field(differences);
             for(auto t:{&forward,&inverse}) {
-                auto b=t->bw[tile_cost::Traffic::Total];field(b.low);field(b.high);
+                auto b=t->bw[field_counters::Traffic::Total];field(b.low);field(b.high);
             }
             field(forward.gpu_active);field(inverse.gpu_active);
             field(count*1e9/ns);field(count*1e9/expand);field((width+2*count)/expand);

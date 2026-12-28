@@ -52,7 +52,6 @@ from .epsilon_ztc_estimator_relation import (
     prepare_epsilon_ztc_relation,
     pack_epsilon_ztc_relations,
 )
-from .source_sampling import packed_owner_ids
 
 
 def _pack_basis_rows(
@@ -198,6 +197,12 @@ if _with_triton:
 
 
 def _basis_stage_projection_family_ids(refinement_stages: torch.Tensor) -> torch.Tensor:
+    if not _with_triton or refinement_stages.device.type != "cuda":
+        return torch.where(
+            refinement_stages == 0,
+            refinement_stages.new_full((), COARSEST_BASIS_ROW_PROJECTION_FAMILY_ID),
+            refinement_stages.new_full((), REFINED_BASIS_ROW_PROJECTION_FAMILY_ID),
+        )
     output = torch.empty_like(refinement_stages)
     if output.numel():
         _basis_stage_projection_kernel[(triton.cdiv(output.numel(), 256),)](
@@ -424,14 +429,32 @@ def allocate_basis_autoembedding_packet(
     ):
         documents = rows.document_offsets.shape[0] - 1
         count = rows.addresses.shape[0]
-        _publish_autoembedding_group_kernel[(triton.cdiv(max(count, documents, 1), 256),)](
-            rows.document_ids, rows.document_offsets, rows.valid_counts,
-            rows.refinement_stages, conditioning.complete_row_sigma_positions,
-            document_ids, document_offsets, valid_counts, projection_family_ids,
-            population_sigma_positions, count, documents, row_base, document_base, population_base,
-            COARSE=COARSEST_BASIS_ROW_PROJECTION_FAMILY_ID,
-            REFINED=REFINED_BASIS_ROW_PROJECTION_FAMILY_ID, BLOCK=256,
-        )
+        if _with_triton and device.type == "cuda":
+            _publish_autoembedding_group_kernel[(triton.cdiv(max(count, documents, 1), 256),)](
+                rows.document_ids, rows.document_offsets, rows.valid_counts,
+                rows.refinement_stages, conditioning.complete_row_sigma_positions,
+                document_ids, document_offsets, valid_counts, projection_family_ids,
+                population_sigma_positions, count, documents, row_base, document_base, population_base,
+                COARSE=COARSEST_BASIS_ROW_PROJECTION_FAMILY_ID,
+                REFINED=REFINED_BASIS_ROW_PROJECTION_FAMILY_ID, BLOCK=256,
+            )
+        else:
+            if document_base == 0:
+                document_offsets[0] = 0
+            if count:
+                row_slice = slice(row_base, row_base + count)
+                document_ids[row_slice].copy_(rows.document_ids + document_base)
+                valid_counts[row_slice].copy_(rows.valid_counts)
+                projection_family_ids[row_slice].copy_(
+                    _basis_stage_projection_family_ids(rows.refinement_stages)
+                )
+                population_sigma_positions[row_slice].copy_(
+                    conditioning.complete_row_sigma_positions + population_base
+                )
+            if documents:
+                document_offsets[document_base + 1 : document_base + documents + 1].copy_(
+                    rows.document_offsets[1:] + row_base
+                )
     return BasisAutoembeddingPacketAllocation(
         packet=BasisAutoembeddingTensorPacket(
             values=values,

@@ -10,7 +10,7 @@
 #include <numeric>
 #include <pthread.h>
 using namespace cca::tiles;
-using tile_cost::Sample;
+using field_counters::Sample;
 using namespace std::chrono_literals;
 
 enum class Op {read,write,copy};

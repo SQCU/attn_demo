@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import argparse
 import ctypes
-import hashlib
 from pathlib import Path
 import statistics
 import sys
@@ -19,7 +18,7 @@ from codec.image_source_form_metrics import (
     _gradient_cosine_error,
     _spatial_correlation_error,
 )
-from src.artifact_publication import write_json_atomic
+from src.artifact_publication import bytes_sha256, write_json_atomic
 from src.literal_json import literal_json_loads
 
 _LUMINANCE = torch.tensor([0.2126, 0.7152, 0.0722], dtype=torch.float64)
@@ -46,9 +45,9 @@ def structural_metrics(target, reconstruction):
         "signed_edge_cosine": 1.0 - float(_gradient_cosine_error(gray_target, gray_output)),
         "rgb_raster_mse": float((target - reconstruction).square().mean()),
         "reconstruction_grayscale_variance": float(gray_output.var(correction=0)),
-        "target_pixels_sha256": hashlib.sha256(
+        "target_pixels_sha256": bytes_sha256(
             ctypes.string_at(target.data_ptr(), target.numel() * target.element_size())
-        ).hexdigest(),
+        ),
     }
 
 

@@ -22,6 +22,7 @@ from codec.task_basis_source_operations import (
     task_basis_source_coefficient_row_boundary,
     task_basis_source_complete_value_covers,
 )
+from src.data.dataset_service import cpu_tensor_byte_view
 from src.data.header import (
     PackedCoefficientRowBoundary,
     TaskBasisDocumentLayoutTemplateCache,
@@ -81,8 +82,8 @@ def _layout_digest(layout) -> str:
         match value:
             case torch.Tensor():
                 digest.update(f"{value.dtype}:{tuple(value.shape)};".encode())
-                host = value.detach().contiguous().view(torch.uint8).cpu().numpy()
-                digest.update(memoryview(host).cast("B"))
+                host = value.detach().contiguous().view(torch.uint8).cpu()
+                digest.update(cpu_tensor_byte_view(host).view)
             case tuple():
                 digest.update(f"{type(value).__name__}:{len(value)};".encode())
                 pending.extend(reversed(value))

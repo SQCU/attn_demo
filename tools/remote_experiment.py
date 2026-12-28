@@ -9,7 +9,6 @@ from __future__ import annotations
 import argparse
 from collections.abc import Sequence
 from datetime import datetime, timezone
-import json
 from pathlib import Path
 import re
 import subprocess
@@ -28,7 +27,12 @@ from codec.task_basis_checkpoint_state import (
     task_basis_telemetry_record_format,
 )
 from codec.task_basis_evidence_receipt import task_basis_evidence_references
-from src.artifact_publication import file_sha256, write_json_atomic, write_text_atomic
+from src.artifact_publication import (
+    canonical_json_dumps,
+    file_sha256,
+    write_json_atomic,
+    write_text_atomic,
+)
 from src.data.immutable_artifact_identity import canonical_json_sha256
 from src.literal_json import literal_json_loads
 from tools.remote_session import (
@@ -123,7 +127,7 @@ def _invocation_sha256(paths: ExperimentPaths, source_revision: str, command: tu
     return canonical_json_sha256({
         "source_revision": source_revision,
         "configuration_reference": repository_reference(paths.configuration.path),
-        "configuration": json.dumps(paths.configuration.values, sort_keys=True, separators=(",", ":")),
+        "configuration": canonical_json_dumps(paths.configuration.values),
         "command": list(command),
         "retained_roots": [r.as_posix() for r in paths.retained_roots],
     })
@@ -225,7 +229,7 @@ def _produce(args: argparse.Namespace) -> int:
         "producer_returncode": returncode, "retained_roots": [r.as_posix() for r in roots],
         "artifacts": [a._asdict() for a in artifacts],
     }
-    write_text_atomic(job_path / "artifact_manifest.json", json.dumps(manifest, indent=2, sort_keys=True) + "\n")
+    write_json_atomic(job_path / "artifact_manifest.json", manifest, indent=2)
     write_text_atomic(job_path / "exit", f"{returncode}\n")
     return returncode
 

@@ -8,7 +8,7 @@ import math
 from pathlib import Path
 from typing import Literal, NamedTuple
 
-from codec.literal_numeric import literal_integer
+from src.literal_numeric import literal_integer
 from codec.task_basis_evaluation_reports import quality_metric_case
 from codec.metric_figure_rendering import (
     MetricSeries,
@@ -38,7 +38,7 @@ from codec.task_basis_selection_serialization import (
     selection_mapping,
 )
 from codec.repository_paths import ROOT, repository_reference
-from src.data.immutable_artifact_identity import canonical_json_sha256
+from src.data.header import canonical_json_sha256
 from src.data.task_basis_types import (
     Budget,
     PDF,

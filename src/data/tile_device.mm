@@ -194,13 +194,14 @@ struct Endpoint {
     }
     // macOS 26 consumes feedback handlers from MTL4CommitOptions on commit;
     // build a fresh options instance per commit while reusing the block.
-    void commit_output() {
+    void commit_with(Command& cmd,MTL4CommitFeedbackHandler handler) {
         @autoreleasepool {
             auto* opts=[MTL4CommitOptions new];
-            [opts addFeedbackHandler:finish];
-            out.commit(opts);
+            [opts addFeedbackHandler:handler];
+            cmd.commit(opts);
         }
     }
+    void commit_output(){commit_with(out,finish);}
     void submit_commands(){issued=st_tile::now_ns();commit_output();}
     template<class T>
     void open(Archive& a,Queue queue,Stream& stream,T* op) {
@@ -382,21 +383,14 @@ struct Endpoint {
                 cb.after(l);
             }
             return;
-        case GeometryABI::Rows16: {
-            const auto a=(plane && gather)?l.op.segments:l.x;
-            const Size lanes=Size(a.rows)*16;
-            if(plane)
-                cb.encode(body,{base+a.byte_off,base+l.y.byte_off,base,
-                          slab.translate(l.shape),surf},lanes);
-            else
-                cb.encode(body,{base+l.x.byte_off,base+l.y.byte_off,base},lanes);
-            return;
-        }
+        case GeometryABI::Rows16:
         case GeometryABI::Ranks32:
         case GeometryABI::Ranks16: {
-            const Size lanes=l.op.rows*(layout==GeometryABI::Ranks32?32:16);
+            const auto a=(layout==GeometryABI::Rows16 && plane && gather)?l.op.segments:l.x;
+            const Size lanes=layout==GeometryABI::Rows16?Size(a.rows)*16:
+                             l.op.rows*(layout==GeometryABI::Ranks32?32:16);
             if(plane)
-                cb.encode(body,{base+l.x.byte_off,base+l.y.byte_off,base,
+                cb.encode(body,{base+a.byte_off,base+l.y.byte_off,base,
                           slab.translate(l.shape),surf},lanes);
             else
                 cb.encode(body,{base+l.x.byte_off,base+l.y.byte_off,base},lanes);
@@ -538,12 +532,8 @@ struct Transform:Endpoint {
     void submit_commands() {
         // The input completion supplies only ready work to the program.
         // Output commands are pre-encoded and issued by the ANE reply.
-        @autoreleasepool {
-            auto* opts=[MTL4CommitOptions new];
-            [opts addFeedbackHandler:publish];
-            since=st_tile::now_ns();
-            in.commit(opts);
-        }
+        since=st_tile::now_ns();
+        commit_with(in,publish);
     }
     // Firmware completion and CPU return from processRequest may race.
     // Either event can release the surface, but only after seeing both.

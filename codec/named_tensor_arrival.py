@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections import deque
 from collections.abc import Sequence
 from typing import Any, NamedTuple
 
@@ -134,26 +135,24 @@ class CudaTypedTensorArrivalQueue:
             device,
             floating_dtype,
         )
-        self._pending: list[_TypedTensorPublication] = []
+        self._pending: deque[_TypedTensorPublication] = deque()
         self._receipts: list[TypedTensorReceipt] = []
 
     def _consume_oldest(self) -> None:
-        match self._pending:
-            case [_TypedTensorPublication(context, layout, arrival), *remaining]:
-                self._pending[:] = remaining
-                self._receipts.append(
-                    TypedTensorReceipt(
-                        context,
-                        layout,
-                        arrival.integers.wait_consume(torch.Tensor.clone),
-                        arrival.floating.wait_consume(torch.Tensor.clone),
-                    )
-                )
-            case []:
-                raise RuntimeError(
-                    "typed tensor publisher reported backpressure without "
-                    "a live arrival"
-                )
+        if not self._pending:
+            raise RuntimeError(
+                "typed tensor publisher reported backpressure without "
+                "a live arrival"
+            )
+        publication = self._pending.popleft()
+        self._receipts.append(
+            TypedTensorReceipt(
+                publication.context,
+                publication.layout,
+                publication.arrival.integers.wait_consume(torch.Tensor.clone),
+                publication.arrival.floating.wait_consume(torch.Tensor.clone),
+            )
+        )
 
     def acquire(self, integer_length: int, floating_length: int):
         writes = self._publisher.acquire(integer_length, floating_length)
@@ -240,14 +239,16 @@ class CudaNamedTensorArrivalPublisher:
             else torch.cuda.current_stream(self._device)
         )
         with torch.cuda.stream(stream):
-            torch.cat(
-                tuple(value.to(torch.int64) for value in integer_sources),
-                out=integer_write.tensor,
-            )
-            torch.cat(
-                tuple(value.to(torch.float32) for value in floating_sources),
-                out=floating_write.tensor,
-            )
+            if integer_sources:
+                torch.cat(
+                    tuple(value.to(torch.int64) for value in integer_sources),
+                    out=integer_write.tensor,
+                )
+            if floating_sources:
+                torch.cat(
+                    tuple(value.to(torch.float32) for value in floating_sources),
+                    out=floating_write.tensor,
+                )
         arrivals = self._publisher.publish(writes, stream)
         return NamedTensorArrival(tuple(spans), *arrivals)
 

@@ -2,6 +2,7 @@
 // dictionary was unmarked MinGram, so no source parser or media transform
 // participates. All new spellings and replays use the deployed headers.
 #include "clodtok_fit.h"
+#include "hs_archive.h"
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -18,14 +19,6 @@ constexpr const char* splits[] = {"pretrain_train","pretrain_val","chat_train","
 constexpr const char* sources[] = {"su_text","gamefaqs","wikipedia","reddit",
                                    "su_media","ghost_media","animatrix_media","utena_media"};
 
-Buffer read(const fs::path& path) {
-  Buffer data(fs::file_size(path));
-  std::ifstream file(path, std::ios::binary);
-  file.exceptions(std::ios::badbit|std::ios::failbit);
-  file.read(reinterpret_cast<char*>(data.data()), data.size());
-  return data;
-}
-
 struct Doc {
   Buffer wire;
   size_t split, source, archived_ids, prompt_bytes;
@@ -34,12 +27,12 @@ struct Doc {
 
 std::vector<Doc> recover(const fs::path& root) {
   Vocab old;
-  if (!old.load_ccv1(read(root/"vocabs/mingram.ccv")) || old.method!=2)
+  if (!old.load_ccv1(hs::read(root/"vocabs/mingram.ccv")) || old.method!=2)
     throw std::runtime_error("expected unmarked archive vocabulary");
   std::vector<Doc> docs;
   for (size_t split=0; split<std::size(splits); ++split) {
     const auto base = (root/"mingram"/splits[split]).string();
-    const auto ids = read(base+".ids.u16");
+    const auto ids = hs::read(base+".ids.u16");
     std::ifstream index(base+".tsv");
     size_t start, length, size, prompt, cursor=0;
     std::string line, source, modality;

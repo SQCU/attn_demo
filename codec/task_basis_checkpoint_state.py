@@ -23,7 +23,7 @@ from codec.task_basis_formats import (
 from codec.task_basis_autoembedding import (
     PRODUCTION_AUTOEMBEDDING_STATE_PREFIXES,
 )
-from src.data.immutable_artifact_identity import canonical_json_sha256
+from src.data.header import canonical_json_sha256
 
 
 def task_basis_training_contract(

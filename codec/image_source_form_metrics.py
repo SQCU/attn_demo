@@ -13,8 +13,8 @@ from codec.field_temporal_metric_relation import (
 from src.data.header import (
     PackedSampledFields,
     PackedScalarLaneToRGBPresentation,
+    packed_owner_ids,
 )
-from src.data.source_sampling import packed_owner_ids
 
 
 RGB_HISTOGRAM_BIN_COUNT = 64

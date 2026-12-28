@@ -7,7 +7,6 @@ from contextlib import closing, nullcontext
 import fnmatch
 import glob
 import gzip
-import hashlib
 from heapq import nsmallest
 from itertools import islice
 import json
@@ -23,8 +22,11 @@ from typing import NamedTuple
 
 import torch
 
+from src.artifact_publication import bytes_sha256
+from src.literal_json import literal_json_loads
+
 from ..header import ccctok, clodtok
-from ..source_sampling import _signed64, mix_uint64
+from ..source_sampling import mix_uint64_scalar
 from .refinement_bridge import _i64_array, dyadic_analyze_hierarchy
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -158,7 +160,7 @@ class SampledDocument(NamedTuple):
 
 
 def splitmix64(counter: int) -> int:
-    return int(mix_uint64(torch.tensor([_signed64(counter & _MASK)], dtype=torch.int64))[0].item()) & _MASK
+    return mix_uint64_scalar(counter)
 
 
 def choose(counter: int, extent: int) -> int:
@@ -173,7 +175,7 @@ def choose(counter: int, extent: int) -> int:
 
 
 def _parent_split(name: str, modulus: int) -> str:
-    key = int.from_bytes(hashlib.sha256(name.encode()).digest()[:8], "little")
+    key = int.from_bytes(bytes.fromhex(bytes_sha256(name.encode())[:16]), "little")
     return "holdout" if splitmix64(key) % modulus == 0 else "train"
 
 
@@ -224,15 +226,13 @@ def bind_sources(specs, base_dir: Path) -> tuple[SourceSpec, ...]:
 def load_corpus_config(path_or_text, *, is_text=False, base_dir=None) -> CorpusConfig:
     path = None if is_text else Path(path_or_text).expanduser().resolve()
     raw = path_or_text.encode() if is_text else path.read_bytes()
-    digest = hashlib.sha256(raw)
     data = tomllib.loads(raw.decode())
     base = Path(base_dir or (path.parent if path else Path.cwd())).expanduser().resolve()
     sources = bind_sources(tuple(map(_spec, data.get("sources", ()))), base)
-    if is_text or base_dir is not None:
-        digest.update(str(base).encode())
+    digest_input = raw + str(base).encode() if (is_text or base_dir is not None) else raw
     return CorpusConfig(data.get("title", path.stem if path else "toml"), sources, base,
                         clodtok.VocabTrainConfig(**data.get("vocab", {}))._asdict(),
-                        digest.hexdigest(), BinaryPaths(**data.get("binaries", {})),
+                        bytes_sha256(digest_input), BinaryPaths(**data.get("binaries", {})),
                         **data.get("curriculum", {}), **data.get("chat_curriculum", {}))
 
 
@@ -241,9 +241,11 @@ def extend_config(cfg, extra_sources):
         return cfg
     extras = tuple(_spec(dict(s)) if isinstance(s, Mapping) else s for s in extra_sources)
     sources = bind_sources(cfg.sources + extras, cfg.base_dir)
-    digest = hashlib.sha256(bytes.fromhex(cfg.input_sha256))
-    digest.update(json.dumps((cfg.base_dir, sources), default=str, sort_keys=True).encode())
-    return cfg._replace(sources=sources, input_sha256=digest.hexdigest())
+    digest = bytes_sha256(
+        bytes.fromhex(cfg.input_sha256)
+        + json.dumps((cfg.base_dir, sources), default=str, sort_keys=True).encode()
+    )
+    return cfg._replace(sources=sources, input_sha256=digest)
 
 
 # Minimal PAR1 reader/writer for PLAIN BYTE_ARRAY columns (uncompressed or GZIP).
@@ -415,7 +417,7 @@ def _mime(name: str, ov: str = "") -> str:
 
 def _raster_manifest_rows(manifest: str, base: Path):
     path = _path(base, manifest)
-    data = json.loads(path.read_bytes())
+    data = literal_json_loads(path.read_bytes())
     for m in data["members"]:
         match data["format"]:
             case "attn_demo_immutable_raster_source_manifest_v1":
@@ -434,7 +436,7 @@ def _opus_manifest_rows(manifest: str, media_names: tuple[str, ...], base: Path)
     path = _path(base, manifest)
     if path.is_dir():
         path /= "opus_donor_manifest.json"
-    data = json.loads(path.read_bytes())
+    data = literal_json_loads(path.read_bytes())
     backing = FileSlice(path.parent / data["packet_blob"]["name"])
     identity = data["source_dataset"]["identity"]
     for t in data["tiles"]:
@@ -546,7 +548,7 @@ def _sample_tsv_line_o1(path: Path, split: str | None, counter: int) -> list[str
 def _read_jsonl_record_o1(jsonl_path: Path, byte_offset: int, byte_len: int) -> dict:
     with jsonl_path.open("rb") as f:
         f.seek(byte_offset)
-        return json.loads(f.read(byte_len).decode("utf-8", errors="replace"))
+        return literal_json_loads(f.read(byte_len).decode("utf-8", errors="replace"))
 
 
 def _pretty_game(slug: str) -> str:
@@ -733,7 +735,7 @@ def _media_partitions(cfg, src):
     parents = {Path(p).name: _parent_split(Path(p).name, cfg.holdout_mod) for p in videos}
     if len(parents) > 1 and len(set(parents.values())) == 1:
         only = next(iter(parents.values()))
-        pick = (min if only == "train" else max)(parents, key=lambda n: hashlib.sha256(n.encode()).digest())
+        pick = (min if only == "train" else max)(parents, key=lambda n: bytes_sha256(n.encode()))
         parents[pick] = "holdout" if only == "train" else "train"
     for v in videos:
         parts[parents[Path(v).name]][0].append(v)

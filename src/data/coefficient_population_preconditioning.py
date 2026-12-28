@@ -14,13 +14,14 @@ operand defined here.
 
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Mapping, Sequence
 import math
 from typing import Literal, NamedTuple
 
 import torch
 
-from codec.literal_numeric import literal_integer, literal_real
+from src.literal_numeric import literal_integer, literal_real
 
 CoefficientPopulationPreconditioningLaw = Literal[
     "edm_population_root_mean_square_by_statistical_class_and_resolution_band_v1",
@@ -218,12 +219,7 @@ def _compile_sparse_population_program(
     class_ids = tuple(
         sorted({entry.statistical_class_id for entry in entries})
     )
-    class_counts = {
-        class_id: sum(
-            entry.statistical_class_id == class_id for entry in entries
-        )
-        for class_id in class_ids
-    }
+    class_counts = Counter(entry.statistical_class_id for entry in entries)
     class_offsets = [0]
     for class_id in class_ids:
         class_offsets.append(class_offsets[-1] + class_counts[class_id])
@@ -296,12 +292,13 @@ def coefficient_population_preconditioning_from_mapping(
 
     match values:
         case {
-            "law": (
-                "edm_population_root_mean_square_by_statistical_class_and_resolution_band_v1"
-            ),
+            "law": str() as declared_law,
             "entries": list() as entry_values,
             **remaining,
-        } if not remaining:
+        } if (
+            not remaining
+            and declared_law == COEFFICIENT_POPULATION_PRECONDITIONING_LAW
+        ):
             entries: tuple[
                 CoefficientPopulationSigmaEntry
                 | CoefficientPopulationScaleFunctionEntry,
@@ -310,26 +307,25 @@ def coefficient_population_preconditioning_from_mapping(
                 _population_sigma_entry(entry) for entry in entry_values
             )
             law: CoefficientPopulationPreconditioningLaw = (
-                "edm_population_root_mean_square_by_statistical_class_and_resolution_band_v1"
+                COEFFICIENT_POPULATION_PRECONDITIONING_LAW
             )
             keys = tuple(
                 (entry.statistical_class_id, entry.resolution_band_id)
                 for entry in entries
             )
         case {
-            "law": (
-                "edm_scale_covariant_dyadic_chebyshev_log_population_root_mean_square_by_statistical_class_v1"
-            ),
+            "law": str() as declared_law,
             "entries": list() as entry_values,
             **remaining,
-        } if not remaining:
+        } if (
+            not remaining
+            and declared_law == SCALE_COVARIANT_POPULATION_PRECONDITIONING_LAW
+        ):
             entries = tuple(
                 _population_scale_function_entry(entry)
                 for entry in entry_values
             )
-            law = (
-                "edm_scale_covariant_dyadic_chebyshev_log_population_root_mean_square_by_statistical_class_v1"
-            )
+            law = SCALE_COVARIANT_POPULATION_PRECONDITIONING_LAW
             keys = tuple(entry.statistical_class_id for entry in entries)
         case unsupported:
             raise TypeError(
@@ -356,14 +352,12 @@ def coefficient_population_preconditioning_from_mapping(
             )
 
     match law, entries:
-        case (
-            "edm_population_root_mean_square_by_statistical_class_and_resolution_band_v1",
-            tuple() as sparse_entries,
+        case (declared_law, tuple() as sparse_entries) if (
+            declared_law == COEFFICIENT_POPULATION_PRECONDITIONING_LAW
         ):
             program = _compile_sparse_population_program(sparse_entries)
-        case (
-            "edm_scale_covariant_dyadic_chebyshev_log_population_root_mean_square_by_statistical_class_v1",
-            tuple() as scale_entries,
+        case (declared_law, tuple() as scale_entries) if (
+            declared_law == SCALE_COVARIANT_POPULATION_PRECONDITIONING_LAW
         ):
             program = _compile_scale_function_population_program(scale_entries)
     return CoefficientPopulationPreconditioning(
@@ -500,18 +494,16 @@ def bind_configured_coefficient_preconditioning(
     """
 
     match configuration.law, configuration.program:
-        case (
-            "edm_scale_covariant_dyadic_chebyshev_log_population_root_mean_square_by_statistical_class_v1",
-            _ScaleFunctionPopulationProgram() as program,
+        case (declared_law, _ScaleFunctionPopulationProgram() as program) if (
+            declared_law == SCALE_COVARIANT_POPULATION_PRECONDITIONING_LAW
         ):
             return _bind_scale_covariant_coefficient_preconditioning(
                 program,
                 boundary,
                 device,
             )
-        case (
-            "edm_population_root_mean_square_by_statistical_class_and_resolution_band_v1",
-            _SparsePopulationProgram() as program,
+        case (declared_law, _SparsePopulationProgram() as program) if (
+            declared_law == COEFFICIENT_POPULATION_PRECONDITIONING_LAW
         ):
             return _bind_sparse_coefficient_preconditioning(
                 program,

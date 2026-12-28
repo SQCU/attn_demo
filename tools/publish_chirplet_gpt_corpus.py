@@ -2,8 +2,6 @@
 from __future__ import annotations
 
 import argparse
-import hashlib
-import json
 from pathlib import Path
 import sys
 
@@ -13,7 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from codec.repository_paths import repository_revision
 from codec.sit_configuration_io import load_configuration
-from src.artifact_publication import file_sha256, write_json_atomic
+from src.artifact_publication import bytes_sha256, canonical_json_dumps, file_sha256, write_json_atomic
 from src.literal_json import literal_json_loads
 from src.data.header import (
     chirplet_parameter_chart, normalized_chirplet_coordinates, fit_parametric_chirplets,
@@ -87,13 +85,13 @@ def main():
                     "split": "validation" if anchor["provenance"]["media_name"] in config["heldout_media"] else "train",
                     "provenance": anchor["provenance"], "token_offset": tokens_file.tell(),
                     "token_count": len(tokens), "description_offset": descriptions_file.tell(), "description_bytes": len(payload),
-                    "description_sha256": hashlib.sha256(payload).hexdigest(),
+                    "description_sha256": bytes_sha256(payload),
                     "grammar_roundtrip_byte_equal": recovered_payload == payload,
                     "ordering": config["ordering"], **metrics}
                 tokens_file.write(memoryview(tokens).cast("B"))
                 descriptions_file.write(payload)
                 members.append(member)
-                print(json.dumps(member), flush=True)
+                print(canonical_json_dumps(member), flush=True)
     write_json_atomic(out / "catalog.json", {"grammar": config["format"], "members": members,
         "analysis_config": config, "source_commit": repository_revision()})
     blobs = tuple(DatasetBlobDescriptor(name, file_sha256(out / name), (out / name).stat().st_size)

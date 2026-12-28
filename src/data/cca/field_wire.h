@@ -367,9 +367,7 @@ struct Recovery {
             auto z=zigzag_nz_encode(v[pos]);
             *data++=U8(std::min<U>(255,z));
             if(z<255) continue;
-            z-=255;
-            while(z>=128) {*carry++=U8(z|128);z>>=7;}
-            *carry++=U8(z);
+            carry=number(carry,z-255);
         }
     }
     tiles::Size remaining=0;

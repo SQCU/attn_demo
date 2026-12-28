@@ -8,6 +8,7 @@ from __future__ import annotations
 import argparse
 import io
 import math
+import os
 import subprocess
 import sys
 import tempfile
@@ -201,8 +202,13 @@ def main() -> None:
     ap = argparse.ArgumentParser(description="Real LLVM-21 IR closure-stripper & Bricken beam eval")
     ap.add_argument("--config", type=Path, default=DEFAULT_TOML)
     ap.add_argument("--curriculum", type=Path, default=DEFAULT_CURRICULUM_PATH)
-    ap.add_argument("--stb-dir", type=Path, default=Path("/Users/mdot/ghostty-fork/src/stb"))
+    stb_env = os.environ.get("STB_INCLUDE_DIR")
+    ap.add_argument("--stb-dir", type=Path, default=Path(stb_env) if stb_env else None)
     args = ap.parse_args()
+    if args.stb_dir is None or not (args.stb_dir / "stb_image.h").is_file():
+        raise FileNotFoundError(
+            "stb_image.h directory required; pass --stb-dir or set STB_INCLUDE_DIR"
+        )
 
     print("=== Real LLVM-21 IR Closure-Stripper, Multi-Source CCA3 Void-Algebra Bridge & Causal eps-ZTC Eval ===")
     cat = LiveCorpusLoader.from_toml(args.config)

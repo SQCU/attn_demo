@@ -5,15 +5,18 @@ from __future__ import annotations
 
 import argparse
 from collections.abc import Mapping
+import hashlib
 from pathlib import Path
-import shutil
 import sys
 
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from src.artifact_publication import file_sha256  # noqa: E402
+from src.artifact_publication import (  # noqa: E402
+    atomic_binary_publication,
+    file_sha256,
+)
 from src.data.dataset_service import (  # noqa: E402
     DatasetBlobDescriptor,
     make_dataset_descriptor,
@@ -47,17 +50,21 @@ def _copy_verified(
     destination: Path,
     descriptor: DatasetBlobDescriptor,
 ) -> None:
-    if (
-        source.stat().st_size != descriptor.byte_length
-        or file_sha256(source) != descriptor.sha256
-    ):
+    if source.stat().st_size != descriptor.byte_length:
         raise ValueError(f"historical TinyStories blob identity differs: {source}")
-    shutil.copyfile(source, destination / descriptor.name)
-    copied = destination / descriptor.name
-    if copied.stat().st_size != descriptor.byte_length or file_sha256(copied) != (
-        descriptor.sha256
-    ):
-        raise OSError(f"exported TinyStories blob differs: {copied}")
+    digest = hashlib.sha256()
+    copied = 0
+    with source.open("rb") as reader, atomic_binary_publication(
+        destination / descriptor.name
+    ) as writer:
+        while block := reader.read(8 * 1024 * 1024):
+            digest.update(block)
+            writer.write(block)
+            copied += len(block)
+        if copied != descriptor.byte_length or digest.hexdigest() != descriptor.sha256:
+            raise ValueError(
+                f"historical TinyStories blob identity differs: {source}"
+            )
 
 
 def _described_file(

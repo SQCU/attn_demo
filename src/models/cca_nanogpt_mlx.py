@@ -233,6 +233,10 @@ def _compute_doc_lags(
     return x0, x1, x2
 
 
+def _normal_init(shape: tuple[int, ...], std: float, dtype: mx.Dtype) -> mx.array:
+    return (mx.random.normal(shape) * std).astype(dtype)
+
+
 class _EngramBranch(nn.Module):
     """One gather and K/V projection per branch, with constant total table capacity."""
 
@@ -242,9 +246,9 @@ class _EngramBranch(nn.Module):
         self.heads = cfg.engram_heads
         self.eps = cfg.rms_norm_eps
         d, m = cfg.d_model, cfg.memory_dim
-        self.table = (mx.random.normal((self.rows * self.heads, m // self.heads)) * m**-0.5).astype(dtype)
+        self.table = _normal_init((self.rows * self.heads, m // self.heads), m**-0.5, dtype)
         self.proj = nn.Linear(m, 2 * d, bias=False)
-        self.proj.weight = (mx.random.normal((2 * d, m)) * m**-0.5).astype(dtype)
+        self.proj.weight = _normal_init((2 * d, m), m**-0.5, dtype)
 
     def __call__(self, x_norm: mx.array, *operands: mx.array) -> mx.array:
         indices = _addresses(self.rows, self.heads, *operands)
@@ -324,13 +328,13 @@ class SpeedrunAttention(nn.Module):
             self.value_gate = nn.Linear(min(32, cfg.d_model), cfg.n_kv_head, bias=False)
             self.value_gate.weight = mx.zeros_like(self.value_gate.weight).astype(dtype)
 
-        self.wq.weight = (mx.random.normal((q_dim, cfg.d_model)) * std).astype(dtype)
-        self.wk.weight = (mx.random.normal((kv_dim, cfg.d_model)) * std).astype(dtype)
-        self.wv.weight = (mx.random.normal((kv_dim, cfg.d_model)) * std).astype(dtype)
+        self.wq.weight = _normal_init((q_dim, cfg.d_model), std, dtype)
+        self.wk.weight = _normal_init((kv_dim, cfg.d_model), std, dtype)
+        self.wv.weight = _normal_init((kv_dim, cfg.d_model), std, dtype)
         # Residual output projection scaled by 1 / sqrt(2 * n_layer).
-        self.wo.weight = (
-            mx.random.normal((cfg.d_model, q_dim)) * (std / math.sqrt(2.0 * cfg.n_layer))
-        ).astype(dtype)
+        self.wo.weight = _normal_init(
+            (cfg.d_model, q_dim), std / math.sqrt(2.0 * cfg.n_layer), dtype
+        )
 
     def __call__(
         self,
@@ -392,10 +396,12 @@ class ReLUSquaredMLP(nn.Module):
         std = float(cfg.d_model) ** -0.5
         self.fc1 = nn.Linear(cfg.d_model, hidden, bias=False)
         self.fc2 = nn.Linear(hidden, cfg.d_model, bias=False)
-        self.fc1.weight = (mx.random.normal((hidden, cfg.d_model)) * std).astype(dtype)
-        self.fc2.weight = (
-            mx.random.normal((cfg.d_model, hidden)) * ((float(hidden) ** -0.5) / math.sqrt(2.0 * cfg.n_layer))
-        ).astype(dtype)
+        self.fc1.weight = _normal_init((hidden, cfg.d_model), std, dtype)
+        self.fc2.weight = _normal_init(
+            (cfg.d_model, hidden),
+            (float(hidden) ** -0.5) / math.sqrt(2.0 * cfg.n_layer),
+            dtype,
+        )
 
     def __call__(self, x: mx.array) -> mx.array:
         h = mx.maximum(self.fc1(x), mx.array(0.0, dtype=x.dtype))
@@ -481,8 +487,8 @@ class CCANanoGPT(nn.Module):
         self.n_half = cfg.n_layer // 2
 
         self.wte = nn.Embedding(cfg.vocab_size, cfg.d_model)
-        self.wte.weight = (mx.random.normal((cfg.vocab_size, cfg.d_model)) * 0.02).astype(
-            self.compute_dtype
+        self.wte.weight = _normal_init(
+            (cfg.vocab_size, cfg.d_model), 0.02, self.compute_dtype
         )
 
         self.engram = GatedEngramMemory(cfg, dtype=self.compute_dtype)
@@ -507,8 +513,8 @@ class CCANanoGPT(nn.Module):
 
         self.lm_head = nn.Linear(cfg.d_model, cfg.vocab_size, bias=False)
         # A zero head cuts off all first-step gradients to the trunk and memory.
-        self.lm_head.weight = (mx.random.normal((cfg.vocab_size, cfg.d_model)) * 0.001).astype(
-            self.compute_dtype
+        self.lm_head.weight = _normal_init(
+            (cfg.vocab_size, cfg.d_model), 0.001, self.compute_dtype
         )
 
     def __call__(
@@ -592,30 +598,21 @@ class CCANanoGPT(nn.Module):
         ]
 
     def param_summary(self) -> dict[str, int]:
-        flat = mutils.tree_flatten(self.parameters())
+        counts = {
+            "transformer": 0,
+            "engram_tables": 0,
+            "engram_proj": 0,
+            "embed_head": 0,
+        }
         total = 0
-        transformer = 0
-        engram_tables = 0
-        engram_proj = 0
-        embed_head = 0
-        for name, p in flat:
+        for name, p in mutils.tree_flatten(self.parameters()):
             n = int(p.size)
             total += n
-            if name.startswith("blocks."):
-                transformer += n
-            elif name.startswith("engram.") and ("table" in name):
-                engram_tables += n
-            elif name.startswith("engram."):
-                engram_proj += n
-            else:
-                embed_head += n
+            counts[_param_summary_group(name)] += n
         return {
             "total": total,
-            "active_non_table": total - engram_tables,
-            "transformer": transformer,
-            "engram_tables": engram_tables,
-            "engram_proj": engram_proj,
-            "embed_head": embed_head,
+            "active_non_table": total - counts["engram_tables"],
+            **counts,
         }
 
     def estimate_train_flops_per_token(self, seq_len: int) -> float:
@@ -677,20 +674,30 @@ def trapezoidal_lr_mult(
     return 1.0
 
 
+def _param_summary_group(name: str) -> str:
+    if name.startswith("blocks."):
+        return "transformer"
+    if name.startswith("engram."):
+        return "engram_tables" if "table" in name else "engram_proj"
+    return "embed_head"
+
+
 def _classify_param(name: str, param: mx.array) -> str:
     if name.endswith(".value_gate.weight"):
         return "scalar"
-    if name.startswith("blocks.") and param.ndim == 2:
-        return "muon"
-    if name.startswith("wte."):
-        return "embed"
-    if name.startswith("lm_head."):
-        return "head"
-    if name.startswith("engram.") and ("table" in name):
-        return "engram_table"
-    if name.startswith("engram."):
-        return "engram"
-    return "scalar"
+    match _param_summary_group(name):
+        case "transformer":
+            return "muon" if param.ndim == 2 else "scalar"
+        case "engram_tables":
+            return "engram_table"
+        case "engram_proj":
+            return "engram"
+        case _:
+            if name.startswith("wte."):
+                return "embed"
+            if name.startswith("lm_head."):
+                return "head"
+            return "scalar"
 
 
 class MuonAdamW:
@@ -832,10 +839,11 @@ class MuonAdamW:
                 mx.eval(*chunk_eval)
                 chunk_eval.clear()
 
-        if chunk_eval:
-            mx.eval(*chunk_eval)
         model.update(mutils.tree_unflatten(updated))
-        mx.eval(model.parameters())
+        if chunk_eval:
+            mx.eval(grad_norm, *chunk_eval)
+        else:
+            mx.eval(grad_norm)
         return lr_mult, float(grad_norm.item())
 
 

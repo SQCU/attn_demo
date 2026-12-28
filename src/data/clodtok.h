@@ -1,6 +1,7 @@
 // clodtok — dictionary spellings of the disclosures produced by ccctok.
 #pragma once
 #include "ccctok.h"
+#include <optional>
 
 namespace cca {
 static constexpr U32 kMaxPieceLen = 128; // longest published ctok v3 content piece
@@ -119,18 +120,49 @@ struct Vocab {
     }
     struct Branch {U32 child,sibling;U16 id;U8 label;};
     std::vector<Branch> nodes(roots+1);
+    size_t edge_cap = std::bit_ceil(std::max<size_t>(64, size_t(n) * 2));
+    size_t edge_count = 0;
+    std::vector<U64> edge_keys(edge_cap, 0);
+    std::vector<U32> edge_vals(edge_cap, 0);
+    auto edge_grow = [&]() {
+      const size_t new_cap = edge_cap * 2, mask = new_cap - 1;
+      std::vector<U64> nk(new_cap, 0);
+      std::vector<U32> nv(new_cap, 0);
+      for (size_t s = 0; s < edge_cap; ++s) {
+        if (!edge_vals[s]) continue;
+        size_t h = size_t(tiles::scramble(edge_keys[s])) & mask;
+        while (nv[h]) h = (h + 1) & mask;
+        nk[h] = edge_keys[s];
+        nv[h] = edge_vals[s];
+      }
+      edge_keys = std::move(nk);
+      edge_vals = std::move(nv);
+      edge_cap = new_cap;
+    };
     for (U32 id=256;id<n;++id) {
       const auto a=new_off[id], b=new_off[id+1];
       const auto at=[&](U32 k){return new_pool[m==1?b-1-k:a+k];};
       U32 i=starts[pair_key(at(0),at(1))];
       for(U32 k=2;k<b-a;++k) {
         const auto x=at(k);
-        U32 j=nodes[i].child;
-        while (j && nodes[j].label!=x) j=nodes[j].sibling;
+        const U64 key = (U64(i) << 8) | U64(x);
+        size_t mask = edge_cap - 1;
+        size_t h = size_t(tiles::scramble(key)) & mask;
+        while (edge_vals[h] && edge_keys[h] != key) h = (h + 1) & mask;
+        U32 j = edge_vals[h];
         if (!j) {
           j=U32(nodes.size());
           nodes.push_back({0,nodes[i].child,0,x});
           nodes[i].child=j;
+          if ((edge_count + 1) * 4 > edge_cap * 3) {
+            edge_grow();
+            mask = edge_cap - 1;
+            h = size_t(tiles::scramble(key)) & mask;
+            while (edge_vals[h]) h = (h + 1) & mask;
+          }
+          edge_keys[h] = key;
+          edge_vals[h] = j;
+          ++edge_count;
         }
         i=j;
       }
@@ -2132,25 +2164,71 @@ static inline void expand_content(std::span<const U16> ids, bool text, const Voc
 template<class Roles,class Declare,class Finish>
 static inline auto prepare_roles(std::span<const U8> wire,const Roles& spans,
                                           const Vocab& vocab,Declare declare,Finish finish) {
-  clodtok::Scratch work;
-  tiles::Storage stable;
-  for(size_t i=0;i<spans.size();++i) {
+  auto collect_span = [&](size_t i, clodtok::Scratch& work, auto&& get_storage) {
     const auto& s=spans[i];
-    if(!is_leaf_span(s.kind) || s.wire_lo==s.wire_hi) continue;
+    if(!is_leaf_span(s.kind) || s.wire_lo==s.wire_hi) return;
     const auto bytes=wire.subspan(s.wire_lo,s.wire_hi-s.wire_lo);
     U8* copy=nullptr;
     spelling_intervals(bytes,s.kind==SPAN_VALUES && declare(s),vocab.method,work,[&](auto b,bool marked) {
       if(marked) {
         if(!copy) {
-          copy=stable.arena().array<U8>(work.marked.size());
+          copy=get_storage().arena().template array<U8>(work.marked.size());
           tiles::copy_bytes(copy,work.marked.data(),work.marked.size());
         }
         b={copy+(b.data()-work.marked.data()),b.size()};
       }
       work.pieces.push_back({b,i});
     });
+  };
+  const size_t n = spans.size();
+  auto& team = tiles::Team::local();
+  const size_t chunks = std::min(n, std::max<size_t>(1, team.size() * 4));
+  if (n < 64 || chunks == 1) {
+    clodtok::Scratch work;
+    std::optional<tiles::Storage> stable;
+    auto get_storage = [&]() -> tiles::Storage& {
+      if (!stable) stable.emplace();
+      return *stable;
+    };
+    for(size_t i=0;i<n;++i) collect_span(i, work, get_storage);
+    return finish(std::span<clodtok::Interval>(work.pieces));
   }
-  return finish(std::span<clodtok::Interval>(work.pieces));
+  struct Bucket {
+    clodtok::Scratch work;
+    std::optional<tiles::Storage> stable;
+    size_t off = 0;
+  };
+  std::vector<Bucket> buckets(chunks);
+  const size_t stride = tiles::ceil_div(n, chunks);
+  {
+    tiles::Team::Scratch scratch(team);
+    auto& w = team.resume();
+    const tiles::Grid grid{chunks, 0, 0, 1, 64};
+    tiles::map_tiles(w, grid, [&](tiles::Worker&, tiles::Size c) {
+      const size_t lo = c * stride, hi = std::min(n, lo + stride);
+      auto& b = buckets[c];
+      auto get_storage = [&]() -> tiles::Storage& {
+        if (!b.stable) b.stable.emplace();
+        return *b.stable;
+      };
+      for (size_t i = lo; i < hi; ++i) collect_span(i, b.work, get_storage);
+    }, [](tiles::Worker&) {});
+    team.finish();
+  }
+  size_t total = 0;
+  for (auto& b : buckets) { b.off = total; total += b.work.pieces.size(); }
+  std::vector<clodtok::Interval> pieces(total);
+  if (total) {
+    tiles::Team::Scratch scratch(team);
+    auto& w = team.resume();
+    const tiles::Grid grid{chunks, 0, 0, 1, sizeof(clodtok::Interval)};
+    tiles::map_tiles(w, grid, [&](tiles::Worker&, tiles::Size c) {
+      const auto& src = buckets[c].work.pieces;
+      if (!src.empty()) std::copy(src.begin(), src.end(), pieces.data() + buckets[c].off);
+    }, [](tiles::Worker&) {});
+    team.finish();
+  }
+  return finish(std::span<clodtok::Interval>(pieces));
 }
 template<class Roles,class Declare,class Report>
 static inline std::vector<U16> spell_roles(std::span<const U8> wire,const Roles& spans,

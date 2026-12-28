@@ -42,14 +42,12 @@ from .basis_rows import (
     PackedBasisRefinementTopology,
     PackedBasisRows,
     basis_rows_with_values,
-    pack_basis_row_layouts,
 )
 from .product_refinement import (
     PackedCausalRootSpans,
     PackedProductRefinementSchedules,
     ProductRefinementIndex,
     concatenate_offsets,
-    leading_bases,
     pack_product_refinement_indices,
     construct_product_refinement_index,
     lexicographic_relation_order,

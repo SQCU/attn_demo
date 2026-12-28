@@ -62,9 +62,27 @@ py::bytes to_bytes(const std::vector<T>& v) {
 
 // A live stream or display cursor can change under another call.
 // Snapshot that borrowed state while its Python owner is exclusive.
-py::bytes snapshot_bytes(const std::vector<uint8_t>& v) {
-  return py::bytes(reinterpret_cast<const char*>(v.data()),v.size());
+py::bytes raw_bytes(const void* data, size_t size) {
+  return py::bytes(reinterpret_cast<const char*>(data), size);
 }
+
+std::span<const uint8_t> py_bytes_span(const py::bytes& b) {
+  char* data = nullptr;
+  Py_ssize_t len = 0;
+  if (PyBytes_AsStringAndSize(b.ptr(), &data, &len) < 0) throw py::error_already_set();
+  return {reinterpret_cast<const uint8_t*>(data), size_t(len)};
+}
+
+struct OptionalBytes {
+  py::buffer_info info;
+  std::span<const uint8_t> data;
+  explicit OptionalBytes(const py::object& obj) {
+    if (!obj.is_none()) {
+      info = obj.cast<py::buffer>().request();
+      data = view<uint8_t>(info);
+    }
+  }
+};
 
 std::span<const uint16_t> view_u16_any(const py::buffer_info& b) {
   if (b.ndim != 1) throw std::invalid_argument("expected a contiguous 1D buffer");
@@ -149,16 +167,11 @@ PYBIND11_MODULE(_enclosure, m) {
       .def("restore_bytes", [](const cca::Forest& f, uint32_t root_enc_idx,
                                py::object prior_obj, uint64_t limit) {
         std::vector<uint8_t> out;
-        py::buffer_info pbuf;
-        std::span<const uint8_t> prior;
-        if (!prior_obj.is_none()) {
-          pbuf = prior_obj.cast<py::buffer>().request();
-          prior = view<uint8_t>(pbuf);
-        }
+        OptionalBytes prior(prior_obj);
         bool ok = false;
         {
           Unlock unlock;
-          ok = f.restore_bytes(root_enc_idx, out, prior, limit);
+          ok = f.restore_bytes(root_enc_idx, out, prior.data, limit);
           if (!ok) out.clear();
         }
         return to_bytes(out);
@@ -217,8 +230,7 @@ PYBIND11_MODULE(_enclosure, m) {
       .def("begin_enclosure", [](cca::StreamWriter& w, uint64_t extent, bool has_extent,
                                  uint8_t bit_width, bool is_signed, py::bytes meta_bytes,
                                  bool observed_zero, bool prior_xor) {
-        std::string ms = meta_bytes;
-        std::span<const uint8_t> meta(reinterpret_cast<const uint8_t*>(ms.data()), ms.size());
+        auto meta = py_bytes_span(meta_bytes);
         return w.begin_enclosure(extent, has_extent, bit_width, is_signed, meta, observed_zero, prior_xor);
       }, py::arg("extent") = 0, py::arg("has_extent") = false, py::arg("bit_width") = 0xFE,
          py::arg("is_signed") = false, py::arg("meta") = py::bytes(""),
@@ -228,16 +240,10 @@ PYBIND11_MODULE(_enclosure, m) {
                              py::bytes meta_bytes, py::object prior_obj) {
         auto db = data_buf.request();
         auto data = view<uint8_t>(db);
-        std::string ms = meta_bytes;
-        std::span<const uint8_t> meta(reinterpret_cast<const uint8_t*>(ms.data()), ms.size());
-        py::buffer_info pb;
-        std::span<const uint8_t> prior;
-        if (!prior_obj.is_none()) {
-          pb = prior_obj.cast<py::buffer>().request();
-          prior = view<uint8_t>(pb);
-        }
+        auto meta = py_bytes_span(meta_bytes);
+        OptionalBytes prior(prior_obj);
         Unlock unlock;
-        w.write_bytes(data, meta, prior);
+        w.write_bytes(data, meta, prior.data);
       }, py::arg("data"), py::arg("meta") = py::bytes(""), py::arg("prior_bytes") = py::none())
       .def("write_stages", [](cca::StreamWriter& w, uint32_t kind_tag,
                               const std::vector<py::buffer>& buffers, bool progressive, uint8_t min_plane) {
@@ -250,8 +256,7 @@ PYBIND11_MODULE(_enclosure, m) {
                                  uint8_t bit_width, py::bytes meta_bytes) {
         auto db = data_buf.request();
         auto data = view<int64_t>(db);
-        std::string ms = meta_bytes;
-        std::span<const uint8_t> meta(reinterpret_cast<const uint8_t*>(ms.data()), ms.size());
+        auto meta = py_bytes_span(meta_bytes);
         Unlock unlock;
         w.write_dense_i64(data, is_signed, bit_width, meta);
       }, py::arg("data"), py::arg("is_signed") = true, py::arg("bit_width") = 0xFF,
@@ -268,15 +273,14 @@ PYBIND11_MODULE(_enclosure, m) {
             (!sites.empty() && sites.back() >= extent) ||
             std::adjacent_find(sites.begin(), sites.end(), std::greater_equal<uint64_t>()) != sites.end())
           throw std::invalid_argument("sparse sites must be increasing, in range and aligned with values");
-        std::string ms = meta_bytes;
-        std::span<const uint8_t> meta(reinterpret_cast<const uint8_t*>(ms.data()), ms.size());
+        auto meta = py_bytes_span(meta_bytes);
         Unlock unlock;
         w.write_sparse_i64(extent, sites, vals, is_signed, bit_width, observed_zero, meta);
       }, py::arg("extent"), py::arg("sites"), py::arg("values"),
          py::arg("is_signed") = true, py::arg("bit_width") = 0xFF,
          py::arg("observed_zero") = false, py::arg("meta") = py::bytes(""))
       .def("write_close_stream", &cca::StreamWriter::write_close_stream)
-      .def("bytes", [](const cca::StreamWriter& w) { return snapshot_bytes(w.bytes()); })
+      .def("bytes", [](const cca::StreamWriter& w) { return raw_bytes(w.bytes().data(), w.bytes().size()); })
       .def_property_readonly("size", &cca::StreamWriter::size)
       .def_property_readonly("depth", &cca::StreamWriter::depth);
 
@@ -306,10 +310,10 @@ PYBIND11_MODULE(_enclosure, m) {
       .def("step", [](cca::EngramCursor& c, uint16_t id, uint16_t scope, uint64_t num_buckets) {
         const auto st = c.step(id, scope, num_buckets);
         return std::make_tuple(
-            py::bytes(reinterpret_cast<const char*>(st.serial.data()), sizeof(st.serial)),
-            py::bytes(reinterpret_cast<const char*>(st.enclosure.data()), sizeof(st.enclosure)),
-            py::bytes(reinterpret_cast<const char*>(st.mixed.data()), sizeof(st.mixed)),
-            py::bytes(reinterpret_cast<const char*>(st.buckets.data()), sizeof(st.buckets)));
+            raw_bytes(st.serial.data(), sizeof(st.serial)),
+            raw_bytes(st.enclosure.data(), sizeof(st.enclosure)),
+            raw_bytes(st.mixed.data(), sizeof(st.mixed)),
+            raw_bytes(st.buckets.data(), sizeof(st.buckets)));
       }, py::arg("id"), py::arg("scope"), py::arg("num_buckets") = 131072);
 
   m.def("clodtok_fit", [](py::sequence groups, const std::vector<double>& weights,
@@ -354,7 +358,7 @@ PYBIND11_MODULE(_enclosure, m) {
       .def_readonly("size", &cca::Vocab::size)
       .def_readonly("max_len", &cca::Vocab::max_len)
       .def_property_readonly("integer_weights", [](const cca::Vocab& v) {
-        return py::bytes(reinterpret_cast<const char*>(v.scores.data()),v.scores.size()*sizeof(cca::I64));
+        return raw_bytes(v.scores.data(), v.scores.size() * sizeof(cca::I64));
       })
       .def("load_ccv1", [](cca::Vocab& v, py::buffer data) {
         auto b = data.request();
@@ -373,14 +377,9 @@ PYBIND11_MODULE(_enclosure, m) {
   m.def("cca_tokenize_bytes", [](py::buffer data, uint32_t kind_tag, py::object prior_obj) {
     auto b = data.request();
     auto bytes = view<uint8_t>(b);
-    py::buffer_info pb;
-    std::span<const uint8_t> prior;
-    if (!prior_obj.is_none()) {
-      pb = prior_obj.cast<py::buffer>().request();
-      prior = view<uint8_t>(pb);
-    }
+    OptionalBytes prior(prior_obj);
     std::vector<uint8_t> out;
-    { Unlock unlock; out = cca::encode_bytes(bytes, kind_tag, prior); }
+    { Unlock unlock; out = cca::encode_bytes(bytes, kind_tag, prior.data); }
     return to_bytes(out);
   }, py::arg("data"), py::arg("kind_tag") = cca::fourcc('B', 'Y', 'T', 'E'),
      py::arg("prior_bytes") = py::none());
@@ -416,7 +415,7 @@ PYBIND11_MODULE(_enclosure, m) {
   m.def("cca_encode_stream", [](uint32_t kind_tag, py::bytes shared_meta,
                                 const std::vector<std::vector<py::buffer>>& arrivals,
                                 bool progressive_bitplanes, uint8_t min_plane, bool close_stream) {
-    std::string sm = shared_meta;
+    auto sm = py_bytes_span(shared_meta);
     std::vector<uint8_t> root_meta(4 + sm.size());
     cca::store_le32(root_meta.data(), kind_tag);
     if (!sm.empty()) std::memcpy(root_meta.data() + 4, sm.data(), sm.size());
@@ -550,7 +549,7 @@ PYBIND11_MODULE(_enclosure, m) {
         bool valid;
         { Unlock unlock; valid=d.next(); }
         if (!valid) throw py::stop_iteration();
-        return snapshot_bytes(d.pixels);
+        return raw_bytes(d.pixels.data(), d.pixels.size());
       });
   py::class_<Field>(m,"CCAField")
       .def_property_readonly("width",[](const Field& f){return f.clock.width;})

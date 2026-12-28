@@ -10,7 +10,7 @@
 
 namespace {
 using namespace cca::tiles;
-using tile_cost::Sample;
+using field_counters::Sample;
 constexpr Size repeat=16, steps=1024;
 #define CHAINS(X) X(0) X(1) X(2) X(3) X(4) X(5) X(6) X(7) \
                   X(8) X(9) X(10) X(11) X(12) X(13) X(14) X(15)

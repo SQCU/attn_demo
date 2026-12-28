@@ -79,12 +79,12 @@ def detokenize_outer_bytes(wire, limit=64 << 20):
 
 def close_ancestors(forest, keep_mask):
     """Close over enclosure ancestors and inherited bit-plane prerequisites."""
-    return _native().cca_close_ancestors(forest, [int(bool(x)) for x in keep_mask])
+    return _native().cca_close_ancestors(forest, list(map(bool, keep_mask)))
 
 
 def beam(forest, keep_mask):
     """Zero-edit Bricken beam: prune unkept subtrees by contiguous byte-slice deletion."""
-    return _native().cca_beam(forest, [int(bool(x)) for x in keep_mask])
+    return _native().cca_beam(forest, list(map(bool, keep_mask)))
 
 
 def transducer():

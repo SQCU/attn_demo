@@ -13,6 +13,7 @@ using namespace hs;
 using IDs=std::vector<U16>;
 using Row=std::array<U64,8>;
 constexpr const char* roles[]={"direct","","","header","metadata","support","values","close"};
+constexpr std::string_view kPrefixCutoff="008400";
 
 struct Book { std::string name; fs::path path; std::string ref; };
 struct Run {
@@ -161,7 +162,8 @@ void measure(const Book& book,const Vocab& v,const fs::path& input,const fs::pat
   Reference ref;
   ScalarCounts chars;
   if (paired) ref.tape=read(oracle/(book.ref+"-"+view+".bin"));
-  std::ifstream manifest(input/(source_view+".index"));
+  std::ifstream manifest;
+  if (save || suffix) manifest.open(input/(source_view+".index"));
   Writer files;
   if (save) files.open(store,key);
   std::vector<Row> freq(v.size);
@@ -175,7 +177,7 @@ void measure(const Book& book,const Vocab& v,const fs::path& input,const fs::pat
     if (suffix) {
       std::string row;
       if (!std::getline(manifest,row)) throw std::runtime_error("missing input field");
-      if (row.compare(0,6,"008400")<0) return;
+      if (row.compare(0,kPrefixCutoff.size(),kPrefixCutoff)<0) return;
     }
     ++docs; nonempty+=!source.empty();
     const auto rewritten=tags::encode(source,mode,m);
@@ -310,7 +312,7 @@ void fit_prefix(const fs::path& index,const fs::path& folder,const fs::path& sta
     fields(data,[&](Bytes source) {
       std::string row;
       if (!std::getline(rows,row)) throw std::runtime_error("missing input field");
-      if (row.compare(0,6,"008400")<0)
+      if (row.compare(0,kPrefixCutoff.size(),kPrefixCutoff)<0)
         wires.push_back(encode_bytes(tags::encode(source,mode,s),fourcc('T','E','X','T')));
     });
     clodtok::Source training{1.,{}};

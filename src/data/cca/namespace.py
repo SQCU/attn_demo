@@ -11,11 +11,12 @@ from __future__ import annotations
 import argparse
 import ctypes
 import importlib
-import json
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import NamedTuple
+
+from src.artifact_publication import canonical_json_dumps
 
 if __name__ == "__main__":
     import sys
@@ -46,9 +47,13 @@ class UpstreamIRStripper:
     def strip_buffer(self, data: bytes) -> list[tuple[int, int, int, int]]:
         """Execute JIT-instrumented upstream bitcode on `data` to yank its causal closure DAG."""
         fn = ctypes.CFUNCTYPE(ctypes.c_int, ctypes.c_void_p, ctypes.c_int)(self.entry_addr)
-        buf = (ctypes.c_ubyte * len(data)).from_buffer_copy(data)
+        ptr = (
+            ctypes.c_char_p(data)
+            if isinstance(data, bytes)
+            else ctypes.byref((ctypes.c_ubyte * len(data)).from_buffer_copy(data))
+        )
         self._llvm.trace_begin(self.handle, len(data))
-        fn(ctypes.byref(buf), len(data))
+        fn(ptr, len(data))
         return list(self._llvm.trace_finish(len(data)))
 
 
@@ -123,7 +128,7 @@ class BeamNamespace:
         if path == "/catalog.json":
             items = [{"item_id": r.item_id, "source": r.source, "name": r.name, "mime": r.mime, "byte_length": r.byte_length}
                      for r in self.loader.records]
-            return OctetResponse(json.dumps({"title": self.loader.title, "items": items}).encode(), "application/json")
+            return OctetResponse(canonical_json_dumps({"title": self.loader.title, "items": items}).encode(), "application/json")
         parts = [urllib.parse.unquote(p) for p in path.split("/") if p]
         if len(parts) < 3 or parts[0] != "items":
             return OctetResponse(b"not found\n", "text/plain", 404)
@@ -144,13 +149,13 @@ class BeamNamespace:
             case ["info.json"]:
                 bmeta = []
                 for name, (lbl, mask) in beams.items():
-                    wb = beam(forest, mask)
                     c = list(close_ancestors(forest, mask))
+                    wb = beam(forest, c)
                     bmeta.append({"name": name, "label": lbl, "kept": sum(c[1:]), "total": len(spans),
-                                  "wire_bytes": len(wb), "pct": round(100.0 * len(wb) / len(wire), 2)})
-                return OctetResponse(json.dumps({"item_id": iid, "name": rec.name, "format": fmt,
-                                                 "raw_bytes": len(raw), "wire_bytes": len(wire),
-                                                 "spans": len(spans), "beams": bmeta}).encode(), "application/json")
+                                  "wire_bytes": len(wb), "pct": round(100.0 * len(wb) / len(wire), 2) if wire else 0.0})
+                return OctetResponse(canonical_json_dumps({"item_id": iid, "name": rec.name, "format": fmt,
+                                                           "raw_bytes": len(raw), "wire_bytes": len(wire),
+                                                           "spans": len(spans), "beams": bmeta}).encode(), "application/json")
             case ["wire"]: return OctetResponse(wire, "application/octet-stream")
             case ["beam", policy, target] if policy in beams and target in ("raw", "wire"):
                 wb = beam(forest, beams[policy][1])

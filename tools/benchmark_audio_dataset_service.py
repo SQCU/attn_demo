@@ -189,6 +189,7 @@ def main() -> None:
                     for before, after in zip(
                         services_before,
                         services_after,
+                        strict=True,
                     )
                 ],
                 "device_energy": _distribution(

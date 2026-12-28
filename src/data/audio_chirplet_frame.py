@@ -85,11 +85,10 @@ def audio_window_pyramid_keys(
         (
             axis_widths,
             tuple(
-                int(value)
-                for value in plan.support.time_coordinates.index_select(
+                plan.support.time_coordinates.index_select(
                     0,
                     block.coefficient_positions,
-                )
+                ).tolist()
             ),
             (plan.support.length, root_epoch_samples),
         )
@@ -193,6 +192,18 @@ def compile_audio_window_plan(
     block_counts: list[int] = []
     pyramids: dict[tuple[int, ...], FiniteProductPyramidStructure] = {}
     document_count = support.window_offsets.shape[0] - 1
+    device = support.window_documents.device
+    frequency_indices = torch.arange(
+        support.length,
+        dtype=torch.int64,
+        device=device,
+    )
+    frequency_positions = torch.fft.fftshift(frequency_indices)
+    frequency_coordinates = torch.div(
+        frequency_indices * root_epoch_samples,
+        support.length,
+        rounding_mode="floor",
+    )
     for document in range(document_count):
         in_document = torch.nonzero(
             support.window_documents.eq(document)
@@ -201,22 +212,6 @@ def compile_audio_window_plan(
             block_counts.append(0)
             continue
         document_block_count = 0
-        frequency_positions = torch.fft.fftshift(
-            torch.arange(
-                support.length,
-                dtype=torch.int64,
-                device=support.window_documents.device,
-            )
-        )
-        frequency_coordinates = torch.div(
-            torch.arange(
-                support.length,
-                dtype=torch.int64,
-                device=support.window_documents.device,
-            ) * root_epoch_samples,
-            support.length,
-            rounding_mode="floor",
-        )
         for rate_ordinal in range(rate_count):
             rate_positions = in_document[
                 support.assigned_rate_indices.index_select(

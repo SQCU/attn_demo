@@ -284,11 +284,13 @@ int main(int argc,const char **argv) {
         try {
             NSArray *args=NSProcessInfo.processInfo.arguments;
             NSString *dir=NSBundle.mainBundle.bundlePath.stringByDeletingLastPathComponent.stringByDeletingLastPathComponent;
-            if (argc>2 && !strcmp(argv[1],"--root")) {
+            if (argc>1 && !strcmp(argv[1],"--root")) {
+                if (argc<=2 || args.count<3) throw std::runtime_error("--root requires a directory argument");
                 dir=args[2];
                 args=[args subarrayWithRange:NSMakeRange(3,args.count-3)];
             } else args=@[];
             if ([args.firstObject isEqual:@"trace"]) {
+                if (args.count<2) throw std::runtime_error("trace requires a session name");
                 auto path=fs::path(dir.fileSystemRepresentation)/"flash"/"sessions"/bytes(args[1]);
                 tape::Library src(path,book_name,"",path/"actions.tsv","interaction");
                 std::cout<<"tick\tcontrol\tframe\tavm_records\tids\tresources\n";
@@ -300,6 +302,7 @@ int main(int argc,const char **argv) {
                 return 0;
             }
             if ([args.firstObject isEqual:@"windows"]) {
+                if (args.count<2) throw std::runtime_error("windows requires a session name");
                 auto path=fs::path(dir.fileSystemRepresentation)/"flash"/"sessions"/bytes(args[1]);
                 hs::windows(path,path/"windows.tsv",16384);
                 return 0;

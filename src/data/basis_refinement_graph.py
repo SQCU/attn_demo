@@ -470,9 +470,24 @@ def _subtree_max_parents(
     n_nodes = parents.numel()
     if n_nodes == 0:
         return crit
-    valid_p = (parents >= 0) & (parents < n_nodes)
-    safe_p = torch.where(valid_p, parents, 0)
-    dist = valid_p.to(torch.int64)
+    valid_p = (parents >= 0) & (parents < n_nodes) & (
+        parents != torch.arange(n_nodes, device=parents.device)
+    )
+    if node_win is not None:
+        safe_p = torch.where(valid_p, parents, 0)
+        win_anc = torch.where(valid_p & (node_win.index_select(0, safe_p) < 0), parents, -1)
+        for _ in range(n_nodes.bit_length() + 1):
+            live = win_anc >= 0
+            if not bool(live.any()):
+                break
+            idx = live.nonzero().flatten()
+            pa = win_anc.index_select(0, idx)
+            node_win.scatter_reduce_(0, pa, node_win.index_select(0, idx), reduce="amax", include_self=True)
+            nxt = win_anc.index_select(0, pa)
+            win_anc.index_copy_(0, idx, torch.where(nxt == pa, -1, nxt))
+        cw = node_win
+        pw = node_win.index_select(0, safe_p)
+        valid_p = valid_p & ((cw < 0) | (pw < 0) | (cw == pw))
     anc = torch.where(valid_p, parents, -1)
     for _ in range(n_nodes.bit_length() + 1):
         live = anc >= 0
@@ -480,23 +495,9 @@ def _subtree_max_parents(
             break
         idx = live.nonzero().flatten()
         pa = anc.index_select(0, idx)
-        dist.index_add_(0, idx, dist.index_select(0, pa))
+        crit.scatter_reduce_(0, pa, crit.index_select(0, idx), reduce="amax", include_self=True)
         nxt = anc.index_select(0, pa)
         anc.index_copy_(0, idx, torch.where(nxt == pa, -1, nxt))
-    for lvl in range(int(dist.max().item()), 0, -1):
-        idx = (dist == lvl).nonzero().flatten()
-        p_idx = safe_p.index_select(0, idx)
-        if node_win is not None:
-            cw = node_win.index_select(0, idx)
-            pw = node_win.index_select(0, p_idx)
-            adopt = (pw < 0) & (cw >= 0)
-            if bool(adopt.any()):
-                node_win.index_copy_(0, p_idx[adopt], cw[adopt])
-                pw = node_win.index_select(0, p_idx)
-            allow = (cw < 0) | (pw < 0) | (cw == pw)
-            idx, p_idx = idx[allow], p_idx[allow]
-        if idx.numel():
-            crit.scatter_reduce_(0, p_idx, crit.index_select(0, idx), reduce="amax", include_self=True)
     return crit
 
 

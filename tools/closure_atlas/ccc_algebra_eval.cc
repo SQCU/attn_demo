@@ -331,8 +331,8 @@ int main(int argc, char** argv) {
   }
 
   std::printf("[1] Natural Images (Ghost in the Shell PNG stills -> 5-level 2D integer Haar)\n");
-  std::printf("    stills=%u  exact_roundtrip=%u/%u  causal_prefix_invariance=%u/4  frag_invariance=%u/1\n",
-              img_count, img_exact, img_count, img_causal_ok, img_frag_ok);
+  std::printf("    stills=%u  exact_roundtrip=%u/%u  causal_prefix_invariance=%u/%u  frag_invariance=%u/1\n",
+              img_count, img_exact, img_count, img_causal_ok, std::min<U32>(img_count, 4), img_frag_ok);
   std::printf("    raw_rgb=%.2f MB  wire=%.2f MB (%.2f%%)  occupied=%.2f%% (%.2f%% void omitted)\n",
               img_pixels_bytes / 1e6, img_wire_bytes / 1e6,
               100.0 * img_wire_bytes / std::max<U64>(1, img_pixels_bytes),

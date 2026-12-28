@@ -3,10 +3,23 @@
 set -eu
 root=$(cd "$(dirname "$0")/.." && pwd)
 out="$root/.venv/lib"
+out_set=0
+core=0
 for arg in "$@"; do
     case "$arg" in
-        --core) ;;
-        *) out="$arg" ;;
+        --core) core=1 ;;
+        -*)
+            echo "usage: sh tools/build_enclosure.sh [--core] [OUT_DIR]" >&2
+            exit 2
+            ;;
+        *)
+            if [ "$out_set" -ne 0 ]; then
+                echo "usage: sh tools/build_enclosure.sh [--core] [OUT_DIR]" >&2
+                exit 2
+            fi
+            out="$arg"
+            out_set=1
+            ;;
     esac
 done
 py=${PY:-python3}
@@ -34,6 +47,7 @@ set -- "$@" "@$build/tile_device.rsp"
 ${CXX:-c++} -std=c++20 -O3 ${CCC_CPU_FLAGS:-} -fPIC -fvisibility=hidden $link \
     -I"$binding" -I"$includes" "$root/src/data/enclosure_module.cc" "$@" -o "$build/_enclosure$suffix"
 mv "$build/_enclosure$suffix" "$out/_enclosure$suffix"
+if [ "$core" -ne 0 ]; then exit 0; fi
 set --
 if [ -n "${AV_PREFIX:-}" ]; then
     set -- "-I$AV_PREFIX/include" "-L$AV_PREFIX/lib" -lavformat -lavcodec -lswscale -lswresample -lavutil -lz -lm
@@ -53,8 +67,9 @@ llvm_cfg=${LLVM_CONFIG:-$(command -v /opt/homebrew/opt/llvm@21/bin/llvm-config |
 if [ -n "$llvm_cfg" ]; then
     llvm_inc=$("$llvm_cfg" --includedir)
     llvm_lib=$("$llvm_cfg" --libdir)
+    llvm_libs=$("$llvm_cfg" --link-shared --libs)
     ${CXX:-c++} -std=c++20 -O3 ${CCC_CPU_FLAGS:-} -fPIC -fvisibility=hidden $link \
         -I"$binding" -I"$includes" -I"$llvm_inc" "$root/src/data/cca/llvm_stripper.cc" \
-        -L"$llvm_lib" -Wl,-rpath,"$llvm_lib" -lLLVM-21 -o "$build/_cca_llvm$suffix"
+        -L"$llvm_lib" -Wl,-rpath,"$llvm_lib" $llvm_libs -o "$build/_cca_llvm$suffix"
     mv "$build/_cca_llvm$suffix" "$out/_cca_llvm$suffix"
 fi

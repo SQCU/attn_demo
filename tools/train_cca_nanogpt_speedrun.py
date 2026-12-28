@@ -7,7 +7,6 @@ from __future__ import annotations
 import argparse
 import array
 from itertools import islice
-import json
 import math
 from pathlib import Path
 import sys
@@ -22,7 +21,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from src.artifact_publication import write_json_atomic
+from src.artifact_publication import canonical_json_dumps, write_json_atomic
 from src.data.header import MODALITY_ORDER, LiveCorpusLoader, ccctok, clodtok
 from src.literal_json import literal_json_loads
 from src.models.cca_nanogpt_mlx import (
@@ -240,11 +239,12 @@ def evaluate_split_bpb(
         row_nll = mx.sum(nn.losses.cross_entropy(logits, yi, reduction="none") * x_msk, axis=1)
         row_tok = mx.sum(x_msk, axis=1)
         row_corr = mx.sum((mx.argmax(logits, axis=-1) == yi).astype(mx.float32) * x_msk, axis=1)
-        mx.eval(row_nll, row_tok, row_corr)
-        for bi, (sidx, *_) in enumerate(chunk):
-            sum_nll[sidx] += float(row_nll[bi].item())
-            sum_toks[sidx] += int(row_tok[bi].item())
-            sum_corr[sidx] += int(row_corr[bi].item())
+        batch_stats = mx.stack([row_nll, row_tok, row_corr], axis=1)
+        mx.eval(batch_stats)
+        for (sidx, *_), (nll_v, tok_v, cor_v) in zip(chunk, batch_stats.tolist(), strict=True):
+            sum_nll[sidx] += float(nll_v)
+            sum_toks[sidx] += int(tok_v)
+            sum_corr[sidx] += int(cor_v)
 
     counts = sum_toks + sum_corr + sum_bytes
     local = sum_nll + [v & 65535 for v in counts] + [v >> 16 for v in counts]
@@ -409,7 +409,7 @@ def evaluate_unconstrained_rollouts(
 
 
 def _emit_metric(metrics_fh: Any, record: dict[str, Any]) -> None:
-    metrics_fh.write(json.dumps(record) + "\n")
+    metrics_fh.write(canonical_json_dumps(record) + "\n")
     metrics_fh.flush()
 
 

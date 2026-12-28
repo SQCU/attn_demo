@@ -14,7 +14,7 @@ from typing import Generic, NamedTuple, TypeVar
 
 import torch
 
-from codec.literal_numeric import literal_integer, literal_real
+from src.literal_numeric import literal_integer, literal_real
 
 from .basis_geometry import stacked_axis_records
 from .basis_rejection import (

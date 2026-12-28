@@ -8,8 +8,6 @@ from __future__ import annotations
 
 import argparse
 from collections import defaultdict
-import hashlib
-import json
 import math
 from pathlib import Path
 import statistics
@@ -28,7 +26,14 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from codec.repository_paths import repository_revision
 from codec.sit_configuration_io import load_configuration
-from src.artifact_publication import atomic_path_publication, file_sha256, write_bytes_atomic, write_json_atomic
+from src.artifact_publication import (
+    atomic_path_publication,
+    bytes_sha256,
+    canonical_json_dumps,
+    file_sha256,
+    write_bytes_atomic,
+    write_json_atomic,
+)
 from src.literal_json import literal_json_loads
 from src.data.header import (
     chirplet_parameter_chart, normalized_chirplet_coordinates,
@@ -116,7 +121,7 @@ def measure_codec_costs(configuration, native, low, coordinates, chart, device, 
                 dtype={8: torch.uint8, 16: torch.uint16}.get(bits, torch.uint32),
             ).to(torch.int64)
             records.append({"phase": "bit_packing", "bits": bits, "scalar_count": len(codes),
-                "payload_bytes": len(packed), "payload_sha256": hashlib.sha256(packed).hexdigest(),
+                "payload_bytes": len(packed), "payload_sha256": bytes_sha256(packed),
                 "roundtrip_integer_difference_count": int((codes != unpacked_t).sum()),
                 "pack_median_seconds": float(statistics.median(times["pack"])),
                 "unpack_median_seconds": float(statistics.median(times["unpack"])),
@@ -136,7 +141,7 @@ def measure_codec_costs(configuration, native, low, coordinates, chart, device, 
         records.append({"phase": "initialization", "atoms": atoms,
             "sample_count": options["sample_count"], "median_seconds": float(statistics.median(times)),
             "peak_cuda_allocated_bytes": max(peaks), "repetitions_seconds": times})
-        print(json.dumps(records[-1]), flush=True)
+        print(canonical_json_dumps(records[-1]), flush=True)
     values = low.reshape(-1, chart.channels)
     for atoms in costs["synthesis_atom_counts"]:
         fixture = ROOT / costs["fixture_directory"] / f"frame_000_atoms_{atoms}_fsq_8.chp"
@@ -188,7 +193,7 @@ def measure_codec_costs(configuration, native, low, coordinates, chart, device, 
     axes[0].legend(fontsize=7)
     publish_figure(fig, figures / "codec_cost_scaling.png")
     _write_artifact_manifest(runs, figures, revision)
-    print(json.dumps({"status": "complete", "cost_measurements": len(records)}), flush=True)
+    print(canonical_json_dumps({"status": "complete", "cost_measurements": len(records)}), flush=True)
 
 
 def make_figures(records, views, fits, first_decoded, first_view, directory):
@@ -337,7 +342,7 @@ def main():
                 "status": "running", "revision": revision, "measurement_count": len(records),
                 "measurements": records[-len(configuration["quantization"]["variants"]):],
             })
-            print(json.dumps({"frame": frame, "atoms": atoms, "analysis_seconds": fit.wall_seconds,
+            print(canonical_json_dumps({"frame": frame, "atoms": atoms, "analysis_seconds": fit.wall_seconds,
                               "last_measurement": records[-1]}), flush=True)
         views.append(view)
     make_figures(records, views, first_fits, first_decoded, first_view, figures)
@@ -354,7 +359,7 @@ def main():
     }
     write_json_atomic(figures / "codec_measurements.json", report)
     _write_artifact_manifest(runs, figures, revision)
-    print(json.dumps({"status": "complete", "wall_seconds": report["wall_seconds"], "measurements": len(records)}), flush=True)
+    print(canonical_json_dumps({"status": "complete", "wall_seconds": report["wall_seconds"], "measurements": len(records)}), flush=True)
 
 
 if __name__ == "__main__":

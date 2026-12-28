@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-import hashlib
-import json
 from collections.abc import Mapping
 from typing import NamedTuple
+
+from src.artifact_publication import bytes_sha256, canonical_json_dumps
 
 class FrozenEpsilonZTCModelAuthority(NamedTuple):
     """Exact code, checkpoint, and resolved model identities of one producer."""
@@ -31,11 +31,7 @@ def frozen_epsilon_ztc_model_authority_from_mapping(
         }:
             match tuple(remaining):
                 case () if (
-                    len(producer_revision) in (40, 64)
-                    and all(
-                        character in "0123456789abcdef"
-                        for character in producer_revision
-                    )
+                    _valid_hex_identity(producer_revision, (40, 64))
                     and valid_sha256_identity(checkpoint_sha256)
                     and valid_sha256_identity(training_contract_sha256)
                     and valid_sha256_identity(model_configuration_sha256)
@@ -49,24 +45,22 @@ def frozen_epsilon_ztc_model_authority_from_mapping(
     raise TypeError(f"unsupported frozen epsilon-ZTC model authority {values!r}")
 
 
+def _valid_hex_identity(value: str, lengths: tuple[int, ...]) -> bool:
+    return len(value) in lengths and all(
+        character in "0123456789abcdef" for character in value
+    )
+
+
 def canonical_json_sha256(values: object) -> str:
     """Hash one exact JSON product with mapping order removed."""
 
-    payload = json.dumps(
-        values,
-        sort_keys=True,
-        separators=(",", ":"),
-        allow_nan=False,
-    ).encode("utf-8")
-    return hashlib.sha256(payload).hexdigest()
+    return bytes_sha256(canonical_json_dumps(values).encode("utf-8"))
 
 
 def valid_sha256_identity(value: str) -> bool:
     """Return whether text is one canonical lowercase SHA-256 identity."""
 
-    return len(value) == 64 and all(
-        character in "0123456789abcdef" for character in value
-    )
+    return _valid_hex_identity(value, (64,))
 
 
 def _immutable_source_member_semantic_authority(value: object) -> object:
