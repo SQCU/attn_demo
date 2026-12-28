@@ -870,26 +870,69 @@ struct MaskProjection {
     }
     static void project(const Byte* raw,const Pages& pages,MaskColumn& c) {
         auto* dst=reinterpret_cast<Slot64*>(pages.data()+c.destination);
-        auto fragment=[&](Slot64 key,Slot64 bits) {
+        const Slot64 count=c.count,base0=c.base;
+        const unsigned sh=c.shift();
+        const auto* src=raw+c.input;
+        Slot64 len=c.length,last=c.last,first=c.first;
+        auto push=[&](Slot64 key,Slot64 bits) {
             if(!bits) return;
-            if(c.shift()) {
-                auto child=key>>(c.shift()-6);
-                key=child>>6;
-                bits=Slot64(1)<<(child&63);
-            }
-            if(c.length && key==c.last) dst[c.length-1]|=bits;
+            if(len && key==last) dst[len-1]|=bits;
             else {
-                if(!c.length) c.first=key;
-                c.last=key;
-                dst[c.length++]=bits;
+                if(!len) first=key;
+                last=key;
+                dst[len++]=bits;
             }
         };
-        for(Size j=0;j<c.count;++j) {
-            auto [base,bits]=load(raw,pages,c,j);
-            const auto shift=base&63;
-            fragment(base>>6,bits<<shift);
-            if(shift) fragment((base>>6)+1,bits>>(64-shift));
+        auto emit_shifted=[&](Slot64 key,Slot64 bits) {
+            if(!bits) return;
+            const auto child=key>>(sh-6);
+            push(child>>6,Slot64(1)<<(child&63));
+        };
+        auto emit_pair=[&](Slot64 site,Slot64 bits) {
+            if(!bits) return;
+            const auto s=site&63,k=site>>6;
+            if(sh) {
+                emit_shifted(k,bits<<s);
+                if(s) emit_shifted(k+1,bits>>(64-s));
+            } else {
+                push(k,bits<<s);
+                if(s) push(k+1,bits>>(64-s));
+            }
+        };
+        switch(c.source()) {
+        case ClaimSource::Ordinals: {
+            const auto* in=reinterpret_cast<const Slot64*>(src);
+            if(sh) for(Size j=0;j<count;++j) emit_shifted(in[j]>>6,1);
+            else for(Size j=0;j<count;++j) {const auto site=in[j];push(site>>6,Slot64(1)<<(site&63));}
+            break;
         }
+        case ClaimSource::Measured: {
+            const auto* in=reinterpret_cast<const Presence*>(src);
+            for(Size j=0;j<count;++j) emit_pair(base0+64*j,in[j].mask);
+            break;
+        }
+        case ClaimSource::Words: {
+            const auto* in=reinterpret_cast<const Slot64*>(src);
+            for(Size j=0;j<count;++j) emit_pair(base0+64*j,in[j]);
+            break;
+        }
+        case ClaimSource::Pairs: {
+            const auto* in=reinterpret_cast<const ClaimPair*>(src);
+            for(Size j=0;j<count;++j) emit_pair(in[j].site,in[j].bits);
+            break;
+        }
+        case ClaimSource::Channel: {
+            const auto* in=reinterpret_cast<const RankItem*>(src);
+            const unsigned ch=c.channel();
+            const Byte* pdata=pages.data();
+            for(Size j=0;j<count;++j) {
+                const auto& x=in[j];
+                emit_pair(base0+x.base,reinterpret_cast<const RankHeader*>(pdata+x.word)->mask[ch]);
+            }
+            break;
+        }
+        }
+        c.length=len;c.last=last;c.first=first;
     }
     MaskColumn* append(Arena& arena,Slot64 extent,unsigned height,Size capacity,
                        ClaimSource type,Size offset,Size n,Slot64 base=0,unsigned channel=0,

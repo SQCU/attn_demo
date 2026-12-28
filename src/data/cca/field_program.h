@@ -915,31 +915,51 @@ inline U32 interlace_row(U32 l,U32 h) {
     return (l-p2)*2+1;
 }
 
+#if defined(__aarch64__)
+inline U32 neon_mask32(uint8x16_t lo,uint8x16_t hi) {
+    static constexpr uint8_t s[16]={1,2,4,8,16,32,64,128,1,2,4,8,16,32,64,128};
+    const uint8x16_t w=vld1q_u8(s);
+    const uint8x16_t p=vpaddq_u8(vandq_u8(lo,w),vandq_u8(hi,w));
+    const uint8x16_t q=vpaddq_u8(p,p);
+    const uint8x16_t r=vpaddq_u8(q,q);
+    U32 m;
+    std::memcpy(&m,&r,4);
+    return m;
+}
+#endif
+
 template<class Submit> inline void Frame::expand_present(Worker& w,Submit submit) {
     grammar.enter(w.output);
     auto& slab=w.team->pages();
     const Size extent=Size(width)*height;
     const Size capacity=std::min(extent,8*encoded/(code_bits+1));
     if(!capacity) throw std::invalid_argument("short index plane");
-    // Fused L1 streaming LZW -> 32x32 strip decoder for frames <= 128 KB.
-    // Eliminates CodeWindow, links, IndexedWord, up16, starts, hints,
-    // IndexShape, IndexRuns, and PaintIndex allocations and routed bounces.
+    // Fused L1 streaming LZW -> 32x32 strip decoder with 8-byte inline phrase
+    // copies (fast8) and NEON 32-pixel run extraction in flush_row.
     if(encoded<=131072 && start<stop) {
         const U32 lo=x/side,hi=U32(ceil_div(right,side)),cols=hi-lo;
         const U32 clear=1u<<code_bits,eoi=clear+1,min_bits=code_bits+1;
         U16* prefix=grammar.array<U16>(4096);
+        U16* plen=grammar.array<U16>(4096);
         U8* suffix=grammar.array<U8>(4096);
+        U8* first_tbl=grammar.array<U8>(4096);
+        U64* fast8=grammar.array<U64>(4096);
         U8* stack=grammar.array<U8>(4096);
-        U8* row_buf=grammar.array<U8>(width);
+        U8* row_buf=grammar.array<U8>(width+8);
+        U32* pal_rgba=zeros<U32>(grammar,256);
+        for(U32 i=0;i<colors.count;++i) pal_rgba[i]=colors.at(i);
+        for(U32 i=0;i<clear;++i) {
+            plen[i]=1;first_tbl[i]=U8(i);fast8[i]=U64(i);
+        }
         U64** slots=zeros<U64*>(grammar,Size(stop-start)*cols);
         const U8* blk=static_cast<const U8*>(payload->pointer)+data;
         Size bidx=0,brem=lengths.size()?lengths.data[0]:0;
         U64 bits=0;
-        U32 have=0,bits_w=min_bits,epoch=0,next=clear+2,prev=4096,first_b=0;
-        auto next_code=[&]() -> U32 {
+        U32 have=0,bits_w=min_bits,epoch=0,next=clear+2,prev=4096;
+        auto refill=[&]() {
             while(have<bits_w) {
                 if(!brem) {
-                    if(++bidx>=lengths.size()) return eoi;
+                    if(++bidx>=lengths.size()) return false;
                     brem=lengths.data[bidx];++blk;
                 }
                 if(brem>=4 && have<=32) {
@@ -949,34 +969,75 @@ template<class Submit> inline void Frame::expand_present(Worker& w,Submit submit
                     bits|=U64(*blk++)<<have;have+=8;--brem;
                 }
             }
-            const U32 sym=U32(bits)&((1u<<bits_w)-1);
-            bits>>=bits_w;have-=bits_w;
-            return sym;
+            return true;
         };
         Size emitted=0;
         U64 skip_count=0;
         U32 l=0,rx=0;
+#if defined(__aarch64__)
+        const bool has_trans=transparent<256;
+        const uint8x16_t trans_v=vdupq_n_u8(U8(has_trans?transparent:0));
+#endif
         auto flush_row=[&]() {
             const U32 py=y+(interlaced?interlace_row(l,height):l);
             ++l;rx=0;
-            if(py>=bottom) return;
+            if(py>=bottom) {
+                if(transparent<256) {
+                    U32 k=0;
+#if defined(__aarch64__)
+                    for(;k+16<=width;k+=16) {
+                        uint8x16_t v=vld1q_u8(row_buf+k);
+                        skip_count+=vaddvq_u8(vshrq_n_u8(vceqq_u8(v,trans_v),7));
+                    }
+#endif
+                    for(;k<width;++k) skip_count+=row_buf[k]==transparent;
+                }
+                return;
+            }
             const U32 sr=py/side,sy=py&31;
+            const U32 rem_left=x&31,rem_right=right&31;
+            (void)rem_left;(void)rem_right;
             for(U32 col=lo;col<hi;++col) {
                 const U32 px0=std::max(x,col*side)-x;
                 const U32 px1=std::min(right,(col+1)*side)-x;
+                const U32 span=px1-px0;
                 const U32 x0=std::max(x,col*side)&31;
-                U32 draw=0,heads=0,pal_n=0,row_runs=0,last=256,pal[32];
-                for(U32 k=px0;k<px1;++k) {
-                    const U32 c=row_buf[k];
-                    if(c!=transparent) {
-                        if(c>=colors.count) throw std::invalid_argument("absent indexed colour");
-                        const U32 bx=x0+(k-px0),bit=1u<<bx;
-                        draw|=bit;
-                        if(c!=last) {heads|=bit;pal[pal_n++]=colors.at(c);++row_runs;}
+                U32 draw=0,heads=0,pal_n=0,row_runs=0,pal[32];
+#if defined(__aarch64__)
+                if(span==32) {
+                    const uint8x16_t lo16=vld1q_u8(row_buf+px0);
+                    const uint8x16_t hi16=vld1q_u8(row_buf+px0+16);
+                    if(has_trans) {
+                        draw=~neon_mask32(vceqq_u8(lo16,trans_v),vceqq_u8(hi16,trans_v));
+                        skip_count+=32-std::popcount(draw);
+                        if(!draw) continue;
+                    } else draw=~0u;
+                    const uint8x16_t plo=vextq_u8(lo16,lo16,15);
+                    const uint8x16_t phi=vextq_u8(lo16,hi16,15);
+                    const U32 eq=neon_mask32(vceqq_u8(lo16,plo),vceqq_u8(hi16,phi))&~1u;
+                    heads=draw&~eq;
+                    row_runs=U32(std::popcount(heads));
+                    for(U32 m=heads;m;m&=m-1) {
+                        const U32 rgba=pal_rgba[row_buf[px0+std::countr_zero(m)]];
+                        if(!rgba) throw std::invalid_argument("absent indexed colour");
+                        pal[pal_n++]=rgba;
                     }
-                    last=c;
+                } else
+#endif
+                {
+                    U32 last=256;
+                    for(U32 k=px0;k<px1;++k) {
+                        const U32 c=row_buf[k];
+                        if(c==transparent) {++skip_count;last=c;continue;}
+                        const U32 rgba=pal_rgba[c];
+                        if(!rgba) throw std::invalid_argument("absent indexed colour");
+                        const U32 bit=1u<<(x0+(k-px0));
+                        draw|=bit;
+                        if(c!=last) {heads|=bit;pal[pal_n++]=rgba;++row_runs;}
+                        last=c;
+                    }
+                    if(!draw) continue;
                 }
-                if(!draw) continue;
                 auto* p=activate(w,col,sr);
                 const Size sidx=Size(sr-start)*cols+(col-lo);
                 if(!slots[sidx]) slots[sidx]=zeros<U64>(grammar,32);
@@ -988,33 +1049,58 @@ template<class Submit> inline void Frame::expand_present(Worker& w,Submit submit
                 p->counts.sites+=std::popcount(draw);
                 p->counts.runs+=row_runs;
             }
+            if(transparent<256 && right<x+width) {
+                for(U32 k=right-x;k<width;++k) skip_count+=row_buf[k]==transparent;
+            }
         };
         while(emitted<extent) {
-            const U32 sym=next_code();
+            if(have<bits_w && !refill()) break;
+            const U32 sym=U32(bits)&((1u<<bits_w)-1);
+            bits>>=bits_w;have-=bits_w;
             if(sym==clear) {bits_w=min_bits;epoch=0;next=clear+2;prev=4096;continue;}
             if(sym==eoi || sym>=clear+2+epoch) break;
             if(sym<clear) {
                 if(prev<4096 && next<4096) {
-                    prefix[next]=U16(prev);suffix[next]=U8(sym);++next;
+                    const U16 pl=plen[prev];
+                    prefix[next]=U16(prev);suffix[next]=U8(sym);
+                    first_tbl[next]=first_tbl[prev];plen[next]=U16(pl+1);
+                    if(pl<8) fast8[next]=fast8[prev]|(U64(sym)<<(pl*8));
+                    ++next;
                 }
-                prev=sym;first_b=sym;
-                skip_count+=sym==transparent;
+                prev=sym;
                 row_buf[rx++]=U8(sym);++emitted;
                 if(rx==width) flush_row();
             } else {
                 if(prev>=4096 || sym>next || sym>=4096) break;
-                U32 sp=0,c=sym;
-                if(c==next) {stack[sp++]=U8(first_b);c=prev;}
-                while(c>=clear && c<next && sp<4096) {stack[sp++]=suffix[c];c=prefix[c];}
-                if(c>=clear || sp>=4096) break;
-                first_b=c;stack[sp++]=U8(c);
-                if(next<4096) {prefix[next]=U16(prev);suffix[next]=U8(c);++next;}
+                const U8 fb=sym==next?first_tbl[prev]:first_tbl[sym];
+                if(next<4096) {
+                    const U16 pl=plen[prev];
+                    prefix[next]=U16(prev);suffix[next]=fb;
+                    first_tbl[next]=first_tbl[prev];plen[next]=U16(pl+1);
+                    if(pl<8) fast8[next]=fast8[prev]|(U64(fb)<<(pl*8));
+                    ++next;
+                }
                 prev=sym;
-                while(sp && emitted<extent) {
-                    const U8 px=stack[--sp];
-                    skip_count+=px==transparent;
-                    row_buf[rx++]=px;++emitted;
+                const U32 n=plen[sym];
+                if(rx+n<=width && emitted+n<=extent) {
+                    if(n<=8) {
+                        std::memcpy(row_buf+rx,&fast8[sym],8);
+                    } else {
+                        U8* dst=row_buf+rx+n;
+                        U32 c=sym;
+                        while(plen[c]>8) {*--dst=suffix[c];c=prefix[c];}
+                        std::memcpy(row_buf+rx,&fast8[c],8);
+                    }
+                    rx+=n;emitted+=n;
                     if(rx==width) flush_row();
+                } else {
+                    U32 sp=0,c=sym;
+                    while(c>=clear && sp<4096) {stack[sp++]=suffix[c];c=prefix[c];}
+                    stack[sp++]=U8(c);
+                    while(sp && emitted<extent) {
+                        row_buf[rx++]=stack[--sp];++emitted;
+                        if(rx==width) flush_row();
+                    }
                 }
             }
             if(++epoch>=std::max(2u,width_change(bits_w,clear)) && bits_w<12) ++bits_w;
@@ -1777,7 +1863,7 @@ inline void support_row(const Pages& slab,BufferView view,BufferView) {
     auto* data=reinterpret_cast<LiftSite*>(slab.data()+a.sites);
     struct Column {
         U64 mask[4];
-        const U32* src[4];
+        const U32* cur[4];
         U32* target;
         U32 span;
         U64 changed;
@@ -1797,11 +1883,11 @@ inline void support_row(const Pages& slab,BufferView view,BufferView) {
             const auto* lines=reinterpret_cast<const Timeline*>(slab.data()+(z<2?a.line0:a.line1));
             if(present&bit) {
                 const auto& line=lines[std::popcount(heads&((bit<<1)-1))-1];
-                c.src[z]=line.data(slab);history|=c.mask[z]=line.mask;
-            } else {c.src[z]=empty;c.mask[z]=0;}
+                c.cur[z]=line.data(slab);history|=c.mask[z]=line.mask;
+            } else {c.cur[z]=empty;c.mask[z]=0;}
         }
         c.target=low;
-        *low=U32(tiles::mean_pair(tiles::mean_pair(*c.src[0],*c.src[2]),tiles::mean_pair(*c.src[1],*c.src[3])));
+        *low=U32(tiles::mean_pair(tiles::mean_pair(*c.cur[0],*c.cur[2]),tiles::mean_pair(*c.cur[1],*c.cur[3])));
         const U32 count=std::popcount(history);
         low+=1+count;
         next.lifted+=count*std::popcount(c.span);
@@ -1816,9 +1902,10 @@ inline void support_row(const Pages& slab,BufferView view,BufferView) {
             auto& c=column[std::countr_zero(m)];
             std::array<U64,4> values;
             for(unsigned z=0;z<4;++z) {
-                auto i=std::popcount(c.mask[z]&(t-1));
-                const auto* p=c.src[z]+i;
-                values[z]=*p|(U64(p[bool(c.mask[z]&t)])<<32);
+                const bool adv=(c.mask[z]&t)!=0;
+                const auto* p=c.cur[z];
+                values[z]=p[0]|(U64(p[adv])<<32);
+                c.cur[z]=p+adv;
             }
             const auto [v,detail]=tiles::square(values,[](U64 a,U64 b){return tiles::mean_pair(a,b);});
             if(U32(v)!=U32(v>>32)) {
@@ -1827,7 +1914,8 @@ inline void support_row(const Pages& slab,BufferView view,BufferView) {
             }
             if(!detail) continue;
             run.starts|=U16(m&-m);run.columns|=U16(c.span);
-            for(unsigned z=0;z<4;++z) data->pair[z]=values[z];
+            data->pair[0]=values[0];data->pair[1]=values[1];
+            data->pair[2]=values[2];data->pair[3]=values[3];
             ++data;
         }
         if(run.starts) {
@@ -2610,14 +2698,19 @@ inline void weave(const Pages& slab,BufferView input,BufferView) {
         base=extra[c]+x.more[c];
     }
     for(const auto& r:records(slab,x)) {
-        record(slab,r).channels([&](U32 c,U16,Bytes digit,Bytes carry) {
-            copy_bytes(data[c],digit.data(),digit.size());
-            data[c]+=digit.size();
-            if(!carry.empty()) {
-                copy_bytes(extra[c],carry.data(),carry.size());
-                extra[c]+=carry.size();
+        const auto& rw=record(slab,r);
+        const auto* p=rw.payload();
+        for(U32 c=0;c<4;++c) {
+            const U16 m=rw.mask[c];
+            if(!m) continue;
+            const Size n=Size(std::popcount(m));
+            std::memcpy(data[c],p,n);
+            data[c]+=n;p+=n;
+            if(const Size ex=rw.more[c]) {
+                std::memcpy(extra[c],p,ex);
+                extra[c]+=ex;p+=ex;
             }
-        });
+        }
     }
 }
 
