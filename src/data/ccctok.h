@@ -146,14 +146,6 @@ static inline U32 pyramid_height(U64 extent) noexcept {
   return h;
 }
 
-static inline U64 valid_tail_mask(U64 extent, U64 base, U32 shift) noexcept {
-  if (base >= extent) return 0;
-  const U64 rem = extent - base;
-  const U64 step = U64(1) << shift;
-  const U64 lanes = (rem + step - 1) >> shift;
-  return lanes >= 64 ? ~U64(0) : ((U64(1) << lanes) - 1);
-}
-
 static inline U64 zigzag_std_encode(I64 v) noexcept {
   return (U64(v) << 1) ^ U64(v >> 63);
 }
@@ -190,7 +182,6 @@ static inline U32 load_le32(const U8* p) noexcept { U32 v; std::memcpy(&v, p, 4)
 static inline U64 load_le64(const U8* p) noexcept { U64 v; std::memcpy(&v, p, 8); return v; }
 static inline void store_le16(U8* p, U16 v) noexcept { std::memcpy(p, &v, 2); }
 static inline void store_le32(U8* p, U32 v) noexcept { std::memcpy(p, &v, 4); }
-static inline void store_le64(U8* p, U64 v) noexcept { std::memcpy(p, &v, 8); }
 
 // ---------------------------------------------------------------------------
 // 2. SIMD Bit-Vector & Bit-Packing Kernels (Branchless Hot Loops)
@@ -854,24 +845,30 @@ static inline std::vector<U8> encode_close() {return {kClose};}
 
 // Convenience 1: raw bytes -> 1 self-closing leaf enclosure (or 0-extent leaf for empty bytes).
 // Optional prior_bytes enables BIT_PRIOR_XOR differential lane pervasion.
+static inline EnclosureSpec byte_leaf_spec(
+    std::span<const U8> data, std::span<const U8> meta = {},
+    std::span<const U8> prior_bytes = {}) noexcept {
+  EnclosureSpec e{};
+  e.extent       = data.size();
+  e.has_extent   = true;
+  e.is_signed    = false;
+  e.bit_width    = 8;
+  e.prior_xor    = !prior_bytes.empty();
+  e.meta         = meta;
+  e.raw_bytes    = data;
+  e.prior_bytes  = prior_bytes;
+  e.emit_support = !data.empty();
+  e.emit_values  = !data.empty();
+  return e;
+}
+
 static inline std::vector<U8> encode_bytes(
     std::span<const U8> src,
     U32 kind_tag = fourcc('B','Y','T','E'),
     std::span<const U8> prior_bytes = {},Written* log=nullptr) {
   U8 tag[4];
   store_le32(tag, kind_tag);
-  EnclosureSpec root{};
-  root.extent       = src.size();
-  root.has_extent   = true;
-  root.is_signed    = false;
-  root.bit_width    = 8;
-  root.prior_xor    = !prior_bytes.empty();
-  root.meta         = tag;
-  root.raw_bytes    = src;
-  root.prior_bytes  = prior_bytes;
-  root.emit_support = !src.empty();
-  root.emit_values  = !src.empty();
-  return encode_enclosure(root,false,log);
+  return encode_enclosure(byte_leaf_spec(src, tag, prior_bytes), false, log);
 }
 
 // Convenience 2: hierarchical byte spans [(lo, hi, parent_idx, tag), ...] ->
@@ -1152,18 +1149,7 @@ public:
 
   void write_bytes(std::span<const U8> data, std::span<const U8> meta = {},
                    std::span<const U8> prior_bytes = {}) {
-    EnclosureSpec e{};
-    e.extent       = data.size();
-    e.has_extent   = true;
-    e.is_signed    = false;
-    e.bit_width    = 8;
-    e.prior_xor    = !prior_bytes.empty();
-    e.meta         = meta;
-    e.raw_bytes    = data;
-    e.prior_bytes  = prior_bytes;
-    e.emit_support = !data.empty();
-    e.emit_values  = !data.empty();
-    write_leaf(e);
+    write_leaf(byte_leaf_spec(data, meta, prior_bytes));
   }
 
   void write_stages(U32 kind_tag, std::span<const std::span<const I64>> stages,

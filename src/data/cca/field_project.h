@@ -54,7 +54,7 @@ struct Digits:tiles::Sites {
     }
     inline void add(U32 x,U32 c,I64 value) {
         if(!value) return;
-        const U64 z=((U64(value)<<1)^U64(value>>63))-1;
+        const U64 z=zigzag_nz_encode(value);
         mask[c]|=U16(1u<<x);
         digit[c][size[c]++]=U8(std::min<U64>(z,255));
         if(z>=255) extra[c]=U8(number(carry[c]+extra[c],z-255)-carry[c]);

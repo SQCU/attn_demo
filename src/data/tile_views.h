@@ -55,16 +55,6 @@ struct SpanDirectory {
     }
 };
 
-// Carve a rectangular result and return the remaining bytes of a disjoint
-// prebound slab. Large windows are split on rows by the caller.
-struct Pair {mesh_tile result,remainder;};
-inline Pair carve(mesh_tile slab,Size n,Size k,Size element,mesh_tile_dtype type) {
-    auto begin=align(slab.byte_off,64);
-    auto a=strided(slab.slab_idx,begin,n,k,element*k,element,type);
-    auto used=align(bytes(a),64)+begin-slab.byte_off;
-    if(used>bytes(slab)) exhausted();
-    return {a,strided(slab.slab_idx,slab.byte_off+used,bytes(slab)-used,1,1,1,TILE_U8)};
-}
 // Map rows of x with a borrowed second operand. The sparse relation in
 // the first row selects, by rank, the corresponding entries of y.
 template<class F,class Done>

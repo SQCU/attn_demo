@@ -1,5 +1,5 @@
 #pragma once
-#include "rows.h"
+#include "digits.h"
 
 namespace cca::air {
 // A mask rank identifies the packed digits following all the masks.
@@ -32,10 +32,7 @@ struct Wire {
             return std::array{p>>6,x[1]|((p&63)<<x[2]),x[2]+6};
         })[1];
     }
-    static V ballot(Region& r,V pair) {
-        V lo=unite(choose(r.lane()<16,pair,0)),hi=unite(choose(r.lane()>=16,pair,0));
-        return lo.u64()|(hi.u64()<<32);
-    }
+    static V ballot(Region& r,V pair) {return live_bits(r,pair);}
     template<int Phase> static void leaves(Region& r) {
         r.array<Phase>({TY_GI64,TY_GI8,TY_GI16,TY_GI64,TY_GI64,TY_GI64,TY_GI64,TY_GI64},6);
         V cfg=r.arg(0),row=(r.gid().u64()+cfg.load(4))>>5;

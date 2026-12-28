@@ -30,7 +30,7 @@ inline void rank_reduce(Region& r) {
     V total=r.where((tags&1)!=0,sum,[&]{
         V seen=unite(choose((v>>63)!=0,1<<r.lane(),0));
         V first=pop((seen&(0-seen))-1)&31;
-        V tag=shuffle(v.u32(),first).u64()|(shuffle((v>>32).u32(),first).u64()<<32);
+        V tag=shuffle64(v,first);
         return choose(seen!=0,tag,sum);
     });
     r.when((i<n)&((tags&2)!=0),[&]{x.store(i,rank);});
@@ -115,7 +115,7 @@ void planes(Region& r) {
             }
             V i=x[0]+lane.u64();
             V v=r.where(i<right,r.u64(0),[&]{return input.load(i);});
-            V sign=v.ashr(63),bits=(v^sign)-sign;
+            V bits=tiles::absolute_value(v);
             for(unsigned d=1;d<=32;d*=2) bits=bits|(bits>>d);
             V level=pop(bits).u32()-1;
             V live=unite(choose(v!=0,bit,0)),bin=live,peers=live;

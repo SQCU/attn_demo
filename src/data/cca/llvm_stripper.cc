@@ -318,6 +318,7 @@ std::shared_ptr<JitHandle> compile_to_jit(
 std::vector<std::tuple<uint64_t, uint64_t, uint32_t, uint32_t>> strip_llvm_bc_bytes(
     const uint8_t* ptr, size_t len) {
   std::vector<std::tuple<uint64_t, uint64_t, uint32_t, uint32_t>> out;
+  if (len < 4) throw std::runtime_error("expected LLVM bitcode");
   StringRef bytes(reinterpret_cast<const char*>(ptr), len);
   size_t base = 0, blen = len;
   if (blen >= 20 && support::endian::read32le(bytes.data()) == 0x0b17c0de) {
@@ -375,9 +376,10 @@ std::vector<std::tuple<uint64_t, uint64_t, uint32_t, uint32_t>> strip_llvm_bc_by
       emit(base + cursor.getCurrentByteNo(), stk.back().par, fnv_tag4("REC_" + std::to_string(stk.back().id)));
       stk.pop_back();
     } else {
-      break;
+      throw std::runtime_error("malformed bitcode block nesting");
     }
   }
+  if (stk.size() != 1) throw std::runtime_error("unterminated LLVM bitcode block");
   emit(base + blen, stk.back().par, fnv_tag4("BC_END"));
   if (first < len) emit(len, 0, fnv_tag4("BC_TAIL"));
   return out;

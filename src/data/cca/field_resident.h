@@ -6,22 +6,9 @@ namespace cca::field::program {
 inline Quad unpack(U32 p) {
     return {U8(p),U8(p>>8),U8(p>>16),U8(p>>24)};
 }
-inline Quad opponent(Quad q) {
-    Quad out{};
-    int v[]={q[0],q[1],q[2],q[3]};
-    for(unsigned i=0;i<4;++i) out[i]=int16_t(opponent_product(v,i));
-    return out;
-}
 inline Quad delta(Quad now,const Quad& prior) {
     for(int c=0;c<4;++c) now[c]-=prior[c];
     return now;
-}
-inline U64 mean8(U64 x,U64 y) {
-#if defined(__aarch64__)
-    return vget_lane_u64(vreinterpret_u64_u8(vhadd_u8(vcreate_u8(x),vcreate_u8(y))),0);
-#else
-    return (x&y)+(((x^y)&0xfefefefefefefefeULL)>>1);
-#endif
 }
 // A row has one support. Its output is either final digits or an
 // operand of the temporal contraction. Only the latter owns quad space.
@@ -51,9 +38,14 @@ inline void low_band(const Pages& s,mesh_tile x,mesh_tile) {
     auto time=[&](U32 i){return *reinterpret_cast<const U32*>(s.data()+r.ticks+i*r.stride);};
     U32 k=0,n=0;
     auto put=[&](U32 tick,U32 before,U32 after) {
-        auto v=opponent(delta(unpack(after),unpack(before)));
+        auto d=delta(unpack(after),unpack(before));
+        int raw[]={d[0],d[1],d[2],d[3]};
+        Quad v{};
         U16 live=0;
-        for(auto c:v) live+=c!=0;
+        for(unsigned i=0;i<4;++i) {
+            v[i]=int16_t(opponent_product(raw,i));
+            live+=v[i]!=0;
+        }
         if(!live) return;
         auto target=r.quads+n*sizeof(Quad);
         *reinterpret_cast<Quad*>(s.data()+target)=v;
@@ -110,7 +102,7 @@ inline void support_row(const Pages& slab,mesh_tile view,mesh_tile) {
             } else {c.src[z]=empty;c.mask[z]=0;}
         }
         c.target=low;
-        *low=U32(mean8(mean8(*c.src[0],*c.src[2]),mean8(*c.src[1],*c.src[3])));
+        *low=U32(tiles::mean_pair(tiles::mean_pair(*c.src[0],*c.src[2]),tiles::mean_pair(*c.src[1],*c.src[3])));
         const U32 count=std::popcount(history);
         low+=1+count;
         next.lifted+=count*std::popcount(c.span);
@@ -129,7 +121,7 @@ inline void support_row(const Pages& slab,mesh_tile view,mesh_tile) {
                 const auto* p=c.src[z]+i;
                 values[z]=*p|(U64(p[bool(c.mask[z]&t)])<<32);
             }
-            const auto [v,detail]=tiles::square(values,mean8);
+            const auto [v,detail]=tiles::square(values,[](U64 a,U64 b){return tiles::mean_pair(a,b);});
             if(U32(v)!=U32(v>>32)) {
                 c.changed|=t;
                 c.target[std::popcount(c.changed)]=U32(v>>32);

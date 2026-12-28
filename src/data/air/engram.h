@@ -83,7 +83,7 @@ template<int Phase> void scope_presence(Region& r) {
         return;
     }
     for(unsigned d=1;d<=16;d*=2) {
-        V other=shuffle(mask.u32(),lane^d).u64()|(shuffle((mask>>32).u32(),lane^d).u64()<<32);
+        V other=shuffle64(mask,lane^d);
         mask=mask|other;
         r.when((base>d)&(i<base)&((lane&(2*d-1))==0),[&]{
             tree.store((base+i)>>std::bit_width(2*d-1),mask);

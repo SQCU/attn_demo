@@ -60,6 +60,15 @@ inline Size option(const char* id,Size standard) {
 constexpr Size ceil_div(Size n,Size d) {return n/d+(n%d!=0);}
 constexpr Size align(Size n,Size a) {return (n+a-1)&~(a-1);}
 
+// NEON specialization for unsigned byte floor mean (matches tiles::mean_pair).
+inline Slot64 mean_pair(Slot64 x,Slot64 y) {
+#if defined(__aarch64__)
+    return vget_lane_u64(vreinterpret_u64_u8(vhadd_u8(vcreate_u8(x),vcreate_u8(y))),0);
+#else
+    return mean_pair<Slot64>(x,y);
+#endif
+}
+
 struct Topology {
     Size workers=option("CCCTOK_WORKERS",std::max(1u,std::thread::hardware_concurrency()));
     Size line=64,l1=32<<10,share=256<<10,group_size=1;
@@ -364,7 +373,7 @@ public:
         storage=local.storage;pooled=local.pooled;refill=pages*page_size;
     }
     void retire(Arena& local) {
-        auto* cache=local.recycler();
+        auto* cache=storage==local.storage?recycler():nullptr;
         for(auto* p=first;p;) {
             auto* n=p->following;
             if(cache) cache->give(p);

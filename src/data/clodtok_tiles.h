@@ -61,7 +61,7 @@ struct Input {
     }
 };
 
-inline U64 below(Size n) {return n>=64?~U64(0):(U64(1)<<n)-1;}
+inline U64 below(Size n) {return tiles::Register::below(unsigned(n));}
 inline U64 bits(Size lo,Size hi) {return below(hi)&~below(lo);}
 constexpr U16 absent=UINT16_MAX;
 struct Product {

@@ -7,7 +7,7 @@
 
 namespace cca::field::program {
 constexpr U32 transparent_white=0x00ffffffu;
-inline U32 le(const U8* p) {return U32(p[0])+(U32(p[1])<<8);}
+inline U32 le(const U8* p) {return load_le16(p);}
 struct Palette {
     const U8* base;
     U32 count;

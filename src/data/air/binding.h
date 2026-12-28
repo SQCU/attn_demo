@@ -39,7 +39,7 @@ template<int Phase> void restore_values(Region& r) {
         }
         if constexpr(Phase==1) return value;
         V previous=(lane-1)&31;
-        V prev=shuffle(k.u32(),previous).u64()|(shuffle((k>>32).u32(),previous).u64()<<32);
+        V prev=shuffle64(k,previous);
         V heads=unite(choose((k!=prev)|(lane==0),bit,0))&(bit|(bit-1));
         for(unsigned b=1;b<32;b*=2) heads=heads|(heads>>b);
         V v=all^choose(heads!=1,shuffle(all,(pop(heads)-2)&31),0);

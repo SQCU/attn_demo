@@ -24,10 +24,7 @@ struct Spelling {
     V byte(V logical) {
         const V i=choose(reverse,size-1-logical,logical);
         V at=r.where(fragmented,i,[&]{
-            V j=(i>>6)*2;
-            V base=index.load(j),ends=index.load(j+1);
-            V rank=pop(ends&((r.u64(1)<<(i&63))-1));
-            return i+parts.load((base+rank)*2);
+            return i+parts.load(span_rank(r,index,i)*2);
         });
         return src.load(at).u32();
     }
@@ -53,8 +50,8 @@ struct Dictionary : Spelling {
     explicit Dictionary(Region& k,bool group=false):Spelling(k) {
         V table=k.arg(0),row=k.gid()>>5;
         V rank=k.where(table.as(TY_GI32).load(17)>1,k.u64(0),[&] {
-            V map=k.arg(group?3:2),word=(row>>6)*2;
-            return map.load(word)+pop(map.load(word+1)&((k.u64(1)<<(row&63).u64())-1));
+            V map=k.arg(group?3:2);
+            return span_rank(k,map,row);
         });
         shape=table.addr(rank*tiles::Stripe::fields);
         auto meta=shape.as(TY_GI32);

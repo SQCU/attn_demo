@@ -1120,25 +1120,6 @@ def race_prefix(
             )
 
 
-def _weighted_row_race_keys(
-    normalized_row_pdf: torch.Tensor,
-    replay_uniforms: torch.Tensor,
-) -> torch.Tensor:
-    """Replayable exponential-race keys for weighted sampling without replacement."""
-
-    tiny = torch.finfo(normalized_row_pdf.dtype).tiny
-    uniforms = replay_uniforms.to(
-        dtype=normalized_row_pdf.dtype,
-        device=normalized_row_pdf.device,
-    )
-    exponential = -torch.log(uniforms.clamp_min(tiny))
-    return torch.where(
-        normalized_row_pdf > 0,
-        torch.log(exponential) - torch.log(normalized_row_pdf),
-        torch.full_like(normalized_row_pdf, torch.inf),
-    )
-
-
 @triton.jit
 def _segment_cost_sum_tl(left_owner, left_cost, right_owner, right_cost):
     return right_owner, tl.where(left_owner == right_owner, left_cost + right_cost, right_cost)

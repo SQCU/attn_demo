@@ -176,11 +176,20 @@ struct Region {
     }
 };
 
-inline V span_rank(Region& r,V row) {
-    V index=r.arg(0),i=(row>>6)*2;
+inline V shuffle64(V x,V lane) {
+    return x.v.ty==TY_I32?shuffle(x,lane):
+           shuffle(x.u32(),lane).u64()|(shuffle((x>>32).u32(),lane).u64()<<32);
+}
+inline V latest(V events) {
+    for(unsigned d=1;d<64;d*=2) events=events|(events>>d);
+    return events^(events>>1);
+}
+inline V span_rank(Region& r,V index,V row) {
+    V i=(row>>6)*2;
     V ends=index.load(i+1);
     return index.load(i)+pop(ends&((r.u64(1)<<(row&63).u64())-1));
 }
+inline V span_rank(Region& r,V row) {return span_rank(r,r.arg(0),row);}
 inline V packed_row(Region& r,V row,unsigned words) {
     return r.arg(1).load(span_rank(r,row))+row.u64()*words;
 }

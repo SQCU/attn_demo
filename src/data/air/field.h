@@ -59,8 +59,7 @@ template<int Phase> void indexed_runs(Region& r) {
     V slab=rank.slab,p=slab.as(TY_GI32),lane=rank.lane,bit=1<<lane,row=rank.row;
     V words=slab.load(row)>>3;
     V k=(r.gid()>>5).u64()-rank.origin;
-    V addr=(slab.load(row+3)>>3)+2*(k>>6);
-    V block=slab.load(addr)+pop(slab.load(addr+1)&below(k&63));
+    V block=span_rank(r,slab.addr(slab.load(row+3)>>3),k);
     V group=(slab.load(row+2)>>3)+4*block,local=k-slab.load(group+3);
     V j=(slab.load(group)>>2)+3*local;
     V first=p.load(j),begin=p.load(j+1),shape=p.load(j+2);
@@ -288,11 +287,6 @@ template<int Phase> void overlay(Region& r) {
         pixels.store(j,pixels.load(i));
     });
     r.when(lane==0,[&]{slab.store(out,mask.u64()|(heads.u64()<<32));});
-}
-
-inline V latest(V events) {
-    for(unsigned d=1;d<64;d*=2) events=events|(events>>d);
-    return events^(events>>1);
 }
 
 // One warp owns one interval map. Each lane addresses its own predecessor
@@ -598,7 +592,7 @@ inline V emit_digits(Region& r,V bytes,const std::array<V,4>& values) {
     V size=r.u32(sizeof(tiles::RankHeader));
     for(unsigned c=0;c<4;++c) {
         V v=values[c];
-        V zz=(v<<1)^v.ashr(v.v.ty==TY_I64?63:31);
+        V zz=v.v.ty==TY_I64?tiles::unsigned_zigzag(v):tiles::unsigned_zigzag(v.i64()).u32();
         V y=zz-1;
         digit[c]=min(y,y.literal(255)).u32();
         carry[c]=zz-256;
@@ -623,12 +617,7 @@ inline V emit_digits(Region& r,V bytes,const std::array<V,4>& values) {
             bytes.store(prefix[c]+j,digit[c].u8());
             r.when(digit[c]==255,[&]{
                 V at=prefix[c]+pop(mask[c])+position[c];
-                if constexpr(MaxShift==7) {
-                    bytes.store(at,choose(carry[c]<128,carry[c],carry[c]|128).u8());
-                    r.when(carry[c]>=128,[&]{bytes.store(at+1,(carry[c]>>7).u8());});
-                } else {
-                    spill(r,bytes,at,carry[c]);
-                }
+                spill(r,bytes,at,carry[c]);
             });
         });
     }
@@ -734,7 +723,7 @@ template<Band B> void lift(Region& r) {
                     field.store(header+1,(dest<<16)|mask.u64());
                 });
                 r.when(mask!=0,[&]{
-                    V q=shuffle(quad.u32(),from).u64()|(shuffle((quad>>32).u32(),from).u64()<<32);
+                    V q=shuffle64(quad,from);
                     std::array<V,4> components;
                     for(unsigned c=0;c<4;++c)
                         components[c]=choose((mask&bit)!=0,(q>>(16*c)).u16().i32(),0);
@@ -759,6 +748,10 @@ inline auto mac4(const std::array<V,5>& x,V weight,V quad) {
     for(unsigned c=0;c<4;++c)
         result[c]=x[c+1]+weight*(quad>>(16*c)).u16().i64();
     return result;
+}
+inline std::array<V,2> q32_mac(V frac,V integer,V weight,V value) {
+    V fraction=frac+(weight&0xffffffffu)*value;
+    return {fraction&0xffffffffu,integer+weight.ashr(32)*value+fraction.ashr(32)};
 }
 
 // A circular row has no incidence lookup. Every coefficient contributes
@@ -831,9 +824,9 @@ template<bool Wide,bool Ranked=false> void project(Region& r) {
                 // bits 32..95 of the final sum enter a signed i64 digit.
                 for(unsigned c=0;c<4;++c) {
                     V v=(quad>>(16*c)).u16().i64();
-                    V fraction=x[c+1]+(weight&0xffffffffu)*v;
-                    next[c+1]=fraction&0xffffffffu;
-                    next[c+5]=x[c+5]+weight.ashr(32)*v+fraction.ashr(32);
+                    auto [lo,hi]=q32_mac(x[c+1],x[c+5],weight,v);
+                    next[c+1]=lo;
+                    next[c+5]=hi;
                 }
             } else {
                 auto v=mac4(x,weight,quad);
@@ -919,9 +912,8 @@ template<int Phase> void recover(Region& r) {
                         return page.load(page.load(e+1)+pop(mask&(bit-1)));
                     });
                     V weight=page.load(e+2);
-                    V fraction=a[1]+(weight&0xffffffffu)*value;
-                    V integer=a[2]+weight.ashr(32)*value+fraction.ashr(32);
-                    return std::array{page.load(e+3),fraction&0xffffffffu,integer};
+                    auto [lo,hi]=q32_mac(a[1],a[2],weight,value);
+                    return std::array{page.load(e+3),lo,hi};
                 });
             V result=input[j].i64()-x[2];
             page.store(page.load(row+2)+pop(live&(bit-1)),result);

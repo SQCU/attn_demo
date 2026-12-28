@@ -66,7 +66,7 @@ template<bool Place,int Phase> void stable(Region& r) {
                 subtotal=subtotal+rank.template before<32>(column,x[0]).u64();
                 advance=rank.template advance<32>(column,x[0]);
             } else advance=pop(same(live,id,lane));
-            V start=shuffle(subtotal.u32(),id).u64()|(shuffle((subtotal>>32).u32(),id).u64()<<32);
+            V start=shuffle64(subtotal,id);
             V item=x[0]+lane.u64(),target=start+pop(peers&(flag-1)).u64();
             r.when(item<n.u64(),[&]{
                 V from=src+item*words.u64(),to=dst+target*words.u64();

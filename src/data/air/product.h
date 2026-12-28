@@ -8,10 +8,7 @@ namespace cca::air {
 // Credit is a signed 128-bit integer, least-significant limb first.
 struct Paths {
     using Record=std::array<V,4>;
-    static V move(V x,V lane) {
-        if(x.v.ty==TY_I32) return shuffle(x,lane);
-        return shuffle(x.u32(),lane).u64()|(shuffle((x>>32).u32(),lane).u64()<<32);
-    }
+    static V move(V x,V lane) {return shuffle64(x,lane);}
     static Record best(Record a,Record b) {
         auto [na,ha,la,oa]=a;
         auto [nb,hb,lb,ob]=b;
@@ -82,9 +79,7 @@ struct Paths {
     // The empty suffix at an incoming port has a single reachable exit.
     static V earlier(V x,V digits,V j,V y,V others,V k) {
         V diff=x^y,first=diff&(0-diff);
-        V common=x&(first-1);
-        for(unsigned s=1;s<64;s*=2) common=common|(common>>s);
-        V start=common^(common>>1);
+        V start=latest(x&(first-1));
         V shorter=choose(diff==0,j<k,(x&first)!=0);
         V numeric=(choose(shorter,others,digits)&start)!=0;
         return shorter==numeric;

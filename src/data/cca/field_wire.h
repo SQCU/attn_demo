@@ -13,12 +13,6 @@ struct Clock {
     U unit_num=1,unit_den=100;
     bool operator==(const Clock&) const=default;
     Shape shape() const {return Shape(height,width,delay.size());}
-    Buffer bytes() const {
-        Buffer x;
-        for (auto v:{width,height,U(delay.size()),U(loops+1),unit_num,unit_den}) append_varint(v,x);
-        for (U t:delay) append_varint(t,x);
-        return x;
-    }
 };
 struct StageCut { U stage,bytes; };
 struct Count {

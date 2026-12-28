@@ -58,8 +58,7 @@ template<bool Place,int Phase> void records(Region& r) {
     V n=get(6),key=get(7),heads=key!=0,lane=r.lane(),flag=1<<lane;
     V j=word*32+lane.u64(),valid=j<n,u=slab.as(TY_GI32);
     auto segment=[&] {
-        V index=src+(j>>6)*2;
-        V k=slab.load(index)+pop(slab.load(index+1)&below(j&63));
+        V k=span_rank(r,slab.addr(src),j);
         V cell=parts+k*3,address=slab.load(cell)+2*j;
         return std::array{address,cell};
     };

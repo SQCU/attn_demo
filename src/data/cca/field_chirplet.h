@@ -8,76 +8,6 @@ namespace cca::field {
 using U=U64;
 using Index=std::vector<U>;
 using std::invalid_argument;
-struct Frontier {
-  Index origin, end, prev, outer, inner;
-  U lanes, size;
-
-  Frontier(Index first, Index last, Index previous, U width)
-      : origin(std::move(first)), end(std::move(last)), prev(std::move(previous)),
-        outer(end.size()), inner(end.size()), lanes(width) {
-    if (!width || origin.empty() || origin.size()!=end.size() || prev.size()!=end.size())
-      throw invalid_argument("empty or inconsistent product");
-    U n=width, k=width;
-    for (size_t a=end.size();a-->0;) {
-      if (origin[a]>=end[a] || prev[a]<origin[a] || prev[a]>end[a] ||
-          end[a]-origin[a]>UINT64_MAX/n)
-        throw invalid_argument("invalid finite axis or product exceeds the site alphabet");
-      outer[a]=n;
-      inner[a]=k;
-      n*=end[a]-origin[a];
-      k*=prev[a]-origin[a];
-    }
-    size=n-k;
-  }
-
-  bool contains(std::span<const U> x) const {
-    if (x.size()!=end.size()) return false;
-    bool fresh=false;
-    for (size_t a=0;a<x.size();++a) {
-      if (x[a]<origin[a] || x[a]>=end[a]) return false;
-      fresh |= x[a]>=prev[a];
-    }
-    return fresh;
-  }
-
-  U rank(std::span<const U> x,U lane) const {
-    if (!contains(x) || lane>=lanes) throw invalid_argument("address outside frontier");
-    U j=lane;
-    bool overlap=true;
-    for (size_t a=0;a<x.size();++a) {
-      j+=(x[a]-origin[a])*outer[a];
-      if (overlap) j-=(std::min(x[a],prev[a])-origin[a])*inner[a];
-      overlap &= x[a]<prev[a];
-    }
-    return j;
-  }
-
-  template<class Visit> U coordinates(U ordinal,Visit visit) const {
-    if (ordinal>=size) throw invalid_argument("site outside frontier");
-    bool overlap=true;
-    for (size_t a=0;a<end.size();++a) {
-      const U stride=outer[a]-inner[a];
-      const U n=overlap ? (prev[a]-origin[a])*stride : 0;
-      if (ordinal<n) {
-        visit(a,origin[a]+ordinal/stride);
-        ordinal%=stride;
-      } else {
-        ordinal-=n;
-        visit(a,(overlap ? prev[a] : origin[a])+ordinal/outer[a]);
-        ordinal%=outer[a];
-        overlap=false;
-      }
-    }
-    return ordinal;
-  }
-
-  std::pair<Index,U> address(U ordinal) const {
-    Index x(end.size());
-    U lane=coordinates(ordinal,[&](size_t i,U a){x[i]=a;});
-    return {std::move(x),lane};
-  }
-};
-
 struct Shape {
     U h,w,n;
     Index ys,xs;
@@ -92,9 +22,6 @@ struct Shape {
     }
     U depth() const {return xs.size()-1;}
     U row_size() const {return h*w*4;}
-    Frontier shell(U d) const {
-        return Frontier({0,0},{ys.at(d),xs.at(d)},{d?ys[d-1]:0,d?xs[d-1]:0},1);
-    }
 };
 
 constexpr U32 neutral=0xff808080;

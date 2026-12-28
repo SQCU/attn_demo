@@ -112,7 +112,7 @@ struct Ordinals {
             Size sum=Down?parents[j]:0,fault=0;
             for(auto i=j*32;i<stop;++i) {
                 const Size v=p[i];
-                if(!Down && (run.flags&1) && v>>63) fault=std::max(fault,v);
+                if(!Down && (run.flags&1) && (v>>63) && !fault) fault=v;
                 if(Down || (run.flags&2)) p[i]=sum;
                 sum+=v;
             }
