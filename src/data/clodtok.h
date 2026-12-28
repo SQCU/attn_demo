@@ -459,6 +459,7 @@ inline void cca::Vocab::compile_powers() {
             }
             built[c]={width,dst};
         },[](tiles::Worker&){});
+        team.finish();
         size_t total=0;
         for(U32 c=0;c<256;++c) if(built[c].width) {
             repeated[c]={U32(total),built[c].width};
@@ -466,8 +467,9 @@ inline void cca::Vocab::compile_powers() {
         }
         powers.resize(total);
         if(!total) return;
+        auto& w2=team.resume();
         const tiles::Grid copy_grid{256,0,0,std::max<tiles::Size>(1,256/std::max<tiles::Size>(1,team.size())),64};
-        tiles::map_tiles(w,copy_grid,[&](tiles::Worker& lane,tiles::Size c) {
+        tiles::map_tiles(w2,copy_grid,[&](tiles::Worker& lane,tiles::Size c) {
             if(!built[c].width) return;
             std::copy_n(built[c].data,64*built[c].width,powers.data()+repeated[c].offset);
             arenas[c].retire(lane.output);
