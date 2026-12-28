@@ -302,7 +302,10 @@ class AppleTileEngine:
             raise RuntimeError("No Metal device")
         self._sels: dict[bytes, int] = {}
         self._fns: dict[tuple, ctypes._CFuncPtr] = {}
-        self.queue = self._call(ctypes.c_void_p, self.device, b"newCommandQueue")
+        self.queues = [self._call(ctypes.c_void_p, self.device, b"newCommandQueue") for _ in range(4)]
+        for q in self.queues:
+            self._cf.CFRetain(q)
+        self.queue = self.queues[0]
         raw_lib = metallib_path.read_bytes()
         self._lib_buf = (ctypes.c_char * len(raw_lib)).from_buffer_copy(raw_lib)
         self._sys.dispatch_data_create.argtypes = [ctypes.c_void_p, ctypes.c_size_t, ctypes.c_void_p, ctypes.c_void_p]
@@ -528,38 +531,45 @@ class AppleTileEngine:
         self._call(None, cb_s1, b"commit")
         self._call(None, cb_s1, b"waitUntilCompleted")
 
-        max_wire, max_spans = max(8 << 20, s_count * 64 + slots_total * 1536), s_count * 5 + slots_total * 4
-        _, b_pix = self.alloc_pinned(max(64, pix_words * 4), slot=3)
-        _, b_work = self.alloc_pinned(max(64, k_total * 2048 * 4), slot=5)
-        _, b_dpool = self.alloc_pinned(max(64, slots_total * 8192), slot=31)
-        _, b_tpool = self.alloc_pinned(max_wire, slot=6)
-        t_tout, b_tout = self.alloc_pinned((4 + slots_total * 4 + 8) * 4, slot=7)
-        t_smeta, b_smeta = self.alloc_pinned((4 + s_count * 4 + 8) * 4, slot=8)
-        t_wire, b_wire = self.alloc_pinned(max_wire, slot=9)
-        _, b_wscope = self.alloc_pinned(max_wire * 2, slot=10)
-        t_spans, b_spans = self.alloc_pinned((max_spans * 4 + 16) * 4, slot=12)
-        _, b_smap = self.alloc_pinned(max(64, slots_total * 4), slot=18)
-        _, b_kr2 = self.alloc_pinned(max(64, s_count * 8), slot=19)
-        t_smeta[:16].view(torch.int32).copy_(torch.tensor([0, 0, s_count, 0], dtype=torch.int32))
-        b_vmeta = b_vpool = b_dp_pk = b_dp_cs = b_ids = b_scopes = b_ibounds = b_squeue = 0
-        t_ids = t_scopes = t_ibounds = t_squeue = t_wire
-        if want_ids and vocab is not None:
-            b_vmeta, b_vpool = self.pin_vocab(vocab)
-            _, b_dp_pk = self.alloc_pinned(max_wire * 4, slot=13)
-            _, b_dp_cs = self.alloc_pinned(max(64, max_wire * 8 if vocab.max_len > 12 else 64), slot=14)
-            t_ids, b_ids = self.alloc_pinned(max_wire * 2, slot=15)
-            t_scopes, b_scopes = self.alloc_pinned(max_wire * 2, slot=16)
-            t_ibounds, b_ibounds = self.alloc_pinned(max(64, s_count * 8), slot=17)
-            t_squeue, b_squeue = self.alloc_pinned((16 + max_spans * 4) * 4, slot=32)
-            t_squeue[:32].zero_()
+        max_wire = max(4 << 20, s_count * 64 + min(slots_total * 1536, pix_words * 3 + 65536))
+        max_spans, n_lanes = s_count * 5 + slots_total * 4, min(max(1, rounds), 4)
+        b_vmeta, b_vpool = self.pin_vocab(vocab) if (want_ids and vocab is not None) else (0, 0)
+        lanes = []
+        for ln in range(n_lanes):
+            bs = 100 + ln * 32
+            _, b_pix = self.alloc_pinned(max(64, pix_words * 4), slot=bs + 0)
+            _, b_scr = self.alloc_pinned(max(64, f_total * 8192 * 4), slot=bs + 1)
+            _, b_work = self.alloc_pinned(max(64, k_total * 2048 * 4), slot=bs + 2)
+            _, b_dpool = self.alloc_pinned(max(64, slots_total * 8192), slot=bs + 3)
+            _, b_tpool = self.alloc_pinned(max_wire, slot=bs + 4)
+            t_tout, b_tout = self.alloc_pinned((4 + slots_total * 4 + 8) * 4, slot=bs + 5)
+            t_smeta, b_smeta = self.alloc_pinned((4 + s_count * 4 + 8) * 4, slot=bs + 6)
+            t_wire, b_wire = self.alloc_pinned(max_wire, slot=bs + 7)
+            _, b_wscope = self.alloc_pinned(max_wire * 2, slot=bs + 8)
+            t_spans, b_spans = self.alloc_pinned((max_spans * 4 + 16) * 4, slot=bs + 9)
+            _, b_smap = self.alloc_pinned(max(64, slots_total * 4), slot=bs + 10)
+            _, b_kr2 = self.alloc_pinned(max(64, s_count * 8), slot=bs + 11)
+            t_smeta[:16].view(torch.int32).copy_(torch.tensor([0, 0, s_count, 0], dtype=torch.int32))
+            t_tout[:16].zero_()
+            b_dp_pk = b_dp_cs = b_ids = b_scopes = b_ibounds = b_squeue = 0
+            t_ids = t_scopes = t_ibounds = t_wire
+            if want_ids and vocab is not None:
+                _, b_dp_pk = self.alloc_pinned(max_wire * 4, slot=bs + 12)
+                _, b_dp_cs = self.alloc_pinned(max_wire * 8, slot=bs + 13)
+                t_ids, b_ids = self.alloc_pinned(max_wire * 2, slot=bs + 14)
+                t_scopes, b_scopes = self.alloc_pinned(max_wire * 2, slot=bs + 15)
+                t_ibounds, b_ibounds = self.alloc_pinned(max(64, s_count * 8), slot=bs + 16)
+                t_squeue, b_squeue = self.alloc_pinned((16 + max_spans * 4) * 4, slot=bs + 17)
+                t_squeue[:32].zero_()
+            lanes.append((b_pix, b_scr, b_work, b_dpool, b_tpool, b_tout, t_smeta, b_smeta, t_wire, b_wire, b_wscope, t_spans, b_spans, b_smap, b_kr2, b_dp_pk, b_dp_cs, t_ids, b_ids, t_scopes, b_scopes, t_ibounds, b_ibounds, b_squeue))
 
         sp32_groups, sp_groups, cbs, ane_planes = (max_spans + 31) // 32, (max_spans + 63) // 64, [], 0
-        t_tout[:16].zero_()
         t0 = time.perf_counter()
-        for _ in range(rounds):
-            cb = self._call(ctypes.c_void_p, self.queue, b"commandBuffer")
+        for r in range(rounds):
+            (b_pix, b_scr, b_work, b_dpool, b_tpool, b_tout, t_smeta, b_smeta, t_wire, b_wire, b_wscope, t_spans, b_spans, b_smap, b_kr2, b_dp_pk, b_dp_cs, t_ids, b_ids, t_scopes, b_scopes, t_ibounds, b_ibounds, b_squeue) = lanes[r % n_lanes]
+            cb = self._call(ctypes.c_void_p, self.queues[r % n_lanes], b"commandBuffer")
             enc = self._call(ctypes.c_void_p, cb, b"computeCommandEncoder")
-            self._dispatch_groups(enc, "lzw_batch", (raw_mtl, b_ft, b_pix), f_total, 32)
+            self._dispatch_groups(enc, "lzw_batch", (raw_mtl, b_ft, b_pix, b_scr), f_total, 32)
             self._barrier(enc)
             self._dispatch_groups(enc, "canvas_roll", (b_ft, b_pix, b_counts, b_work, b_dpool, b_tout), k_total, 32)
             self._barrier(enc)
@@ -591,6 +601,7 @@ class AppleTileEngine:
         for cb in cbs:
             self._call(None, cb, b"waitUntilCompleted")
         elapsed = time.perf_counter() - t0
+        (_, _, _, _, _, _, t_smeta, _, t_wire, _, _, t_spans, _, _, _, _, _, t_ids, _, t_scopes, _, t_ibounds, _, _) = lanes[(rounds - 1) % n_lanes]
         sm_hdr = t_smeta[:16].view(torch.int32)
         total_wire, n_spans_out, total_toks = int(sm_hdr[0].item()), int(sm_hdr[1].item()), int(sm_hdr[3].item())
         s_bounds = t_smeta[16:16 + s_count * 16].view(torch.int32).reshape(s_count, 4)[:, :2].contiguous()
@@ -696,7 +707,7 @@ if __name__ == "__main__":
     vt, eng = pack_ccv1_tables(ccv_bytes), default_engine()
     raw_t, raw_b, st_t, st_b = eng.pin_gif_corpus(gifs)
 
-    _ = eng.encode_gif_batch(raw_t, raw_b, st_t, st_b, vocab=vt, want_ids=True, rounds=1)
+    _ = eng.encode_gif_batch(raw_t, raw_b, st_t, st_b, vocab=vt, want_ids=True, rounds=min(rounds, 4))
     batch = eng.encode_gif_batch(raw_t, raw_b, st_t, st_b, vocab=vt, want_ids=True, rounds=rounds)
 
     enc_mod = importlib.import_module("_enclosure")
