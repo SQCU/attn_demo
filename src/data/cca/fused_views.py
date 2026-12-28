@@ -160,14 +160,16 @@ def detokenize_ids_view(ids_u16: torch.Tensor, vocab: VocabTables, *, use_mps: b
     n = ids_u16.numel()
     if n == 0:
         return torch.empty(0, dtype=torch.uint8)
-    if use_mps and n > 4_194_304:
-        return torch.cat([detokenize_ids_view(ids_u16[i:i + 4_194_304], vocab, use_mps=True) for i in range(0, n, 4_194_304)])
     dev = torch.device("mps") if (use_mps and torch.backends.mps.is_available()) else ids_u16.device
-    ids = ids_u16.view(torch.int16).to(device=dev, dtype=torch.int64) & 0xFFFF
-    offs = vocab.id_offsets.to(device=dev, dtype=torch.int64)
-    starts = offs[ids]; lens = offs[ids + 1] - starts; out_starts = torch.cumsum(lens, dim=0) - lens
-    total = int((out_starts[-1] + lens[-1]).item())
-    return vocab.all_bytes.to(device=dev)[torch.arange(total, dtype=torch.int64, device=dev) + torch.repeat_interleave(starts - out_starts, lens)].cpu() if total else torch.empty(0, dtype=torch.uint8)
+    offs, ab = vocab.id_offsets.to(device=dev, dtype=torch.int64), vocab.all_bytes.to(device=dev)
+    parts = []
+    for i in range(0, n, 4_194_304 if dev.type == "mps" else n):
+        ids = ids_u16[i:i + (4_194_304 if dev.type == "mps" else n)].view(torch.int16).to(device=dev, dtype=torch.int64) & 0xFFFF
+        starts = offs[ids]; lens = offs[ids + 1] - starts; out_starts = torch.cumsum(lens, dim=0) - lens
+        tot = int((out_starts[-1] + lens[-1]).item())
+        if tot:
+            parts.append(ab[torch.arange(tot, dtype=torch.int64, device=dev) + torch.repeat_interleave(starts - out_starts, lens)])
+    return (parts[0] if len(parts) == 1 else torch.cat(parts)).cpu() if parts else torch.empty(0, dtype=torch.uint8)
 
 
 def read_hc01_field(wire_or_forest, *, through: int = (1 << 64) - 1, key_only: bool = False) -> FieldView:
@@ -264,9 +266,9 @@ class _ObjCGlobalBlock(ctypes.Structure):
 
 
 _OFF_RAW, _OFF_PAY, _OFF_META, _OFF_EQ, _OFF_SCR = 0x000000000, 0x008000000, 0x010000000, 0x012000000, 0x013000000
-_OFF_PIX, _OFF_WORK, _OFF_DPOOL, _OFF_DIRTY, _OFF_TOUT = 0x017000000, 0x067000000, 0x087000000, 0x14F000000, 0x150000000
-_OFF_TPOOL, _OFF_WIRE, _OFF_WSCOPE, _OFF_SPANS, _OFF_SQUEUE = 0x152000000, 0x16A000000, 0x182000000, 0x1B2000000, 0x1B6000000
-_OFF_DP_PK, _OFF_IDS, _OFF_SCOPES, _OFF_VMETA, _OFF_VPOOL, _ARENA_BYTES = 0x1BE000000, 0x1FE000000, 0x21E000000, 0x23E000000, 0x23F000000, 0x240000000
+_OFF_PIX, _OFF_WORK, _OFF_DPOOL, _OFF_DIRTY, _OFF_TOUT = 0x017000000, 0x02B000000, 0x04B000000, 0x113000000, 0x114000000
+_OFF_TPOOL, _OFF_WIRE, _OFF_WSCOPE, _OFF_SPANS, _OFF_SQUEUE = 0x116000000, 0x12E000000, 0x146000000, 0x176000000, 0x17A000000
+_OFF_DP_PK, _OFF_IDS, _OFF_SCOPES, _OFF_VMETA, _OFF_VPOOL, _ARENA_BYTES = 0x182000000, 0x1C2000000, 0x1E2000000, 0x202000000, 0x203000000, 0x204000000
 _M_STREAMS, _M_COUNTS, _M_FT, _M_SMETA = _OFF_META, _OFF_META + 0x0100000, _OFF_META + 0x0200000, _OFF_META + 0x0E00000
 _M_IBOUNDS, _M_KR2, _M_SMAP, _M_IND, _M_P0, _M_P1 = _OFF_META + 0x0F00000, _OFF_META + 0x1000000, _OFF_META + 0x1100000, _OFF_META + 0x1D00000, _OFF_META + 0x1D10000, _OFF_META + 0x1D14000
 
@@ -496,7 +498,7 @@ class AppleTileEngine:
             self._dispatch_indirect(enc0, "lzw_deframe", ((ab, _OFF_RAW), (ab, _M_FT), (ab, _OFF_PAY), (ab, _OFF_EQ)), ab, _M_IND, 32); self._barrier(enc0)
             self._dispatch(enc0, "lzw_decode", ((ab, _OFF_RAW), (ab, _OFF_PAY), (ab, _M_FT), (ab, _OFF_EQ), (ab, _M_P0), (ab, _OFF_PIX), (ab, _OFF_SCR)), lzw_warps, 32); self._barrier(enc0)
             self._dispatch(enc0, "lzw_decode", ((ab, _OFF_RAW), (ab, _OFF_PAY), (ab, _M_FT), (ab, _OFF_EQ), (ab, _M_P1), (ab, _OFF_PIX), (ab, _OFF_SCR)), lzw_warps, 32); self._barrier(enc0)
-            self._dispatch_indirect(enc0, "canvas_roll", ((ab, _M_FT), (ab, _OFF_PIX), (ab, _M_COUNTS), (ab, _OFF_WORK), (ab, _OFF_DPOOL), (ab, _OFF_DIRTY), (ab, _OFF_TOUT)), ab, _M_IND + 12, 32); self._barrier(enc0)
+            self._dispatch_indirect(enc0, "canvas_roll", ((ab, _OFF_RAW), (ab, _M_FT), (ab, _OFF_PIX), (ab, _M_COUNTS), (ab, _OFF_WORK), (ab, _OFF_DPOOL), (ab, _OFF_DIRTY), (ab, _OFF_TOUT)), ab, _M_IND + 12, 32); self._barrier(enc0)
             self._dispatch_indirect(enc0, "haar_cca3", ((ab, _OFF_DPOOL), (ab, _OFF_DIRTY), (ab, _OFF_TPOOL), (ab, _OFF_TOUT)), ab, _OFF_TOUT + 4, 32); self._barrier(enc0)
             self._dispatch(enc0, "stream_layout", ((ab, _M_COUNTS), (ab, _M_FT), (ab, _M_P0), (ab, _OFF_TOUT), (ab, _M_SMETA), (ab, _M_SMAP), (ab, _M_KR2), (ab, _OFF_WIRE), (ab, _OFF_WSCOPE), (ab, _OFF_SPANS), (ab, _M_IND)), s_count, 32); self._barrier(enc0)
             self._dispatch(enc0, "stream_layout", ((ab, _M_COUNTS), (ab, _M_FT), (ab, _M_P1), (ab, _OFF_TOUT), (ab, _M_SMETA), (ab, _M_SMAP), (ab, _M_KR2), (ab, _OFF_WIRE), (ab, _OFF_WSCOPE), (ab, _OFF_SPANS), (ab, _M_IND)), 1, 32); self._barrier(enc0)

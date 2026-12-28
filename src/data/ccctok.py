@@ -268,23 +268,23 @@ class CCAForest(NamedTuple):
 
 
 def detokenize(wire_in: bytes | bytearray | memoryview) -> CCAForest:
-    wire = bytes(wire_in); n = len(wire)
-    wscope = torch.frombuffer(bytearray(n * 2), dtype=torch.uint16) if n else torch.empty(0, dtype=torch.uint16)
+    wire = bytes(wire_in); n = len(wire); pk_h = struct.Struct("<H").pack; up_h = struct.Struct("<H").unpack_from
+    ws_ba = bytearray(n * 2)
     if n < 4 or wire[:4] != CCA3_MAGIC:
-        return CCAForest(wire, (CCASpan(0xFFFFFFFF, 0, SPAN_LITERAL, 0, 0, 0, n, 0),) if n else (), (), wscope, False, False, 1 if n else 0)
-    sc_mag = _sc_before(0, 1, 0, 1); wscope[:4] = sc_mag
+        return CCAForest(wire, (CCASpan(0xFFFFFFFF, 0, SPAN_LITERAL, 0, 0, 0, n, 0),) if n else (), (), torch.frombuffer(ws_ba, dtype=torch.uint16) if n else torch.empty(0, dtype=torch.uint16), False, False, 1 if n else 0)
+    sc_mag = _sc_before(0, 1, 0, 1); ws_ba[:8] = pk_h(sc_mag) * 4
     spans: list[CCASpan] = [CCASpan(0xFFFFFFFF, 0, SPAN_STREAM, 0, 0, 0, n, 0), CCASpan(0, 0, SPAN_HEADER, 0, 0, 0, 4, sc_mag)]
     encs: list[CCAEnclosure] = []; stack: list[list] = [[0, 1, 0, 0xFF, 0, False, 0, 0xFFFFFFFF, 0]]
     pos, lifted, closed = 4, 0, False
     while pos < n:
         h0, dp0, sp0, inh_sp, inh_ext, inh_hext, p_sp, p_enc, inh_occ = stack[-1]
-        b_mark, sc_body = wire[pos], _sc_before(h0, 2, sp0, dp0); wscope[pos] = sc_body
+        b_mark, sc_body = wire[pos], _sc_before(h0, 2, sp0, dp0); ws_ba[pos * 2:pos * 2 + 2] = pk_h(sc_body)
         if b_mark == 0:
             spans.append(CCASpan(p_sp, p_enc if p_enc != 0xFFFFFFFF else 0, SPAN_CLOSE, sp0, 0, pos, pos + 1, sc_body)); pos += 1
             if len(stack) == 1:
                 closed = True
                 if pos < n:
-                    lifted += 1; wscope[pos:] = _sc_before(0, 0, 0, 1); spans.append(CCASpan(0, 0, SPAN_LITERAL, 0, 0, pos, n, int(wscope[pos].item())))
+                    lifted += 1; sc_l = _sc_before(0, 0, 0, 1); ws_ba[pos * 2:n * 2] = pk_h(sc_l) * (n - pos); spans.append(CCASpan(0, 0, SPAN_LITERAL, 0, 0, pos, n, sc_l))
                 break
             ei = stack.pop()[7]; encs[ei] = encs[ei]._replace(wire_hi=pos, complete=True); continue
         if b_mark & 0x80:
@@ -292,55 +292,51 @@ def detokenize(wire_in: bytes | bytearray | memoryview) -> CCAForest:
         hdr_lo = pos; pos += 1; dp1 = dp0 + 1; kh, ksp = _sc_child(h0, b_mark, dp1), sp0
         ext, has_ext = inh_ext, inh_hext; vspec, has_spec = (inh_sp if inh_sp != 0xFF else 0), (inh_sp != 0xFF)
         if b_mark & BIT_EXTENT:
-            p0 = pos; ext, pos = decode_varint_buf(wire, pos); wscope[p0:pos] = _sc_before(kh, 3, ksp, dp1)
+            p0 = pos; ext, pos = decode_varint_buf(wire, pos); ws_ba[p0 * 2:pos * 2] = pk_h(_sc_before(kh, 3, ksp, dp1)) * (pos - p0)
             if ext < 0:
                 lifted += 1; break
             has_ext = True
         if b_mark & BIT_SPEC:
             if pos >= n or (wire[pos] & 0xC0):
                 lifted += 1; break
-            wscope[pos] = _sc_before(kh, 4, ksp, dp1); vspec = wire[pos]; pos += 1; kh = _sc_spec(kh, vspec); ksp = vspec; has_spec = True
+            ws_ba[pos * 2:pos * 2 + 2] = pk_h(_sc_before(kh, 4, ksp, dp1)); vspec = wire[pos]; pos += 1; kh = _sc_spec(kh, vspec); ksp = vspec; has_spec = True
         meta_lo = meta_hi = pos
         if b_mark & BIT_META:
-            p0 = pos; mlen, pos = decode_varint_buf(wire, pos); wscope[p0:pos] = _sc_before(kh, 5, ksp, dp1)
+            p0 = pos; mlen, pos = decode_varint_buf(wire, pos); ws_ba[p0 * 2:pos * 2] = pk_h(_sc_before(kh, 5, ksp, dp1)) * (pos - p0)
             if mlen < 0 or pos + mlen > n:
                 lifted += 1; break
-            hdr_hi, meta_lo, meta_hi = pos, pos, pos + mlen; wscope[meta_lo:meta_hi] = _sc_before(kh, 6, ksp, dp1); pos = meta_hi
+            hdr_hi, meta_lo, meta_hi, sc_m = pos, pos, pos + mlen, _sc_before(kh, 6, ksp, dp1); ws_ba[meta_lo * 2:meta_hi * 2] = pk_h(sc_m) * mlen; pos = meta_hi
         else:
-            hdr_hi = pos
+            hdr_hi, sc_m = pos, 0
         enc_idx, enc_sp = len(encs), len(spans)
         spans.append(CCASpan(p_sp, enc_idx, SPAN_ENCLOSURE, vspec, b_mark, hdr_lo, pos, sc_body))
         spans.append(CCASpan(enc_sp, enc_idx, SPAN_HEADER, vspec, b_mark, hdr_lo, hdr_hi, sc_body))
         if meta_hi > meta_lo:
-            spans.append(CCASpan(enc_sp, enc_idx, SPAN_META, vspec, b_mark, meta_lo, meta_hi, int(wscope[meta_lo].item()))); kh = _sc_meta(kh, wire[meta_lo:meta_hi])
+            spans.append(CCASpan(enc_sp, enc_idx, SPAN_META, vspec, b_mark, meta_lo, meta_hi, sc_m)); kh = _sc_meta(kh, wire[meta_lo:meta_hi])
         sup_lo = sup_hi = pos; occ = 0
         if b_mark & BIT_SUPPORT:
             if not has_ext or ext <= 0:
                 lifted += 1; break
-            sc_sup = _sc_before(kh, 7, ksp, dp1)
+            sc_sup = _sc_before(kh, 7, ksp, dp1); sc_sup_b = pk_h(sc_sup)
             if ext == 1 and (b_mark & BIT_VALUES):
                 occ = 1
             elif ext <= 64:
                 nb = (ext + 7) >> 3
                 if pos + nb > n or (int.from_bytes(wire[pos:pos + nb], "little") >> ext):
                     lifted += 1; break
-                occ = int.from_bytes(wire[pos:pos + nb], "little").bit_count(); wscope[pos:pos + nb] = sc_sup; pos += nb
+                occ = int.from_bytes(wire[pos:pos + nb], "little").bit_count(); ws_ba[pos * 2:(pos + nb) * 2] = sc_sup_b * nb; pos += nb
             else:
                 hp, cap, rw = 1, 64, 1
                 while cap < ext:
                     cap <<= 6; hp += 1
                 for lv in range(hp - 1, -1, -1):
-                    if pos + rw * 8 > n:
+                    end_p = pos + rw * 8
+                    if end_p > n:
                         lifted += 1; rw = -1; break
-                    nw = 0
-                    for wi in range(rw):
-                        wv = struct.unpack_from("<Q", wire, pos + wi * 8)[0]
-                        if lv < hp - 1 and wv == 0:
-                            lifted += 1; rw = -1; break
-                        nw += wv.bit_count()
-                    if rw < 0:
-                        break
-                    wscope[pos:pos + rw * 8] = sc_sup; pos += rw * 8; rw = nw
+                    words = struct.unpack_from(f"<{rw}Q", wire, pos)
+                    if lv < hp - 1 and 0 in words:
+                        lifted += 1; rw = -1; break
+                    ws_ba[pos * 2:end_p * 2] = sc_sup_b * (rw * 8); pos = end_p; rw = sum(w.bit_count() for w in words)
                 if rw < 0:
                     break
                 occ = rw
@@ -360,7 +356,7 @@ def detokenize(wire_in: bytes | bytearray | memoryview) -> CCAForest:
                 lifted += 1; break
             val_hi = pos + vb
             if vb > 0:
-                sc_val = _sc_before(kh, 8, ksp, dp1); wscope[val_lo:val_hi] = sc_val
+                sc_val = _sc_before(kh, 8, ksp, dp1); ws_ba[val_lo * 2:val_hi * 2] = pk_h(sc_val) * vb
                 spans.append(CCASpan(enc_sp, enc_idx, SPAN_VALUES, vspec, b_mark, val_lo, val_hi, sc_val))
             pos = val_hi
         is_leaf = (b_mark & BIT_LEAF) != 0
@@ -368,7 +364,7 @@ def detokenize(wire_in: bytes | bytearray | memoryview) -> CCAForest:
         if not is_leaf:
             stack.append([kh, dp1, ksp, vspec if has_spec else inh_sp, ext, has_ext, enc_sp, enc_idx, 0 if (b_mark & BIT_SUPPORT) and occ == 0 else (occ if (b_mark & BIT_SUPPORT) else inh_occ)])
     strict_ok = (lifted == 0) and (len(stack) == 1) and all(e.complete and e.intact for e in encs)
-    return CCAForest(wire, tuple(spans), tuple(encs), wscope, strict_ok, closed or len(stack) == 1, lifted)
+    return CCAForest(wire, tuple(spans), tuple(encs), torch.frombuffer(ws_ba, dtype=torch.uint16), strict_ok, closed or len(stack) == 1, lifted)
 
 
 def detokenize_outer_bytes(wire, limit=64 << 20) -> bytes:
