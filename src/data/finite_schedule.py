@@ -62,11 +62,7 @@ def dyadic_product_schedule(
         torch.cat((extents, extents.new_ones(1))).max().to("cpu")
     )
     stage_count = max(maximum_extent - 1, 0).bit_length()
-    remaining = (extents - 1).clamp_min(0)
-    widths = torch.zeros_like(extents)
-    for _ in range(stage_count):
-        widths = widths + remaining.gt(0).to(torch.int64)
-        remaining = torch.bitwise_right_shift(remaining, 1)
+    widths = positive_int64_bit_lengths((extents - 1).clamp_min(0))
     stages = torch.arange(
         stage_count,
         dtype=torch.int64,

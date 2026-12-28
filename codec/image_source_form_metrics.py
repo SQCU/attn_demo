@@ -175,30 +175,37 @@ def _opponent_histogram_probabilities(
     *,
     bin_count: int,
 ) -> torch.Tensor:
-    histograms = []
-    for field in fields:
-        finite = torch.nan_to_num(
-            field.to(torch.float32),
-            nan=0.0,
-            posinf=1.0,
-            neginf=0.0,
-        ).clamp(0.0, 1.0)
-        red, green, blue = finite.unbind(-1)
-        red_green = (0.5 * (red - green + 1.0)).clamp(0.0, 1.0)
-        blue_green = (0.5 * (blue - green + 1.0)).clamp(0.0, 1.0)
-        indices = (
-            (red_green * bin_count).to(torch.int64).clamp_max(bin_count - 1)
-            * bin_count
-            + (blue_green * bin_count)
-            .to(torch.int64)
-            .clamp_max(bin_count - 1)
-        )
-        counts = torch.bincount(
-            indices.reshape(-1),
-            minlength=bin_count * bin_count,
-        ).to(torch.float64)
-        histograms.append(counts / counts.sum().clamp_min(1.0))
-    return torch.stack(tuple(histograms))
+    device = fields[0].device
+    flat = torch.cat(tuple(field.reshape(-1, 3) for field in fields), dim=0)
+    sizes = torch.tensor(
+        tuple(field.numel() // 3 for field in fields),
+        dtype=torch.int64,
+        device=device,
+    )
+    finite = torch.nan_to_num(
+        flat.to(torch.float32),
+        nan=0.0,
+        posinf=1.0,
+        neginf=0.0,
+    ).clamp(0.0, 1.0)
+    red, green, blue = finite.unbind(-1)
+    red_green = (0.5 * (red - green + 1.0)).clamp(0.0, 1.0)
+    blue_green = (0.5 * (blue - green + 1.0)).clamp(0.0, 1.0)
+    bins_sq = bin_count * bin_count
+    indices = (
+        (red_green * bin_count).to(torch.int64).clamp_max(bin_count - 1)
+        * bin_count
+        + (blue_green * bin_count).to(torch.int64).clamp_max(bin_count - 1)
+    )
+    doc_ids = torch.repeat_interleave(
+        torch.arange(len(fields), dtype=torch.int64, device=device),
+        sizes,
+    )
+    counts = torch.bincount(
+        doc_ids * bins_sq + indices,
+        minlength=len(fields) * bins_sq,
+    ).reshape(len(fields), bins_sq).to(torch.float64)
+    return counts / counts.sum(dim=1, keepdim=True).clamp_min(1.0)
 
 
 def image_source_form_interpretation(

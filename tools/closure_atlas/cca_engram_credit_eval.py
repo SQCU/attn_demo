@@ -17,8 +17,10 @@ from __future__ import annotations
 import argparse
 import hashlib
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 import json
 import math
+import os
 import sys
 import time
 from pathlib import Path
@@ -1127,78 +1129,104 @@ def _compound_coverage(directory: Path) -> dict[str, Any]:
     if (method != 2 or twin.method != 1 or len(words) != 1024 or last[5:] != raw[5:]
             or any(b"\0" in word for word in words[1:]) or max(map(len, words)) > 12):
         raise ValueError("published 1024-piece pair domain or twin changed")
+    n_words = len(words)
     by_word = {word: i for i, word in enumerate(words)}
+    lengths = [len(word) for word in words]
+    workers = min(max(os.cpu_count() or 1, 1), n_words)
+
+    def _check_chunk(bounds: tuple[int, int]):
+        lo, hi = bounds
+        local_compounds = {key: set() for key in ("flat", "one_section", "two_stages")}
+        local_errors = Counter()
+        local_examples = {}
+        local_competing = local_score_ties = local_collapsed = local_moved = 0
+
+        def rank(pair):
+            u, v = pair
+            return scores[u] + scores[v], lengths[u]
+
+        for i in range(lo, hi):
+            a = words[i]
+            for j, b in enumerate(words):
+                x = a + b
+                if x in by_word:
+                    best = trailing = (by_word[x],)
+                    local_collapsed += int(i != 0 and j != 0)
+                else:
+                    paths = [(by_word[x[:k]], by_word[x[k:]]) for k in range(1, len(x))
+                             if x[:k] in by_word and x[k:] in by_word]
+                    local_competing += int(len(paths) > 1)
+                    best = max(paths, key=rank)
+                    trailing = paths[0]
+                    local_moved += int(best != (i, j))
+                    if len(paths) > 1:
+                        best_score = rank(best)[0]
+                        local_score_ties += int(sum(rank(pair)[0] == best_score for pair in paths) > 1)
+                got = tuple(memoryview(vocab.tile(x)).cast("H"))
+                retie = tuple(memoryview(twin.tile(x)).cast("H"))
+                local_compounds["flat"].update(k for k in got if k >= 256)
+                if got != best or retie != trailing:
+                    local_errors["flat"] += 1
+                    local_examples.setdefault("flat", [i, j, best, got, trailing, retie])
+                for route, sections in (("one_section", (x,)), ("two_stages", (a, b))):
+                    writer = ccctok.stream_writer()
+                    dense = []
+                    for section in sections:
+                        row = bytearray(47)
+                        row[:2 * len(section):2] = section
+                        writer.write_bytes(row)
+                        dense.append(row)
+                    writer.write_close_stream()
+                    wire = writer.bytes()
+                    forest = ccctok.detokenize(wire)
+                    ids = clodtok.encode_ids(forest, vocab)
+                    restored = clodtok.detokenize_ids(ids, vocab)
+                    expected = best if i and j and len(sections) == 1 else tuple(k for k in (i, j) if k)
+                    actual = []
+                    cursor = 0
+                    flat = memoryview(ids).cast("H")
+                    for span in forest.spans:
+                        if span.kind not in ccctok.ROLE_NAMES:
+                            continue
+                        first = cursor
+                        pos = span.wire_lo
+                        while pos < span.wire_hi and cursor < len(flat):
+                            pos += lengths[flat[cursor]]
+                            cursor += 1
+                        if pos != span.wire_hi:
+                            local_errors[route] += 1
+                            local_examples.setdefault(route, [i, j, "crossing", pos, span.wire_hi])
+                        if span.kind == ccctok.SPAN_VALUES_KIND:
+                            actual.extend(flat[first:cursor])
+                    local_compounds[route].update(k for k in actual if k >= 256)
+                    if (tuple(actual) != expected or cursor != len(flat)
+                            or not restored.strict_valid or restored.wire != wire
+                            or len(restored.enclosures) != len(dense)
+                            or any(restored.restore_bytes(k) != row for k, row in enumerate(dense))):
+                        local_errors[route] += 1
+                        local_examples.setdefault(route, [i, j, expected, actual])
+        return (local_compounds, local_errors, local_examples,
+                local_competing, local_score_ties, local_collapsed, local_moved)
+
+    chunk = (n_words + workers - 1) // workers
+    ranges = [(lo, min(lo + chunk, n_words)) for lo in range(0, n_words, chunk)]
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        results = list(pool.map(_check_chunk, ranges))
     compounds = {key: set() for key in ("flat", "one_section", "two_stages")}
     errors = Counter()
     examples = {}
     competing = score_ties = collapsed = moved = 0
-    def rank(pair):
-        u, v = pair
-        return scores[u] + scores[v], len(words[u])
-
-    for i, a in enumerate(words):
-        for j, b in enumerate(words):
-            x = a + b
-            if x in by_word:
-                best = trailing = (by_word[x],)
-                collapsed += int(i != 0 and j != 0)
-            else:
-                paths = [(by_word[x[:k]], by_word[x[k:]]) for k in range(1, len(x))
-                         if x[:k] in by_word and x[k:] in by_word]
-                competing += int(len(paths) > 1)
-                best = max(paths, key=rank)
-                trailing = paths[0]
-                moved += int(best != (i, j))
-                if len(paths) > 1:
-                    score_ties += int(sum(rank(pair)[0] == rank(best)[0] for pair in paths) > 1)
-            got = tuple(memoryview(vocab.tile(x)).cast("H"))
-            retie = tuple(memoryview(twin.tile(x)).cast("H"))
-            compounds["flat"].update(k for k in got if k >= 256)
-            if got != best or retie != trailing:
-                errors["flat"] += 1
-                examples.setdefault("flat", [i, j, best, got, trailing, retie])
-            # Zero is the absent baseline here. Compare each sealed value interval
-            # with the independent spelling and check the actual sparse inverse.
-            for route, sections in (("one_section", (x,)), ("two_stages", (a, b))):
-                writer = ccctok.stream_writer()
-                dense = []
-                for section in sections:
-                    row = bytearray(47)
-                    row[:2 * len(section):2] = section
-                    writer.write_bytes(row)
-                    dense.append(row)
-                writer.write_close_stream()
-                wire = writer.bytes()
-                forest = ccctok.detokenize(wire)
-                ids = clodtok.encode_ids(forest, vocab)
-                restored = clodtok.detokenize_ids(ids, vocab)
-                expected = best if i and j and len(sections) == 1 else tuple(k for k in (i, j) if k)
-                actual = []
-                # Independently recover each sealed interval from the
-                # published expansions. Metadata can have compound IDs too.
-                cursor = 0
-                flat = memoryview(ids).cast("H")
-                for span in forest.spans:
-                    if span.kind not in ccctok.ROLE_NAMES:
-                        continue
-                    first = cursor
-                    pos = span.wire_lo
-                    while pos < span.wire_hi and cursor < len(flat):
-                        pos += len(words[flat[cursor]])
-                        cursor += 1
-                    if pos != span.wire_hi:
-                        errors[route] += 1
-                        examples.setdefault(route, [i, j, "crossing", pos, span.wire_hi])
-                    if span.kind == ccctok.SPAN_VALUES_KIND:
-                        actual.extend(flat[first:cursor])
-                compounds[route].update(k for k in actual if k >= 256)
-                if (tuple(actual) != expected or cursor != len(flat)
-                        or not restored.strict_valid or restored.wire != wire
-                        or len(restored.enclosures) != len(dense)
-                        or any(restored.restore_bytes(k) != row for k, row in enumerate(dense))):
-                    errors[route] += 1
-                    examples.setdefault(route, [i, j, expected, actual])
-    return dict(dictionary_sha256=hashlib.sha256(raw).hexdigest(), pairs_per_route=len(words)**2,
+    for lc, le, lx, lcmp, lst, lcol, lmv in results:
+        for key in compounds:
+            compounds[key].update(lc[key])
+        errors.update(le)
+        for key, witness in lx.items():
+            examples.setdefault(key, witness)
+        competing += lcmp
+        score_ties += lst
+        collapsed += lcol
+        moved += lmv
+    return dict(dictionary_sha256=hashlib.sha256(raw).hexdigest(), pairs_per_route=n_words**2,
                 routes=list(compounds), compounds={route: len(found) for route, found in compounds.items()},
                 competing=competing, score_ties=score_ties, collapsed=collapsed, moved=moved,
                 errors=dict(errors), first_witnesses=examples)

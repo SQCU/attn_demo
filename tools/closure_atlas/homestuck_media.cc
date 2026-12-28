@@ -9,7 +9,6 @@
 namespace {
 using namespace hs;
 using IDs = std::vector<U16>;
-constexpr size_t lanes = 8;
 
 
 struct Source {
@@ -223,7 +222,8 @@ int main_impl(int argc,char** argv) {
   std::sort(all.begin(),all.end(),[](const Source& a,const Source& b){
     return a.size!=b.size ? a.size>b.size : a.path<b.path;
   });
-  std::array<Worker,lanes> workers;
+  const size_t lanes = std::max<size_t>(1, tiles::hardware().workers);
+  std::vector<Worker> workers(lanes);
   for (auto& s:all) {
     // Keep the two largest standalone traceback buffers on separate lanes.
     auto& w=*std::min_element(workers.begin(),workers.end(),[](const auto& a,const auto& b){return a.load<b.load;});
