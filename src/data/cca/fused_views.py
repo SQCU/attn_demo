@@ -12,6 +12,7 @@ import os
 from pathlib import Path
 import struct
 import sys
+import tempfile
 import time
 from typing import NamedTuple
 
@@ -43,9 +44,9 @@ class VocabTables(NamedTuple):
     vocab_size: int
     max_len: int
     atom_order: int
-    first_off: torch.Tensor
+    pair_tab: torch.Tensor
     piece_meta: torch.Tensor
-    piece_scores: torch.Tensor
+    piece_credits: torch.Tensor
     id_offsets: torch.Tensor
     all_bytes: torch.Tensor
 
@@ -137,6 +138,13 @@ def haar2d_5level_inverse_view(coeffs: torch.Tensor) -> torch.Tensor:
     return ll
 
 
+def _pack_tail4(w: bytes) -> int:
+    v = 0
+    for k in range(2, min(len(w), 6)):
+        v |= w[k] << (8 * (k - 2))
+    return v if v < (1 << 31) else v - (1 << 32)
+
+
 def pack_ccv1_tables(ccv1_bytes: bytes) -> VocabTables:
     magic, method, count = struct.unpack_from("<4sBI", ccv1_bytes, 0)
     if magic != b"CCV1":
@@ -153,29 +161,37 @@ def pack_ccv1_tables(ccv1_bytes: bytes) -> VocabTables:
     shifts = (int(exps.max().item()) - exps).clamp(0, 63)
     mant = (bits_t & ((1 << 52) - 1)) | ((((bits_t >> 52) & 0x7FF) != 0).to(torch.int64) << 52)
     weights = torch.where(shifts >= 63, torch.zeros_like(mant), (mant << 9) >> shifts)
-    scores = torch.where(bits_t < 0, -weights, weights)
+    s_list = torch.where(bits_t < 0, -weights, weights).tolist()
+    credits = torch.tensor(
+        [0] * 256 + [
+            0 if method == 1 else (s_list[i] - sum(s_list[b] for b in raw_words[i])) >> 20
+            for i in range(256, count)
+        ], dtype=torch.int64,
+    )
     id_lens = torch.tensor([len(w) for w in raw_words], dtype=torch.int32)
     id_offs = torch.zeros(count + 1, dtype=torch.int32)
     id_offs[1:] = torch.cumsum(id_lens, dim=0)
     all_b = torch.frombuffer(bytearray(b"".join(raw_words)), dtype=torch.uint8).clone()
     comp_ids = torch.arange(256, count, dtype=torch.int32)
     if comp_ids.numel() and method > 0:
-        first_b = torch.tensor([raw_words[i][0] for i in range(256, count)], dtype=torch.int32)
-        order = torch.argsort(first_b, stable=True)
+        pairs = torch.tensor([(raw_words[i][0] << 8) | raw_words[i][1] for i in range(256, count)], dtype=torch.int64)
+        order = torch.argsort(pairs, stable=True)
         sorted_id = comp_ids[order]
+        s_ids = sorted_id.tolist()
+        id_ln = torch.tensor([i | (len(raw_words[i]) << 16) for i in s_ids], dtype=torch.int32)
         ord_rank = torch.tensor([
-            len(raw_words[int(i)]) if method == 1 else (
-                128 + len(raw_words[int(i)]) if (method >= 3 and all(48 <= c <= 57 for c in raw_words[int(i)]))
-                else 128 - len(raw_words[int(i)])
-            ) for i in sorted_id.tolist()
+            128 + len(raw_words[i]) if (method >= 3 and all(48 <= c <= 57 for c in raw_words[i]))
+            else 128 - len(raw_words[i])
+            for i in s_ids
         ], dtype=torch.int32)
-        pmeta = torch.stack((sorted_id, id_lens[sorted_id.to(torch.int64)], id_offs[sorted_id.to(torch.int64)], ord_rank), dim=-1).contiguous()
-        counts_fb = torch.bincount(first_b[order], minlength=256).to(torch.int32)
+        tail4 = torch.tensor([_pack_tail4(raw_words[i]) for i in s_ids], dtype=torch.int32)
+        pmeta = torch.stack((id_ln, ord_rank, tail4, id_offs[sorted_id.to(torch.int64)]), dim=-1).contiguous()
+        cnts = torch.bincount(pairs[order], minlength=65536).to(torch.int32)
+        starts = torch.cumsum(cnts, dim=0) - cnts
+        pair_tab = (starts & 0xFFFF) | (cnts << 16)
     else:
-        pmeta, counts_fb = torch.zeros((0, 4), dtype=torch.int32), torch.zeros(256, dtype=torch.int32)
-    first_off = torch.zeros(257, dtype=torch.int32)
-    first_off[1:] = torch.cumsum(counts_fb, dim=0)
-    return VocabTables(method, count, int(id_lens.max().item()), 1 if method == 1 else 127, first_off, pmeta, scores, id_offs, all_b)
+        pmeta, pair_tab = torch.zeros((0, 4), dtype=torch.int32), torch.zeros(65536, dtype=torch.int32)
+    return VocabTables(method, count, int(id_lens.max().item()), 127, pair_tab, pmeta, credits, id_offs, all_b)
 
 
 def detokenize_ids_view(ids_u16: torch.Tensor, vocab: VocabTables) -> torch.Tensor:
@@ -302,9 +318,13 @@ class AppleTileEngine:
             if not pso:
                 raise RuntimeError(f"Failed to materialize {name}: {self._ns_err(perr)}")
             self.pipelines[name] = (pso, int(self._call(ctypes.c_ulong, pso, b"maxTotalThreadsPerThreadgroup")))
-        self.ane_model, self.ane_req, self.ane_in_buf, self.ane_out_buf, self.ane_cols = self._init_ane_prefix(16384)
         self._pinned_cache: dict[int, tuple[int, torch.Tensor, int]] = {}
         self._vcache: dict[int, tuple[int, int]] = {}
+        t_p0, self._b_p0 = self.alloc_pinned(64, slot=98)
+        t_p1, self._b_p1 = self.alloc_pinned(64, slot=99)
+        t_p0[:4].view(torch.int32).fill_(0)
+        t_p1[:4].view(torch.int32).fill_(1)
+        self.ane_model, self.ane_req, self.ane_in_buf, self.ane_out_buf, self.ane_cols = self._init_ane_prefix(2048)
 
     def _sel(self, name: bytes) -> int:
         s = self._sels.get(name)
@@ -356,9 +376,10 @@ class AppleTileEngine:
             '    string pt = const()[name=string("pt"), val=string("valid")];\n'
             '    tensor<int32, [2]> st = const()[name=string("st"), val=tensor<int32, [2]>([1, 1])];\n'
             '    tensor<int32, [4]> pd = const()[name=string("pd"), val=tensor<int32, [4]>([0, 0, 0, 0])];\n'
+            '    tensor<int32, [2]> dl = const()[name=string("dl"), val=tensor<int32, [2]>([1, 1])];\n'
             '    int32 gr = const()[name=string("gr"), val=int32(1)];\n'
             '    tensor<fp16, [16, 16, 1, 1]> w = const()[name=string("w"), val=tensor<fp16, [16, 16, 1, 1]>(BLOBFILE(path=string("@model_path/weights/p.bin"), offset=uint64(64)))];\n'
-            f'    tensor<fp16, [1, 16, 1, {cols}]> y = conv(dilations=st, groups=gr, pad=pd, pad_type=pt, strides=st, weight=w, x=x)[name=string("prefix")];\n  }} -> (y);\n}}\n'
+            f'    tensor<fp16, [1, 16, 1, {cols}]> y = conv(dilations=dl, groups=gr, pad=pd, pad_type=pt, strides=st, weight=w, x=x)[name=string("prefix")];\n  }} -> (y);\n}}\n'
         ).encode("utf-8")
         w_bytes = bytes(torch.tril(torch.ones((16, 16), dtype=torch.float16)).contiguous().view(torch.uint8).reshape(-1).tolist())
         blob = bytearray(128 + len(w_bytes))
@@ -374,11 +395,20 @@ class AppleTileEngine:
         if not desc:
             return 0, 0, 0, 0, cols
         model = self._call(ctypes.c_void_p, ane_model_cls, b"inMemoryModelWithDescriptor:", (ctypes.c_void_p,), desc)
+        if not model:
+            return 0, 0, 0, 0, cols
+        hex_ns = self._call(ctypes.c_void_p, model, b"hexStringIdentifier")
+        hex_c = self._call(ctypes.c_char_p, hex_ns, b"UTF8String") if hex_ns else None
+        if hex_c:
+            cdir = Path(tempfile.gettempdir()) / hex_c.decode("utf-8")
+            (cdir / "weights").mkdir(parents=True, exist_ok=True)
+            (cdir / "model.mil").write_bytes(mil)
+            (cdir / "weights/p.bin").write_bytes(bytes(blob))
         err, empty_d = ctypes.c_void_p(0), self._call(ctypes.c_void_p, ns_dict, b"dictionary")
         ok = self._call(ctypes.c_bool, model, b"compileWithQoS:options:error:", (ctypes.c_uint, ctypes.c_void_p, ctypes.POINTER(ctypes.c_void_p)), 21, empty_d, ctypes.byref(err))
         if not (ok and self._call(ctypes.c_bool, model, b"loadWithQoS:options:error:", (ctypes.c_uint, ctypes.c_void_p, ctypes.POINTER(ctypes.c_void_p)), 21, empty_d, ctypes.byref(err))):
             return 0, 0, 0, 0, cols
-        surf_bytes = 16 * cols * 2
+        surf_bytes = ((16 * cols * 2) + 16383) & ~16383
         ios_lib = ctypes.CDLL("/System/Library/Frameworks/IOSurface.framework/IOSurface")
         ios_lib.IOSurfaceCreate.argtypes, ios_lib.IOSurfaceCreate.restype = [ctypes.c_void_p], ctypes.c_void_p
         n_sb = self._call(ctypes.c_void_p, ns_num, b"numberWithInt:", (ctypes.c_int,), surf_bytes)
@@ -387,7 +417,9 @@ class AppleTileEngine:
             (self._ns_str("IOSurfaceWidth"), n_sb),
             (self._ns_str("IOSurfaceHeight"), n_one),
             (self._ns_str("IOSurfaceBytesPerElement"), n_one),
+            (self._ns_str("IOSurfaceBytesPerRow"), n_sb),
             (self._ns_str("IOSurfaceAllocSize"), n_sb),
+            (self._ns_str("IOSurfacePixelFormat"), zero_n),
         ])
         s_in, s_out = ios_lib.IOSurfaceCreate(sdict), ios_lib.IOSurfaceCreate(sdict)
         if not (s_in and s_out):
@@ -397,11 +429,15 @@ class AppleTileEngine:
         a_in = self._call(ctypes.c_void_p, ns_arr, b"arrayWithObject:", (ctypes.c_void_p,), self._call(ctypes.c_void_p, ane_io_cls, b"objectWithIOSurface:", (ctypes.c_void_p,), s_in))
         a_out = self._call(ctypes.c_void_p, ns_arr, b"arrayWithObject:", (ctypes.c_void_p,), self._call(ctypes.c_void_p, ane_io_cls, b"objectWithIOSurface:", (ctypes.c_void_p,), s_out))
         a_idx = self._call(ctypes.c_void_p, ns_arr, b"arrayWithObject:", (ctypes.c_void_p,), zero_n)
-        req = self._call(ctypes.c_void_p, ane_req_cls, b"requestWithInputs:inputIndices:outputs:outputIndices:weightsBuffer:perfStats:procedureIndex:", (ctypes.c_void_p,) * 7, a_in, a_idx, a_out, a_idx, None, None, zero_n)
+        req = self._call(ctypes.c_void_p, ane_req_cls, b"requestWithInputs:inputIndices:outputs:outputIndices:procedureIndex:", (ctypes.c_void_p,) * 5, a_in, a_idx, a_out, a_idx, zero_n)
         for ref in (model, req, b_in, b_out, empty_d):
             self._cf.CFRetain(ref)
         self._empty_dict = empty_d
-        self._call(ctypes.c_bool, model, b"mapIOSurfacesWithRequest:cacheInference:error:", (ctypes.c_void_p, ctypes.c_bool, ctypes.POINTER(ctypes.c_void_p)), req, True, ctypes.byref(err))
+        ane_cli_cls = self._objc.objc_getClass(b"_ANEClient")
+        mdl_inner = self._call(ctypes.c_void_p, model, b"model")
+        if ane_cli_cls and mdl_inner:
+            cli = self._call(ctypes.c_void_p, ane_cli_cls, b"sharedConnection")
+            self._call(ctypes.c_bool, cli, b"mapIOSurfacesWithModel:request:cacheInference:error:", (ctypes.c_void_p, ctypes.c_void_p, ctypes.c_bool, ctypes.POINTER(ctypes.c_void_p)), mdl_inner, req, True, ctypes.byref(err))
         return model, req, b_in, b_out, cols
 
     def alloc_pinned(self, byte_size: int, slot: int = 0) -> tuple[torch.Tensor, int]:
@@ -432,7 +468,7 @@ class AppleTileEngine:
         if cached is not None:
             return cached
         hdr = torch.tensor([vocab.method, vocab.vocab_size, vocab.max_len, vocab.piece_meta.shape[0]], dtype=torch.int32)
-        meta_i32 = torch.cat((hdr, vocab.first_off, torch.tensor([vocab.atom_order], dtype=torch.int32), vocab.piece_scores.view(torch.int32), vocab.piece_meta.reshape(-1))).contiguous()
+        meta_i32 = torch.cat((hdr, vocab.pair_tab, torch.tensor([vocab.atom_order, 0], dtype=torch.int32), vocab.piece_credits.view(torch.int32), vocab.piece_meta.reshape(-1))).contiguous()
         t_meta, b_meta = self.alloc_pinned(meta_i32.numel() * 4, slot=90)
         t_meta[:meta_i32.numel() * 4].view(torch.int32).copy_(meta_i32)
         t_pool, b_pool = self.alloc_pinned(max(64, vocab.all_bytes.numel()), slot=91)
@@ -466,7 +502,7 @@ class AppleTileEngine:
         t_counts, b_counts = self.alloc_pinned((s_count * 8 + 16) * 4, slot=1)
         t_ft_init, b_ft_init = self.alloc_pinned(1024, slot=2)
         t_counts[:(s_count * 8 + 16) * 4].zero_()
-        t_ft_init[:12].view(torch.int32).copy_(torch.tensor([s_count, 16, 0], dtype=torch.int32))
+        t_ft_init[:16].view(torch.int32).copy_(torch.tensor([s_count, 16, 0, 0], dtype=torch.int32))
         cb_s0 = self._call(ctypes.c_void_p, self.queue, b"commandBuffer")
         enc_s0 = self._call(ctypes.c_void_p, cb_s0, b"computeCommandEncoder")
         self._dispatch_groups(enc_s0, "gif_scan", (raw_mtl, streams_mtl, b_counts, b_ft_init), (s_count + 63) // 64, 64)
@@ -478,7 +514,7 @@ class AppleTileEngine:
         tots = t_counts[s_count * 32:s_count * 32 + 16].view(torch.int32)
         f_total, k_total, pix_words, slots_total = (int(tots[i].item()) for i in range(4))
         t_ft, b_ft = self.alloc_pinned((16 + f_total * 12 + k_total * 8 + 16) * 4, slot=2)
-        t_ft[:12].view(torch.int32).copy_(torch.tensor([s_count, 16 + f_total * 12, 1], dtype=torch.int32))
+        t_ft[:16].view(torch.int32).copy_(torch.tensor([s_count, 16 + f_total * 12, 1, f_total], dtype=torch.int32))
         cb_s1 = self._call(ctypes.c_void_p, self.queue, b"commandBuffer")
         enc_s1 = self._call(ctypes.c_void_p, cb_s1, b"computeCommandEncoder")
         self._dispatch_groups(enc_s1, "gif_scan", (raw_mtl, streams_mtl, b_counts, b_ft), (s_count + 63) // 64, 64)
@@ -491,11 +527,13 @@ class AppleTileEngine:
         _, b_scr = self.alloc_pinned(max(64, f_total * 4352 * 4), slot=4)
         _, b_work = self.alloc_pinned(max(64, k_total * 9216 * 4), slot=5)
         _, b_tpool = self.alloc_pinned(max_wire, slot=6)
-        t_tout, b_tout = self.alloc_pinned((4 + slots_total * 2 + 8) * 4, slot=7)
+        t_tout, b_tout = self.alloc_pinned((4 + slots_total * 4 + 8) * 4, slot=7)
         t_smeta, b_smeta = self.alloc_pinned((4 + s_count * 4 + 8) * 4, slot=8)
         t_wire, b_wire = self.alloc_pinned(max_wire, slot=9)
         _, b_wscope = self.alloc_pinned(max_wire * 2, slot=10)
         t_spans, b_spans = self.alloc_pinned((max_spans * 4 + 16) * 4, slot=12)
+        _, b_smap = self.alloc_pinned(max(64, slots_total * 4), slot=18)
+        _, b_kr2 = self.alloc_pinned(max(64, s_count * 8), slot=19)
         t_smeta[:16].view(torch.int32).copy_(torch.tensor([0, 0, s_count, 0], dtype=torch.int32))
         b_vmeta = b_vpool = b_dp_id = b_dp_sc = b_ids = b_scopes = b_ibounds = 0
         t_ids = t_scopes = t_ibounds = t_wire
@@ -507,26 +545,30 @@ class AppleTileEngine:
             t_scopes, b_scopes = self.alloc_pinned(max_wire * 2, slot=16)
             t_ibounds, b_ibounds = self.alloc_pinned(max(64, s_count * 8), slot=17)
 
-        sp_groups, cbs, ane_planes = (max_spans + 63) // 64, [], 0
+        f_groups, sp_groups, cbs, ane_planes = (f_total + 31) // 32, (max_spans + 63) // 64, [], 0
         t_tout[:8].zero_()
         t0 = time.perf_counter()
         for _ in range(rounds):
             cb = self._call(ctypes.c_void_p, self.queue, b"commandBuffer")
             enc = self._call(ctypes.c_void_p, cb, b"computeCommandEncoder")
-            self._dispatch_groups(enc, "lzw_batch", (raw_mtl, b_ft, b_pix, b_scr), f_total, 32)
+            self._dispatch_groups(enc, "lzw_batch", (raw_mtl, b_ft, b_pix, b_scr), f_groups, 32)
             self._barrier(enc)
             self._dispatch_groups(enc, "temporal_haar_cca3", (b_ft, b_pix, b_work, b_tpool, b_tout, b_counts), k_total, 32)
             self._barrier(enc)
-            self._dispatch_groups(enc, "stream_layout", (b_counts, b_tout, b_smeta), 1, 32)
+            self._dispatch_groups(enc, "stream_layout", (b_counts, b_ft, self._b_p0, b_tout, b_smeta, b_smap, b_kr2, b_wire, b_wscope, b_spans), s_count, 32)
             self._barrier(enc)
-            self._dispatch_groups(enc, "pack_streams", (b_counts, b_ft, b_tout, b_tpool, b_smeta, b_wire, b_wscope, b_spans), s_count, 32)
+            self._dispatch_groups(enc, "stream_layout", (b_counts, b_ft, self._b_p1, b_tout, b_smeta, b_smap, b_kr2, b_wire, b_wscope, b_spans), 1, 32)
+            self._barrier(enc)
+            self._dispatch_groups(enc, "pack_streams", (b_tout, b_tpool, b_smeta, b_smap, b_kr2, b_wire, b_wscope, b_spans), slots_total, 32)
             if want_ids and vocab is not None:
                 self._barrier(enc)
                 self._dispatch_groups(enc, "clodtok_viterbi", (b_wire, b_smeta, b_vmeta, b_vpool, b_spans, b_dp_id, b_dp_sc), sp_groups, 64)
                 self._barrier(enc)
-                self._dispatch_groups(enc, "scan_spans", (b_smeta, b_spans, b_ibounds), 1, 32)
+                self._dispatch_groups(enc, "scan_spans", (self._b_p0, b_smeta, b_spans, b_ibounds), s_count, 32)
                 self._barrier(enc)
-                self._dispatch_groups(enc, "clodtok_emit", (b_smeta, b_spans, b_dp_id, b_wscope, b_ids, b_scopes), sp_groups, 64)
+                self._dispatch_groups(enc, "scan_spans", (self._b_p1, b_smeta, b_spans, b_ibounds), 1, 32)
+                self._barrier(enc)
+                self._dispatch_groups(enc, "clodtok_emit", (b_smeta, b_spans, b_ibounds, b_dp_id, b_wscope, b_ids, b_scopes), sp_groups, 64)
             self._call(None, enc, b"endEncoding")
             self._call(None, cb, b"commit")
             cbs.append(cb)
@@ -575,9 +617,11 @@ class AppleTileEngine:
             enc = self._call(ctypes.c_void_p, cb, b"computeCommandEncoder")
             self._dispatch_groups(enc, "clodtok_viterbi", (b_w, b_sm, b_vmeta, b_vpool, b_sp, b_dp_id, b_dp_sc), sp_groups, 64)
             self._barrier(enc)
-            self._dispatch_groups(enc, "scan_spans", (b_sm, b_sp, b_ib), 1, 32)
+            self._dispatch_groups(enc, "scan_spans", (self._b_p0, b_sm, b_sp, b_ib), 1, 32)
             self._barrier(enc)
-            self._dispatch_groups(enc, "clodtok_emit", (b_sm, b_sp, b_dp_id, b_ws, b_ids, b_sc), sp_groups, 64)
+            self._dispatch_groups(enc, "scan_spans", (self._b_p1, b_sm, b_sp, b_ib), 1, 32)
+            self._barrier(enc)
+            self._dispatch_groups(enc, "clodtok_emit", (b_sm, b_sp, b_ib, b_dp_id, b_ws, b_ids, b_sc), sp_groups, 64)
             self._call(None, enc, b"endEncoding")
             self._call(None, cb, b"commit")
             cbs.append(cb)
@@ -658,16 +702,14 @@ if __name__ == "__main__":
         scope_mismatches += int(bytes(batch.scopes_u16[io:io + il].view(torch.uint8)) != ref_sc)
     sample_field = read_hc01_field(bytes(batch.ccc_wire[int(batch.stream_bounds[0, 0]):int(batch.stream_bounds[0, 0] + batch.stream_bounds[0, 1])]))
 
-    # Verify Homestuck markup tag/delimiter/nested-closure CCA3 -> clodtok-768 spelling
     hs_sample = b'<span style="color: #0715cd">EB: hello there!</span>\n<span style="color: #b536da">TT: Nested closure check.</span>'
-    hs_spans_in = [(0, 29, 0xFFFFFFFF, 0x4F544147), (29, 45, 0, 0x424F4459), (45, 52, 0, 0x43544147), (53, 82, 0xFFFFFFFF, 0x4F544147), (82, 107, 3, 0x424F4459), (107, 114, 3, 0x43544147)]
+    hs_spans_in = [(0, 29, 0xFFFFFFFF, 0x4F544147), (29, 45, 0, 0x424F4459), (45, 53, 0, 0x43544147), (53, 82, 0xFFFFFFFF, 0x4F544147), (82, 107, 3, 0x424F4459), (107, 114, 3, 0x43544147)]
     hs_wire = enc_mod.cca_tokenize_spans(hs_sample, hs_spans_in, retain_tags=True)
     hs_forest = enc_mod.cca_detokenize(hs_wire)
     hs_leaf_spans = torch.tensor([(int(s.wire_lo), int(s.wire_hi - s.wire_lo), int(s.kind), 0) for s in hs_forest.spans if s.wire_hi > s.wire_lo and int(s.kind) not in (1, 2)], dtype=torch.int32)
     hs_wire_t = torch.frombuffer(bytearray(hs_wire), dtype=torch.uint8)
     hs_ids_gpu, _, _ = eng.encode_spans_viterbi(hs_wire_t, hs_leaf_spans, torch.zeros(len(hs_wire), dtype=torch.uint16), vt, rounds=1)
-    hs_restored = bytearray(len(hs_sample))
-    hs_exact = bool(torch.equal(detokenize_ids_view(hs_ids_gpu, vt), hs_wire_t)) and enc_mod.cca_detokenize_into(hs_wire, hs_restored) and bytes(hs_restored) == hs_sample
+    hs_exact = bool(torch.equal(detokenize_ids_view(hs_ids_gpu, vt), hs_wire_t)) and enc_mod.cca_detokenize_outer_bytes(hs_wire) == hs_sample
 
     engrams = engram_keys_view(batch.ids_u16[:min(65536, batch.ids_u16.numel())], batch.scopes_u16[:min(65536, batch.ids_u16.numel())])
     in_bytes, wire_bytes, tok_count, dt = len(raw_t) * rounds, batch.ccc_wire.numel() * rounds, batch.ids_u16.numel() * rounds, batch.elapsed_s
