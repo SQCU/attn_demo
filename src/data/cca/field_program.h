@@ -435,7 +435,7 @@ inline void decode_frame(const Pages& slab,BufferView view,BufferView src_port) 
 
     Byte* scr=base+t.scratch;
     auto* pal_rgba=reinterpret_cast<U32*>(scr);
-    auto* pixels=reinterpret_cast<U8*>(scr+33792);
+    auto* pixels=reinterpret_cast<U8*>(scr+5120);
     U16 prefix[4096],plen[4096];
     U8 suffix[4096],first_tbl[4096],stack[4096];
     U64 fast8[4096];
@@ -543,7 +543,7 @@ inline void paint_tiles(const Pages& slab,BufferView view,BufferView) {
     const U32 dispose=(t.flags>>8)&255,transparent=(t.flags>>16)&4095;
     const bool interlaced=(t.flags>>28)!=0;
     const auto* pal_rgba=reinterpret_cast<const U32*>(base+t.scratch);
-    const auto* pixels=reinterpret_cast<const U8*>(base+t.scratch+33792);
+    const auto* pixels=reinterpret_cast<const U8*>(base+t.scratch+5120);
     auto* stats32=reinterpret_cast<U32*>(base+t.stats);
     const U32 comp_rows=stats32[2],lzw_bad=stats32[4];
     const U32 lo=t.x/side,hi=U32(ceil_div(t.right,side)),cols=hi-lo;
@@ -1499,7 +1499,7 @@ struct Graph {
             const U32 lo=f.x/side,hi=U32(ceil_div(f.right,side));
             const U32 cols=f.start<f.stop?(hi-lo):0;
             const U32 ntiles=(f.stop-f.start)*cols;
-            total_scr+=ntiles?Size(33792)+align(extent+32,Size(8)):Size(8);
+            total_scr+=ntiles?Size(5120)+align(extent+32,Size(8)):Size(8);
             if(ntiles) total_pool_u64+=ceil_div(4+Size(ntiles)*130+Size(f.bottom-f.y)*Size(f.right-f.x),2);
             total_ntiles+=ntiles;
             total_pixels+=extent;
@@ -1524,7 +1524,7 @@ struct Graph {
                 pool=all_pool+pool_pos;
                 pool_pos+=ceil_div(4+Size(ntiles)*130+Size(f.bottom-f.y)*Size(f.right-f.x),2);
             }
-            const Size sb=ntiles?Size(33792)+align(extent+32,Size(8)):Size(8);
+            const Size sb=ntiles?Size(5120)+align(extent+32,Size(8)):Size(8);
             auto* scr=all_scr+scr_pos;
             scr_pos+=sb;
             const Size pal_off=f.colors.count?Size(f.colors.base-ex.release.source.data()):0;
