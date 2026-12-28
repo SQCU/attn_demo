@@ -431,25 +431,15 @@ inline void decode_frame(const Pages& slab,BufferView view,BufferView src_port) 
     const U32 num_blocks=U32(t.lengths>>40);
     const Size pal_off=t.palette&0xffffffffffffULL;
     const U32 colors_n=U32(t.palette>>48);
-    const U32 code_bits=t.flags&255,dispose=(t.flags>>8)&255;
-    const U32 transparent=(t.flags>>16)&4095;
-    const bool interlaced=(t.flags>>28)!=0;
-    const U32 lo=t.x/side,hi=U32(ceil_div(t.right,side)),cols=hi-lo;
-    const U32 num_tiles=(t.stop-t.start)*cols;
+    const U32 code_bits=t.flags&255,transparent=(t.flags>>16)&4095;
 
     Byte* scr=base+t.scratch;
-    U32 pal_rgba[256];
+    auto* pal_rgba=reinterpret_cast<U32*>(scr);
+    auto* pixels=reinterpret_cast<U8*>(scr+33792);
     U16 prefix[4096],plen[4096];
     U8 suffix[4096],first_tbl[4096],stack[4096];
     U64 fast8[4096];
-    auto* slots=reinterpret_cast<U64*>(scr+197632);
-    auto* tcounts=reinterpret_cast<U32*>(scr+197632+Size(num_tiles)*256);
-    const Size rbuf_off=align(Size(197632)+Size(num_tiles)*272,Size(8));
-    auto* row_buf=reinterpret_cast<U8*>(scr+rbuf_off);
     const U8* lengths=reinterpret_cast<const U8*>(base+len_off);
-    const bool count_only=(t.pool==0);
-    auto* pool32=count_only?nullptr:reinterpret_cast<U32*>(base+t.pool);
-    auto* claims=count_only?nullptr:reinterpret_cast<FrameClaim*>(base+t.claims);
 
     std::memset(pal_rgba,0,256*sizeof(U32));
     for(U32 i=0;i<colors_n;++i) {
@@ -458,16 +448,13 @@ inline void decode_frame(const Pages& slab,BufferView view,BufferView src_port) 
     }
     const U32 clear=1u<<code_bits,eoi=clear+1,min_bits=code_bits+1;
     for(U32 i=0;i<clear;++i) {plen[i]=1;first_tbl[i]=U8(i);fast8[i]=U64(i);}
-    if(!count_only) std::memset(slots,0,Size(num_tiles)*32*sizeof(U64));
-    std::memset(tcounts,0,Size(num_tiles)*4*sizeof(U32));
 
     const Size extent=Size(t.width)*t.height;
     const U8* blk=raw+t.data;
-    Size bidx=0,brem=num_blocks?lengths[0]:0,emitted=0,pool_cur=0;
-    U64 bits=0,skip_count=0;
+    Size bidx=0,brem=num_blocks?lengths[0]:0,emitted=0;
+    U64 bits=0;
     U32 have=0,bits_w=min_bits,bits_mask=(1u<<min_bits)-1;
     U32 next_grow=std::max(2u,width_change(min_bits,clear)),epoch=0,next=clear+2,prev=4096;
-    U32 l=0,rx=0,bad=0;
 
     auto refill=[&]() {
         while(have<bits_w) {
@@ -484,48 +471,8 @@ inline void decode_frame(const Pages& slab,BufferView view,BufferView src_port) 
         }
         return true;
     };
-    auto flush_row=[&]() {
-        const U32 py=t.y+(interlaced?interlace_row(l,t.height):l);
-        ++l;rx=0;
-        if(py>=t.bottom) {
-            if(transparent<256)
-                for(U32 k=0;k<t.width;++k) skip_count+=row_buf[k]==transparent;
-            return;
-        }
-        const U32 sr=py/side,sy=py&31;
-        for(U32 col=lo;col<hi;++col) {
-            const U32 px0=std::max(t.x,col*side)-t.x;
-            const U32 px1=std::min(t.right,(col+1)*side)-t.x;
-            const U32 x0=std::max(t.x,col*side)&31;
-            U32 draw=0,heads=0,pal_n=0,pal[32],last=256;
-            for(U32 k=px0;k<px1;++k) {
-                const U32 c=row_buf[k];
-                if(c==transparent) {++skip_count;last=c;continue;}
-                const U32 rgba=pal_rgba[c];
-                if(c>=colors_n || !rgba) {bad|=2;return;}
-                const U32 bit=1u<<(x0+(k-px0));
-                draw|=bit;
-                if(c!=last) {heads|=bit;pal[pal_n++]=rgba;}
-                last=c;
-            }
-            if(!draw) continue;
-            const Size tidx=Size(sr-t.start)*cols+(col-lo);
-            tcounts[tidx*4+0]|=1u<<sy;
-            if(!count_only) {
-                U32* rec=pool32+pool_cur;
-                rec[0]=draw;rec[1]=heads;
-                for(U32 k=0;k<pal_n;++k) rec[2+k]=pal[k];
-                slots[tidx*32+sy]=t.pool+pool_cur*4;
-                tcounts[tidx*4+1]+=U32(std::popcount(draw));
-                tcounts[tidx*4+2]+=pal_n;
-            }
-            pool_cur+=2+pal_n;
-        }
-        if(transparent<256 && t.right<t.x+t.width)
-            for(U32 k=t.right-t.x;k<t.width;++k) skip_count+=row_buf[k]==transparent;
-    };
 
-    while(emitted<extent && !bad) {
+    while(emitted<extent) {
         if(have<bits_w && !refill()) break;
         const U32 sym=U32(bits)&bits_mask;
         bits>>=bits_w;have-=bits_w;
@@ -544,8 +491,7 @@ inline void decode_frame(const Pages& slab,BufferView view,BufferView src_port) 
                 ++next;
             }
             prev=sym;
-            row_buf[rx++]=U8(sym);++emitted;
-            if(rx==t.width) flush_row();
+            pixels[emitted++]=U8(sym);
         } else {
             if(prev>=4096 || sym>next || sym>=4096) break;
             const U8 fb=sym==next?first_tbl[prev]:first_tbl[sym];
@@ -558,24 +504,20 @@ inline void decode_frame(const Pages& slab,BufferView view,BufferView src_port) 
             }
             prev=sym;
             const U32 n=plen[sym];
-            if(rx+n<=t.width && emitted+n<=extent) {
-                if(n<=8) std::memcpy(row_buf+rx,&fast8[sym],8);
+            if(emitted+n<=extent) {
+                if(n<=8) std::memcpy(pixels+emitted,&fast8[sym],8);
                 else {
-                    U8* dst=row_buf+rx+n;
+                    U8* dst=pixels+emitted+n;
                     U32 c=sym;
                     while(plen[c]>8) {*--dst=suffix[c];c=prefix[c];}
-                    std::memcpy(row_buf+rx,&fast8[c],8);
+                    std::memcpy(pixels+emitted,&fast8[c],8);
                 }
-                rx+=n;emitted+=n;
-                if(rx==t.width) flush_row();
+                emitted+=n;
             } else {
                 U32 sp=0,c=sym;
                 while(c>=clear && sp<4096) {stack[sp++]=suffix[c];c=prefix[c];}
                 stack[sp++]=U8(c);
-                while(sp && emitted<extent && !bad) {
-                    row_buf[rx++]=stack[--sp];++emitted;
-                    if(rx==t.width) flush_row();
-                }
+                while(sp && emitted<extent) pixels[emitted++]=stack[--sp];
             }
         }
         if(++epoch>=next_grow && bits_w<12) {
@@ -583,29 +525,92 @@ inline void decode_frame(const Pages& slab,BufferView view,BufferView src_port) 
             next_grow=width_change(bits_w,clear);
         }
     }
-    if(emitted<extent) bad|=1;
-    pool_cur=(pool_cur+1)&~Size(1);
-    U64 total_runs=0;
-    if(count_only) {
-        for(U32 tidx=0;tidx<num_tiles;++tidx)
-            pool_cur+=Size(std::popcount(tcounts[tidx*4+0]))*2;
-    } else {
-        for(U32 tidx=0;tidx<num_tiles;++tidx) {
-            const U32 rmask=tcounts[tidx*4+0];
-            const U32 k=U32(std::popcount(rmask));
-            U64 offs_b=0;
-            if(k) {
-                offs_b=t.pool+pool_cur*4;
-                auto* out=reinterpret_cast<U64*>(base+offs_b);
-                U32 idx=0;
-                for(U32 m=rmask;m;m&=m-1) out[idx++]=slots[tidx*32+std::countr_zero(m)];
-                pool_cur+=Size(k)*2;
-                total_runs+=tcounts[tidx*4+2];
+    const U32 comp_rows=U32(emitted/t.width);
+    const Size valid_pix=Size(comp_rows)*t.width;
+    U64 skip_count=0;
+    if(transparent<256)
+        for(Size k=0;k<valid_pix;++k) skip_count+=pixels[k]==transparent;
+    stats[0]=skip_count;
+    stats[1]=U64(comp_rows);
+    stats[2]=emitted<extent?1:0;
+}
+
+inline void paint_tiles(const Pages& slab,BufferView view,BufferView) {
+    Byte* base=slab.data();
+    const auto& pt=*tiles::row<PaintTileTask>(slab,view,0);
+    const auto& t=*reinterpret_cast<const FrameTask*>(base+pt.frame_task);
+    const U32 colors_n=U32(t.palette>>48);
+    const U32 dispose=(t.flags>>8)&255,transparent=(t.flags>>16)&4095;
+    const bool interlaced=(t.flags>>28)!=0;
+    const auto* pal_rgba=reinterpret_cast<const U32*>(base+t.scratch);
+    const auto* pixels=reinterpret_cast<const U8*>(base+t.scratch+33792);
+    auto* stats32=reinterpret_cast<U32*>(base+t.stats);
+    const U32 comp_rows=stats32[2],lzw_bad=stats32[4];
+    const U32 lo=t.x/side,hi=U32(ceil_div(t.right,side)),cols=hi-lo;
+    const U32 sr=t.start+pt.tidx/cols,col=lo+pt.tidx%cols;
+    const U32 py_lo=std::max(t.y,sr*side),py_hi=std::min(t.bottom,(sr+1)*side);
+    const U32 px0=std::max(t.x,col*side)-t.x,px1=std::min(t.right,(col+1)*side)-t.x;
+    const U32 x0=std::max(t.x,col*side)&31;
+    const U32 p0=(t.height+7)>>3,p1=p0+((t.height+3)>>3),p2=p1+((t.height+1)>>2);
+    auto scanline_of=[&](U32 py)->U32 {
+        const U32 rel=py-t.y;
+        if(!interlaced) return rel;
+        if((rel&7)==0) return rel>>3;
+        if((rel&7)==4) return p0+(rel>>3);
+        if((rel&3)==2) return p1+(rel>>2);
+        return p2+(rel>>1);
+    };
+    U32 rmask=0,sites=0,truns=0,pwords=0,bad=0;
+    for(U32 py=py_lo;py<py_hi;++py) {
+        const U32 l=scanline_of(py);
+        if(l>=comp_rows) continue;
+        const U8* row=pixels+Size(l)*t.width;
+        U32 draw=0,pal_n=0,last=256;
+        for(U32 k=px0;k<px1;++k) {
+            const U32 c=row[k];
+            if(c==transparent) {last=c;continue;}
+            const U32 rgba=pal_rgba[c];
+            if(c>=colors_n || !rgba) bad|=2;
+            draw|=1u<<(x0+(k-px0));
+            if(c!=last) ++pal_n;
+            last=c;
+        }
+        if(!draw) continue;
+        rmask|=1u<<(py&31);
+        sites+=U32(std::popcount(draw));
+        truns+=pal_n;
+        pwords+=2+pal_n;
+    }
+    if(bad) std::atomic_ref<U32>(stats32[4]).fetch_or(bad,std::memory_order_relaxed);
+    U64 offs_b=0;
+    if(rmask) {
+        const U32 k=U32(std::popcount(rmask));
+        const U32 aligned_w=(pwords+1)&~1u;
+        const U32 base_u32=std::atomic_ref<U32>(stats32[3]).fetch_add(aligned_w+k*2,std::memory_order_relaxed);
+        offs_b=t.pool+U64(base_u32+aligned_w)*4;
+        auto* pool32=reinterpret_cast<U32*>(base+t.pool);
+        auto* offs64=reinterpret_cast<U64*>(base+offs_b);
+        U32 cur=base_u32,ord=0;
+        for(U32 m=rmask;m;m&=m-1) {
+            const U32 sy=std::countr_zero(m),py=sr*side+sy,l=scanline_of(py);
+            const U8* row=pixels+Size(l)*t.width;
+            U32 draw=0,heads=0,pal_n=0,pal[32],last=256;
+            for(U32 j=px0;j<px1;++j) {
+                const U32 c=row[j];
+                if(c==transparent) {last=c;continue;}
+                const U32 bit=1u<<(x0+(j-px0));
+                draw|=bit;
+                if(c!=last) {heads|=bit;pal[pal_n++]=pal_rgba[c];}
+                last=c;
             }
-            claims[tidx]={offs_b,t.tick,rmask,tcounts[tidx*4+1],tcounts[tidx*4+2],dispose,bad};
+            pool32[cur]=draw;pool32[cur+1]=heads;
+            for(U32 j=0;j<pal_n;++j) pool32[cur+2+j]=pal[j];
+            offs64[ord++]=t.pool+U64(cur)*4;
+            cur+=2+pal_n;
         }
     }
-    stats[0]=skip_count;stats[1]=total_runs;stats[2]=bad|(U64(pool_cur)<<32);
+    auto* claims=reinterpret_cast<FrameClaim*>(base+t.claims);
+    claims[pt.tidx]={offs_b,t.tick,rmask,sites,truns,dispose,lzw_bad|bad};
 }
 
 inline void bind_strip(const Pages& slab,BufferView view,BufferView) {
@@ -1136,24 +1141,62 @@ struct ClosureTable {
     }
 };
 
-inline Bytes flatten_support(Arena& a,const Pages& slab,const MaskColumn* cols,
-                             U32 h,U64 extent,bool occupied) {
+inline Bytes flatten_support(Arena& a,const Pages& slab,MaskProjection::Span span,
+                             U64 extent,bool occupied) {
+    const U32 h=span.height;
+    const Size shards=span.shards;
     const U32 root_w=root_support_bytes(extent,occupied?BIT_VALUES:0);
     if(!root_w) return {};
-    if(!h || !cols[0].length) return {zeros<U8>(a,root_w),root_w};
+    bool any0=false;
+    if(h) for(Size s=0;s<shards;++s) any0|=span.first[s].length!=0;
+    if(!h || !any0) return {zeros<U8>(a,root_w),root_w};
     Size total=root_w;
-    for(U32 i=0;i+1<h;++i) total+=8*Size(cols[i].length);
+    for(U32 i=0;i+1<h;++i) {
+        const MaskColumn* row=span.first+Size(i)*shards;
+        U64 prev_last=UINT64_MAX;
+        bool have=false;
+        for(Size s=0;s<shards;++s) {
+            const Size len=row[s].length;
+            if(!len) continue;
+            const Size merge=(have && row[s].first==prev_last)?1:0;
+            total+=8*(len-merge);
+            prev_last=row[s].last;
+            have=true;
+        }
+    }
     auto* out=a.array<U8>(total);
-    const U64 top=*reinterpret_cast<const U64*>(slab.data()+cols[h-1].destination);
+    U64 top=0;
+    const MaskColumn* top_row=span.first+Size(h-1)*shards;
+    for(Size s=0;s<shards;++s)
+        if(top_row[s].length)
+            top|=*reinterpret_cast<const U64*>(slab.data()+top_row[s].destination);
     for(U32 b=0;b<root_w;++b) out[b]=U8(top>>(8*b));
     Size pos=root_w;
     for(U32 i=h-1;i-->0;) {
-        const Size len=cols[i].length;
-        auto* src=reinterpret_cast<U64*>(slab.data()+cols[i].destination);
-        if constexpr(std::endian::native!=std::endian::little)
-            for(Size j=0;j<len;++j) src[j]=__builtin_bswap64(src[j]);
-        copy_bytes(out+pos,reinterpret_cast<const U8*>(src),8*len);
-        pos+=8*len;
+        const MaskColumn* row=span.first+Size(i)*shards;
+        U64 prev_last=UINT64_MAX;
+        bool have=false;
+        for(Size s=0;s<shards;++s) {
+            const Size len=row[s].length;
+            if(!len) continue;
+            auto* src=reinterpret_cast<U64*>(slab.data()+row[s].destination);
+            if constexpr(std::endian::native!=std::endian::little)
+                for(Size j=0;j<len;++j) src[j]=__builtin_bswap64(src[j]);
+            Size skip=0;
+            if(have && row[s].first==prev_last) {
+                U64 prev_word;
+                std::memcpy(&prev_word,out+pos-8,8);
+                prev_word|=src[0];
+                std::memcpy(out+pos-8,&prev_word,8);
+                skip=1;
+            }
+            if(len>skip) {
+                copy_bytes(out+pos,reinterpret_cast<const U8*>(src+skip),8*(len-skip));
+                pos+=8*(len-skip);
+            }
+            prev_last=row[s].last;
+            have=true;
+        }
     }
     return {out,total};
 }
@@ -1456,9 +1499,8 @@ struct Graph {
             const U32 lo=f.x/side,hi=U32(ceil_div(f.right,side));
             const U32 cols=f.start<f.stop?(hi-lo):0;
             const U32 ntiles=(f.stop-f.start)*cols;
-            const Size rbuf_off=align(Size(197632)+Size(ntiles)*272,Size(8));
-            total_scr+=align(ntiles?rbuf_off+align(Size(f.width)+32,Size(8)):Size(8),Size(8));
-            if(ntiles) total_pool_u64+=ceil_div(4+Size(ntiles)*128+Size(f.bottom-f.y)*Size(f.right-f.x),2);
+            total_scr+=ntiles?Size(33792)+align(extent+32,Size(8)):Size(8);
+            if(ntiles) total_pool_u64+=ceil_div(4+Size(ntiles)*130+Size(f.bottom-f.y)*Size(f.right-f.x),2);
             total_ntiles+=ntiles;
             total_pixels+=extent;
             total_encoded+=f.encoded;
@@ -1466,9 +1508,11 @@ struct Graph {
         auto* all_clm=total_ntiles?ex.decode_arena.array<FrameClaim>(total_ntiles):nullptr;
         auto* all_pool=total_ntiles?ex.decode_arena.array<U64>(total_pool_u64+1):nullptr;
         auto* all_scr=static_cast<Byte*>(ex.decode_scratch.get(total_scr,8));
-        Size clm_pos=0,pool_pos=1,scr_pos=0;
+        auto* paint_tasks=total_ntiles?ex.decode_scratch.array<PaintTileTask>(total_ntiles):nullptr;
+        Size clm_pos=0,pool_pos=1,scr_pos=0,pt_pos=0;
         for(U32 t=0;t<F;++t) {
             const auto& f=self.source.frames[t];
+            const Size extent=Size(f.width)*f.height;
             const U32 lo=f.x/side,hi=U32(ceil_div(f.right,side));
             const U32 cols=f.start<f.stop?(hi-lo):0;
             const U32 ntiles=(f.stop-f.start)*cols;
@@ -1478,10 +1522,9 @@ struct Graph {
                 clm=all_clm+clm_pos;clm_pos+=ntiles;
                 ex.frame_claims[t]=clm;
                 pool=all_pool+pool_pos;
-                pool_pos+=ceil_div(4+Size(ntiles)*128+Size(f.bottom-f.y)*Size(f.right-f.x),2);
+                pool_pos+=ceil_div(4+Size(ntiles)*130+Size(f.bottom-f.y)*Size(f.right-f.x),2);
             }
-            const Size rbuf_off=align(Size(197632)+Size(ntiles)*272,Size(8));
-            const Size sb=align(ntiles?rbuf_off+align(Size(f.width)+32,Size(8)):Size(8),Size(8));
+            const Size sb=ntiles?Size(33792)+align(extent+32,Size(8)):Size(8);
             auto* scr=all_scr+scr_pos;
             scr_pos+=sb;
             const Size pal_off=f.colors.count?Size(f.colors.base-ex.release.source.data()):0;
@@ -1496,10 +1539,17 @@ struct Graph {
                 byte_offset(slab,ex.frame_stats[t]),
                 t,f.x,f.y,f.width,f.height,f.right,f.bottom,f.start,f.stop,flags
             };
+            const U64 ft_off=byte_offset(slab,&tasks[t]);
+            for(U32 ti=0;ti<ntiles;++ti) paint_tasks[pt_pos++]={ft_off,ti,0};
         }
         xla::map(w,Kernel::DecodeFrame,lower::decode_frame,tasks,F,
-                 total_pixels,total_encoded+total_pixels*4,total_pixels*12,
-                 [&ex](Worker& r){after_decode(r,ex);},self.source.raw_port);
+                 total_pixels,total_encoded+total_pixels,total_pixels*4,
+                 [&ex,paint_tasks,total_ntiles,total_pixels](Worker& r){
+                     if(!total_ntiles) {after_decode(r,ex);return;}
+                     xla::map(r,Kernel::PaintTiles,lower::paint_tiles,paint_tasks,total_ntiles,
+                              total_pixels,total_pixels*5,total_pixels*8,
+                              [&ex](Worker& q){after_decode(q,ex);});
+                 },self.source.raw_port);
     }
 
     static void after_decode(Worker& w,Exec& ex) {
@@ -1508,7 +1558,6 @@ struct Graph {
         U32 bad=0;
         for(U32 t=0;t<F;++t) {
             self.source.skipped+=ex.frame_stats[t][0];
-            self.source.runs+=ex.frame_stats[t][1];
             bad|=U32(ex.frame_stats[t][2]);
         }
         ex.decode_scratch.retire(w.output);
@@ -1533,6 +1582,7 @@ struct Graph {
             for(U32 y=f.start;y<f.stop;++y) {
                 for(U32 x=lo;x<hi;++x) {
                     const auto& fc=clm[Size(y-f.start)*cols+(x-lo)];
+                    self.source.runs+=fc.runs;
                     if(!fc.rows && fc.dispose!=2) continue;
                     const U32 ti=bl.tile_at(y,x);
                     if(has_prev[ti] && insert_carry(last_disp[ti],last_tick[ti],t))
@@ -2735,22 +2785,25 @@ struct Graph {
             const auto& g=ex.self->g;
             const Size L=g.layers;
 
-            Size total_cols=pyramid_height(ex.self->clock_size);
+            const U32 clock_h=pyramid_height(ex.self->clock_size);
+            const Size clock_words=ceil_div(ex.self->clock_size,64);
+            Size total_cols=clock_h*MaskProjection::shard_count(clock_words);
             if(d_off) for(Size id=0;id<L;++id) {
                 const Size ch0=4*Size(g.layer_g_lo[id]),ch1=4*Size(g.layer_g_hi[id]);
                 if(d_off[ch1]==d_off[ch0]) continue;
-                total_cols+=pyramid_height(g.domain[id].extent);
-                if(Size cri=carry_row_idx[id])
-                    if(oct.rows[cri].used) total_cols+=pyramid_height(oct.rows[cri].count);
+                const Size plen=p_off[ch1]-p_off[ch0];
+                total_cols+=pyramid_height(g.domain[id].extent)*MaskProjection::shard_count(plen);
+                if(Size cri=carry_row_idx[id]) if(oct.rows[cri].used) {
+                    const Size cw=ceil_div(oct.rows[cri].count,64);
+                    total_cols+=pyramid_height(oct.rows[cri].count)*MaskProjection::shard_count(cw);
+                }
             }
             MaskProjection mp{p.array<MaskColumn>(total_cols)};
-            const U32 clock_h=pyramid_height(ex.self->clock_size);
-            const Size clock_words=ceil_div(ex.self->clock_size,64);
-            auto* clock_cols=mp.append(p,ex.self->clock_size,clock_h,clock_words,
-                                       ClaimSource::Words,oct.rows[0].masks,clock_words);
+            auto clock_cols=mp.append_sharded(p,ex.self->clock_size,clock_h,clock_words,
+                                              ClaimSource::Words,oct.rows[0].masks,clock_words);
 
-            auto** layer_cols=zeros<MaskColumn*>(p,L);
-            auto** carry_cols=zeros<MaskColumn*>(p,L);
+            auto* layer_cols=zeros<MaskProjection::Span>(p,L);
+            auto* carry_cols=zeros<MaskProjection::Span>(p,L);
             if(d_off) for(Size id=0;id<L;++id) {
                 const Size ch0=4*Size(g.layer_g_lo[id]),ch1=4*Size(g.layer_g_hi[id]);
                 const Size vlen=d_off[ch1]-d_off[ch0];
@@ -2759,11 +2812,11 @@ struct Graph {
                 const U64 ext=g.domain[id].extent;
                 const U32 lh=pyramid_height(ext);
                 const U64 sp=pairs[p0+plen-1].site-pairs[p0].site+16;
-                layer_cols[id]=mp.append(p,ext,lh,std::min<Size>(plen*2,vlen),
+                layer_cols[id]=mp.append_sharded(p,ext,lh,std::min<Size>(plen*2,vlen),
                     ClaimSource::Pairs,byte_offset(s,pairs+p0),plen,0,0,sp);
                 if(Size cri=carry_row_idx[id]) if(oct.rows[cri].used) {
                     const Size clen=oct.rows[cri].count,cw=ceil_div(clen,64);
-                    carry_cols[id]=mp.append(p,clen,pyramid_height(clen),cw,
+                    carry_cols[id]=mp.append_sharded(p,clen,pyramid_height(clen),cw,
                         ClaimSource::Words,oct.rows[cri].masks,cw);
                 }
             }
@@ -2774,8 +2827,8 @@ struct Graph {
         });
     }
 
-    static void assemble_closures(Worker& w,Exec& ex,OctetsMap oct,MaskColumn* clock_cols,
-                                  MaskColumn** layer_cols,MaskColumn** carry_cols,Size* carry_row_idx,
+    static void assemble_closures(Worker& w,Exec& ex,OctetsMap oct,MaskProjection::Span clock_cols,
+                                  MaskProjection::Span* layer_cols,MaskProjection::Span* carry_cols,Size* carry_row_idx,
                                   U8* digits,U8* carry,Size* d_off,Size* e_off) {
         auto& self=*ex.self;
         const auto& slab=w.team->pages();
@@ -2819,8 +2872,7 @@ struct Graph {
         ScopeKey base_key{};
         push_header({0,0xff,false},self.clock_size,slab_lit(hc01,4),false,true,base_key,SIZE_MAX);
         const Size clock_used=oct.rows[0].used;
-        push(SPAN_SUPPORT,flatten_support(out,slab,clock_cols,pyramid_height(self.clock_size),
-                                          self.clock_size,clock_used!=0),
+        push(SPAN_SUPPORT,flatten_support(out,slab,clock_cols,self.clock_size,clock_used!=0),
              SIZE_MAX,base_key.before(FR_SUPPORT));
         push(SPAN_VALUES,{ex.clock_buf,clock_used},SIZE_MAX,base_key.before(FR_VALUES));
 
@@ -2836,7 +2888,7 @@ struct Graph {
             auto* kbuf=out.array<U8>(10);
             const Size kn=Size(number(kbuf,id)-kbuf);
             push_header({self.clock_size,spec,self.clock_size!=0},ext,{kbuf,kn},false,true,lkey,id);
-            push(SPAN_SUPPORT,flatten_support(out,slab,layer_cols[id],pyramid_height(ext),ext,true),
+            push(SPAN_SUPPORT,flatten_support(out,slab,layer_cols[id],ext,true),
                  id,lkey.before(FR_SUPPORT));
             push(SPAN_VALUES,{digits+v0,vlen},id,lkey.before(FR_VALUES));
 
@@ -2846,8 +2898,7 @@ struct Graph {
                 const ScopeKey saved=lkey;
                 const bool live=cused!=0;
                 push_header({ext,spec,ext!=0},clen,{},true,live,lkey,id);
-                push(SPAN_SUPPORT,flatten_support(out,slab,carry_cols[id],
-                                                  live?pyramid_height(clen):0,clen,live),
+                push(SPAN_SUPPORT,flatten_support(out,slab,carry_cols[id],clen,live),
                      id,lkey.before(FR_SUPPORT));
                 if(live) push(SPAN_VALUES,{carry+c0,cused},id,lkey.before(FR_VALUES));
                 lkey=saved;

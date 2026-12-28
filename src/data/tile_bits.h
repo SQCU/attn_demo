@@ -284,6 +284,10 @@ struct FrameTask {
     Slot32 bottom,start;
     Slot32 stop,flags;
 };
+struct PaintTileTask {
+    Slot64 frame_task;
+    Slot32 tidx,pad;
+};
 struct PromotedKey {
     Slot64 key;
     Slot32 colour,pad;

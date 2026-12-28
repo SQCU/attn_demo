@@ -6,6 +6,7 @@ CCC_TILE(Select,       select,         Dictionary,   Offsets,    dictionary_sele
 CCC_TILE(Measure,      measure,        Dictionary,   Prefix,     dictionary_measure,  dictionary<&Dictionary::expand<true>>)
 CCC_TILE(Expand,       expand,         Dictionary,   Offsets,    dictionary_expand,   dictionary<&Dictionary::expand<false>>)
 CCC_TILE(DecodeFrame,  decode_frame,   BorrowedRows, None,       decode_frame,        decode_frame)
+CCC_TILE(PaintTiles,   paint_tiles,    Ranks32,      None,       paint_tiles,         paint_tiles)
 CCC_TILE(PromoteStep,  promote_step,   Arrays,       None,       promote_step,        promote_step)
 CCC_TILE(Bind,         bind,           Ranks32,      Rows,       bind_strip,          (bind_strip<0>))
 CCC_TILE(Incidence,    incidence,      Ranks32,      Rows,       transpose_incidence, incidence)

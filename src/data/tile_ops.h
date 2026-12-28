@@ -962,6 +962,41 @@ struct MaskProjection {
         lanes+=n*height;
         return begin;
     }
+    struct Span {
+        MaskColumn* first=nullptr;
+        unsigned height=0;
+        Size shards=0;
+    };
+    static constexpr Size shard_grain=2048;
+    static Size shard_count(Size n) {return std::max<Size>(1,ceil_div(n,shard_grain));}
+    Span append_sharded(Arena& arena,Slot64 extent,unsigned height,Size capacity,
+                        ClaimSource type,Size offset,Size n,Slot64 base=0,unsigned channel=0,
+                        Slot64 span=UINT64_MAX) {
+        auto* begin=first+count;
+        const bool pairs=type==ClaimSource::Pairs || type==ClaimSource::Channel ||
+                         (type==ClaimSource::Words && (base&63));
+        const Size shards=shard_count(n);
+        const Size stride=type==ClaimSource::Pairs?sizeof(ClaimPair):
+                          (type==ClaimSource::Measured||type==ClaimSource::Channel)?24:8;
+        const bool step_base=type==ClaimSource::Words || type==ClaimSource::Measured;
+        for(unsigned h=0;h<height;++h) {
+            extent=ceil_div(extent,64);
+            span=ceil_div(span,64);
+            for(Size s=0;s<shards;++s) {
+                const Size pos=s*shard_grain;
+                const Size cnt=pos<n?std::min(shard_grain,n-pos):0;
+                const Size pitch=2*ceil_div(cnt*(pairs?2:1),31);
+                const auto limit=std::min<Size>({capacity,Size(extent),Size(span)+1,cnt*(pairs?2:1)+1});
+                auto* dst=limit?arena.array<Slot64>(limit):nullptr;
+                first[count++]={offset+pos*stride,cnt,base+(step_base?64*pos:0),
+                               (6*h)|(Slot64(type)<<8)|(Slot64(channel)<<16),
+                               dst?byte_offset(*arena.backing(),dst):0,0,0,0,columns};
+                columns+=pitch;
+            }
+        }
+        lanes+=n*height;
+        return {begin,height,shards};
+    }
     static void apply(const Pages& pages,BufferView x,BufferView y) {
         project(RowPool::source(pages,y),pages,*row<MaskColumn>(pages,x,0));
     }

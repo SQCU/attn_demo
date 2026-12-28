@@ -27,15 +27,15 @@ struct V {
     V i32() const {return cast(v.ty==TY_I64?0:2,TY_I32);}
     V ashr(unsigned n) const {return {f,fn_binop(f,9,v,literal(n).v)};}
     V as(int t) const {return cast(11,t);}
+    int elem_type() const {
+        return v.ty==TY_GI64?TY_I64:(v.ty==TY_GI32||v.ty==TY_P3I32)?TY_I32:
+               (v.ty==TY_GI16||v.ty==TY_P3I16)?TY_I16:v.ty==TY_GF16?TY_F16:TY_I8;
+    }
     V addr(V offset) const {
-        int t=v.ty==TY_GI64?TY_I64:v.ty==TY_GI32?TY_I32:v.ty==TY_GI16?TY_I16:
-              v.ty==TY_GF16?TY_F16:TY_I8;
-        return {f,fn_gep(f,t,v,offset.u64().v)};
+        return {f,fn_gep(f,elem_type(),v,offset.u64().v)};
     }
     V load(V index) const {
-        int t=v.ty==TY_GI64?TY_I64:v.ty==TY_GI32?TY_I32:v.ty==TY_GI16?TY_I16:
-              v.ty==TY_GF16?TY_F16:TY_I8;
-        return {f,fn_load(f,t,addr(index).v,1)};
+        return {f,fn_load(f,elem_type(),addr(index).v,1)};
     }
     V load(unsigned index) const {return load({f,fn_i32(f,index)});}
     void store(V index,V x) const {fn_store(f,addr(index).v,x.v,1);}
@@ -87,6 +87,8 @@ inline V ctz64(V v) {return intrinsic("air.ctz.i64",TY_I64,v,V{v.f,fn_i1(v.f,0)}
 inline V exclusive(V v) {return intrinsic("air.simd_prefix_exclusive_sum.u.i32",TY_I32,v);}
 inline V unite(V v) {return intrinsic("air.simd_or.u.i32",TY_I32,v);}
 inline V shuffle(V v,V lane) {return intrinsic("air.simd_shuffle.u.i32",TY_I32,v,lane.u16());}
+inline V atomic_add_u32(V ptr_gi32,V delta) {return {ptr_gi32.f,emit_atomic_add_u32(ptr_gi32.f,ptr_gi32.v,delta.v,0,2)};}
+inline V atomic_or_u32(V ptr_gi32,V mask) {return {ptr_gi32.f,emit_atomic_or_u32(ptr_gi32.f,ptr_gi32.v,mask.v,0,2)};}
 inline V below(V i) {return (1<<i)-1;}
 
 struct Region {
@@ -100,9 +102,14 @@ struct Region {
     V u64(uint64_t x) {return {&f,fn_const64(&f,TY_I64,x,0)};}
     V gid(){return arg(arguments);}
     V lane(){return gid()&31;}
-    void init(std::initializer_list<int> args,int reads) {
+    void init(std::initializer_list<int> args,int reads,int tg_threads=128) {
         arguments=int(args.size());
-        fn_init(&f,arguments,reads,args.begin(),128,0);
+        fn_init(&f,arguments,reads,args.begin(),tg_threads,0);
+    }
+    V tg_sram_u32(const char* name) {
+        auto g=fn_add_global(&f,name,TY_SM4160,TY_P3SM4160,3,5);
+        auto p8=fn_gep2(&f,TY_SM4160,TY_P3I8,g,fn_i32(&f,0),fn_i32(&f,0));
+        return {&f,fn_cast(&f,11,TY_P3I32,p8)};
     }
     // Projected array maps keep all input and result slots invariant.
     // The last slot binds the shared 16-channel input or output plane.
@@ -217,13 +224,13 @@ template<int Phase> struct Rank32 {
             base=(lane&15).u64()*pitch+(lane>>4).u64();
         }
     }
-    Rank32(Region& r,unsigned stride,bool external=false):r(r) {
+    Rank32(Region& r,unsigned stride,bool external=false,int tg_threads=128):r(r) {
         if constexpr(Phase==0) {
-            if(external) r.init({TY_GI64,TY_GI64,TY_GI64,TY_GI8},2);
-            else r.init({TY_GI64,TY_GI64,TY_GI64},2);
+            if(external) r.init({TY_GI64,TY_GI64,TY_GI64,TY_GI8},2,tg_threads);
+            else r.init({TY_GI64,TY_GI64,TY_GI64},2,tg_threads);
         } else {
-            if(external) r.init({TY_GI64,TY_GI64,TY_GI64,TY_GI32,TY_GF16,TY_GI8},2);
-            else r.init({TY_GI64,TY_GI64,TY_GI64,TY_GI32,TY_GF16},2);
+            if(external) r.init({TY_GI64,TY_GI64,TY_GI64,TY_GI32,TY_GF16,TY_GI8},2,tg_threads);
+            else r.init({TY_GI64,TY_GI64,TY_GI64,TY_GI32,TY_GF16},2,tg_threads);
         }
         lane=r.lane();
         V i=r.gid()>>5;

@@ -170,7 +170,8 @@ struct Command {
     }
     void launch(Pipeline next,Size n) {
         [enc setComputePipelineState:next];
-        [enc dispatchThreads:MTLSizeMake(n,1,1) threadsPerThreadgroup:MTLSizeMake(128,1,1)];
+        const NSUInteger tg=std::min<NSUInteger>(128,next.maxTotalThreadsPerThreadgroup);
+        [enc dispatchThreads:MTLSizeMake(n,1,1) threadsPerThreadgroup:MTLSizeMake(tg,1,1)];
     }
     void end() {
         [enc endEncoding];
@@ -823,8 +824,8 @@ struct Machine {
             const auto hw=st_tile::HwProfile::probe();
             const Size lanes=std::max<Size>(1,hw.num_anes);
             const Size programs=option("CCCTOK_ANE_PROGRAMS",2*lanes),depth=Program::slots*programs;
-            const Size slots=option("CCCTOK_AIR_STREAMS",4);
-            const unsigned ring_depth=unsigned(option("CCCTOK_AIR_RING",2));
+            const Size slots=option("CCCTOK_AIR_STREAMS",8);
+            const unsigned ring_depth=unsigned(option("CCCTOK_AIR_RING",3));
             // Right-size spatial and prefix IOSurfaces to SLC/SRAM-resident
             // tiles (16,384 sites = 2 MiB; 16,384 columns = 1 MiB) decoupled
             // from CCCTOK_AIR_STRIP_BYTES so ANE stays continuously active.
