@@ -524,14 +524,15 @@ class AppleTileEngine:
                         err = ctypes.c_void_p(0)
                         ane_planes += int(bool(self._call(ctypes.c_bool, self.ane_model, b"evaluateWithQoS:options:request:error:", (ctypes.c_uint, ctypes.c_void_p, ctypes.c_void_p, ctypes.POINTER(ctypes.c_void_p)), 21, self._empty_d, self._ane_sync_req, ctypes.byref(err))))
                 cb1 = self._call(ctypes.c_void_p, self.queue, b"commandBuffer")
-                self._call(None, cb1, b"encodeWaitForEvent:value:", (ctypes.c_void_p, ctypes.c_uint64), self.shared_ev, w_ev)
                 enc1 = self._call(ctypes.c_void_p, cb1, b"computeCommandEncoder")
                 self._dispatch_indirect(enc1, "clodtok_viterbi", ((ab, _OFF_WIRE), (ab, _M_SMETA), (ab, _OFF_VMETA), (ab, _OFF_VPOOL), (ab, _M_P0), (ab, _OFF_SPANS), (ab, _OFF_SQUEUE), (ab, _OFF_DP_PK)), ab, _M_IND + 24, 32); self._barrier(enc1)
-                self._dispatch(enc1, "clodtok_viterbi", ((ab, _OFF_WIRE), (ab, _M_SMETA), (ab, _OFF_VMETA), (ab, _OFF_VPOOL), (ab, _M_P1), (ab, _OFF_SPANS), (ab, _OFF_SQUEUE), (ab, _OFF_DP_PK)), 1280, 32); self._barrier(enc1)
+                self._dispatch(enc1, "clodtok_viterbi", ((ab, _OFF_WIRE), (ab, _M_SMETA), (ab, _OFF_VMETA), (ab, _OFF_VPOOL), (ab, _M_P1), (ab, _OFF_SPANS), (ab, _OFF_SQUEUE), (ab, _OFF_DP_PK)), 640, 32); self._barrier(enc1)
                 self._dispatch(enc1, "scan_spans", ((ab, _M_P0), (ab, _M_SMETA), (ab, _OFF_SPANS), (ab, _M_IBOUNDS), (ab, _OFF_SQUEUE)), s_count, 32); self._barrier(enc1)
                 self._dispatch(enc1, "scan_spans", ((ab, _M_P1), (ab, _M_SMETA), (ab, _OFF_SPANS), (ab, _M_IBOUNDS), (ab, _OFF_SQUEUE)), 1, 32); self._barrier(enc1)
                 self._dispatch_indirect(enc1, "clodtok_emit", ((ab, _M_SMETA), (ab, _OFF_SPANS), (ab, _M_IBOUNDS), (ab, _OFF_DP_PK), (ab, _OFF_WSCOPE), (ab, _OFF_IDS), (ab, _OFF_SCOPES)), ab, _M_IND + 24, 32)
-                self._call(None, enc1, b"endEncoding"); self._call(None, cb1, b"encodeSignalEvent:value:", (ctypes.c_void_p, ctypes.c_uint64), self.shared_ev, ev2); self._call(None, cb1, b"commit")
+                self._call(None, enc1, b"endEncoding")
+                self._call(None, cb1, b"encodeWaitForEvent:value:", (ctypes.c_void_p, ctypes.c_uint64), self.shared_ev, w_ev)
+                self._call(None, cb1, b"encodeSignalEvent:value:", (ctypes.c_void_p, ctypes.c_uint64), self.shared_ev, ev2); self._call(None, cb1, b"commit")
                 cbs.append(cb1); self._ev_counter = ev2
             else:
                 self._ev_counter += 1; self._call(None, enc0, b"endEncoding"); self._call(None, cb0, b"encodeSignalEvent:value:", (ctypes.c_void_p, ctypes.c_uint64), self.shared_ev, self._ev_counter); self._call(None, cb0, b"commit"); cbs.append(cb0)

@@ -268,11 +268,13 @@ let build_haar_cca3 () =
         if_ f (s16 ==: !%1) (fun () -> st8 f tpool poff !%0x3E; st8 f tpool (poff +: !%1) !%0x0D; st8 f tpool (poff +: !%2) !%4);
         if_ f (s16 ==: !%0) (fun () -> st8 f tpool poff !%0x3C; st8 f tpool (poff +: !%1) !%4);
         List.iteri (fun i v -> st8 f tpool (mp +: !%i) v) [fi; fi >>: !%8; tx; ty]; st64 sp root_m);
-      if_ f has0 (fun () -> st64 (sp +: !%8 +: (rk0 <<: !%3)) lm0); if_ f has1 (fun () -> st64 (sp +: !%8 +: (rk1 <<: !%3)) lm1);
-      ignore (while_ f [!%0; sp +: slen] (fun vl -> List.hd vl <: !%4096) (fun vl ->
-        let base, cur = List.nth vl 0, List.nth vl 1 in let v = cast f 2 ty_i32 (ld f dpool (db +: base +: lane)) in let nz = v <>: !%0 in let cv = sel f nz !%1 !%0 in
+      if_ f has0 (fun () -> st64 (sp +: !%8 +: (rk0 <<: !%3)) lm0; st f sm rk0 (lane <<: !%6));
+      if_ f has1 (fun () -> st64 (sp +: !%8 +: (rk1 <<: !%3)) lm1; st f sm rk1 ((lane +: !%32) <<: !%6)); wg_barrier f 2;
+      ignore (while_ f [!%0; sp +: slen] (fun vl -> List.hd vl <: (k <<: !%1)) (fun vl ->
+        let j, cur = List.nth vl 0, List.nth vl 1 in let base = ld f sm (j >>: !%1) +: ((j &: !%1) <<: !%5) in
+        let v = cast f 2 ty_i32 (ld f dpool (db +: base +: lane)) in let nz = v <>: !%0 in let cv = sel f nz !%1 !%0 in
         let rk = simd_excl f cv and wt = simd_sum f cv in if_ f nz (fun () -> let zz = zz_nz v and dst = cur +: (rk <<: s16) in st8 f tpool dst zz; if_ f (s16 ==: !%1) (fun () -> st8 f tpool (dst +: !%1) (zz >>: !%8)));
-        [base +: !%32; cur +: (wt <<: s16)]))))
+        [j +: !%1; cur +: (wt <<: s16)]))))
 let build_stream_layout () = with_ops "stream_layout" [ty_gi32; ty_gi32; ty_gi32; ty_gi32; ty_gi32; ty_gi32; ty_gi64; ty_gi8; ty_gi16; ty_gi32; ty_gi32] 3 32
   (fun f (!%) (!%%) u64 (+:) (-:) ( *: ) _ _ (<<:) (>>:) _ (&:) _ (^:) (==:) _ (>:) _ (<:) _ smix sc_bef sc_chd sc_spc ->
     let counts, ft, pbuf, tout, smeta, smap, kr2b, wire, wscope, spans, ind = arg f 0, arg f 1, arg f 2, arg f 3, arg f 4, arg f 5, arg f 6, arg f 7, arg f 8, arg f 9, arg f 10 in
@@ -338,7 +340,7 @@ let build_clodtok_viterbi () =
         let bk, bid, bln = List.nth bst 0, List.nth bst 1, List.nth bst 2 and rs0 = ((i &: !%15) <<: !%5) +: lane in
         st f sm32 rs0 (cast f 0 ty_i32 bk); st f sm32 (!%512 +: rs0) (cast f 0 ty_i32 (bk >>: !%%32L)); st f dp_pk wi ((bid <<: !%16) |: bln); [i -: !%1; fb; (w_t4 <<: !%8) |: nxt_b; bk] | _ -> failwith "v")) 3 in
       cast f 0 ty_i32 (k0 >>: !%%48L) in
-    let push_sl sw0 swl psp = let b = sel f (swl <=: !%240) !%0 (sel f (swl <=: !%320) !%1 (sel f (swl <=: !%768) !%2 !%3)) in
+    let push_sl sw0 swl psp = let b = sel f (swl <=: !%128) !%0 (sel f (swl <=: !%224) !%1 (sel f (swl <=: !%288) !%2 !%3)) in
       let qb = !%8 +: (((b *: qcap) +: atomic_add f squeue b !%1) *: !%3) in st f squeue qb sw0; st f squeue (qb +: !%1) swl; st f squeue (qb +: !%2) psp in
     if_ f (mode ==: !%0) (fun () -> let b128 = raw_id &: !%(-128) and off = raw_id &: !%127 in let sp = sel f ((b128 +: !%128) <=: nsp) (b128 +: ((off &: !%31) <<: !%2) +: (off >>: !%5)) raw_id in
       if_ f (sp <: nsp) (fun () -> let sb = sp <<: !%2 in let w0, wl0 = ld f spans sb, ld f spans (sb +: !%1) in
