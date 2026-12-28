@@ -197,6 +197,16 @@ struct Source {
     }
 };
 
+// The two references are a shorter phrase and a dyadic prefix. Jumps
+// can truncate a run on its right but never change its left endpoint.
+inline IndexedWord select_run(const IndexedWord* words,IndexedWord word,U32 pos) {
+    while(pos<word.size()-word.tail()) {
+        const auto& skip=words[word.jump];
+        word=pos<skip.size() && skip.size()<word.size()-word.tail()?skip:words[word.parent];
+    }
+    return word;
+}
+
 // A source packet ends between compressed sub-blocks. The four
 // carried scalars describe the next bit and the current code width.
 // No lane ever grows a dictionary. A new definition always points to
@@ -299,15 +309,6 @@ struct Phrases {
     }
 };
 
-// The two references are a shorter phrase and a dyadic prefix. Jumps
-// can truncate a run on its right but never change its left endpoint.
-inline IndexedWord select_run(const IndexedWord* words,IndexedWord word,U32 pos) {
-    while(pos<word.size()-word.tail()) {
-        const auto& skip=words[word.jump];
-        word=pos<skip.size() && skip.size()<word.size()-word.tail()?skip:words[word.parent];
-    }
-    return word;
-}
 // One square per row of the mesh view. The monotone endpoint index
 // bounds each search by 128 phrases even on a literal source. Phrases
 // straddling two cuts contribute capacity to both. The emitted palette
