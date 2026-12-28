@@ -741,6 +741,16 @@ def _quant_deadzone_signed(arr: np.ndarray, shift: int, deadzone: int = 0) -> np
     return np.ascontiguousarray(out, dtype=np.int64)
 
 
+def _s_transform_1d(cur: np.ndarray, axis: int) -> tuple[np.ndarray, np.ndarray]:
+    if cur.shape[axis] & 1:
+        pad_tail = np.take(cur, [-1], axis=axis)
+        cur = np.concatenate([cur, pad_tail], axis=axis)
+    even = np.take(cur, range(0, cur.shape[axis], 2), axis=axis)
+    odd = np.take(cur, range(1, cur.shape[axis], 2), axis=axis)
+    diff = odd - even
+    return even + (diff >> 1), diff
+
+
 def haar2d_int_lifting_stages(
     arr_hwc: np.ndarray,
     levels: int = 3,
@@ -753,26 +763,11 @@ def haar2d_int_lifting_stages(
         raise ValueError(f"expected (H, W, C) array, got shape {cur.shape}")
     fine_to_coarse: list[np.ndarray] = []
     for lvl in range(levels):
-        h, w, _c = cur.shape
-        if h < 2 or w < 2:
+        if cur.shape[0] < 2 or cur.shape[1] < 2:
             break
-        if h & 1:
-            cur = np.concatenate([cur, cur[-1:, :, :]], axis=0)
-        if w & 1:
-            cur = np.concatenate([cur, cur[:, -1:, :]], axis=1)
-        # Horizontal S-transform
-        h_even = cur[:, 0::2, :]
-        h_odd = cur[:, 1::2, :]
-        h_diff = h_odd - h_even
-        h_avg = h_even + (h_diff >> 1)
-        # Vertical S-transform on both horizontal bands
-        ll_even, ll_odd = h_avg[0::2, :, :], h_avg[1::2, :, :]
-        hl = ll_odd - ll_even
-        ll = ll_even + (hl >> 1)
-        lh_even, lh_odd = h_diff[0::2, :, :], h_diff[1::2, :, :]
-        hh = lh_odd - lh_even
-        lh = lh_even + (hh >> 1)
-        # Stack detail subbands (LH, HL, HH) for this scale; quantize finer scales gently
+        h_avg, h_diff = _s_transform_1d(cur, axis=1)
+        ll, hl = _s_transform_1d(h_avg, axis=0)
+        lh, hh = _s_transform_1d(h_diff, axis=0)
         lvl_shift = max(0, quant_shift - (levels - 1 - lvl)) if quant_shift > 0 else 0
         det = np.stack([lh, hl, hh], axis=2).reshape(-1)
         fine_to_coarse.append(_quant_deadzone_signed(det, shift=lvl_shift, deadzone=deadzone))
@@ -796,17 +791,10 @@ def haar1d_int_lifting_stages(
         cur = _quant_deadzone_signed(cur, shift=quant_shift, deadzone=0)
     fine_to_coarse: list[np.ndarray] = []
     for _lvl in range(levels):
-        n = cur.shape[0]
-        if n < 2:
+        if cur.shape[0] < 2:
             break
-        if n & 1:
-            cur = np.concatenate([cur, cur[-1:, :]], axis=0)
-        even = cur[0::2, :]
-        odd = cur[1::2, :]
-        diff = odd - even
-        avg = even + (diff >> 1)
+        cur, diff = _s_transform_1d(cur, axis=0)
         fine_to_coarse.append(_quant_deadzone_signed(diff.reshape(-1), shift=0, deadzone=deadzone))
-        cur = avg
     stages = [np.ascontiguousarray(cur.reshape(-1), dtype=np.int64)]
     stages.extend(reversed(fine_to_coarse))
     return stages
