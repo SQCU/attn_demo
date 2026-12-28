@@ -94,8 +94,8 @@ struct Lzw {
             r.when(mode==one,[&]{
                 V p=r.arg(1).load(i),active=p!=inf,q=choose(active,p,zero).u64();
                 r.arg(2).store(i,r.where(active,inf,[&]{return r.arg(1).load(q);}));
-                r.arg(3).store(i,r.arg(3).load(i)+r.where(active,zero,[&]{return r.arg(3).load(q);}));
-                r.arg(4).store(i,r.where(active,r.arg(5).load(i),[&]{return r.arg(5).load(q);}));
+                r.arg(4).store(i,r.arg(3).load(i)+r.where(active,zero,[&]{return r.arg(3).load(q);}));
+                r.arg(6).store(i,r.where(active,r.arg(5).load(i),[&]{return r.arg(5).load(q);}));
             });
             r.when(mode==r.u32(2),[&]{
                 V ref=r.arg(1).load(i);
