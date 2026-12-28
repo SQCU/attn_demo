@@ -108,7 +108,7 @@ struct Lzw {
                         V pterm=words.load(pw+1).u32();
                         V plen=(pterm>>12)&4095,ptail=pterm&4095,plast=pterm>>24;
                         V phead=first.load(prev).u32();
-                        V col=r.where(prev+1==i,phead,[&]{return first.load(prev+1).u32();});
+                        V col=r.where(prev+1!=i,phead,[&]{return first.load(prev+1).u32();});
                         V len=plen+1,same=col==plast;
                         V tail=choose(same,ptail+1,one);
                         V parent=choose(same,(words.load(pw)>>32).u32(),prev);
