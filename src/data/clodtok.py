@@ -6,7 +6,7 @@ import torch
 from .ccctok import ROLE_NAMES, detokenize as cca3_detokenize, detokenize_outer_bytes as cca3_detokenize_outer_bytes
 from .cca.fused_views import (
     SPAN_ENCLOSURE, SPAN_STREAM, VocabTables, default_engine, detokenize_ids_view,
-    encode_wire_to_ids_fused, engram_keys_view, get_vocab_tables, tokenize_gif_ids_fused,
+    encode_wire_to_ids_fused, engram_keys_view, get_vocab_tables, tensor_bytes, tokenize_gif_ids_fused,
 )
 
 VOCAB_METHODS = {"mingram-last": 1, "mingram": 2, "clodtok": 3}
@@ -57,12 +57,12 @@ def encode_ids(forest, book) -> bytes:
 def detokenize_ids(ids, book, *, bind_and_audit=True):
     vt = get_vocab_tables(book)
     ids_t = torch.frombuffer(bytearray(ids), dtype=torch.uint16)
-    return cca3_detokenize(bytes(detokenize_ids_view(ids_t, vt)))
+    return cca3_detokenize(tensor_bytes(detokenize_ids_view(ids_t, vt)))
 
 
 def detokenize_ids_into(ids, book, target) -> bool:
     vt = get_vocab_tables(book)
-    wire = bytes(detokenize_ids_view(torch.frombuffer(bytearray(ids), dtype=torch.uint16), vt))
+    wire = tensor_bytes(detokenize_ids_view(torch.frombuffer(bytearray(ids), dtype=torch.uint16), vt))
     raw = cca3_detokenize_outer_bytes(wire, len(target) + 1)
     if len(raw) != len(target):
         return False
@@ -141,12 +141,12 @@ def encode_content(data, book, *, text: bool) -> bytes:
         return b""
     sp = torch.tensor([[0, len(payload), 6, 0]], dtype=torch.int32)
     ids_u16, _, _ = default_engine().encode_spans_viterbi(torch.frombuffer(bytearray(payload), dtype=torch.uint8), sp, torch.zeros(len(payload), dtype=torch.uint16), vt, rounds=1)
-    return bytes(ids_u16.view(torch.uint8))
+    return tensor_bytes(ids_u16)
 
 
 def decode_content(ids, book, *, text: bool) -> bytes:
     vt = get_vocab_tables(book)
-    raw = bytes(detokenize_ids_view(torch.frombuffer(bytearray(ids), dtype=torch.uint16), vt))
+    raw = tensor_bytes(detokenize_ids_view(torch.frombuffer(bytearray(ids), dtype=torch.uint16), vt))
     return land_unmark(raw)[0] if (text and vt.method >= 3) else raw
 
 
@@ -154,12 +154,7 @@ def engram_extract_keys(ids_u16, scopes_u16, num_buckets=131072) -> EngramKeys:
     ids_t = torch.frombuffer(bytearray(ids_u16), dtype=torch.uint16)
     sc_t = torch.frombuffer(bytearray(scopes_u16), dtype=torch.uint16)
     b24 = engram_keys_view(ids_t, sc_t, int(num_buckets)).contiguous()
-    return EngramKeys(
-        bytes(b24[:, :12].contiguous().view(torch.uint8)),
-        bytes(b24[:, 12:20].contiguous().view(torch.uint8)),
-        bytes(b24[:, 20:24].contiguous().view(torch.uint8)),
-        bytes(b24.view(torch.uint8)),
-    )
+    return EngramKeys(tensor_bytes(b24[:, :12]), tensor_bytes(b24[:, 12:20]), tensor_bytes(b24[:, 20:24]), tensor_bytes(b24))
 
 
 class _IDTransducer:

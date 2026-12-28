@@ -66,12 +66,17 @@ class VocabTables(NamedTuple):
         return self.vocab_size
 
 
+def tensor_bytes(t: torch.Tensor) -> bytes:
+    c = t.contiguous().view(torch.uint8)
+    return ctypes.string_at(c.data_ptr(), c.numel()) if c.numel() else b""
+
+
 class FieldView(NamedTuple):
     width: int; height: int; loops: int; durations: tuple[int, ...]; time_base: tuple[int, int]
     image_terms: int; motion_terms: int; changes: int; frames_bgra: torch.Tensor
 
     def displays(self):
-        return (bytes(f.contiguous().view(torch.uint8)) for f in self.frames_bgra.unbind(0))
+        return (tensor_bytes(f) for f in self.frames_bgra.unbind(0))
 
 
 def build_tokenizer_dag(raw_in: View, wire_io: View, ids_out: View, scopes_out: View, engrams_out: View):
@@ -597,14 +602,14 @@ def get_vocab_tables(v: VocabTables | bytes) -> VocabTables:
 
 def tokenize_gif_field_fused(data: bytes, *, cuts: bool = False):
     eng = default_engine(); rv, rm, sv, sm = eng.pin_gif_corpus([bytes(data)])
-    wire = bytes(eng.encode_gif_batch(rv, rm, sv, sm, vocab=None, want_ids=False, rounds=1).ccc_wire)
+    wire = tensor_bytes(eng.encode_gif_batch(rv, rm, sv, sm, vocab=None, want_ids=False, rounds=1).ccc_wire)
     return (wire, [(0, len(wire))]) if cuts else wire
 
 
 def tokenize_gif_ids_fused(data: bytes, vocab_or_bytes: VocabTables | bytes, *, cuts: bool = False):
     eng, vt = default_engine(), get_vocab_tables(vocab_or_bytes); rv, rm, sv, sm = eng.pin_gif_corpus([bytes(data)])
     res = eng.encode_gif_batch(rv, rm, sv, sm, vocab=vt, want_ids=True, rounds=1)
-    ids_b, sc_b = bytes(res.ids_u16.view(torch.uint8)), bytes(res.scopes_u16.view(torch.uint8))
+    ids_b, sc_b = tensor_bytes(res.ids_u16), tensor_bytes(res.scopes_u16)
     return (ids_b, sc_b, [(0, res.ids_u16.numel())]) if cuts else (ids_b, sc_b)
 
 
@@ -614,7 +619,7 @@ def encode_wire_to_ids_fused(wire: bytes, vocab_or_bytes: VocabTables | bytes, r
     if not leaf_list:
         return (b"", b"", 0) if release_byte is not None else (b"", b"")
     ids_u16, sc_u16, _ = default_engine().encode_spans_viterbi(torch.frombuffer(bytearray(forest.wire), dtype=torch.uint8), torch.tensor(leaf_list, dtype=torch.int32), forest.wscope_u16, vt, rounds=1)
-    ids_b, sc_b = bytes(ids_u16.view(torch.uint8)), bytes(sc_u16.view(torch.uint8))
+    ids_b, sc_b = tensor_bytes(ids_u16), tensor_bytes(sc_u16)
     if release_byte is None:
         return ids_b, sc_b
     idx64 = ids_u16.view(torch.int16).to(torch.int64) & 0xFFFF
@@ -625,7 +630,7 @@ def encode_wire_to_ids_fused(wire: bytes, vocab_or_bytes: VocabTables | bytes, r
 def _ref_viterbi_span(span_bytes: bytes, vt: VocabTables) -> list[int]:
     n, zero_k, aord = len(span_bytes), 0x00007FFFFFFFFFFF, vt.atom_order
     dp_k, dp_id, dp_ln = [zero_k] * (n + 1), [0] * n, [1] * n
-    deltas, ptab, pmeta, ab = vt.piece_deltas.tolist(), vt.pair_tab.tolist(), vt.piece_meta.tolist(), bytes(vt.all_bytes)
+    deltas, ptab, pmeta, ab = vt.piece_deltas.tolist(), vt.pair_tab.tolist(), vt.piece_meta.tolist(), tensor_bytes(vt.all_bytes)
     for i in range(n - 1, -1, -1):
         fb = span_bytes[i]; bk, bo, bid, bln = dp_k[i + 1] + (1 << 48), aord, fb, 1
         if i + 1 < n:
@@ -655,7 +660,7 @@ if __name__ == "__main__":
     n_audit = min(16, len(gifs)); strict_ok = zero_lifted = id_mismatches = scope_mismatches = 0
     for i in range(n_audit):
         wo, wl, io = int(batch.stream_bounds[i, 0].item()), int(batch.stream_bounds[i, 1].item()), int(batch.id_bounds[i, 0].item())
-        forest = cca3_detokenize(bytes(batch.ccc_wire[wo:wo + wl]))
+        forest = cca3_detokenize(tensor_bytes(batch.ccc_wire[wo:wo + wl]))
         strict_ok += int(forest.strict_valid and forest.closed); zero_lifted += int(forest.lifted_count == 0)
         ref_ids, ref_sc, lc = [], [], 0
         for sp in forest.spans:
@@ -670,12 +675,12 @@ if __name__ == "__main__":
         k_c = len(ref_ids)
         id_mismatches += int((batch.ids_u16[io:io + k_c].view(torch.int16).to(torch.int32) & 0xFFFF).tolist() != ref_ids)
         scope_mismatches += int((batch.scopes_u16[io:io + k_c].view(torch.int16).to(torch.int32) & 0xFFFF).tolist() != ref_sc)
-    sample_field = read_hc01_field(bytes(batch.ccc_wire[int(batch.stream_bounds[0, 0]):int(batch.stream_bounds[0, 0] + batch.stream_bounds[0, 1])]))
+    sample_field = read_hc01_field(tensor_bytes(batch.ccc_wire[int(batch.stream_bounds[0, 0]):int(batch.stream_bounds[0, 0] + batch.stream_bounds[0, 1])]))
     hs_sample = b'<span style="color: #0715cd">EB: hello there!</span>\n<span style="color: #b536da">TT: Nested closure check.</span>'
     hs_spans_in = [(0, 29, 0xFFFFFFFF, 0x4F544147), (29, 45, 0, 0x424F4459), (45, 53, 0, 0x43544147), (53, 82, 0xFFFFFFFF, 0x4F544147), (82, 107, 3, 0x424F4459), (107, 114, 3, 0x43544147)]
     hs_wire = cca3_tokenize_spans(hs_sample, hs_spans_in, retain_tags=True)
     hs_ids_b, _ = encode_wire_to_ids_fused(hs_wire, vt)
-    hs_exact = (bytes(detokenize_ids_view(torch.frombuffer(bytearray(hs_ids_b), dtype=torch.uint16), vt)) == hs_wire) and (cca3_detokenize_outer_bytes(hs_wire) == hs_sample)
+    hs_exact = (tensor_bytes(detokenize_ids_view(torch.frombuffer(bytearray(hs_ids_b), dtype=torch.uint16), vt)) == hs_wire) and (cca3_detokenize_outer_bytes(hs_wire) == hs_sample)
     engrams = engram_keys_view(batch.ids_u16[:min(65536, batch.ids_u16.numel())], batch.scopes_u16[:min(65536, batch.ids_u16.numel())])
     in_bytes, wire_bytes, tok_count, dt = rv.shape[0] * rounds, batch.ccc_wire.numel() * rounds, batch.ids_u16.numel() * rounds, batch.elapsed_s
     print(

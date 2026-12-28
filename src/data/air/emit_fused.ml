@@ -244,20 +244,19 @@ let build_haar_cca3 () =
       let hx0 = p00 -: p01 in let lx0 = p01 +: (hx0 >>~ !%1) in let hx1 = p10 -: p11 in let lx1 = p11 +: (hx1 >>~ !%1) in let hl = lx0 -: lx1 and hh = hx0 -: hx1 in (lx1 +: (hl >>~ !%1), hl, hx1 +: (hh >>~ !%1), hh) in
     for c = 0 to 3 do let cb = db +: !%(c * 1024) in
       ignore (while_ f [!%0] (fun yl -> List.hd yl <: !%32) (fun yl -> let y = List.hd yl in let idx = (y <<: !%5) +: lane in st f sm idx (cast f 2 ty_i32 (ld f dpool (cb +: idx))); [y +: !%1])); wg_barrier f 2;
-      let fsrc = List.nth (while_ f [!%16; !%0; !%1024] (fun ll -> List.hd ll >=: !%1) (fun ll -> match ll with [lv; src; dst] ->
-        if_ f (lane <: lv) (fun () -> let str = lv <<: !%1 and l2 = lv *: lv in ignore (while_ f [!%0] (fun yl -> List.hd yl <: lv) (fun yl ->
-          let y = List.hd yl in let r0 = src +: ((y <<: !%1) *: str) +: (lane <<: !%1) in let r1 = r0 +: str in
-          let llv, hl, lh, hh = hstep (ld f sm r0) (ld f sm (r0 +: !%1)) (ld f sm r1) (ld f sm (r1 +: !%1)) in let o = cb +: l2 +: (y *: lv) +: lane in
-          st f dpool o (cast f 0 ty_i16 hl); st f dpool (o +: l2) (cast f 0 ty_i16 lh); st f dpool (o +: (l2 <<: !%1)) (cast f 0 ty_i16 hh); st f sm (dst +: (y *: lv) +: lane) llv; [y +: !%1])));
-        wg_barrier f 2; [lv >>: !%1; dst; src] | _ -> failwith "lv")) 1 in
+      let fsrc = List.nth (while_ f [!%4; !%0; !%1024] (fun ll -> cmp f 39 (List.hd ll) !%0) (fun ll -> match ll with [sh; src; dst] ->
+        let lv = !%1 <<: sh in let l2 = lv <<: sh and msk = lv -: !%1 in
+        ignore (while_ f [lane] (fun bl -> List.hd bl <: l2) (fun bl -> let b = List.hd bl in let x = b &: msk and y = b >>: sh in
+          let r0 = src +: (y <<: (sh +: !%2)) +: (x <<: !%1) in let r1 = r0 +: (lv <<: !%1) in
+          let llv, hl, lh, hh = hstep (ld f sm r0) (ld f sm (r0 +: !%1)) (ld f sm r1) (ld f sm (r1 +: !%1)) in let o = cb +: l2 +: b in
+          st f dpool o (cast f 0 ty_i16 hl); st f dpool (o +: l2) (cast f 0 ty_i16 lh); st f dpool (o +: (l2 <<: !%1)) (cast f 0 ty_i16 hh); st f sm (dst +: b) llv; [b +: !%32]));
+        wg_barrier f 2; [sh -: !%1; dst; src] | _ -> failwith "lv")) 1 in
       if_ f (lane ==: !%0) (fun () -> st f dpool cb (cast f 0 ty_i16 (ld f sm fsrc))); if c < 3 then wg_barrier f 2
     done; wg_barrier f 1;
-    let bbit = !%1 <<: lane in let mzl = List.nth (while_ f [!%0; !%0] (fun wl -> List.hd wl <: !%64) (fun wl -> let w, mz = List.hd wl, List.nth wl 1 in
-      let b = db +: (w <<: !%6) +: lane in let v0, v1 = cast f 2 ty_i32 (ld f dpool b), cast f 2 ty_i32 (ld f dpool (b +: !%32)) in let n0, n1 = v0 <>: !%0, v1 <>: !%0 and z0, z1 = zz_nz v0, zz_nz v1 in
-      let m0, m1 = simd_or f (sel f n0 bbit !%0), simd_or f (sel f n1 bbit !%0) in if_ f (lane ==: !%0) (fun () -> st f sm (w <<: !%1) m0; st f sm ((w <<: !%1) +: !%1) m1);
-      let mz1 = sel f (n0 &: (z0 >: mz)) z0 mz in [w +: !%1; sel f (n1 &: (z1 >: mz1)) z1 mz1])) 1 in
-    wg_barrier f 2; let lm0 = u64 (ld f sm (lane <<: !%1)) |: (u64 (ld f sm ((lane <<: !%1) +: !%1)) <<: !%%32L) and lm1 = u64 (ld f sm (!%64 +: (lane <<: !%1))) |: (u64 (ld f sm (!%65 +: (lane <<: !%1))) <<: !%%32L) in
-    let has0, has1 = lm0 <>: !%%0L, lm1 <>: !%%0L and max_zz = simd_max f mzl in
+    let leaf_scan widx mz0 = let base = db +: (widx <<: !%6) in while_ f [!%0; !%%0L; mz0] (fun bl -> List.hd bl <: !%64) (fun bl -> match bl with [st_i; msk; mz] ->
+      let b = (st_i +: lane) &: !%63 in let v = cast f 2 ty_i32 (ld f dpool (base +: b)) in let nz = v <>: !%0 and zz = zz_nz v in [st_i +: !%1; msk |: sel f nz (!%%1L <<: u64 b) !%%0L; sel f (nz &: (zz >: mz)) zz mz] | _ -> failwith "b") in
+    let r0 = leaf_scan lane !%0 in let lm0 = List.nth r0 1 in let r1 = leaf_scan (lane +: !%32) (List.nth r0 2) in let lm1 = List.nth r1 1 in
+    let has0, has1 = lm0 <>: !%%0L, lm1 <>: !%%0L and max_zz = simd_max f (List.nth r1 2) and bbit = !%1 <<: lane in
     let c0, c1 = sel f has0 !%1 !%0, sel f has1 !%1 !%0 in let root_m = u64 (simd_or f (sel f has0 bbit !%0)) |: (u64 (simd_or f (sel f has1 bbit !%0)) <<: !%%32L) in
     let k0 = simd_sum f c0 in let k = k0 +: simd_sum f c1 and rk0 = simd_excl f c0 and rk1 = k0 +: simd_excl f c1 in
     let occ = simd_sum f (pop64 f lm0 +: pop64 f lm1) and s16 = sel f (max_zz >: !%255) !%1 !%0 in let hlen = !%2 +: s16 and slen = (!%1 +: k) <<: !%3 in let elen = sel f (occ >: !%0) (hlen +: !%4 +: slen +: (occ <<: s16)) !%0 in
