@@ -19,6 +19,7 @@ from PIL import Image
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from src.artifact_publication import file_sha256, write_bytes_atomic, write_json_atomic
+from src.literal_json import literal_json_loads
 
 
 def media_record(path: Path) -> dict:
@@ -27,7 +28,7 @@ def media_record(path: Path) -> dict:
         "-show_entries", "stream=width,height,avg_frame_rate,nb_read_packets,start_time",
         "-of", "json", str(path),
     ])
-    stream = json.loads(output)["streams"][0]
+    stream = literal_json_loads(output)["streams"][0]
     return dict(stream, name=path.name, sha256=file_sha256(path))
 
 

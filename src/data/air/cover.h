@@ -221,7 +221,7 @@ struct Cover {
                 V offset=Project?zero:exclusive(total)+x[1];
                 V contested=(left!=0)|(right!=0)|(ends==32);
                 V fail=unite(choose(live&contested,1<<lane,0));
-                V sum=Project?r.u32(1):intrinsic("air.simd_sum.u.i32",TY_I32,total);
+                V sum=Project?r.u32(1):simd_sum(total);
                 r.when(live,[&]{
                     V at=(index+i.u64())*2;
                     if constexpr(Project)

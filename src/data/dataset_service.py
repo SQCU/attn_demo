@@ -910,10 +910,7 @@ def read_dataset_position_rows(
     descriptor_values = torch.stack(
         (source_starts, range_counts, range_starts)
     ).to(device="cpu")
-    row_bytes = row_scalar_count * torch.empty(
-        (),
-        dtype=scalar_dtype,
-    ).element_size()
+    row_bytes = row_scalar_count * scalar_dtype.itemsize
     ranges = tuple(
         DatasetByteRange(
             blob_name=blob_name,

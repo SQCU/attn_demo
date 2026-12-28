@@ -33,6 +33,7 @@ _VENV_LIB = REPO_ROOT / ".venv" / "lib"
 if _VENV_LIB.is_dir() and str(_VENV_LIB) not in sys.path:
     sys.path.insert(0, str(_VENV_LIB))
 
+from src.artifact_publication import file_sha256, write_json_atomic
 from src.data.header import DEFAULT_VOCAB_DIR, LiveCorpusLoader, LiveDocument, ccctok, clodtok
 
 SPLITS = ("pretrain_train", "pretrain_val", "chat_train", "chat_val")
@@ -114,7 +115,7 @@ def live_identity(loader: LiveCorpusLoader) -> dict[str, str]:
         files.append(loader.book.with_name(loader.book.name.replace("mingram-", "mingram-last-")))
         files.extend(REPO_ROOT / f"cmux-assets/main/closure-atlas/ccc/{name}.ccv"
                      for name in ("mingram", "mingram-last"))
-    identity = {path.name: hashlib.sha256(path.read_bytes()).hexdigest() for path in files}
+    identity = {path.name: file_sha256(path) for path in files}
     identity["corpus_config"] = loader.cfg.input_sha256
     return identity
 
@@ -1401,7 +1402,7 @@ def _main() -> None:
             calibration=cal,
         )
         out_path = args.out_dir / f"engram_credit_{vocab}.json"
-        out_path.write_text(json.dumps(report, indent=2, allow_nan=False) + "\n", encoding="utf-8")
+        write_json_atomic(out_path, report, indent=2)
         arms = report["entropy_5arm_and_gain"]["arms"]
         failed = [k for k, v in report["gates"].items() if v is False]
         pending = [k for k, v in report["gates"].items() if v is None]

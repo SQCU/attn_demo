@@ -326,33 +326,36 @@ def sequence_mixture_mi(
     )
 
 
+def _frozen_beta_tables_np(
+    logits_per_beam: np.ndarray,
+    rhos: np.ndarray,
+    beta: float,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """Compute (q, active, r_bits, s_beta, rho) for the frozen-beta MI functional."""
+    z = np.asarray(logits_per_beam, dtype=np.float64)
+    rho = _beam_weights(rhos)
+    bz = float(beta) * z
+    log_q = bz - _logsumexp_np(bz, axis=1)[:, None]
+    q = np.exp(log_q)
+    log_rho = np.where(rho > 0, np.log(np.maximum(rho, 1e-300)), -np.inf)
+    log_m = _logsumexp_np(log_q + log_rho[:, None], axis=0)
+    active = (q > 0) & (rho[:, None] > 0)
+    r_bits = np.subtract(log_q, log_m[None, :], out=np.zeros_like(q), where=active) / LN2
+    z_act = np.where(active, z, 0.0)
+    s_beta = z_act - np.sum(q * z_act, axis=1, keepdims=True)
+    return q, active, r_bits, s_beta, rho
+
+
 def exact_discrete_mi_and_beta_grad(
     logits_per_beam: np.ndarray,
     rhos: np.ndarray,
     beta: float = 1.0,
 ) -> FrozenBetaMIResult:
     """Exact discrete enumeration of I(B; Y), d_beta I, and d_alpha I for 1-action beams."""
-    z = np.asarray(logits_per_beam, dtype=np.float64)  # [B, A]
-    rho = _beam_weights(rhos)
-    bz = float(beta) * z
-    log_z = _logsumexp_np(bz, axis=1)
-    log_q = bz - log_z[:, None]
-    q = np.exp(log_q)
-
-    # Mixture m(a) = sum_b rho_b q_b(a)
-    log_rho = np.where(rho > 0, np.log(np.maximum(rho, 1e-300)), -np.inf)
-    log_m = _logsumexp_np(log_q + log_rho[:, None], axis=0)  # [A]
-    active = (q > 0) & (rho[:, None] > 0)
-    r_bits = np.subtract(log_q, log_m[None, :], out=np.zeros_like(q), where=active) / LN2
-    z = np.where(active, z, 0.0)
-
+    q, _active, r_bits, s_beta, rho = _frozen_beta_tables_np(logits_per_beam, rhos, beta)
     beam_kl = np.sum(q * r_bits, axis=1)
     mi_bits = float(np.sum(rho * beam_kl))
     d_alpha = rho * (beam_kl - mi_bits)
-
-    # s_beta(b, a) = z_{b, a} - E_{j ~ q_b}[z_{b, j}]
-    ez = np.sum(q * z, axis=1, keepdims=True)
-    s_beta = z - ez
     d_beta_mi = float(np.sum(rho[:, None] * q * r_bits * s_beta))
     return FrozenBetaMIResult(
         mi_bits=mi_bits,
@@ -360,7 +363,7 @@ def exact_discrete_mi_and_beta_grad(
         d_alpha_bits=d_alpha,
         backend="numpy",
         device="exact_analytic",
-        n_samples=int(z.shape[0] * z.shape[1]),
+        n_samples=int(q.shape[0] * q.shape[1]),
     )
 
 
@@ -442,13 +445,7 @@ def mc_frozen_beta_mi_grad(
         )
 
     rng = np.random.default_rng(seed)
-    bz = float(beta) * z_np
-    log_q = bz - _logsumexp_np(bz, axis=1)[:, None]
-    q = np.exp(log_q)
-    log_m = _logsumexp_np(log_q + np.log(np.maximum(rho_np, 1e-300))[:, None], axis=0)
-    r_bits = (log_q - log_m[None, :]) / LN2
-    z_np = np.where(q > 0, z_np, 0.0)
-    s_beta_tbl = z_np - np.sum(q * z_np, axis=1, keepdims=True)
+    q, _active, r_bits, s_beta_tbl, rho_np = _frozen_beta_tables_np(z_np, rho_np, beta)
 
     cdf = np.cumsum(q, axis=1)
     cdf[:, -1] = 1.0

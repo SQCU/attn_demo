@@ -1,13 +1,18 @@
 """Summarize actual optimizer telemetry, keeping startup separate from cadence."""
 
 import argparse
-import json
 from pathlib import Path
 import statistics
+import sys
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
 
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
+from src.artifact_publication import write_json_atomic
+from src.literal_json import literal_json_loads
 
 
 def main():
@@ -17,7 +22,7 @@ def main():
     args = parser.parse_args()
     observations = []
     for path in args.telemetry:
-        rows = [json.loads(line) for line in path.read_text().splitlines() if line]
+        rows = [literal_json_loads(line) for line in path.read_text().splitlines() if line]
         intervals = [
             {"seconds": after["training_seconds"] - before["training_seconds"],
              "documents": after["presented_documents"] - before["presented_documents"]}
@@ -49,12 +54,12 @@ def main():
             / abs(baseline["first_update_loss"])
         )
     args.output.mkdir(parents=True, exist_ok=True)
-    (args.output / "comparison.json").write_text(json.dumps({
+    write_json_atomic(args.output / "comparison.json", {
         "scope": "actual optimizer telemetry; first update separated; warm intervals include checkpoint work",
         "limitations": "short runs, no confidence interval; wallclock learning rates prevent later-step numerical equivalence claims",
         "matched_warm_update_count": matched_count,
         "runs": observations,
-    }, indent=2) + "\n")
+    }, indent=2)
     fig, axes = plt.subplots(1, 2, figsize=(12, 4), layout="constrained")
     names = [item["name"].removeprefix("text_iteration_").removesuffix("_20260914") for item in observations]
     for axis, field, title in zip(axes, ("first_update_seconds", "matched_warm_mean_seconds"),

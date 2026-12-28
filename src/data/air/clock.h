@@ -43,7 +43,7 @@ template<int Phase> struct Clock {
         for(unsigned i=1;i<32;i*=2) b=b|(b>>i);
         return choose(m!=0,shuffle(value,(pop(b)-1)&31),prior);
     }
-    V sum(V x){return intrinsic("air.simd_sum.u.i32",TY_I32,x);}
+    V sum(V x){return simd_sum(x);}
 };
 
 // Zero, one and 64 encode absence, a temporal operand and an already

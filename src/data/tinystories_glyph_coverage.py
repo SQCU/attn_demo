@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 import hashlib
+import math
 from typing import NamedTuple
 
 import torch
@@ -91,12 +92,10 @@ def _slab_descriptor(
         or any(type(dimension) is not int or dimension <= 0 for dimension in shape)
     ):
         raise ValueError(f"invalid TinyStories glyph slab shape {name!r}: {shape!r}")
-    scalar_count = 1
-    for dimension in shape:
-        scalar_count *= dimension
+    scalar_count = math.prod(shape)
     blob = exact_tinystories_blob(dataset, blob_name)
     if (
-        byte_size != scalar_count * torch.empty((), dtype=dtype).element_size()
+        byte_size != scalar_count * dtype.itemsize
         or blob.byte_length != byte_size
         or blob.sha256 != sha256
     ):

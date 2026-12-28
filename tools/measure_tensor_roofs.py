@@ -11,6 +11,7 @@ import time
 
 import mlx.core as mx
 
+from codec.repository_paths import repository_revision
 from codec.sit_configuration_io import load_configuration
 from src.artifact_publication import write_json_atomic
 from src.dnn.modules.tensor_fabric import Fabric
@@ -123,7 +124,7 @@ def main():
     fabric = Fabric(args.links,setup["port"],args.rank)
     print("rank",args.rank,"rank sum",frontier(fabric),flush=True)
     timings = execute(fabric,conf["calibration"])
-    receipt = dict(config=conf,rank=args.rank,code=subprocess.check_output(["git","rev-parse","HEAD"],text=True).strip(),
+    receipt = dict(config=conf,rank=args.rank,code=repository_revision(),
                    host=host,measurements=timings,counters=fabric.counters(),
                    process_rss=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss,
                    active_peak=mx.get_peak_memory(),cache=mx.get_cache_memory())

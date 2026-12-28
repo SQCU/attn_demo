@@ -39,7 +39,7 @@ template<bool Place,int Phase=0> void channels(Region& r) {
             V j=x[0]+lane.u64();
             if constexpr(!Place && Phase!=1) {
                 V width=r.where(j<count,zero,[&]{return (slab.load(items+3*j)>>32).u32();});
-                x[9]=x[9]+intrinsic("air.simd_sum.u.i32",TY_I32,width).u64();
+                x[9]=x[9]+simd_sum(width).u64();
             }
             V index;
             if constexpr(Phase!=0) index=column+12*(j>>4)+(j&15)*pitch;
@@ -76,7 +76,7 @@ template<bool Place,int Phase=0> void channels(Region& r) {
                 } else if constexpr(Place) {
                     rank=exclusive(pair);
                     sum=shuffle(rank+pair,r.u32(31));
-                } else sum=intrinsic("air.simd_sum.u.i32",TY_I32,pair);
+                } else sum=simd_sum(pair);
                 if constexpr(Place) {
                     V lo=origins[c]+(x[c+1]+(rank&65535)).u64();
                     V hi=origins[c+4]+(x[c+5]+(rank>>16)).u64();

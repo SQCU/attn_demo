@@ -73,7 +73,7 @@ struct Dictionary : Spelling {
     }
     void gather() {
         auto [start,n,id,present]=lengths(r,src.as(TY_GI16),off,pos,size,entries);
-        V total=intrinsic("air.simd_sum.u.i32",TY_I32,n);
+        V total=simd_sum(n);
         V bad=unite(choose((pos<size)&(id>=entries),1<<r.lane(),0));
         r.when(r.lane()==0,[&]{
             V j=gid>>5,at=column+(j&15)*pitch+2*(j>>4);
@@ -167,7 +167,7 @@ struct Dictionary : Spelling {
         V interior=choose(end>=32,r.u32(~0u),below(end&31))&((0-bit)<<1);
         V crossed=unite(interior);
         V changes=unite(choose((pos+1<size)&(a!=b),bit,0));
-        V over=intrinsic("air.simd_max.u.i32",TY_I32,max(end,r.u32(32)))-32;
+        V over=simd_max(max(end,r.u32(32)))-32;
         V resolved=close(a,b,m,crossed^0xffffffffu,over);
         V removed=unite(choose(resolved!=m,bit,0));
         crossed=unite(choose(resolved==m,interior,0));
@@ -214,7 +214,7 @@ struct Dictionary : Spelling {
             V tail=starts&((0-bit)<<1);
             V info=selection.load(j*2+1);
             V last=min(r.u64(64),size-(j<<6))+((info>>32)&tiles::reach_mask);
-            V next=intrinsic("air.ctz.i64",TY_I64,tail,V{&r.f,fn_i1(&r.f,0)});
+            V next=ctz64(tail);
             V width=(choose(tail==0,last,next)-k).u32();
             V rank;
             if constexpr(Project) rank=(inclusive()-1).u64();
@@ -249,7 +249,7 @@ struct Dictionary : Spelling {
         auto [start,n,id,present]=lengths(r,src.as(TY_GI16),off,pos,size,entries);
         V row=pos>>5;
         if constexpr(Measure) {
-            V total=intrinsic("air.simd_sum.u.i32",TY_I32,n);
+            V total=simd_sum(n);
             V bad=unite(choose((pos<size)&(id>=entries),1<<r.lane(),0));
             r.when(r.lane()==0,[&]{
                 dst.as(TY_GI32).store(row,bad);

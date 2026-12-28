@@ -13,8 +13,10 @@ import torch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
+from codec.repository_paths import repository_revision
 from codec.sit_configuration_io import load_configuration
 from src.artifact_publication import file_sha256, write_json_atomic
+from src.literal_json import literal_json_loads
 from src.data.header import (
     chirplet_parameter_chart, normalized_chirplet_coordinates, fit_parametric_chirplets,
     evaluate_parametric_chirplets, encode_chirplet_description, decode_chirplet_description,
@@ -33,7 +35,7 @@ def main():
     parser.add_argument("--destination", type=Path, required=True)
     args = parser.parse_args()
     config = load_configuration(args.config).values
-    manifest = json.loads((args.windows / "still_source_manifest.json").read_text())
+    manifest = literal_json_loads((args.windows / "still_source_manifest.json").read_text())
     out = args.destination
     out.mkdir(parents=True, exist_ok=True)
     analysis = config["analysis"]
@@ -95,7 +97,7 @@ def main():
                 members.append(member)
                 print(json.dumps(member), flush=True)
     write_json_atomic(out / "catalog.json", {"grammar": config["format"], "members": members,
-        "analysis_config": config, "source_commit": subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()})
+        "analysis_config": config, "source_commit": repository_revision()})
     blobs = tuple(DatasetBlobDescriptor(name, file_sha256(out / name), (out / name).stat().st_size)
                   for name in ("catalog.json", "tokens.bin", "descriptions.bin"))
     publish_dataset_descriptor(out, make_dataset_descriptor("ghost_chirplet_enclosure_20261221_v1", blobs))

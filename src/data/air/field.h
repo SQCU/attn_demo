@@ -919,7 +919,7 @@ template<int Phase> void recover(Region& r) {
         overflow=overflow|(value!=value.u32().i64()).u32();
     }
     auto mask=live_bits(r,active);
-    V count=intrinsic("air.simd_sum.u.i32",TY_I32,extra);
+    V count=simd_sum(extra);
     V size=count.u64()|(unite(overflow).u64()<<32);
     r.when(rank.lane==0,[&]{
         page.store(row+1,mask);

@@ -61,7 +61,7 @@ struct Section {
         }
         V z=choose(s.flag(tiles::Zigzag),max(tiles::unsigned_zigzag(a),tiles::unsigned_zigzag(b)),max(a,b));
         V peak=choose(s.flag(tiles::ByteField),r.u64(0),z);
-        auto largest=[](V x){return intrinsic("air.simd_max.u.i32",TY_I32,x);};
+        auto largest=[](V x){return simd_max(x);};
         V top=largest((peak>>32).u32());
         V low=largest(choose((peak>>32).u32()==top,peak.u32(),0));
         r.when(r.lane()==0,[&]{

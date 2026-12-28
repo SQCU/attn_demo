@@ -121,11 +121,7 @@ def _index_slab_descriptor(
     ):
         raise TypeError(f"malformed TinyStories {field!r} index descriptor")
     blob = exact_tinystories_blob(dataset, name)
-    expected_bytes = (
-        entry_count
-        * width
-        * torch.empty((), dtype=dtype).element_size()
-    )
+    expected_bytes = entry_count * width * dtype.itemsize
     if (
         byte_length != expected_bytes
         or blob.byte_length != expected_bytes

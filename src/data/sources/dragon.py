@@ -355,7 +355,7 @@ def plan_dragon_haar_source(
         acquisition_byte_counts=(
             packed_haar_transform_document_scalar_counts(analysis_schedule)
             * source.authority.channels
-            * torch.empty((), dtype=source.authority.scalar_dtype).element_size()
+            * source.authority.scalar_dtype.itemsize
         ),
     )
 

@@ -20,7 +20,9 @@ _VENV_LIB = REPO_ROOT / ".venv" / "lib"
 if _VENV_LIB.is_dir() and str(_VENV_LIB) not in sys.path:
     sys.path.insert(0, str(_VENV_LIB))
 
+from src.artifact_publication import write_json_atomic, write_text_atomic
 from src.data.header import DEFAULT_VOCAB_DIR, LiveCorpusLoader
+from src.literal_json import literal_json_loads
 from src.data.cca.beam_policy_replay import run_calibration_suite
 from tools.closure_atlas.cca_engram_credit_eval import HEAD_TAGS, SPLITS, live_identity
 
@@ -83,13 +85,7 @@ class RolloutPoint(NamedTuple):
 def _load_json(path: Path) -> dict[str, Any] | list[Any] | None:
     if not path.exists():
         return None
-    def finite(value: str) -> float:
-        number = float(value)
-        if not math.isfinite(number):
-            raise ValueError(f"{path}: non-finite measurement {value}")
-        return number
-
-    data = json.loads(path.read_text(encoding="utf-8"), parse_constant=finite, parse_float=finite)
+    data = literal_json_loads(path.read_text(encoding="utf-8"))
     if not isinstance(data, (dict, list)):
         raise ValueError(f"{path}: expected object or list")
     return data
@@ -1228,10 +1224,8 @@ def generate_e2e_report(
         "rollout_trajectory": [p._asdict() for p in rollouts],
     }
 
-    out_md.parent.mkdir(parents=True, exist_ok=True)
-    out_md.write_text(md_text, encoding="utf-8")
-    out_json.parent.mkdir(parents=True, exist_ok=True)
-    out_json.write_text(json.dumps(bundle, indent=2, allow_nan=False) + "\n", encoding="utf-8")
+    write_text_atomic(out_md, md_text)
+    write_json_atomic(out_json, bundle, indent=2)
     return bundle
 
 

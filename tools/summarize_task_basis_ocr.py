@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import argparse
-import json
 from pathlib import Path
 import statistics
 import sys
@@ -15,10 +14,11 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from PIL import Image
 from src.artifact_publication import write_json_atomic
+from src.literal_json import literal_json_loads
 
 
 def summarize(reports: list[Path], output: Path, budget_seconds: float) -> None:
-    arrivals = [json.loads(path.read_text()) for path in reports]
+    arrivals = [literal_json_loads(path.read_text()) for path in reports]
     artifacts = [report["outputs"][0]["artifacts"][0] for report in arrivals]
     observations = [artifact["terminal_text_metrics"]["documents"] for artifact in artifacts]
     # Eligibility depends only on successful nonempty input OCR at initialization.

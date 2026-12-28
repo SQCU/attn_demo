@@ -87,14 +87,15 @@ struct Product {
             if(b!=absent) row[1].order=U16(a<b);
             return;
         }
-        U16 rank[kMaxPieceLen];
-        for(U32 b=0;b<cols;++b) {
-            if(row[b].order==absent) {rank[b]=absent;continue;}
-            U16 smaller=0;
-            for(U32 j=0;j<cols;++j) smaller+=row[j].order<row[b].order;
-            rank[b]=smaller;
+        std::pair<U16,U16> keys[kMaxPieceLen];
+        U32 live=0;
+        for(U32 b=0;b<cols;++b)
+            if(row[b].order!=absent) keys[live++]={row[b].order,U16(b)};
+        std::sort(keys,keys+live);
+        for(U32 k=0,rank=0;k<live;++k) {
+            if(k && keys[k].first!=keys[k-1].first) rank=k;
+            row[keys[k].second].order=U16(rank);
         }
-        for(U32 j=0;j<cols;++j) row[j].order=rank[j];
     }
 };
 

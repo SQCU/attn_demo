@@ -78,6 +78,9 @@ inline V pop(V a) {
     return a.v.ty==TY_I64?intrinsic("air.popcount.i64",TY_I64,a):
                            intrinsic("air.popcount.i32",TY_I32,a);
 }
+inline V simd_sum(V v) {return intrinsic("air.simd_sum.u.i32",TY_I32,v);}
+inline V simd_max(V v) {return intrinsic("air.simd_max.u.i32",TY_I32,v);}
+inline V ctz64(V v) {return intrinsic("air.ctz.i64",TY_I64,v,V{v.f,fn_i1(v.f,0)});}
 inline V exclusive(V v) {return intrinsic("air.simd_prefix_exclusive_sum.u.i32",TY_I32,v);}
 inline V unite(V v) {return intrinsic("air.simd_or.u.i32",TY_I32,v);}
 inline V shuffle(V v,V lane) {return intrinsic("air.simd_shuffle.u.i32",TY_I32,v,lane.u16());}

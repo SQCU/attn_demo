@@ -29,7 +29,9 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
+from codec.repository_paths import repository_revision
 from src.data.header import LiveCorpusLoader
+from src.literal_json import literal_json_loads
 
 DEFAULT_CONFIG = REPO_ROOT / "configs" / "cca_nanogpt_speedrun_m5ultra.json"
 
@@ -64,8 +66,7 @@ def verify_clean_git_worktree(repo_root: Path) -> str:
             "(AGENTS.md: COMMIT EVERYTHING before executing repository source).\n"
             f"Dirty entries:\n{status}"
         )
-    rev = _run_checked(["git", "rev-parse", "HEAD"], cwd=repo_root, capture=True).stdout.strip()
-    return rev
+    return repository_revision()
 
 
 def build_ring_hostfile(
@@ -390,7 +391,7 @@ def main() -> None:
     ap.add_argument("--verbose-ranks", action="store_true", help="Stream stdout from all 4 ranks")
     args = ap.parse_args()
 
-    cfg = json.loads(args.config.read_text(encoding="utf-8"))
+    cfg = literal_json_loads(args.config.read_text(encoding="utf-8"))
     run_name = args.run_name or str(cfg.get("run_name", "cca_nanogpt_speedrun"))
     vocab_name = args.vocab_name or str(cfg["data"]["vocab_name"])
     for name in (run_name, vocab_name):
@@ -436,7 +437,7 @@ def main() -> None:
         raise ValueError("Cluster ranks and expected world size disagree")
     if backend == "jaccl":
         jaccl_hf = REPO_ROOT / cluster_cfg["jaccl_hostfile"]
-        ring = json.loads(jaccl_hf.read_text(encoding="utf-8"))
+        ring = literal_json_loads(jaccl_hf.read_text(encoding="utf-8"))
         if ring["backend"] != "jaccl-ring" or [
             (h["ssh"], h["ips"][0]) for h in ring["hosts"]
         ] != [(n.host, n.ip) for n in ordered]:

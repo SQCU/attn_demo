@@ -27,8 +27,10 @@ import torch.nn.functional as F
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
+from codec.repository_paths import repository_revision
 from codec.sit_configuration_io import load_configuration
 from src.artifact_publication import atomic_path_publication, file_sha256, write_bytes_atomic, write_json_atomic
+from src.literal_json import literal_json_loads
 from src.data.header import (
     chirplet_parameter_chart, normalized_chirplet_coordinates,
     fit_parametric_chirplets, evaluate_parametric_chirplets,
@@ -253,7 +255,8 @@ def main():
     runs, figures = ROOT / configuration["run"]["directory"], ROOT / configuration["presentation"]["output_directory"]
     runs.mkdir(parents=True, exist_ok=True)
     figures.mkdir(parents=True, exist_ok=True)
-    descriptor = dataset_descriptor_from_mapping(json.loads(args.dataset_descriptor.read_text()))
+    descriptor_mapping = literal_json_loads(args.dataset_descriptor.read_text())
+    descriptor = dataset_descriptor_from_mapping(descriptor_mapping)
     source = open_raster_catalog_source(RasterCatalogSourceConfiguration(
         descriptor, dataset_discovery_config_from_mapping(configuration["discovery"]),
         "raster_catalog.json", RasterCatalogQueryDepth(128, 1)), DecodedTensorCache(64 * 1024 * 1024))
@@ -261,8 +264,8 @@ def main():
     torch.cuda.set_device(device)
     records, views, first_fits = [], [], {}
     first_decoded = first_view = None
-    revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
-    write_json_atomic(runs / "effective_configuration.json", dict(configuration, dataset_descriptor=json.loads(args.dataset_descriptor.read_text())))
+    revision = repository_revision()
+    write_json_atomic(runs / "effective_configuration.json", dict(configuration, dataset_descriptor=descriptor_mapping))
     started = time.monotonic()
     for frame in range(configuration["evaluation"]["member_count"]):
         schedule = compile_raster_catalog_schedule(source, torch.tensor([frame], dtype=torch.int64), device)

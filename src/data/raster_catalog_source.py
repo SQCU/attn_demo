@@ -633,7 +633,7 @@ def _raster_catalog_schedule(
             + 3 * native_byte_counts
             + scalar_capacity
             * header.packed_haar_transform_document_scalar_counts(analysis_schedule)
-            * torch.empty((), dtype=torch.float32).element_size()
+            * torch.float32.itemsize
         ),
     )
 

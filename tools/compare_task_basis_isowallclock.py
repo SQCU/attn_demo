@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import argparse
 import hashlib
-import json
 from pathlib import Path
 import statistics
 import sys
@@ -16,6 +15,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 from PIL import Image
 from src.artifact_publication import write_json_atomic
+from src.literal_json import literal_json_loads
 
 
 def moments(values):
@@ -54,7 +54,7 @@ def compare(roots, output):
     reports = {}
     for arm, root in roots.items():
         directory = root / f"figures/training_evidence/text_isowallclock_{arm}_20260914"
-        reports[arm] = {stage: json.loads((directory/"haar_tinystories"/stage/"eval.json").read_text())
+        reports[arm] = {stage: literal_json_loads((directory/"haar_tinystories"/stage/"eval.json").read_text())
                         for stage in ("initial", "budget")}
     initial_ocr = reports[reference_arm]["initial"]["outputs"][0]["artifacts"][0]["terminal_text_metrics"]["documents"]
     cohort = {row["source_identity"] for row in initial_ocr
