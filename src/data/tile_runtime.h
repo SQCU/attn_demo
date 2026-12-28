@@ -276,6 +276,11 @@ public:
     }
 };
 
+inline PageTable& shared_pages() {
+    static PageTable pool(option("CCCTOK_POOL_PAGES",workspace_pages()));
+    return pool;
+}
+
 class Pages {
     std::unique_ptr<PageTable> owner;
     PageTable* table;
@@ -283,8 +288,9 @@ class Pages {
     Size home=0;
 public:
     explicit Pages(std::span<Byte> borrowed={},PageTable* shared=nullptr):
-        owner(shared?nullptr:std::make_unique<PageTable>(workspace_pages(),borrowed)),
-        table(shared?shared:owner.get()) {}
+        owner(shared || !borrowed.empty()?nullptr:nullptr),
+        table(shared?shared:borrowed.empty()?&shared_pages():
+              (owner=std::make_unique<PageTable>(borrowed.size()/page_size,borrowed)).get()) {}
     ~Pages(){clear();}
     Byte* data() const {return table->data();}
     Size reserved() const {return table->reserved();}
@@ -1157,11 +1163,11 @@ void resident(Pages&);
 // entire roster independently of the AIR and ANE issue resources.
 class Requests {
     Team queue;
-    PageTable backing;
+    PageTable& backing;
     std::unique_ptr<std::unique_ptr<Team>[]> teams;
 public:
     explicit Requests(Size count):queue(count),
-        backing(option("CCCTOK_POOL_PAGES",workspace_pages()*std::min(queue.size(),hardware().workers))),
+        backing(shared_pages()),
         teams(new std::unique_ptr<Team>[queue.size()]) {
 #ifdef __APPLE__
         const Size workers=hardware().workers;

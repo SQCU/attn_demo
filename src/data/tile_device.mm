@@ -260,14 +260,20 @@ struct Endpoint {
     void record(Allocation& first) {
         // A submission owns a detached list. Independent kernel kinds
         // can share the encoder since each owns disjoint output views.
+        // Drain any ready arrivals that landed while encoding into the same
+        // command buffer (zero wait, zero extra commit, higher ops/cmd).
         mixed=false;
         out.begin();
         ++pipe->commands;
+        Size encoded=0;
         for(;;) {
             auto& slab=last==current?first:mapping(library->device,last->slab());
             lower(*last,slab);
             ++pipe->operations;
+            ++encoded;
             auto* next=last->next;
+            if(!next && pipe->batch && encoded<32 && pipe->ready->head.load(std::memory_order_acquire))
+                next=last->next=pipe->ready->take();
             if(!next) break;
             mixed|=next->op.kind!=current->op.kind;
             last=next;
