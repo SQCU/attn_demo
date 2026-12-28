@@ -724,7 +724,7 @@ struct Phrases {
             op.phrases=plan;op.rows=n;op.engine=e;
             devices().apply(q,{},{},op,[st,ready](Worker& r,const Operation&) {
                 map_tiles(r,ExpandState<Done>::grid_for(r,st->n,24),[st](Worker&,Size i) {
-                    st->len_sz[i]=Size((st->words[i].term>>12)&4095)+1;
+                    st->len_sz[i]=Size((st->words[i].term>>12)&4095);
                     st->run_sz[i]=st->run.at(st->rounds)[i];
                     st->hold_sz[i]=st->hold.at(st->rounds)[i];
                 },[ready](Worker& t){ready(t);});
