@@ -82,7 +82,7 @@ let build_gif_scan () = with_ops "gif_scan" [ty_gi8; ty_gi32; ty_gi32; ty_gi32; 
     if_ f (pass ==: !%1) (fun () -> for_s f !%0 ntiles !%1 (fun ti -> let tb = (kbase +: ti) <<: !%3 in List.iteri (fun k v -> st f ttab (tb +: !%k) v) [s; ti; ti %: tw; ti /: tw; cw; ch; abase; narr]));
     let sz_s d = ifelse f (d ==: !%0) (fun () -> !%4) (fun () -> let hd, wd = step_n f (!%) (+:) (>>:) (<:) ch (ds -: d), step_n f (!%) (+:) (>>:) (<:) cw (ds -: d) in (((hd *: wd) -: (((hd +: !%1) >>: !%1) *: ((wd +: !%1) >>: !%1))) <<: !%2)) in
     let dt_of m dt wt = ifelse f (wt ==: !%0) (fun () -> !%0) (fun () -> List.hd (while_ f [!%1] (fun l -> (List.hd l <: dt) &: (wt >=: step_n f (!%) (+:) (>>:) (<:) m (dt -: List.hd l))) (fun l -> [List.hd l +: !%1]))) in
-    let pyr_need e = ((e +: !%63) >>: !%6) +: ((e +: !%4095) >>: !%12) +: ((e +: !%262143) >>: !%18) +: !%8 in
+    let pyr_need e = ((e +: !%4095) >>: !%12) +: ((e +: !%262143) >>: !%18) +: !%8 in
     let ar = while_ f [!%0; !%0; !%0; !%0; !%10] (fun l -> List.hd l <: narr) (fun l -> match l with [a; stg_a; c_a; pyr_a; pdur] ->
       let f0 = a *: mcap in let rem = nf -: f0 in let m = sel f (rem <: mcap) rem mcap in let dt = clog2 f (!%) (+:) (<<:) (<:) m in
       let nlids = ((sel f (ds >: dt) ds dt) <<: !%1) +: !%2 in for_s f !%0 nlids !%1 (fun k -> st f sm (sm_b +: k) !%0);
