@@ -101,8 +101,8 @@ def _full_support_pyramid(extent: int) -> bytes:
     levels, cur = [], extent
     while cur > 1:
         fw, rem = cur >> 6, cur & 63
-        ws = [0xFFFFFFFFFFFFFFFF] * fw + ([((1 << rem) - 1)] if rem else [])
-        levels.append(b"".join(w.to_bytes(8, "little") for w in ws)); cur = len(ws)
+        levels.append(b"\xff" * (fw << 3) + (((1 << rem) - 1).to_bytes(8, "little") if rem else b""))
+        cur = fw + int(rem > 0)
     return b"".join(reversed(levels))
 
 

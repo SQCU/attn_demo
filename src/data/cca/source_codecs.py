@@ -10,6 +10,7 @@ import gzip
 from heapq import nsmallest
 from itertools import islice
 import mimetypes
+import mmap
 import os
 from pathlib import Path
 import re
@@ -18,6 +19,7 @@ import struct
 import subprocess
 import tomllib
 from typing import NamedTuple
+import zlib
 
 import torch
 
@@ -327,6 +329,7 @@ class FileSlice(NamedTuple):
     path: Path
     offset: int = 0
     gzip_offset: int | None = None
+    deflate_bytes: int = 0
 
 
 class OctetRecord(NamedTuple):
@@ -343,9 +346,11 @@ class OctetRecord(NamedTuple):
         match self.backing:
             case bytes() as raw:
                 return raw
-            case FileSlice(path, offset, compressed):
+            case FileSlice(path, offset, compressed, deflate_bytes):
                 with path.open("rb") as stream:
                     stream.seek(offset)
+                    if deflate_bytes:
+                        return zlib.decompress(stream.read(deflate_bytes), -15)[:self.byte_length]
                     if compressed is None:
                         return stream.read(self.byte_length)
                     with gzip.GzipFile(fileobj=stream) as page:
@@ -432,9 +437,54 @@ def _opus_manifest_rows(manifest: str, media_names: tuple[str, ...], base: Path)
         yield f"{oid}.opus", f"opus://{identity}/{oid}", "audio/ogg", t["container_byte_length"], backing._replace(offset=t["container_byte_offset"]), parent
 
 
+def iter_zip_stream_slices(zip_path: Path):
+    fd = os.open(zip_path, os.O_RDONLY)
+    try:
+        sz = os.fstat(fd).st_size
+        if sz < 30:
+            return
+        with mmap.mmap(fd, sz, access=mmap.ACCESS_READ) as mm:
+            pos = 0
+            while pos + 30 <= sz:
+                if mm[pos:pos + 4] != b"PK\x03\x04":
+                    nxt = mm.find(b"PK\x03\x04", pos + 1)
+                    if nxt < 0:
+                        break
+                    pos = nxt
+                _, flg, comp, _, _, _, csz, usz, nlen, elen = struct.unpack_from("<HHHHHIIIHH", mm, pos + 4)
+                nm = mm[pos + 30:pos + 30 + nlen].decode("utf-8", errors="replace")
+                d0, trunc = pos + 30 + nlen + elen, False
+                if flg & 8:
+                    q = d0
+                    while True:
+                        dd = mm.find(b"PK\x07\x08", q)
+                        if dd < 0 or dd + 16 > sz:
+                            csz = usz = max(0, sz - d0); pos, trunc = sz, True; break
+                        _, cs32, us32 = struct.unpack_from("<III", mm, dd + 4)
+                        if cs32 == dd - d0 and (dd + 16 == sz or mm[dd + 16:dd + 18] == b"PK"):
+                            csz, usz, pos = cs32, us32, dd + 16; break
+                        if dd + 24 <= sz:
+                            _, cs64, us64 = struct.unpack_from("<IQQ", mm, dd + 4)
+                            if cs64 == dd - d0 and (dd + 24 == sz or mm[dd + 24:dd + 26] == b"PK"):
+                                csz, usz, pos = cs64, us64, dd + 24; break
+                        q = dd + 1
+                else:
+                    pos = d0 + csz
+                if not nm.endswith("/") and (comp == 0 or (comp == 8 and not trunc)) and d0 + csz <= sz:
+                    yield nm, usz if comp == 8 else csz, FileSlice(zip_path, d0, None, csz if comp == 8 else 0)
+    finally:
+        os.close(fd)
+
+
 def _folder_rows(src: FolderSource, base: Path):
     root = _path(base, src.root)
     patterns = tuple(p.lower() for p in src.select)
+    if root.is_file() and root.suffix.lower() == ".zip":
+        matched = ((Path(nm).name, f"zip://{root}#{nm}", _mime(nm, src.mime), usz, sl, nm)
+                   for nm, usz, sl in iter_zip_stream_slices(root)
+                   if any(fnmatch.fnmatchcase(Path(nm).name.lower(), p) or fnmatch.fnmatchcase(nm.lower(), p) for p in patterns))
+        yield from (islice(matched, src.limit) if src.limit else matched)
+        return
     files = root.rglob("*") if src.recursive else root.glob("*")
     selected = (f for f in files if f.is_file() and any(
         fnmatch.fnmatchcase(f.name.lower(), p) or fnmatch.fnmatchcase(f.relative_to(root).as_posix().lower(), p)
@@ -490,6 +540,325 @@ def source_records(specs, base, name, state):
 def collect_source_records(specs, base_dir, *, state_cache=None) -> tuple[OctetRecord, ...]:
     state = {} if state_cache is None else state_cache
     return tuple(rec for src in specs for rec in source_records(specs, base_dir, src.name, state))
+
+
+_TAG_DELIMS = (b"</", b" />", b"/>", b'="', b'">')
+_READING_TAG_RE = re.compile(rb"<(?:br /|/?span(?: [^<>]*)?|/?a(?: [^<>]*)?|img [^<>]*)>")
+
+
+def strip_homestuck_reading_view(raw: bytes) -> bytes:
+    u = _READING_TAG_RE.sub(b"", raw.replace(b"<br />", b"\n"))
+    for ent, lit in ((b"&lt;", b"<"), (b"&gt;", b">"), (b"&quot;", b'"'), (b"&amp;", b"&")):
+        u = u.replace(ent, lit)
+    return u
+
+
+def _scan_markup_tag(x: bytes | bytearray, i: int, mode: str) -> tuple[int, int, int, bool, bool]:
+    n = len(x)
+    if i >= n or x[i] != 60:
+        return 0, 0, 0, False, False
+    a = i; i += 1; end = i < n and x[i] == 47; i += int(end); nm0 = i
+    if i == n or not ((65 <= x[i] <= 90) or (97 <= x[i] <= 122)):
+        return 0, 0, 0, False, False
+    while i < n and ((65 <= x[i] <= 90) or (97 <= x[i] <= 122) or (48 <= x[i] <= 57) or x[i] in (58, 95, 45, 46)):
+        i += 1
+    nm_l = i - nm0
+    if i == n or (x[i] != 62 and (end or (x[i] not in (32, 10, 9, 13) and x[i] != 47))):
+        return 0, 0, 0, False, False
+    q = 0
+    while i < n:
+        c = x[i]
+        if c == 60 or c >= 0xFA:
+            break
+        if q:
+            if c == q:
+                q = 0
+        elif c in (39, 34):
+            q = c
+        elif c == 62:
+            emp = x[i - 1] == 47; st = i + 1; sz = st - a
+            if mode == "label" and not end and not emp and st < n and ((65 <= x[st] <= 90) or (97 <= x[st] <= 122)):
+                j = st + 1
+                while j < n and j - st < 32 and ((65 <= x[j] <= 90) or (97 <= x[j] <= 122) or (48 <= x[j] <= 57) or x[j] in (95, 32)):
+                    j += 1
+                if j < n and x[j] == 58:
+                    sz += j + 1 - st
+            return a, sz, nm_l, end, emp
+        i += 1
+    return 0, 0, 0, False, False
+
+
+def encode_homestuck_markup(src: bytes, mode: str) -> bytes:
+    if mode == "literal":
+        return src
+    if mode == "reading":
+        return strip_homestuck_reading_view(src)
+    out, cache, active, i, n = bytearray(), [(0, 0)] * 4, [], 0, len(src)
+    is_rec = mode in ("recent", "nested", "delta", "label"); is_dlt = mode in ("delta", "label")
+    while i < n:
+        c = src[i]
+        if mode == "delimiters" and c in (60, 32, 47, 61, 34):
+            hit = next((r for r, p in enumerate(_TAG_DELIMS) if src.startswith(p, i)), -1)
+            if hit >= 0:
+                out.append(0xFA + hit); i += len(_TAG_DELIMS[hit]); continue
+        elif is_rec and c == 60:
+            t_st, t_sz, t_nm, t_end, t_emp = _scan_markup_tag(src, i, mode)
+            if t_sz:
+                if t_end:
+                    if active and src[t_st + 2:t_st + 2 + t_nm] == src[active[-1][0] + 1:active[-1][0] + 1 + active[-1][2]]:
+                        out.append(0xFE); active.pop()
+                    else:
+                        out.extend(src[t_st:t_st + t_sz])
+                else:
+                    nxt = src[t_st:t_st + t_sz]; r, b_sl, b_l, b_r, b_m = 0, 0, 0, 0, 0
+                    while r < 4 and cache[r][1]:
+                        old = src[cache[r][0]:cache[r][0] + cache[r][1]]
+                        if old == nxt:
+                            break
+                        if is_dlt:
+                            la = lb = 0; kl = min(len(old), len(nxt))
+                            while la < kl and old[la] == nxt[la]:
+                                la += 1
+                            while la + lb < kl and old[len(old) - 1 - lb] == nxt[len(nxt) - 1 - lb]:
+                                lb += 1
+                            dm = len(nxt) - la - lb
+                            if max(la, lb, dm) <= 121 and la + lb > max(5, b_l + b_r):
+                                b_sl, b_l, b_r, b_m = r, la, lb, dm
+                        r += 1
+                    if r < 4 and cache[r][1]:
+                        out.append(0xFA + r)
+                    elif b_l + b_r:
+                        out.extend((0xFF, 1 + b_sl, 128 + b_l, 128 + b_r, 128 + b_m)); out.extend(nxt[b_l:b_l + b_m])
+                    else:
+                        out.extend(nxt)
+                    pr = min(3, r)
+                    for k in range(pr, 0, -1):
+                        cache[k] = cache[k - 1]
+                    cache[0] = (t_st, t_sz)
+                    if not t_emp:
+                        if mode == "recent":
+                            active.clear()
+                        active.append((t_st, t_sz, t_nm))
+                i += t_sz; continue
+        if c >= 0xFA:
+            out.append(0xFF)
+        out.append(c); i += 1
+    return bytes(out)
+
+
+def decode_homestuck_markup(src: bytes, mode: str) -> bytes:
+    if mode in ("literal", "reading"):
+        return src
+    out, cache, active, i, n = bytearray(), [(0, 0, 0, False)] * 4, [], 0, len(src)
+    is_dlt = mode in ("delta", "label")
+    while i < n:
+        c = src[i]; i += 1
+        if c == 0xFF and i < n and src[i] >= 0xFA:
+            out.append(src[i]); i += 1; continue
+        if mode == "delimiters":
+            out.extend(_TAG_DELIMS[c - 0xFA] if 0xFA <= c <= 0xFE else (c,)); continue
+        pos, t_sz, t_nm, t_emp, rank = len(out), 0, 0, False, 3
+        if c == 60:
+            _, t_sz, t_nm, t_end, t_emp = _scan_markup_tag(src, i - 1, mode)
+            if t_sz:
+                out.extend(src[i - 1:i - 1 + t_sz]); i += t_sz - 1
+                if t_end:
+                    continue
+        elif 0xFA <= c < 0xFE and cache[c - 0xFA][1]:
+            rank = c - 0xFA; c_st, t_sz, t_nm, t_emp = cache[rank]
+            out.extend(out[c_st:c_st + t_sz])
+        elif c == 0xFE and active:
+            a_st, _, a_nm = active.pop(); out.extend(b"</"); out.extend(out[a_st + 1:a_st + 1 + a_nm]); out.append(62); continue
+        elif is_dlt and c == 0xFF and i + 4 <= n and 1 <= src[i] <= 4 and cache[src[i] - 1][1]:
+            f_st, f_sz, _, _ = cache[src[i] - 1]; la, lb, dm = src[i + 1] - 128, src[i + 2] - 128, src[i + 3] - 128
+            if 0 <= min(la, lb, dm) and max(la, lb, dm) <= 121 and la + lb <= f_sz and dm <= n - i - 4:
+                out.extend(out[f_st:f_st + la]); out.extend(src[i + 4:i + 4 + dm]); out.extend(out[f_st + f_sz - lb:f_st + f_sz])
+                _, s_sz, t_nm, s_end, t_emp = _scan_markup_tag(out, pos, mode)
+                if s_sz == la + lb + dm and not s_end:
+                    t_sz = s_sz; i += 4 + dm
+                else:
+                    del out[pos:]
+        if t_sz:
+            for k in range(rank, 0, -1):
+                cache[k] = cache[k - 1]
+            cache[0] = (pos, t_sz, t_nm, t_emp)
+            if not t_emp:
+                if mode == "recent":
+                    active.clear()
+                active.append((pos, t_sz, t_nm))
+        else:
+            out.append(c)
+    return bytes(out)
+
+
+_IMG_SRC_RE = re.compile(rb'<img [^<>]*?\bsrc="([^"]+)"')
+
+
+def _norm_uhc_ref(uri: str) -> str:
+    for pfx in ("http://www.mspaintadventures.com/", "http://mspaintadventures.com/", "assets://", "/"):
+        if uri.startswith(pfx):
+            uri = uri[len(pfx):]; break
+    return uri.replace("/Sfiles/", "/")
+
+
+def load_uhc_views_and_assets(pack_or_mspa: Path) -> tuple[dict[str, list[bytes]], list[str]]:
+    mspa_path = pack_or_mspa if pack_or_mspa.is_file() else (pack_or_mspa / "archive/data/mspa.json")
+    pack_root = mspa_path.parents[2] if mspa_path.parent.name == "data" else mspa_path.parent
+    raw = mspa_path.read_bytes(); idx_m, depth, beg, k_s, pos, n = {}, 0, 0, "", 0, len(raw)
+    while pos < n:
+        ch = raw[pos]
+        if ch == 34:
+            s0 = pos; pos += 1
+            while pos < n and raw[pos] != 34:
+                pos += 2 if raw[pos] == 92 else 1
+            if depth == 2:
+                beg, k_s = s0, raw[s0 + 1:pos].decode("utf-8", errors="ignore")
+        elif ch == 123:
+            depth += 1
+        elif ch == 125:
+            if depth == 3:
+                idx_m[k_s] = (beg, pos + 1)
+            elif depth == 2:
+                break
+            depth -= 1
+        pos += 1
+    pages = [f"{p:06d}" for rng in ((1901, 4298), (4300, 4937), (4939, 4987), (4989, 9801), (9805, 10030)) for p in range(rng[0], rng[1] + 1)] + ["darkcage", "darkcage2", "pony", "pony2"]
+    markup_f, later_f, record_f, ref_set = [], [], [], set()
+    for pid in pages:
+        sp = idx_m.get(pid)
+        if not sp:
+            continue
+        pslice = raw[sp[0]:sp[1]]; record_f.append(pslice)
+        rec = literal_json_loads(b"{" + pslice + b"}")[pid]
+        for mp in rec.get("media", ()):
+            if isinstance(mp, str):
+                ref_set.add(_norm_uhc_ref(mp))
+        sb = rec.get("scratchBanner")
+        if isinstance(sb, str):
+            ref_set.add(_norm_uhc_ref("storyfiles/hs2/scratch/" + sb))
+        is_late = pid >= "008400"
+        for slot in ("title", "content", "scratchTooltip"):
+            val = rec.get(slot)
+            if isinstance(val, str):
+                vb = val.encode("utf-8"); markup_f.append(vb)
+                if is_late:
+                    later_f.append(vb)
+                for m in _IMG_SRC_RE.finditer(vb):
+                    ref_set.add(_norm_uhc_ref(m.group(1).decode("utf-8", errors="replace")))
+    damara_f: list[bytes] = []
+    d_idx = raw.find(b'"damara"', pos)
+    if d_idx >= 0:
+        lb = raw.find(b"[", d_idx)
+        if lb >= 0:
+            q, adep = lb, 0
+            while q < n:
+                c = raw[q]
+                if c == 34:
+                    q += 1
+                    while q < n and raw[q] != 34:
+                        q += 2 if raw[q] == 92 else 1
+                elif c == 91:
+                    adep += 1
+                elif c == 93:
+                    adep -= 1
+                    if adep == 0:
+                        damara_f = [s.encode("utf-8") for s in literal_json_loads(raw[lb:q + 1]) if isinstance(s, str)]
+                        break
+                q += 1
+    del raw
+    hs2 = pack_root / "storyfiles/hs2"
+    if hs2.is_dir():
+        for dirpath, dirnames, filenames in os.walk(hs2):
+            dirnames[:] = [d for d in dirnames if not d.startswith(".")]
+            for fn in filenames:
+                if fn.startswith("."):
+                    continue
+                fp = Path(dirpath) / fn
+                if not fp.is_symlink() and fp.is_file():
+                    ref_set.add("storyfiles/hs2/" + fp.relative_to(hs2).as_posix())
+    sorted_assets = sorted(ref_set)
+    game_f: list[bytes] = []
+    for rel in sorted_assets:
+        base = rel.rsplit("/", 1)[-1]
+        ext = base.rsplit(".", 1)[-1].lower() if "." in base else ""
+        if ext in ("xml", "html", "js", "txt") or base in ("text", "text2"):
+            fp = pack_root / rel
+            if fp.is_file():
+                rb = fp.read_bytes()
+                try:
+                    rb.decode("utf-8"); game_f.append(rb)
+                except UnicodeDecodeError:
+                    pass
+    return {"markup": markup_f, "later": later_f, "record": record_f, "damara": damara_f, "game": game_f}, sorted_assets
+
+
+def iter_mspa_page_fields(mspa_json_path: Path):
+    views, _ = load_uhc_views_and_assets(mspa_json_path)
+    for idx, vb in enumerate(views["markup"]):
+        yield str(idx), "field", vb
+
+
+def iter_uhc_pack_slices(pack_root: Path, *, referenced_only: bool = False):
+    pack_root = pack_root.resolve()
+    if referenced_only:
+        _, assets = load_uhc_views_and_assets(pack_root)
+        for rel in assets:
+            fp = pack_root / rel
+            if fp.is_file():
+                yield rel, fp.stat().st_size, FileSlice(fp, 0, None, 0)
+        return
+    excl = (pack_root / "archive/data/plugins").as_posix()
+    found: list[tuple[str, Path]] = []
+    for dirpath, dirnames, filenames in os.walk(pack_root):
+        dirnames[:] = [d for d in dirnames if not d.startswith(".") and (Path(dirpath) / d).as_posix() != excl]
+        for fn in filenames:
+            if not fn.startswith("."):
+                fp = Path(dirpath) / fn
+                if not fp.is_symlink() and fp.is_file():
+                    found.append((fp.relative_to(pack_root).as_posix(), fp))
+    found.sort(key=lambda x: x[0])
+    for rel, fp in found:
+        yield rel, fp.stat().st_size, FileSlice(fp, 0, None, 0)
+
+
+def decode_nd_media_field(raw: bytes, ext: str):
+    from .fused_views import FieldSpec
+    if ext in ("png", "jpg", "jpeg") and len(raw) >= 24:
+        if ext == "png":
+            if raw[:8] != b"\x89PNG\r\n\x1a\n" or b"acTL" in raw[:256]:
+                return None
+            w0, h0 = struct.unpack_from(">II", raw, 16)
+            if w0 == 0 or h0 == 0 or ((w0 + 31) >> 5) * ((h0 + 31) >> 5) > 1536:
+                return None
+        elif raw[:2] != b"\xff\xd8":
+            return None
+        try:
+            from torchvision.io import decode_image
+            img = decode_image(torch.frombuffer(bytearray(raw), dtype=torch.uint8))
+        except Exception:
+            return None
+        if img.ndim != 3:
+            return None
+        c, h, w = int(img.shape[0]), int(img.shape[1]), int(img.shape[2])
+        if c not in (1, 2, 3, 4) or h <= 0 or w <= 0 or ((w + 31) >> 5) * ((h + 31) >> 5) > 1536 or (3 * h * w * c) // 4 > 16_000_000:
+            return None
+        return FieldSpec(img.permute(1, 2, 0).unsqueeze(0), 2, (1, 1), 1, 0, 0, c >= 3, -1.0)
+    if ext == "wav" and len(raw) >= 44 and raw[:4] == b"RIFF" and raw[8:12] == b"WAVE":
+        pos, n, afmt, nch, sr, bps, d_off, d_len = 12, len(raw), 0, 0, 16000, 0, 0, 0
+        while pos + 8 <= n:
+            cid, csz = raw[pos:pos + 4], struct.unpack_from("<I", raw, pos + 4)[0]; pos += 8
+            if cid == b"fmt " and csz >= 16 and pos + 16 <= n:
+                afmt, nch, sr, _, _, bps = struct.unpack_from("<HHIIHH", raw, pos)
+            elif cid == b"data":
+                d_off, d_len = pos, min(csz, n - pos); break
+            pos += csz + (csz & 1)
+        if afmt == 1 and nch in (1, 2) and bps in (8, 16) and d_len > 0:
+            ns = d_len // ((bps >> 3) * nch)
+            if 0 < ns and ((ns + 1023) >> 10) <= 1536:
+                nb = ns * (bps >> 3) * nch
+                pcm = (torch.frombuffer(bytearray(raw[d_off:d_off + nb]), dtype=torch.int16) if bps == 16 else (torch.frombuffer(bytearray(raw[d_off:d_off + nb]), dtype=torch.uint8).to(torch.int16) - 128)).reshape(1, ns, nch)
+                return FieldSpec(pcm, 1, (1, max(1, min(65535, sr))), 1, 0, 0, False, -1.0)
+    return None
 
 
 def fourcc(tag: str) -> int:
