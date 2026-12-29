@@ -322,7 +322,7 @@ let build_stream_layout () = with_ops "stream_layout" [ty_gi32; ty_gi32; ty_gi32
         let we = w0 +: ws -: !%2 and spe = sp0 +: sps -: !%2 in st8 f wire we !%0; st8 f wire (we +: !%1) !%0; st f wscope we sc_b2; st f wscope (we +: !%1) sc_b1; put_sp spe we !%1 !%7 s; put_sp (spe +: !%1) (we +: !%1) !%1 !%7 s);
       [base +: !%32; wa +: simd_sum f ws; spa +: simd_sum f sps] | _ -> failwith "p") in
     if_ f (lane ==: !%0) (fun () -> let nsp = List.nth res 2 in st f smeta !%0 (List.nth res 1); st f smeta !%1 nsp; st f ind !%0 ((nsp +: !%31) >>: !%5); st f ind !%1 !%1; st f ind !%2 !%1)))
-let build_pack_streams () = with_ops "pack_streams" [ty_gi32; ty_gi32; ty_gi32; ty_gi8; ty_gi32; ty_gi64; ty_gi8; ty_gi16; ty_gi32; ty_gi16] 6 32 (fun f (!%) (!%%) u64 (+:) (-:) _ _ _ (<<:) _ _ (&:) _ (^:) _ _ (>:) _ (<:) _ smix sc_bef sc_chd sc_spc ->
+let build_pack_streams () = with_ops "pack_streams" [ty_gi32; ty_gi32; ty_gi32; ty_gi8; ty_gi32; ty_gi64; ty_gi8; ty_gi16; ty_gi32; ty_gi16] 6 32 (fun f (!%) (!%%) u64 (+:) (-:) _ _ _ (<<:) _ _ (&:) _ (^:) (==:) _ (>:) _ (<:) _ smix sc_bef sc_chd sc_spc ->
   let stab, atab, tout, tpool, smeta, kab, wire, wscope, spans, ane_in = arg f 0, arg f 1, arg f 2, arg f 3, arg f 4, arg f 5, arg f 6, arg f 7, arg f 8, arg f 9 and gstg = tgid f and lane = tid f in
   let sb = gstg <<: !%3 and tb = !%8 +: (gstg <<: !%3) in let el = ld f tout (tb +: !%1) in
   if_ f (el >: !%0) (fun () ->
