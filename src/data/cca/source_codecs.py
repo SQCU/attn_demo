@@ -828,7 +828,7 @@ def decode_nd_media_field(raw: bytes, ext: str):
             if raw[:8] != b"\x89PNG\r\n\x1a\n" or b"acTL" in raw[:256]:
                 return None
             w0, h0 = struct.unpack_from(">II", raw, 16)
-            if w0 == 0 or h0 == 0 or ((w0 + 31) >> 5) * ((h0 + 31) >> 5) > 1536:
+            if w0 == 0 or h0 == 0 or ((w0 + 31) >> 5) * ((h0 + 31) >> 5) > 6912:
                 return None
         elif raw[:2] != b"\xff\xd8":
             return None
@@ -840,7 +840,7 @@ def decode_nd_media_field(raw: bytes, ext: str):
         if img.ndim != 3:
             return None
         c, h, w = int(img.shape[0]), int(img.shape[1]), int(img.shape[2])
-        if c not in (1, 2, 3, 4) or h <= 0 or w <= 0 or ((w + 31) >> 5) * ((h + 31) >> 5) > 1536 or (3 * h * w * c) // 4 > 16_000_000:
+        if c not in (1, 2, 3, 4) or h <= 0 or w <= 0 or ((w + 31) >> 5) * ((h + 31) >> 5) > 6912 or (3 * h * w * c) // 4 > 16_000_000:
             return None
         return FieldSpec(img.permute(1, 2, 0).unsqueeze(0), 2, (1, 1), 1, 0, 0, c >= 3, -1.0)
     if ext == "wav" and len(raw) >= 44 and raw[:4] == b"RIFF" and raw[8:12] == b"WAVE":
@@ -854,7 +854,7 @@ def decode_nd_media_field(raw: bytes, ext: str):
             pos += csz + (csz & 1)
         if afmt == 1 and nch in (1, 2) and bps in (8, 16) and d_len > 0:
             ns = d_len // ((bps >> 3) * nch)
-            if 0 < ns and ((ns + 1023) >> 10) <= 1536:
+            if 0 < ns and ((ns + 1023) >> 10) <= 6912:
                 nb = ns * (bps >> 3) * nch
                 pcm = (torch.frombuffer(bytearray(raw[d_off:d_off + nb]), dtype=torch.int16) if bps == 16 else (torch.frombuffer(bytearray(raw[d_off:d_off + nb]), dtype=torch.uint8).to(torch.int16) - 128)).reshape(1, ns, nch)
                 return FieldSpec(pcm, 1, (1, max(1, min(65535, sr))), 1, 0, 0, False, -1.0)

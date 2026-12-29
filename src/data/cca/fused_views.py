@@ -214,12 +214,12 @@ class _BlockDesc(ctypes.Structure): _fields_ = [("reserved", ctypes.c_ulong), ("
 class _ObjCGlobalBlock(ctypes.Structure): _fields_ = [("isa", ctypes.c_void_p), ("flags", ctypes.c_int), ("reserved", ctypes.c_int), ("invoke", ctypes.c_void_p), ("descriptor", ctypes.POINTER(_BlockDesc))]
 
 
-_OFF_RAW, _OFF_PAY, _OFF_META, _OFF_EQ, _OFF_SCR = 0x000000000, 0x008000000, 0x010000000, 0x014000000, 0x015000000
-_OFF_PIX, _OFF_WORK, _OFF_EPOOL, _OFF_LLGRID, _OFF_DPOOL = 0x019000000, 0x031000000, 0x051000000, 0x131000000, 0x141000000
-_OFF_PYR, _OFF_DIRTY, _OFF_TOUT, _OFF_TPOOL, _OFF_WIRE = 0x221000000, 0x241000000, 0x243000000, 0x245000000, 0x25D000000
-_OFF_WSCOPE, _OFF_SPANS, _OFF_SQUEUE, _OFF_DP_PK, _OFF_DP_CS = 0x28D000000, 0x2ED000000, 0x2F9000000, 0x309000000, 0x349000000
-_OFF_IDS, _OFF_SCOPES, _OFF_VMETA, _OFF_VPOOL, _OFF_SLICES = 0x369000000, 0x389000000, 0x3A9000000, 0x3AB000000, 0x3AE000000
-_OFF_SAMPLES, _ARENA_BYTES = 0x3B6000000, 0x3CE000000
+_OFF_RAW, _OFF_PAY, _OFF_META, _OFF_EQ, _OFF_SCR = 0x00000000, 0x01000000, 0x02000000, 0x05000000, 0x05400000
+_OFF_PIX, _OFF_WORK, _OFF_EPOOL, _OFF_LLGRID, _OFF_DPOOL = 0x08400000, 0x10400000, 0x18400000, 0x38400000, 0x48400000
+_OFF_PYR, _OFF_DIRTY, _OFF_TOUT, _OFF_TPOOL, _OFF_WIRE = 0x68400000, 0x6B400000, 0x6B800000, 0x6C000000, 0x70000000
+_OFF_WSCOPE, _OFF_SPANS, _OFF_SQUEUE, _OFF_DP_PK, _OFF_DP_CS = 0x78000000, 0x88000000, 0x8A000000, 0x8C000000, 0x9C000000
+_OFF_IDS, _OFF_SCOPES, _OFF_VMETA, _OFF_VPOOL, _OFF_SLICES = 0xA4000000, 0xAC000000, 0xB4000000, 0xB4400000, 0xB5000000
+_OFF_SAMPLES, _ARENA_BYTES = 0xB6000000, 0xBA000000
 _M_FDESC, _M_COUNTS, _M_FT, _M_TTAB, _M_ATAB = _OFF_META, _OFF_META + 0x0100000, _OFF_META + 0x0300000, _OFF_META + 0x0700000, _OFF_META + 0x0F00000
 _M_STAB, _M_WDOFF, _M_SMETA, _M_AMETA, _M_IBOUNDS = _OFF_META + 0x1300000, _OFF_META + 0x1B00000, _OFF_META + 0x2300000, _OFF_META + 0x2400000, _OFF_META + 0x2800000
 _M_KR, _M_KA, _M_IND, _M_P0, _M_P1 = _OFF_META + 0x2900000, _OFF_META + 0x2A00000, _OFF_META + 0x2C00000, _OFF_META + 0x2C10000, _OFF_META + 0x2C14000
@@ -455,7 +455,7 @@ class AppleTileEngine:
         fscan_v, t0, pool = ((ab, _OFF_RAW), (ab, _M_FDESC), (ab, _M_COUNTS), (ab, _M_FT), (ab, _M_TTAB), (ab, _M_ATAB), (ab, _M_STAB), (ab, _M_WDOFF), (ab, _M_CTAB)), time.perf_counter(), self._objc.objc_autoreleasePoolPush()
         try:
             for r_idx in range(rounds):
-                sl = r_idx & 1; w_o, ws_o, sp_o, sm_o, isp_o, iq_o = _OFF_WIRE + sl * 0x18000000, _OFF_WSCOPE + sl * 0x30000000, _OFF_SPANS + sl * 0x06000000, _M_SMETA + sl * 0x80000, _M_IND + 48 + sl * 16, _M_IND + 80 + sl * 16
+                sl = r_idx & 1; w_o, ws_o, sp_o, sm_o, isp_o, iq_o = _OFF_WIRE + sl * 0x04000000, _OFF_WSCOPE + sl * 0x08000000, _OFF_SPANS + sl * 0x01000000, _M_SMETA + sl * 0x80000, _M_IND + 48 + sl * 16, _M_IND + 80 + sl * 16
                 cb0 = self._call(ctypes.c_void_p, self.queue, b"commandBuffer")
                 if r_idx > 0 or self._ev_counter > 0:
                     self._call(None, cb0, b"encodeWaitForEvent:value:", (ctypes.c_void_p, ctypes.c_uint64), self.shared_ev, ev_a[r_idx - 1] if r_idx > 0 else self._ev_counter)
@@ -501,7 +501,7 @@ class AppleTileEngine:
                 self._call(None, self.ane_client, b"unmapIOSurfacesWithModel:request:", (ctypes.c_void_p, ctypes.c_void_p), self.ane_inner, req_h); self._cf.CFRelease(req_h)
         finally:
             self._objc.objc_autoreleasePoolPop(pool)
-        lsl = (rounds - 1) & 1; sm_f, sp_f, w_f = _M_SMETA + lsl * 0x80000, _OFF_SPANS + lsl * 0x06000000, _OFF_WIRE + lsl * 0x18000000
+        lsl = (rounds - 1) & 1; sm_f, sp_f, w_f = _M_SMETA + lsl * 0x80000, _OFF_SPANS + lsl * 0x01000000, _OFF_WIRE + lsl * 0x04000000
         slab = self.arena.slab_u8; sm_hdr = slab[sm_f:sm_f + 16].view(torch.int32)
         total_wire, n_spans_out, total_toks = int(sm_hdr[0].item()), int(sm_hdr[1].item()), int(sm_hdr[3].item())
         s_rows = slab[sm_f + 16:sm_f + 16 + s_count * 16].view(torch.int32).reshape(s_count, 4)
@@ -568,8 +568,8 @@ class AppleTileEngine:
             rel = int(release_bytes[i]) if (release_bytes is not None and i < len(release_bytes)) else 0
             docs.append((cur, len(w), max(0, rel), 0)); cur += len(w)
         slab[_M_FDESC:_M_FDESC + s_count * 16].view(torch.int32).copy_(torch.tensor(docs, dtype=torch.int32).reshape(-1))
-        sm0, sm1, sp0, sp1 = _M_SMETA, _M_SMETA + 0x80000, _OFF_SPANS, _OFF_SPANS + 0x06000000
-        w1, ws1, ind_c, iq_o = _OFF_WIRE + 0x18000000, _OFF_WSCOPE + 0x30000000, _M_IND + 112, _M_IND + 80
+        sm0, sm1, sp0, sp1 = _M_SMETA, _M_SMETA + 0x80000, _OFF_SPANS, _OFF_SPANS + 0x01000000
+        w1, ws1, ind_c, iq_o = _OFF_WIRE + 0x04000000, _OFF_WSCOPE + 0x08000000, _M_IND + 112, _M_IND + 80
         slab[sm0:sm0 + 16].view(torch.int32).copy_(torch.tensor([0, 0, s_count, 0], dtype=torch.int32))
         t0, pool = time.perf_counter(), self._objc.objc_autoreleasePoolPush()
         try:
@@ -598,12 +598,13 @@ class AppleTileEngine:
         return slab[_OFF_IDS:_OFF_IDS + tot * 2].view(torch.uint16).clone(), slab[_OFF_SCOPES:_OFF_SCOPES + tot * 2].view(torch.uint16).clone(), ib, dt
 
     def encode_wires_batch(self, wires: list[bytes], vocab: VocabTables, release_bytes: list[int] | None = None) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, float]:
-        if len(wires) <= 8192 and sum(map(len, wires)) <= 28_000_000:
+        cap = 8_000_000 if vocab.max_len > 16 else 24_000_000
+        if len(wires) <= 8192 and sum(map(len, wires)) <= cap:
             return self._encode_wires_chunk(wires, vocab, release_bytes)
         ids_l, sc_l, ib_l, dt_s, toff, i, n = [], [], [], 0.0, 0, 0, len(wires)
         while i < n:
             j, cb = i, 0
-            while j < n and (j - i) < 8192 and (cb == 0 or cb + len(wires[j]) <= 28_000_000):
+            while j < n and (j - i) < 8192 and (cb == 0 or cb + len(wires[j]) <= cap):
                 cb += len(wires[j]); j += 1
             rb = release_bytes[i:j] if release_bytes is not None else None
             c_ids, c_sc, c_ib, dt = self._encode_wires_chunk(wires[i:j], vocab, rb)
@@ -755,10 +756,10 @@ def retokenize_slice_stream(slices_iter, vocab_or_bytes: VocabTables | bytes, *,
             raw = (__import__("zlib").decompress(rb, -15)[:usz]) if sl.deflate_bytes else rb; del rb; in_b += len(raw)
             if ext == "gif" and len(raw) >= 14 and raw[:6] in (b"GIF87a", b"GIF89a") and 0x2C in raw[13:]:
                 gw, gh = struct.unpack_from("<HH", raw, 6)
-                if 0 < gw and 0 < gh and ((gw + 31) >> 5) * ((gh + 31) >> 5) <= 1536 and len(raw) <= 8_000_000:
+                if 0 < gw and 0 < gh and ((gw + 31) >> 5) * ((gh + 31) >> 5) <= 6912 and len(raw) <= 8_000_000:
                     if len(raw) > 800_000 or gw * gh > 350_000:
                         flush_gifs(); gif_q.append(raw); flush_gifs(max(1, min(16, 4_000_000 // max(1, gw * gh)))); n_gif += 1; continue
-                    if gif_q and (gif_b + len(raw) > 2_000_000 or len(gif_q) >= 32): flush_gifs()
+                    if gif_q and (gif_b + len(raw) > 1_500_000 or len(gif_q) >= 16): flush_gifs()
                     gif_q.append(raw); gif_b += len(raw); n_gif += 1; continue
             if decode_media and ext in ("png", "jpg", "jpeg", "wav"):
                 fsp = decode_nd_media_field(raw, ext)
