@@ -237,7 +237,7 @@ let build_haar_fold () = with_ops "haar_fold" [ty_gi32; ty_gi32; ty_gi32; ty_gi3
       let fsrc = List.nth (while_ f [ds -: !%5; !%0; !%4096; !%64; th; tw] (fun dl -> List.hd dl >: !%0) (fun dl -> match dl with [d; src; dst; istr; hd; wd] ->
         emit_clip_2d f (!%) (+:) (-:) ( *: ) (/:) (%:) (<<:) (>>:) (>>~) (&:) (<>:) (<:) sm dpool lane src dst istr !%32 hd wd hd wd !%0 !%0 (ld f wdoff ((idg <<: !%4) +: d)) !%c;
         wg_barrier f 2; [d -: !%1; dst; sel f (dst ==: !%4096) !%5120 !%4096; !%32; (hd +: !%1) >>: !%1; (wd +: !%1) >>: !%1] | _ -> failwith "d")) 1 in
-      if_ f (lane ==: !%0) (fun () -> let rv = ld f sm fsrc in if_ f (rv <>: !%0) (fun () -> st f dpool (ld f wdoff (idg <<: !%4) +: !%c) (cast f 0 ty_i16 rv))); wg_barrier f 2 done))
+      if_ f (lane ==: !%0) (fun () -> let rv = ld f sm fsrc in if_ f (rv <>: !%0) (fun () -> st f dpool (ld f wdoff (idg <<: !%4) +: !%c) (cast f 0 ty_i16 rv))); wg_barrier f 2 done)))
 let build_pack_stage_cca3 () = with_ops "pack_stage_cca3" [ty_gi16; ty_gi32; ty_gi64; ty_gi8; ty_gi32] 2 32 (fun f (!%) (!%%) u64 (+:) (-:) _ _ _ (<<:) (>>:) (>>~) (&:) (|:) (^:) (==:) (<>:) (>:) (>=:) (<:) (<=:) _ _ _ _ ->
   let dpool, stab, pyr, tpool, tout = arg f 0, arg f 1, arg f 2, arg f 3, arg f 4 and sm = tg_sm f 256 ty_p3i32 and gstg = tgid f and lane = tid f in
   let sb = gstg <<: !%3 and tb = !%8 +: (gstg <<: !%3) in let lid, soff, ext, pyrb = ld f stab (sb +: !%1), ld f stab (sb +: !%2), ld f stab (sb +: !%3), ld f stab (sb +: !%4) in
