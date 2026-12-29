@@ -232,7 +232,8 @@ class AppleTileEngine:
         self._sys, self._cf = ctypes.CDLL("/usr/lib/libSystem.B.dylib"), ctypes.CDLL("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation")
         self._ios = ctypes.CDLL("/System/Library/Frameworks/IOSurface.framework/IOSurface")
         ctypes.CDLL("/System/Library/Frameworks/Foundation.framework/Foundation")
-        self._cf.CFRetain.argtypes, self._ane_lib = [ctypes.c_void_p], None
+        self._cf.CFRetain.argtypes, self._cf.CFRelease.argtypes, self._ane_lib = [ctypes.c_void_p], [ctypes.c_void_p], None
+        self._objc.objc_autoreleasePoolPush.restype, self._objc.objc_autoreleasePoolPop.argtypes = ctypes.c_void_p, [ctypes.c_void_p]
         try:
             self._ane_lib = ctypes.CDLL("/System/Library/PrivateFrameworks/AppleNeuralEngine.framework/AppleNeuralEngine")
         except OSError:
@@ -377,11 +378,11 @@ class AppleTileEngine:
             req = self._call(ctypes.c_void_p, r_cls, b"requestWithInputs:inputIndices:outputs:outputIndices:weightsBuffer:perfStats:procedureIndex:sharedEvents:", (ctypes.c_void_p,) * 8, self._a_in, self._a_zero, self._a_out, self._a_zero, None, None, self._zero_n, sh)
             if req and self.ane_client and self.ane_inner:
                 err = ctypes.c_void_p(0)
-                if self._call(ctypes.c_bool, self.ane_client, b"mapIOSurfacesWithModel:request:cacheInference:error:", (ctypes.c_void_p, ctypes.c_void_p, ctypes.c_bool, ctypes.POINTER(ctypes.c_void_p)), self.ane_inner, req, True, ctypes.byref(err)):
+                if self._call(ctypes.c_bool, self.ane_client, b"mapIOSurfacesWithModel:request:cacheInference:error:", (ctypes.c_void_p, ctypes.c_void_p, ctypes.c_bool, ctypes.POINTER(ctypes.c_void_p)), self.ane_inner, req, False, ctypes.byref(err)):
                     self._cf.CFRetain(req); self._call(None, req, b"setCompletionHandler:", (ctypes.c_void_p,), ctypes.addressof(self._ane_block))
                     if self._call(ctypes.c_bool, self.ane_model, b"evaluateWithQoS:options:request:error:", (ctypes.c_uint, ctypes.c_void_p, ctypes.c_void_p, ctypes.POINTER(ctypes.c_void_p)), 21, self.ane_fw_opts, req, ctypes.byref(err)):
                         return True, req
-                    self._call(None, self.ane_client, b"unmapIOSurfacesWithModel:request:", (ctypes.c_void_p, ctypes.c_void_p), self.ane_inner, req)
+                    self._call(None, self.ane_client, b"unmapIOSurfacesWithModel:request:", (ctypes.c_void_p, ctypes.c_void_p), self.ane_inner, req); self._cf.CFRelease(req)
         return False, 0
 
     def _bind_views(self, enc: int, kernel: str, views: tuple[tuple[int, int], ...]) -> None:
@@ -451,58 +452,55 @@ class AppleTileEngine:
         hdr_sm = torch.tensor([0, 0, s_count, 0], dtype=torch.int32)
         self.arena.slab_u8[_M_SMETA:_M_SMETA + 16].view(torch.int32).copy_(hdr_sm); self.arena.slab_u8[_M_SMETA + 0x80000:_M_SMETA + 0x80010].view(torch.int32).copy_(hdr_sm)
         lzw_warps, cbs, mapped_reqs, ane_planes, ev_a, ev_b = min(1280, max(32, s_count * 16)), [], [], 0, [], []
-        fscan_v, t0 = ((ab, _OFF_RAW), (ab, _M_FDESC), (ab, _M_COUNTS), (ab, _M_FT), (ab, _M_TTAB), (ab, _M_ATAB), (ab, _M_STAB), (ab, _M_WDOFF), (ab, _M_CTAB)), time.perf_counter()
-        for r_idx in range(rounds):
-            sl = r_idx & 1; w_o, ws_o, sp_o, sm_o, isp_o, iq_o = _OFF_WIRE + sl * 0x18000000, _OFF_WSCOPE + sl * 0x30000000, _OFF_SPANS + sl * 0x06000000, _M_SMETA + sl * 0x80000, _M_IND + 48 + sl * 16, _M_IND + 80 + sl * 16
-            cb0 = self._call(ctypes.c_void_p, self.queue, b"commandBuffer")
-            if r_idx > 0 or self._ev_counter > 0:
-                self._call(None, cb0, b"encodeWaitForEvent:value:", (ctypes.c_void_p, ctypes.c_uint64), self.shared_ev, ev_a[r_idx - 1] if r_idx > 0 else self._ev_counter)
-            if r_idx >= 2 and ev_b: self._call(None, cb0, b"encodeWaitForEvent:value:", (ctypes.c_void_p, ctypes.c_uint64), self.shared_ev, ev_b[r_idx - 2])
-            enc0 = self._call(ctypes.c_void_p, cb0, b"computeCommandEncoder")
-            if r_idx == 0:
-                self._dispatch(enc0, "field_scan", fscan_v, (s_count + 31) // 32, 32); self._barrier(enc0)
-                self._dispatch(enc0, "scan_counts", ((ab, _M_COUNTS), (ab, _M_FT), (ab, _M_IND)), 1, 32); self._barrier(enc0)
-                self._dispatch(enc0, "field_scan", fscan_v, (s_count + 31) // 32, 32); self._barrier(enc0)
-            self._dispatch(enc0, "round_reset", ((ab, _M_FT), (ab, _OFF_TOUT), (ab, _OFF_EQ), (ab, _OFF_DPOOL), (ab, _OFF_LLGRID)), 512, 32); self._barrier(enc0)
-            if any_gif:
-                self._dispatch_indirect(enc0, "lzw_deframe", ((ab, _OFF_RAW), (ab, _M_FT), (ab, _OFF_PAY), (ab, _OFF_EQ)), ab, _M_IND, 32); self._barrier(enc0)
-                self._dispatch(enc0, "lzw_decode", ((ab, _OFF_RAW), (ab, _OFF_PAY), (ab, _M_FT), (ab, _OFF_EQ), (ab, _M_P0), (ab, _OFF_PIX), (ab, _OFF_SCR)), lzw_warps, 32); self._barrier(enc0)
-                self._dispatch(enc0, "lzw_decode", ((ab, _OFF_RAW), (ab, _OFF_PAY), (ab, _M_FT), (ab, _OFF_EQ), (ab, _M_P1), (ab, _OFF_PIX), (ab, _OFF_SCR)), lzw_warps, 32); self._barrier(enc0)
-            self._dispatch_indirect(enc0, "nd_sample_roll", ((ab, _OFF_RAW), (ab, _OFF_SAMPLES), (ab, _M_FDESC), (ab, _M_FT), (ab, _OFF_PIX), (ab, _M_COUNTS), (ab, _M_TTAB), (ab, _M_ATAB), (ab, _OFF_WORK), (ab, _OFF_EPOOL), (ab, _OFF_DIRTY), (ab, _OFF_TOUT)), ab, _M_IND + 12, 32); self._barrier(enc0)
-            self._dispatch_indirect(enc0, "nd_haar_fold", ((ab, _M_P0), (ab, _M_FDESC), (ab, _M_COUNTS), (ab, _M_FT), (ab, _M_TTAB), (ab, _M_ATAB), (ab, _OFF_DIRTY), (ab, _M_WDOFF), (ab, _OFF_EPOOL), (ab, _OFF_DPOOL), (ab, _OFF_LLGRID)), ab, _OFF_TOUT + 4, 32); self._barrier(enc0)
-            self._dispatch_indirect(enc0, "nd_haar_fold", ((ab, _M_P1), (ab, _M_FDESC), (ab, _M_COUNTS), (ab, _M_FT), (ab, _M_TTAB), (ab, _M_ATAB), (ab, _OFF_DIRTY), (ab, _M_WDOFF), (ab, _OFF_EPOOL), (ab, _OFF_DPOOL), (ab, _OFF_LLGRID)), ab, _M_IND, 32); self._barrier(enc0)
-            for p_off, ind_o in ((_M_P0, -1), (_M_P1, _M_IND + 36), (_M_P2, _M_IND + 24), (_M_P3, _M_IND + 36)):
-                pv = ((ab, p_off), (ab, _OFF_DPOOL), (ab, _M_STAB), (ab, _M_CTAB), (ab, _OFF_PYR), (ab, _OFF_TPOOL), (ab, _OFF_TOUT))
-                (self._dispatch(enc0, "pack_stage_cca3", pv, 1024, 32) if ind_o < 0 else self._dispatch_indirect(enc0, "pack_stage_cca3", pv, ab, ind_o, 32)); self._barrier(enc0)
-            self._dispatch(enc0, "stream_layout", ((ab, _M_FDESC), (ab, _M_COUNTS), (ab, _M_ATAB), (ab, _M_P0), (ab, _M_STAB), (ab, _OFF_TOUT), (ab, sm_o), (ab, _M_AMETA), (ab, _M_KR), (ab, _M_KA), (ab, w_o), (ab, ws_o), (ab, sp_o), (ab, isp_o)), s_count, 32); self._barrier(enc0)
-            self._dispatch(enc0, "stream_layout", ((ab, _M_FDESC), (ab, _M_COUNTS), (ab, _M_ATAB), (ab, _M_P1), (ab, _M_STAB), (ab, _OFF_TOUT), (ab, sm_o), (ab, _M_AMETA), (ab, _M_KR), (ab, _M_KA), (ab, w_o), (ab, ws_o), (ab, sp_o), (ab, isp_o)), 1, 32); self._barrier(enc0)
-            self._dispatch_indirect(enc0, "pack_streams", ((ab, _M_STAB), (ab, _M_ATAB), (ab, _OFF_TOUT), (ab, _OFF_TPOOL), (ab, sm_o), (ab, _M_KA), (ab, w_o), (ab, ws_o), (ab, sp_o), (ane_in_b, ane_in_o)), ab, _M_IND + 24, 32)
-            if want_ids and vocab is not None:
-                ev0, ev1, ev2 = self._ev_counter + 1, self._ev_counter + 2, self._ev_counter + 3
-                self._call(None, enc0, b"endEncoding"); self._call(None, cb0, b"encodeSignalEvent:value:", (ctypes.c_void_p, ctypes.c_uint64), self.shared_ev, ev0); self._call(None, cb0, b"commit"); cbs.append(cb0); ev_a.append(ev0)
-                fw_ok, req_h = self._enqueue_ane_fw2fw(ev0, ev1)
-                if fw_ok:
-                    ane_planes += 1; mapped_reqs.append(req_h); w_ev = ev1
+        fscan_v, t0, pool = ((ab, _OFF_RAW), (ab, _M_FDESC), (ab, _M_COUNTS), (ab, _M_FT), (ab, _M_TTAB), (ab, _M_ATAB), (ab, _M_STAB), (ab, _M_WDOFF), (ab, _M_CTAB)), time.perf_counter(), self._objc.objc_autoreleasePoolPush()
+        try:
+            for r_idx in range(rounds):
+                sl = r_idx & 1; w_o, ws_o, sp_o, sm_o, isp_o, iq_o = _OFF_WIRE + sl * 0x18000000, _OFF_WSCOPE + sl * 0x30000000, _OFF_SPANS + sl * 0x06000000, _M_SMETA + sl * 0x80000, _M_IND + 48 + sl * 16, _M_IND + 80 + sl * 16
+                cb0 = self._call(ctypes.c_void_p, self.queue, b"commandBuffer")
+                if r_idx > 0 or self._ev_counter > 0:
+                    self._call(None, cb0, b"encodeWaitForEvent:value:", (ctypes.c_void_p, ctypes.c_uint64), self.shared_ev, ev_a[r_idx - 1] if r_idx > 0 else self._ev_counter)
+                if r_idx >= 2 and ev_b: self._call(None, cb0, b"encodeWaitForEvent:value:", (ctypes.c_void_p, ctypes.c_uint64), self.shared_ev, ev_b[r_idx - 2])
+                enc0 = self._call(ctypes.c_void_p, cb0, b"computeCommandEncoder")
+                if r_idx == 0:
+                    self._dispatch(enc0, "field_scan", fscan_v, (s_count + 31) // 32, 32); self._barrier(enc0)
+                    self._dispatch(enc0, "scan_counts", ((ab, _M_COUNTS), (ab, _M_FT), (ab, _M_IND)), 1, 32); self._barrier(enc0)
+                    self._dispatch(enc0, "field_scan", fscan_v, (s_count + 31) // 32, 32); self._barrier(enc0)
+                self._dispatch(enc0, "round_reset", ((ab, _M_FT), (ab, _OFF_TOUT), (ab, _OFF_EQ), (ab, _OFF_DPOOL), (ab, _OFF_LLGRID)), 512, 32); self._barrier(enc0)
+                if any_gif:
+                    self._dispatch_indirect(enc0, "lzw_deframe", ((ab, _OFF_RAW), (ab, _M_FT), (ab, _OFF_PAY), (ab, _OFF_EQ)), ab, _M_IND, 32); self._barrier(enc0)
+                    self._dispatch(enc0, "lzw_decode", ((ab, _OFF_RAW), (ab, _OFF_PAY), (ab, _M_FT), (ab, _OFF_EQ), (ab, _M_P0), (ab, _OFF_PIX), (ab, _OFF_SCR)), lzw_warps, 32); self._barrier(enc0)
+                    self._dispatch(enc0, "lzw_decode", ((ab, _OFF_RAW), (ab, _OFF_PAY), (ab, _M_FT), (ab, _OFF_EQ), (ab, _M_P1), (ab, _OFF_PIX), (ab, _OFF_SCR)), lzw_warps, 32); self._barrier(enc0)
+                self._dispatch_indirect(enc0, "nd_sample_roll", ((ab, _OFF_RAW), (ab, _OFF_SAMPLES), (ab, _M_FDESC), (ab, _M_FT), (ab, _OFF_PIX), (ab, _M_COUNTS), (ab, _M_TTAB), (ab, _M_ATAB), (ab, _OFF_WORK), (ab, _OFF_EPOOL), (ab, _OFF_DIRTY), (ab, _OFF_TOUT)), ab, _M_IND + 12, 32); self._barrier(enc0)
+                self._dispatch_indirect(enc0, "nd_haar_fold", ((ab, _M_P0), (ab, _M_FDESC), (ab, _M_COUNTS), (ab, _M_FT), (ab, _M_TTAB), (ab, _M_ATAB), (ab, _OFF_DIRTY), (ab, _M_WDOFF), (ab, _OFF_EPOOL), (ab, _OFF_DPOOL), (ab, _OFF_LLGRID)), ab, _OFF_TOUT + 4, 32); self._barrier(enc0)
+                self._dispatch_indirect(enc0, "nd_haar_fold", ((ab, _M_P1), (ab, _M_FDESC), (ab, _M_COUNTS), (ab, _M_FT), (ab, _M_TTAB), (ab, _M_ATAB), (ab, _OFF_DIRTY), (ab, _M_WDOFF), (ab, _OFF_EPOOL), (ab, _OFF_DPOOL), (ab, _OFF_LLGRID)), ab, _M_IND, 32); self._barrier(enc0)
+                for p_off, ind_o in ((_M_P0, -1), (_M_P1, _M_IND + 36), (_M_P2, _M_IND + 24), (_M_P3, _M_IND + 36)):
+                    pv = ((ab, p_off), (ab, _OFF_DPOOL), (ab, _M_STAB), (ab, _M_CTAB), (ab, _OFF_PYR), (ab, _OFF_TPOOL), (ab, _OFF_TOUT))
+                    (self._dispatch(enc0, "pack_stage_cca3", pv, 1024, 32) if ind_o < 0 else self._dispatch_indirect(enc0, "pack_stage_cca3", pv, ab, ind_o, 32)); self._barrier(enc0)
+                self._dispatch(enc0, "stream_layout", ((ab, _M_FDESC), (ab, _M_COUNTS), (ab, _M_ATAB), (ab, _M_P0), (ab, _M_STAB), (ab, _OFF_TOUT), (ab, sm_o), (ab, _M_AMETA), (ab, _M_KR), (ab, _M_KA), (ab, w_o), (ab, ws_o), (ab, sp_o), (ab, isp_o)), s_count, 32); self._barrier(enc0)
+                self._dispatch(enc0, "stream_layout", ((ab, _M_FDESC), (ab, _M_COUNTS), (ab, _M_ATAB), (ab, _M_P1), (ab, _M_STAB), (ab, _OFF_TOUT), (ab, sm_o), (ab, _M_AMETA), (ab, _M_KR), (ab, _M_KA), (ab, w_o), (ab, ws_o), (ab, sp_o), (ab, isp_o)), 1, 32); self._barrier(enc0)
+                self._dispatch_indirect(enc0, "pack_streams", ((ab, _M_STAB), (ab, _M_ATAB), (ab, _OFF_TOUT), (ab, _OFF_TPOOL), (ab, sm_o), (ab, _M_KA), (ab, w_o), (ab, ws_o), (ab, sp_o), (ane_in_b, ane_in_o)), ab, _M_IND + 24, 32)
+                if want_ids and vocab is not None:
+                    ev0, ev1, ev2 = self._ev_counter + 1, self._ev_counter + 2, self._ev_counter + 3
+                    self._call(None, enc0, b"endEncoding"); self._call(None, cb0, b"encodeSignalEvent:value:", (ctypes.c_void_p, ctypes.c_uint64), self.shared_ev, ev0); self._call(None, cb0, b"commit"); cbs.append(cb0); ev_a.append(ev0)
+                    fw_ok, req_h = (self._enqueue_ane_fw2fw(ev0, ev1) if rounds > 1 else (False, 0))
+                    w_ev = ev1 if fw_ok else ev0
+                    if fw_ok: ane_planes += 1; mapped_reqs.append(req_h)
+                    cb1 = self._call(ctypes.c_void_p, self.queue_b, b"commandBuffer")
+                    self._call(None, cb1, b"encodeWaitForEvent:value:", (ctypes.c_void_p, ctypes.c_uint64), self.shared_ev, ev0)
+                    if r_idx > 0: self._call(None, cb1, b"encodeWaitForEvent:value:", (ctypes.c_void_p, ctypes.c_uint64), self.shared_ev, ev_b[r_idx - 1])
+                    enc1 = self._call(ctypes.c_void_p, cb1, b"computeCommandEncoder"); self._encode_viterbi_tail(enc1, s_count, w_o, ws_o, sp_o, sm_o, isp_o, iq_o); self._call(None, enc1, b"endEncoding")
+                    if fw_ok: self._call(None, cb1, b"encodeWaitForEvent:value:", (ctypes.c_void_p, ctypes.c_uint64), self.shared_ev, w_ev)
+                    self._call(None, cb1, b"encodeSignalEvent:value:", (ctypes.c_void_p, ctypes.c_uint64), self.shared_ev, ev2); self._call(None, cb1, b"commit")
+                    if not fw_ok and self.ane_model and self._ane_sync_req:
+                        err = ctypes.c_void_p(0); ane_planes += int(bool(self._call(ctypes.c_bool, self.ane_model, b"evaluateWithQoS:options:request:error:", (ctypes.c_uint, ctypes.c_void_p, ctypes.c_void_p, ctypes.POINTER(ctypes.c_void_p)), 21, self._empty_d, self._ane_sync_req, ctypes.byref(err))))
+                    cbs.append(cb1); ev_b.append(ev2); self._ev_counter = ev2
                 else:
-                    w_ev = ev0
-                    if self.ane_model and self._ane_sync_req:
-                        err = ctypes.c_void_p(0)
-                        ane_planes += int(bool(self._call(ctypes.c_bool, self.ane_model, b"evaluateWithQoS:options:request:error:", (ctypes.c_uint, ctypes.c_void_p, ctypes.c_void_p, ctypes.POINTER(ctypes.c_void_p)), 21, self._empty_d, self._ane_sync_req, ctypes.byref(err))))
-                cb1 = self._call(ctypes.c_void_p, self.queue_b, b"commandBuffer")
-                self._call(None, cb1, b"encodeWaitForEvent:value:", (ctypes.c_void_p, ctypes.c_uint64), self.shared_ev, ev0)
-                if r_idx > 0:
-                    self._call(None, cb1, b"encodeWaitForEvent:value:", (ctypes.c_void_p, ctypes.c_uint64), self.shared_ev, ev_b[r_idx - 1])
-                enc1 = self._call(ctypes.c_void_p, cb1, b"computeCommandEncoder")
-                self._encode_viterbi_tail(enc1, s_count, w_o, ws_o, sp_o, sm_o, isp_o, iq_o)
-                self._call(None, enc1, b"endEncoding")
-                self._call(None, cb1, b"encodeWaitForEvent:value:", (ctypes.c_void_p, ctypes.c_uint64), self.shared_ev, w_ev)
-                self._call(None, cb1, b"encodeSignalEvent:value:", (ctypes.c_void_p, ctypes.c_uint64), self.shared_ev, ev2); self._call(None, cb1, b"commit")
-                cbs.append(cb1); ev_b.append(ev2); self._ev_counter = ev2
-            else:
-                self._ev_counter += 1; self._call(None, enc0, b"endEncoding"); self._call(None, cb0, b"encodeSignalEvent:value:", (ctypes.c_void_p, ctypes.c_uint64), self.shared_ev, self._ev_counter); self._call(None, cb0, b"commit"); cbs.append(cb0); ev_a.append(self._ev_counter)
-        self._call(None, cbs[-1], b"waitUntilCompleted"); elapsed = time.perf_counter() - t0
-        for req_h in mapped_reqs:
-            self._call(None, self.ane_client, b"unmapIOSurfacesWithModel:request:", (ctypes.c_void_p, ctypes.c_void_p), self.ane_inner, req_h)
+                    self._ev_counter += 1; self._call(None, enc0, b"endEncoding"); self._call(None, cb0, b"encodeSignalEvent:value:", (ctypes.c_void_p, ctypes.c_uint64), self.shared_ev, self._ev_counter); self._call(None, cb0, b"commit"); cbs.append(cb0); ev_a.append(self._ev_counter)
+            self._call(None, cbs[-1], b"waitUntilCompleted"); elapsed = time.perf_counter() - t0
+            for req_h in mapped_reqs:
+                self._call(None, self.ane_client, b"unmapIOSurfacesWithModel:request:", (ctypes.c_void_p, ctypes.c_void_p), self.ane_inner, req_h); self._cf.CFRelease(req_h)
+        finally:
+            self._objc.objc_autoreleasePoolPop(pool)
         lsl = (rounds - 1) & 1; sm_f, sp_f, w_f = _M_SMETA + lsl * 0x80000, _OFF_SPANS + lsl * 0x06000000, _OFF_WIRE + lsl * 0x18000000
         slab = self.arena.slab_u8; sm_hdr = slab[sm_f:sm_f + 16].view(torch.int32)
         total_wire, n_spans_out, total_toks = int(sm_hdr[0].item()), int(sm_hdr[1].item()), int(sm_hdr[3].item())
@@ -540,22 +538,23 @@ class AppleTileEngine:
         slab[_M_SMETA:_M_SMETA + 32].view(torch.int32).copy_(torch.tensor([w_len, n_sp, 1, 0, 0, w_len, 0, n_sp], dtype=torch.int32))
         slab[_M_IND + 48:_M_IND + 60].view(torch.int32).copy_(torch.tensor([n_sp, 1, 1], dtype=torch.int32))
         slab[_OFF_SPANS:_OFF_SPANS + n_sp * 16].view(torch.int32).copy_(spans_i32.to(torch.int32).contiguous().reshape(-1))
-        cbs, t0 = [], time.perf_counter()
-        for r_idx in range(rounds):
-            cb = self._call(ctypes.c_void_p, self.queue, b"commandBuffer")
-            if r_idx > 0 or self._ev_counter > 0:
-                self._call(None, cb, b"encodeWaitForEvent:value:", (ctypes.c_void_p, ctypes.c_uint64), self.shared_ev, self._ev_counter)
-            enc = self._call(ctypes.c_void_p, cb, b"computeCommandEncoder")
-            self._encode_viterbi_tail(enc, 1, _OFF_WIRE, _OFF_WSCOPE, _OFF_SPANS, _M_SMETA, _M_IND + 48, _M_IND + 80)
-            self._call(None, enc, b"endEncoding"); self._ev_counter += 1
-            self._call(None, cb, b"encodeSignalEvent:value:", (ctypes.c_void_p, ctypes.c_uint64), self.shared_ev, self._ev_counter); self._call(None, cb, b"commit"); cbs.append(cb)
-        self._call(None, cbs[-1], b"waitUntilCompleted"); dt = time.perf_counter() - t0
+        cbs, t0, pool = [], time.perf_counter(), self._objc.objc_autoreleasePoolPush()
+        try:
+            for r_idx in range(rounds):
+                cb = self._call(ctypes.c_void_p, self.queue, b"commandBuffer")
+                if r_idx > 0 or self._ev_counter > 0:
+                    self._call(None, cb, b"encodeWaitForEvent:value:", (ctypes.c_void_p, ctypes.c_uint64), self.shared_ev, self._ev_counter)
+                enc = self._call(ctypes.c_void_p, cb, b"computeCommandEncoder"); self._encode_viterbi_tail(enc, 1, _OFF_WIRE, _OFF_WSCOPE, _OFF_SPANS, _M_SMETA, _M_IND + 48, _M_IND + 80)
+                self._call(None, enc, b"endEncoding"); self._ev_counter += 1
+                self._call(None, cb, b"encodeSignalEvent:value:", (ctypes.c_void_p, ctypes.c_uint64), self.shared_ev, self._ev_counter); self._call(None, cb, b"commit"); cbs.append(cb)
+            self._call(None, cbs[-1], b"waitUntilCompleted"); dt = time.perf_counter() - t0
+        finally:
+            self._objc.objc_autoreleasePoolPop(pool)
         tot = int(slab[_M_SMETA:_M_SMETA + 16].view(torch.int32)[3].item())
-        if count_only:
-            return slab[_OFF_IDS:_OFF_IDS + tot * 2].view(torch.uint16), torch.empty(0, dtype=torch.uint16), dt
+        if count_only: return slab[_OFF_IDS:_OFF_IDS + tot * 2].view(torch.uint16), torch.empty(0, dtype=torch.uint16), dt
         return slab[_OFF_IDS:_OFF_IDS + tot * 2].view(torch.uint16).clone(), slab[_OFF_SCOPES:_OFF_SCOPES + tot * 2].view(torch.uint16).clone(), dt
 
-    def _encode_wires_chunk(self, wires: list[bytes], vocab: VocabTables, release_bytes: list[int] | None = None) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, float]:
+    def _encode_wires_chunk(self, wires: list[bytes], vocab: VocabTables, release_bytes: list[int] | None = None, *, count_only: bool = False) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, float]:
         s_count = len(wires)
         if s_count == 0:
             z16 = torch.empty(0, dtype=torch.uint16); return z16, z16, torch.zeros((0, 3), dtype=torch.int32), 0.0
@@ -572,26 +571,29 @@ class AppleTileEngine:
         sm0, sm1, sp0, sp1 = _M_SMETA, _M_SMETA + 0x80000, _OFF_SPANS, _OFF_SPANS + 0x06000000
         w1, ws1, ind_c, iq_o = _OFF_WIRE + 0x18000000, _OFF_WSCOPE + 0x30000000, _M_IND + 112, _M_IND + 80
         slab[sm0:sm0 + 16].view(torch.int32).copy_(torch.tensor([0, 0, s_count, 0], dtype=torch.int32))
-        t0 = time.perf_counter()
-        cb = self._call(ctypes.c_void_p, self.queue, b"commandBuffer")
-        if self._ev_counter > 0:
-            self._call(None, cb, b"encodeWaitForEvent:value:", (ctypes.c_void_p, ctypes.c_uint64), self.shared_ev, self._ev_counter)
-        enc = self._call(ctypes.c_void_p, cb, b"computeCommandEncoder")
-        for p_off, grp in ((_M_P0, s_count), (_M_P1, 1), (_M_P2, s_count)):
-            self._dispatch(enc, "cca3_scan", ((ab, _OFF_WIRE), (ab, _M_FDESC), (ab, _OFF_VMETA), (ab, p_off), (ab, sm0), (ab, _OFF_WSCOPE), (ab, sp0), (ab, ind_c)), grp, 32); self._barrier(enc)
-        if vocab.method in (3, 4):
-            lv = lambda p_off: ((ab, _OFF_WIRE), (ab, _OFF_WSCOPE), (ab, sp0), (ab, _M_LANDBMP), (ab, _OFF_VMETA), (ab, p_off), (ab, sm0), (ab, _M_CTAB), (ab, w1), (ab, ws1), (ab, sp1), (ab, sm1), (ab, ind_c))
-            self._dispatch_indirect(enc, "utf8_land_mark", lv(_M_P0), ab, ind_c, 32); self._barrier(enc)
-            self._dispatch(enc, "utf8_land_mark", lv(_M_P1), s_count, 32); self._barrier(enc)
-            self._dispatch(enc, "utf8_land_mark", lv(_M_P2), 1, 32); self._barrier(enc)
-            self._dispatch_indirect(enc, "utf8_land_mark", lv(_M_P3), ab, ind_c + 12, 32); self._barrier(enc)
-            self._encode_viterbi_tail(enc, s_count, w1, ws1, sp1, sm1, ind_c + 24, iq_o); sm_f = sm1
-        else:
-            self._encode_viterbi_tail(enc, s_count, _OFF_WIRE, _OFF_WSCOPE, sp0, sm0, ind_c + 12, iq_o); sm_f = sm0
-        self._call(None, enc, b"endEncoding"); self._ev_counter += 1
-        self._call(None, cb, b"encodeSignalEvent:value:", (ctypes.c_void_p, ctypes.c_uint64), self.shared_ev, self._ev_counter); self._call(None, cb, b"commit")
-        self._call(None, cb, b"waitUntilCompleted"); dt = time.perf_counter() - t0
+        t0, pool = time.perf_counter(), self._objc.objc_autoreleasePoolPush()
+        try:
+            cb = self._call(ctypes.c_void_p, self.queue, b"commandBuffer")
+            if self._ev_counter > 0: self._call(None, cb, b"encodeWaitForEvent:value:", (ctypes.c_void_p, ctypes.c_uint64), self.shared_ev, self._ev_counter)
+            enc = self._call(ctypes.c_void_p, cb, b"computeCommandEncoder")
+            for p_off, grp in ((_M_P0, s_count), (_M_P1, 1), (_M_P2, s_count)):
+                self._dispatch(enc, "cca3_scan", ((ab, _OFF_WIRE), (ab, _M_FDESC), (ab, _OFF_VMETA), (ab, p_off), (ab, sm0), (ab, _OFF_WSCOPE), (ab, sp0), (ab, ind_c)), grp, 32); self._barrier(enc)
+            if vocab.method in (3, 4):
+                lv = lambda p_off: ((ab, _OFF_WIRE), (ab, _OFF_WSCOPE), (ab, sp0), (ab, _M_LANDBMP), (ab, _OFF_VMETA), (ab, p_off), (ab, sm0), (ab, _M_CTAB), (ab, w1), (ab, ws1), (ab, sp1), (ab, sm1), (ab, ind_c))
+                self._dispatch_indirect(enc, "utf8_land_mark", lv(_M_P0), ab, ind_c, 32); self._barrier(enc)
+                self._dispatch(enc, "utf8_land_mark", lv(_M_P1), s_count, 32); self._barrier(enc)
+                self._dispatch(enc, "utf8_land_mark", lv(_M_P2), 1, 32); self._barrier(enc)
+                self._dispatch_indirect(enc, "utf8_land_mark", lv(_M_P3), ab, ind_c + 12, 32); self._barrier(enc)
+                self._encode_viterbi_tail(enc, s_count, w1, ws1, sp1, sm1, ind_c + 24, iq_o); sm_f = sm1
+            else:
+                self._encode_viterbi_tail(enc, s_count, _OFF_WIRE, _OFF_WSCOPE, sp0, sm0, ind_c + 12, iq_o); sm_f = sm0
+            self._call(None, enc, b"endEncoding"); self._ev_counter += 1
+            self._call(None, cb, b"encodeSignalEvent:value:", (ctypes.c_void_p, ctypes.c_uint64), self.shared_ev, self._ev_counter); self._call(None, cb, b"commit")
+            self._call(None, cb, b"waitUntilCompleted"); dt = time.perf_counter() - t0
+        finally:
+            self._objc.objc_autoreleasePoolPop(pool)
         tot = int(slab[sm_f:sm_f + 16].view(torch.int32)[3].item())
+        if count_only: return slab[_OFF_IDS:_OFF_IDS + tot * 2].view(torch.uint16), torch.empty(0, dtype=torch.uint16), torch.empty((0, 3), dtype=torch.int32), dt
         ib = slab[_M_IBOUNDS:_M_IBOUNDS + s_count * 16].view(torch.int32).reshape(s_count, 4)[:, :3].clone()
         return slab[_OFF_IDS:_OFF_IDS + tot * 2].view(torch.uint16).clone(), slab[_OFF_SCOPES:_OFF_SCOPES + tot * 2].view(torch.uint16).clone(), ib, dt
 
@@ -676,7 +678,7 @@ def _stream_large_slice_viterbi(eng: AppleTileEngine, vt: VocabTables, fd: int, 
         for ch in chunks:
             if not ch: continue
             wire_b += len(ch); buf.extend(ch)
-            while len(buf) > 16_777_216:
+            while len(buf) > 8_388_608:
                 x0 = (len(buf) - ml - 1) & ~255
                 cut = next((cnd for cnd in range(x0, len(buf) - ml) if all(pair_hi[(buf[cnd - d] << 8) | buf[cnd - d + 1]] <= d for d in range(1, ml))), x0)
                 with eng._lock:
@@ -688,14 +690,14 @@ def _stream_large_slice_viterbi(eng: AppleTileEngine, vt: VocabTables, fd: int, 
                 ids_c, _, _ = eng.encode_spans_viterbi(torch.frombuffer(buf, dtype=torch.uint8), torch.tensor([(0, len(buf), sp_kind, 0)], dtype=torch.int32), None, vt, count_only=True)
                 tok_n += int(ids_c.numel())
     if byte_len > 1:
-        lvls, cur, ff16 = [], byte_len, b"\xff" * 16_777_216
+        lvls, cur, ff8 = [], byte_len, b"\xff" * 8_388_608
         while cur > 1: lvls.append((cur >> 6, cur & 63)); cur = (cur >> 6) + int((cur & 63) > 0)
-        tile_chunks((c for fw, rem in reversed(lvls) for c in ([ff16] * ((fw << 3) >> 24) + ([ff16[:(fw << 3) & 0xFFFFFF]] if ((fw << 3) & 0xFFFFFF) else []) + ([((1 << rem) - 1).to_bytes(8, "little")] if rem else []))), 5)
+        tile_chunks((c for fw, rem in reversed(lvls) for c in ([ff8] * ((fw << 3) >> 23) + ([ff8[:(fw << 3) & 0x7FFFFF]] if ((fw << 3) & 0x7FFFFF) else []) + ([((1 << rem) - 1).to_bytes(8, "little")] if rem else []))), 5)
     if sl.deflate_bytes:
         dco = __import__("zlib").decompressobj(-15)
-        tile_chunks((dco.decompress(os.pread(fd, min(16_777_216, sl.deflate_bytes - o), sl.offset + o)) for o in range(0, sl.deflate_bytes, 16_777_216)), 6)
+        tile_chunks((dco.decompress(os.pread(fd, min(8_388_608, sl.deflate_bytes - o), sl.offset + o)) for o in range(0, sl.deflate_bytes, 8_388_608)), 6)
     else:
-        tile_chunks((os.pread(fd, min(16_777_216, byte_len - o), sl.offset + o) for o in range(0, byte_len, 16_777_216)), 6)
+        tile_chunks((os.pread(fd, min(8_388_608, byte_len - o), sl.offset + o) for o in range(0, byte_len, 8_388_608)), 6)
     return wire_b, tok_n
 
 def retokenize_homestuck_mspa(mspa_path: Path, vocab_or_bytes: VocabTables | bytes, *, all_views: bool = False) -> list[tuple[str, int, int, int, int, int, int, bool, float]]:
@@ -737,7 +739,8 @@ def retokenize_slice_stream(slices_iter, vocab_or_bytes: VocabTables | bytes, *,
     def flush_wires() -> None:
         nonlocal wire_qb, wire_b, tok_n
         if not wire_q: return
-        ids_t, _, _, _ = encode_wires_batch_fused(wire_q, vt); wire_b += wire_qb; tok_n += int(ids_t.numel()); wire_q.clear(); wire_qb = 0
+        with eng._lock: ids_t, _, _, _ = eng._encode_wires_chunk(wire_q, vt, count_only=True)
+        wire_b += wire_qb; tok_n += int(ids_t.numel()); wire_q.clear(); wire_qb = 0
     try:
         for nm, usz, sl in slices_iter:
             if max_files and n_files >= max_files: break
@@ -745,27 +748,27 @@ def retokenize_slice_stream(slices_iter, vocab_or_bytes: VocabTables | bytes, *,
                 if cur_fd >= 0: os.close(cur_fd)
                 cur_p, cur_fd = sl.path, os.open(sl.path, os.O_RDONLY)
             base = nm.rsplit("/", 1)[-1]; ext = base.rsplit(".", 1)[-1].lower() if "." in base else ""; is_t = ext in txt_exts or base in ("text", "text2"); n_files += 1
-            if usz > 24_000_000 or sl.deflate_bytes > 24_000_000:
+            if usz > 8_000_000 or sl.deflate_bytes > 8_000_000:
                 flush_wires(); wb, tn = _stream_large_slice_viterbi(eng, vt, cur_fd, sl, usz, t_byt)
                 in_b += usz; wire_b += wb; tok_n += tn; n_bin += 1; n_stream += 1; continue
             rb = os.pread(cur_fd, sl.deflate_bytes or usz, sl.offset)
             raw = (__import__("zlib").decompress(rb, -15)[:usz]) if sl.deflate_bytes else rb; del rb; in_b += len(raw)
             if ext == "gif" and len(raw) >= 14 and raw[:6] in (b"GIF87a", b"GIF89a") and 0x2C in raw[13:]:
                 gw, gh = struct.unpack_from("<HH", raw, 6)
-                if 0 < gw and 0 < gh and ((gw + 31) >> 5) * ((gh + 31) >> 5) <= 1536 and len(raw) <= 12_000_000:
-                    if len(raw) > 1_500_000 or gw * gh > 500_000:
-                        flush_gifs(); gif_q.append(raw); flush_gifs(max(1, min(16, 5_000_000 // max(1, gw * gh)))); n_gif += 1; continue
-                    if gif_q and (gif_b + len(raw) > 6_000_000 or len(gif_q) >= 64): flush_gifs()
+                if 0 < gw and 0 < gh and ((gw + 31) >> 5) * ((gh + 31) >> 5) <= 1536 and len(raw) <= 8_000_000:
+                    if len(raw) > 800_000 or gw * gh > 350_000:
+                        flush_gifs(); gif_q.append(raw); flush_gifs(max(1, min(16, 4_000_000 // max(1, gw * gh)))); n_gif += 1; continue
+                    if gif_q and (gif_b + len(raw) > 2_000_000 or len(gif_q) >= 32): flush_gifs()
                     gif_q.append(raw); gif_b += len(raw); n_gif += 1; continue
             if decode_media and ext in ("png", "jpg", "jpeg", "wav"):
                 fsp = decode_nd_media_field(raw, ext)
                 if fsp is not None:
                     ns = int(fsp.frames.numel())
-                    if nd_q and (nd_s + ns > 24_000_000 or len(nd_q) >= 64): flush_nd()
+                    if nd_q and (nd_s + ns > 6_000_000 or len(nd_q) >= 32): flush_nd()
                     nd_q.append(fsp); nd_s += ns; n_nd += 1; continue
             is_tf = is_t or raw.lstrip()[:14].upper() == b"<!DOCTYPE HTML"
             w = cca3_tokenize(raw, kind_tag=t_txt if is_tf else t_byt); del raw
-            if wire_q and (wire_qb + len(w) > 24_000_000 or len(wire_q) >= 1024): flush_wires()
+            if wire_q and (wire_qb + len(w) > 8_000_000 or len(wire_q) >= 512): flush_wires()
             wire_q.append(w); wire_qb += len(w); n_txt += int(is_tf); n_bin += int(not is_tf)
     finally:
         if cur_fd >= 0: os.close(cur_fd)
