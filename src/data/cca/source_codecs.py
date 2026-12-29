@@ -2051,8 +2051,6 @@ def _sample_media(cfg, src, split, counter, is_chat, modality, state):
                     chirplet=True, chirp_rate_idx=1, windowed_ola=True,
                 )
                 raw_bytes = pcm.numel() * pcm.element_size()
-                )
-                raw_bytes = pcm.numel() * pcm.element_size()
             case _: raise ValueError(f"Unknown modality {modality}")
         if cfg.require_nonempty_media and not nonempty:
             continue
