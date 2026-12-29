@@ -576,7 +576,7 @@ def default_engine() -> AppleTileEngine:
 
 
 def get_vocab_tables(v: VocabTables | bytes) -> VocabTables:
-    if isinstance(v, VocabTables):
+    if isinstance(v, VocabTables) or hasattr(v, "piece_deltas"):
         return v
     k = hash(v); vt = _VOCAB_CACHE.get(k)
     if vt is None:
