@@ -9,6 +9,7 @@ from __future__ import annotations
 from array import array
 import ctypes, os, struct, sys, tempfile, time
 from pathlib import Path
+from threading import RLock
 from typing import NamedTuple
 import torch
 
@@ -144,8 +145,7 @@ def engram_keys_view(ids_u16: torch.Tensor, scopes_u16: torch.Tensor, num_bucket
 
 
 def _is_text_u8_enc(forest: CCAForest, enc_idx: int) -> bool:
-    if not (0 <= enc_idx < len(forest.enclosures)):
-        return False
+    if not (0 <= enc_idx < len(forest.enclosures)): return False
     e = forest.enclosures[enc_idx]
     return ((e.val_spec & 7) == 4) and not (e.val_spec & 0x28) and (e.meta_hi - e.meta_lo >= 4) and (forest.wire[e.meta_lo:e.meta_lo + 4] in (b"TEXT", b"CHAT"))
 
@@ -286,7 +286,7 @@ class AppleTileEngine:
         for p_off, val in ((_M_P0, 0), (_M_P1, 1), (_M_P2, 2), (_M_P3, 3), (_M_P4, 4)):
             self.arena.slab_u8[p_off:p_off + 4].view(torch.int32).fill_(val)
         self.arena.slab_u8[_M_LANDBMP:_M_LANDBMP + 262144].view(torch.int32).copy_(_build_land_bmp())
-        self._vcache_key = (-1, -1); self._init_ane_fw2fw(2048)
+        self._vcache_key, self._lock = (-1, -1), RLock(); self._init_ane_fw2fw(2048)
 
     def _sel(self, name: bytes) -> int:
         s = self._sels.get(name)
@@ -410,20 +410,12 @@ class AppleTileEngine:
 
     def _bind_views(self, enc: int, kernel: str, views: tuple[tuple[int, int], ...]) -> None:
         self._call(None, enc, b"setComputePipelineState:", (ctypes.c_void_p,), self.pipelines[kernel])
-        for i, (buf, off) in enumerate(views):
-            self._call(None, enc, b"setBuffer:offset:atIndex:", (ctypes.c_void_p, ctypes.c_ulong, ctypes.c_ulong), buf, off, i)
-
+        for i, (buf, off) in enumerate(views): self._call(None, enc, b"setBuffer:offset:atIndex:", (ctypes.c_void_p, ctypes.c_ulong, ctypes.c_ulong), buf, off, i)
     def _dispatch(self, enc: int, kernel: str, views: tuple[tuple[int, int], ...], groups: int, tg: int) -> None:
-        if groups > 0:
-            self._bind_views(enc, kernel, views)
-            self._call(None, enc, b"dispatchThreadgroups:threadsPerThreadgroup:", (_MTLSize, _MTLSize), _MTLSize(groups, 1, 1), _MTLSize(tg, 1, 1))
-
+        if groups > 0: self._bind_views(enc, kernel, views); self._call(None, enc, b"dispatchThreadgroups:threadsPerThreadgroup:", (_MTLSize, _MTLSize), _MTLSize(groups, 1, 1), _MTLSize(tg, 1, 1))
     def _dispatch_indirect(self, enc: int, kernel: str, views: tuple[tuple[int, int], ...], ind_buf: int, ind_off: int, tg: int) -> None:
-        self._bind_views(enc, kernel, views)
-        self._call(None, enc, b"dispatchThreadgroupsWithIndirectBuffer:indirectBufferOffset:threadsPerThreadgroup:", (ctypes.c_void_p, ctypes.c_ulong, _MTLSize), ind_buf, ind_off, _MTLSize(tg, 1, 1))
-
-    def _barrier(self, enc: int) -> None:
-        self._call(None, enc, b"memoryBarrierWithScope:", (ctypes.c_ulong,), 1)
+        self._bind_views(enc, kernel, views); self._call(None, enc, b"dispatchThreadgroupsWithIndirectBuffer:indirectBufferOffset:threadsPerThreadgroup:", (ctypes.c_void_p, ctypes.c_ulong, _MTLSize), ind_buf, ind_off, _MTLSize(tg, 1, 1))
+    def _barrier(self, enc: int) -> None: self._call(None, enc, b"memoryBarrierWithScope:", (ctypes.c_ulong,), 1)
 
     def _encode_viterbi_tail(self, enc: int, s_count: int, w_o: int, ws_o: int, sp_o: int, sm_o: int, isp_o: int, iq_o: int) -> None:
         ab = self.arena.mtl_buf
@@ -669,40 +661,44 @@ def encode_cc01_field_fused(
     arrival_window: int = 16, quant_shift: int = 0, deadzone: int = 0,
     ycocg: bool = False, release_fraction: float | None = None,
 ) -> tuple[bytes, int, bool]:
-    rf = -1.0 if release_fraction is None else float(release_fraction)
-    eng = default_engine()
-    sv, sm, fv, fm = eng.pin_nd_fields([FieldSpec(frames, int(s_rank), (int(time_base[0]), int(time_base[1])), int(arrival_window), int(quant_shift), int(deadzone), bool(ycocg), rf)])
-    res = eng.encode_field_batch(sv, sm, fv, fm, vocab=None, want_ids=False, rounds=1, any_gif=False)
-    wire = tensor_bytes(res.ccc_wire); cut = int(res.prompt_cuts[0].item()) if res.prompt_cuts.numel() else 0
-    return wire, cut, int(res.spans.shape[0]) > 5 + 3 * int((int(frames.shape[0]) + max(1, int(arrival_window)) - 1) // max(1, int(arrival_window)))
+    rf, eng = (-1.0 if release_fraction is None else float(release_fraction)), default_engine()
+    with eng._lock:
+        sv, sm, fv, fm = eng.pin_nd_fields([FieldSpec(frames, int(s_rank), (int(time_base[0]), int(time_base[1])), int(arrival_window), int(quant_shift), int(deadzone), bool(ycocg), rf)])
+        res = eng.encode_field_batch(sv, sm, fv, fm, vocab=None, want_ids=False, rounds=1, any_gif=False)
+        wire = tensor_bytes(res.ccc_wire); cut = int(res.prompt_cuts[0].item()) if res.prompt_cuts.numel() else 0
+        return wire, cut, int(res.spans.shape[0]) > 5 + 3 * int((int(frames.shape[0]) + max(1, int(arrival_window)) - 1) // max(1, int(arrival_window)))
 
 
 def tokenize_gif_field_fused(data: bytes, *, cuts: bool = False, arrival_window: int = 16, release_fraction: float = -1.0):
-    eng = default_engine(); rv, rm, fv, fm = eng.pin_gif_corpus([bytes(data)], arrival_window=arrival_window, release_fraction=release_fraction)
-    res = eng.encode_field_batch(rv, rm, fv, fm, vocab=None, want_ids=False, rounds=1, any_gif=True)
-    wire = tensor_bytes(res.ccc_wire)
-    if float(release_fraction) >= 0.0:
-        return wire, int(res.prompt_cuts[0].item())
-    return (wire, [(0, len(wire))]) if cuts else wire
+    eng = default_engine()
+    with eng._lock:
+        rv, rm, fv, fm = eng.pin_gif_corpus([bytes(data)], arrival_window=arrival_window, release_fraction=release_fraction)
+        res = eng.encode_field_batch(rv, rm, fv, fm, vocab=None, want_ids=False, rounds=1, any_gif=True)
+        wire, cut = tensor_bytes(res.ccc_wire), int(res.prompt_cuts[0].item())
+    return (wire, cut) if float(release_fraction) >= 0.0 else ((wire, [(0, len(wire))]) if cuts else wire)
 
 
 def tokenize_gif_ids_fused(data: bytes, vocab_or_bytes: VocabTables | bytes, *, cuts: bool = False, arrival_window: int = 16):
-    eng, vt = default_engine(), get_vocab_tables(vocab_or_bytes); rv, rm, fv, fm = eng.pin_gif_corpus([bytes(data)], arrival_window=arrival_window)
-    res = eng.encode_field_batch(rv, rm, fv, fm, vocab=vt, want_ids=True, rounds=1, any_gif=True)
-    ids_b, sc_b = tensor_bytes(res.ids_u16), tensor_bytes(res.scopes_u16)
-    return (ids_b, sc_b, [(0, res.ids_u16.numel())]) if cuts else (ids_b, sc_b)
+    eng, vt = default_engine(), get_vocab_tables(vocab_or_bytes)
+    with eng._lock:
+        rv, rm, fv, fm = eng.pin_gif_corpus([bytes(data)], arrival_window=arrival_window)
+        res = eng.encode_field_batch(rv, rm, fv, fm, vocab=vt, want_ids=True, rounds=1, any_gif=True)
+        ids_b, sc_b, nt = tensor_bytes(res.ids_u16), tensor_bytes(res.scopes_u16), res.ids_u16.numel()
+    return (ids_b, sc_b, [(0, nt)]) if cuts else (ids_b, sc_b)
 
 
 def encode_wires_batch_fused(wires: list[bytes], vocab_or_bytes: VocabTables | bytes, release_bytes: list[int] | None = None) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, float]:
-    return default_engine().encode_wires_batch([bytes(w) for w in wires], get_vocab_tables(vocab_or_bytes), release_bytes)
+    eng = default_engine()
+    with eng._lock:
+        return eng.encode_wires_batch([bytes(w) for w in wires], get_vocab_tables(vocab_or_bytes), release_bytes)
 
 
 def encode_wire_to_ids_fused(wire: bytes, vocab_or_bytes: VocabTables | bytes, release_byte: int | None = None):
     raw = bytes(wire)
-    if not raw:
-        return (b"", b"", 0) if release_byte is not None else (b"", b"")
-    rel = [max(0, int(release_byte))] if release_byte is not None else None
-    ids_u16, sc_u16, ib, _ = default_engine().encode_wires_batch([raw], get_vocab_tables(vocab_or_bytes), rel)
+    if not raw: return (b"", b"", 0) if release_byte is not None else (b"", b"")
+    rel, eng = ([max(0, int(release_byte))] if release_byte is not None else None), default_engine()
+    with eng._lock:
+        ids_u16, sc_u16, ib, _ = eng.encode_wires_batch([raw], get_vocab_tables(vocab_or_bytes), rel)
     ids_b, sc_b = tensor_bytes(ids_u16), tensor_bytes(sc_u16)
     return (ids_b, sc_b, int(ib[0, 2].item())) if release_byte is not None else (ids_b, sc_b)
 

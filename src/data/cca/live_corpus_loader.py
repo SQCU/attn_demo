@@ -153,8 +153,9 @@ class LiveCorpusLoader:
         return codecs.sample_source_document(*self._selection(ordinal, **selection))
 
     def encode(self, ordinal: int, sample: SampledDocument) -> LiveDocument:
-        ids, scopes, prompt = clodtok.encode_to_ids_with_scopes(
-            sample.wire, self.vocab, release_byte=sample.prompt_byte_cut if sample.is_chat else 0)
+        with self._state["lock"]:
+            ids, scopes, prompt = clodtok.encode_to_ids_with_scopes(
+                sample.wire, self.vocab, release_byte=sample.prompt_byte_cut if sample.is_chat else 0)
         return self._live(ordinal, sample.source, sample.modality, sample.parent_id, ids, scopes,
                           sample.src_id, sample.raw_bytes, prompt, sample.is_chat)
 
@@ -195,7 +196,7 @@ class LiveCorpusLoader:
                     pending.append(pool.submit(read, i))
                 yield item
         finally:
-            pool.shutdown(wait=False, cancel_futures=True)
+            pool.shutdown(wait=True, cancel_futures=True)
 
     def iter_windows(self, start_ordinal, rank, world_size, batch_size, seq_len, **selection):
         """Only adjacent pairs within a document contribute. Carry the last target across cuts."""
