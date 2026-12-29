@@ -220,10 +220,10 @@ class _ObjCGlobalBlock(ctypes.Structure): _fields_ = [("isa", ctypes.c_void_p), 
 
 _OFF_RAW, _OFF_PAY, _OFF_META, _OFF_EQ, _OFF_SCR = 0x000000000, 0x008000000, 0x010000000, 0x014000000, 0x015000000
 _OFF_PIX, _OFF_WORK, _OFF_EPOOL, _OFF_LLGRID, _OFF_DPOOL = 0x019000000, 0x031000000, 0x051000000, 0x131000000, 0x141000000
-_OFF_PYR, _OFF_DIRTY, _OFF_TOUT, _OFF_TPOOL, _OFF_WIRE = 0x221000000, 0x231000000, 0x233000000, 0x235000000, 0x24D000000
-_OFF_WSCOPE, _OFF_SPANS, _OFF_SQUEUE, _OFF_DP_PK, _OFF_DP_CS = 0x27D000000, 0x2DD000000, 0x2E9000000, 0x2F1000000, 0x331000000
-_OFF_IDS, _OFF_SCOPES, _OFF_VMETA, _OFF_VPOOL, _OFF_SLICES = 0x351000000, 0x371000000, 0x391000000, 0x392000000, 0x394000000
-_OFF_SAMPLES, _ARENA_BYTES = 0x39C000000, 0x3B4000000
+_OFF_PYR, _OFF_DIRTY, _OFF_TOUT, _OFF_TPOOL, _OFF_WIRE = 0x221000000, 0x241000000, 0x243000000, 0x245000000, 0x25D000000
+_OFF_WSCOPE, _OFF_SPANS, _OFF_SQUEUE, _OFF_DP_PK, _OFF_DP_CS = 0x28D000000, 0x2ED000000, 0x2F9000000, 0x309000000, 0x349000000
+_OFF_IDS, _OFF_SCOPES, _OFF_VMETA, _OFF_VPOOL, _OFF_SLICES = 0x369000000, 0x389000000, 0x3A9000000, 0x3AA000000, 0x3AC000000
+_OFF_SAMPLES, _ARENA_BYTES = 0x3B4000000, 0x3CC000000
 _M_FDESC, _M_COUNTS, _M_FT, _M_TTAB, _M_ATAB = _OFF_META, _OFF_META + 0x0100000, _OFF_META + 0x0300000, _OFF_META + 0x0700000, _OFF_META + 0x0F00000
 _M_STAB, _M_WDOFF, _M_SMETA, _M_AMETA, _M_IBOUNDS = _OFF_META + 0x1300000, _OFF_META + 0x1B00000, _OFF_META + 0x2300000, _OFF_META + 0x2400000, _OFF_META + 0x2800000
 _M_KR, _M_KA, _M_IND, _M_P0, _M_P1 = _OFF_META + 0x2900000, _OFF_META + 0x2A00000, _OFF_META + 0x2C00000, _OFF_META + 0x2C10000, _OFF_META + 0x2C14000
@@ -537,12 +537,11 @@ class AppleTileEngine:
         s_bounds = s_rows[:, :2].contiguous()
         spans_out = slab[sp_f:sp_f + n_spans_out * 16].view(torch.int32).reshape(n_spans_out, 4)
         p_cuts = torch.zeros(s_count, dtype=torch.int32)
-        if n_spans_out:
-            pm = (spans_out[:, 3] & 0x40000000) != 0
-            if bool(pm.any()):
-                ps = spans_out[pm]; p_docs = (ps[:, 3] & 0x3FFFFFFF).to(torch.int64)
-                p_ends = ps[:, 0] + ps[:, 1] - s_bounds[p_docs, 0]
-                p_cuts.scatter_reduce_(0, p_docs, p_ends, reduce="amax", include_self=True)
+        pm = (spans_out[:, 3] & 0x40000000) != 0 if n_spans_out else None
+        if pm is not None and bool(pm.any()):
+            ps = spans_out[pm]; p_docs = (ps[:, 3] & 0x3FFFFFFF).to(torch.int64)
+            p_ends = ps[:, 0] + ps[:, 1] - s_bounds[p_docs, 0]
+            p_cuts.scatter_reduce_(0, p_docs, p_ends, reduce="amax", include_self=True)
         wire_v = View(w_f, (total_wire,), (1,), "u8").tensor(self.arena)
         if want_ids and vocab is not None:
             ids_v, sc_v = View(_OFF_IDS, (total_toks,), (2,), "u16").tensor(self.arena), View(_OFF_SCOPES, (total_toks,), (2,), "u16").tensor(self.arena)
