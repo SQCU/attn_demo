@@ -540,15 +540,16 @@ def encode_stream(kind_tag, shared_meta, arrivals, progressive_bitplanes=False, 
 
 
 def ycocg_forward_view(bgra_u8: torch.Tensor) -> torch.Tensor:
-    x = bgra_u8.to(torch.int32); b, g, r, a = x[..., 0], x[..., 1], x[..., 2], x[..., 3]
-    co = r - b; t = b + (co >> 1); cg = g - t
-    return torch.stack((t + (cg >> 1), co, cg, a), dim=-1)
+    x = bgra_u8.to(torch.int32); b, g, r = x[..., 0], x[..., 1], x[..., 2]
+    co = r - b; t = b + (co >> 1); cg = g - t; y = t + (cg >> 1)
+    return torch.stack((y, co, cg, x[..., 3]), dim=-1) if x.shape[-1] >= 4 else torch.stack((y, co, cg), dim=-1)
 
 
 def ycocg_inverse_view(ycocga: torch.Tensor) -> torch.Tensor:
-    y, co, cg, a = ycocga[..., 0], ycocga[..., 1], ycocga[..., 2], ycocga[..., 3]
+    y, co, cg = ycocga[..., 0], ycocga[..., 1], ycocga[..., 2]
     t = y - (cg >> 1); g = cg + t; b = t - (co >> 1)
-    return torch.stack((b, g, b + co, a), dim=-1).clamp(0, 255).to(torch.uint8)
+    cols = (b, g, b + co, ycocga[..., 3]) if ycocga.shape[-1] >= 4 else (b, g, b + co)
+    return torch.stack(cols, dim=-1).clamp(0, 255).to(torch.uint8)
 
 
 CC01_TAG = b"CC01"
@@ -635,7 +636,7 @@ def read_cc01_field(wire_or_forest, *, through: int = (1 << 64) - 1, key_only: b
     cw, ch = struct.unpack_from("<HH", rm, 12 + off_h) if s_rank == 2 else (struct.unpack_from("<I", rm, 12 + off_h)[0], 1)
     ds = (max(cw, ch) - 1).bit_length() if max(cw, ch) > 1 else 0
     hd_l, wd_l = [_step_n(ch, ds - d) for d in range(ds + 1)], [_step_n(cw, ds - d) for d in range(ds + 1)]
-    sz_s = [c_ch if d == 0 else ((hd_l[d] * wd_l[d] - ((hd_l[d] + 1) >> 1) * ((wd_l[d] + 1) >> 1)) * c_ch) for d in range(ds + 1)]
+    sz_s = [c_ch if d == 0 else ((hd_l[d] * wd_l[d] - ((hd_l[d] + 1) >> 1) * ((wd_l[d] + 1) >> 1)) * c_ch if s_rank == 2 else (wd_l[d] >> 1) * c_ch) for d in range(ds + 1)]
     kids0 = [i for i, e in enumerate(encs) if e.parent == 0]
     arr_list, cur_dur = ([(rm[4], 10, kids0, True)] if flat_single else []), 10
     if not flat_single:

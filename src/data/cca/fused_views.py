@@ -443,7 +443,7 @@ class AppleTileEngine:
             fr, sr = sp.frames, int(sp.s_rank)
             if sr == 2:
                 nf, ch, cw, c_ch = int(fr.shape[0]), int(fr.shape[1]), int(fr.shape[2]), int(fr.shape[3])
-                t16 = (fr[..., [2, 1, 0, 3]] if (sp.ycocg and c_ch == 4) else (fr[..., [2, 1, 0]] if (sp.ycocg and c_ch == 3) else fr)).to(torch.int16).contiguous().reshape(-1)
+                t16 = fr.to(torch.int16).contiguous().reshape(-1)
             else:
                 nf, ch, cw, c_ch = int(fr.shape[0]), 1, int(fr.shape[1]), int(fr.shape[2])
                 t16 = fr.to(torch.int16).contiguous().reshape(-1)
