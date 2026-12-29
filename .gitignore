@@ -10,12 +10,25 @@ generated_audio/**
 project_outputs/**
 tencache/**
 .pytest_cache/**
-# checkpoints and sampled token tapes: generated artifacts, not source.
-*.pt
-*.pt.best
-*.npy
-# rsync's atomic partial names while recovering checkpoints from workers.
-runs/**/*.pt.*
+# Dedicated gitignored directory for all local checkpoints and profiler/device traces.
+local_artifacts/**
+
+# checkpoints, profiler captures, and device traces: generated artifacts, never tracked.
+**/*.pt
+**/*.pt.*
+**/*.pth
+**/*.ckpt
+**/*.safetensors
+**/*.npy
+**/*.nsys-rep
+**/*.nsys-rep.*
+**/*.qdrep
+**/*.prof
+**/*device_trace*.json
+**/*device-trace*.json
+**/*chrome_trace*.json
+**/*speedscope*.json
+!configs/**/*.json
 
 # Regenerable local corpora and intermediate shard-construction work.
 data/work/**
