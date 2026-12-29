@@ -242,8 +242,8 @@ _OFF_RAW, _OFF_PAY, _OFF_META, _OFF_EQ, _OFF_SCR = 0x000000000, 0x008000000, 0x0
 _OFF_PIX, _OFF_WORK, _OFF_EPOOL, _OFF_LLGRID, _OFF_DPOOL = 0x019000000, 0x031000000, 0x051000000, 0x131000000, 0x141000000
 _OFF_PYR, _OFF_DIRTY, _OFF_TOUT, _OFF_TPOOL, _OFF_WIRE = 0x221000000, 0x241000000, 0x243000000, 0x245000000, 0x25D000000
 _OFF_WSCOPE, _OFF_SPANS, _OFF_SQUEUE, _OFF_DP_PK, _OFF_DP_CS = 0x28D000000, 0x2ED000000, 0x2F9000000, 0x309000000, 0x349000000
-_OFF_IDS, _OFF_SCOPES, _OFF_VMETA, _OFF_VPOOL, _OFF_SLICES = 0x369000000, 0x389000000, 0x3A9000000, 0x3AA000000, 0x3AC000000
-_OFF_SAMPLES, _ARENA_BYTES = 0x3B4000000, 0x3CC000000
+_OFF_IDS, _OFF_SCOPES, _OFF_VMETA, _OFF_VPOOL, _OFF_SLICES = 0x369000000, 0x389000000, 0x3A9000000, 0x3AB000000, 0x3AE000000
+_OFF_SAMPLES, _ARENA_BYTES = 0x3B6000000, 0x3CE000000
 _M_FDESC, _M_COUNTS, _M_FT, _M_TTAB, _M_ATAB = _OFF_META, _OFF_META + 0x0100000, _OFF_META + 0x0300000, _OFF_META + 0x0700000, _OFF_META + 0x0F00000
 _M_STAB, _M_WDOFF, _M_SMETA, _M_AMETA, _M_IBOUNDS = _OFF_META + 0x1300000, _OFF_META + 0x1B00000, _OFF_META + 0x2300000, _OFF_META + 0x2400000, _OFF_META + 0x2800000
 _M_KR, _M_KA, _M_IND, _M_P0, _M_P1 = _OFF_META + 0x2900000, _OFF_META + 0x2A00000, _OFF_META + 0x2C00000, _OFF_META + 0x2C10000, _OFF_META + 0x2C14000
@@ -286,7 +286,7 @@ class AppleTileEngine:
         for p_off, val in ((_M_P0, 0), (_M_P1, 1), (_M_P2, 2), (_M_P3, 3), (_M_P4, 4)):
             self.arena.slab_u8[p_off:p_off + 4].view(torch.int32).fill_(val)
         self.arena.slab_u8[_M_LANDBMP:_M_LANDBMP + 262144].view(torch.int32).copy_(_build_land_bmp())
-        self._vcache_id = -1; self._init_ane_fw2fw(2048)
+        self._vcache_key = (-1, -1); self._init_ane_fw2fw(2048)
 
     def _sel(self, name: bytes) -> int:
         s = self._sels.get(name)
@@ -437,12 +437,13 @@ class AppleTileEngine:
         self._dispatch_indirect(enc, "clodtok_emit", ((ab, _OFF_VMETA), (ab, iq_o), (ab, _OFF_SLICES), (ab, _M_IBOUNDS), (ab, _OFF_DP_PK), (ab, ws_o), (ab, _OFF_IDS), (ab, _OFF_SCOPES)), ab, iq_o, 32)
 
     def pin_vocab(self, vocab: VocabTables) -> None:
-        if self._vcache_id == id(vocab):
-            return
+        vkey = (id(vocab), int(vocab.piece_deltas.data_ptr()))
+        if self._vcache_key == vkey: return
+        self._vcache_ref, self._vcache_key = vocab, vkey
         hdr = torch.tensor([vocab.method, vocab.vocab_size, vocab.max_len, vocab.piece_meta.shape[0]], dtype=torch.int32)
         meta_i32 = torch.cat((hdr, vocab.b1_bloom, vocab.pair_tab.reshape(-1), torch.tensor([vocab.atom_order, 0], dtype=torch.int32), vocab.piece_deltas.view(torch.int32), vocab.piece_meta.reshape(-1))).contiguous()
         self.arena.slab_u8[_OFF_VMETA:_OFF_VMETA + meta_i32.numel() * 4].view(torch.int32).copy_(meta_i32)
-        self.arena.slab_u8[_OFF_VPOOL:_OFF_VPOOL + vocab.match_bytes.numel()].copy_(vocab.match_bytes); self._vcache_id = id(vocab)
+        self.arena.slab_u8[_OFF_VPOOL:_OFF_VPOOL + vocab.match_bytes.numel()].copy_(vocab.match_bytes)
 
     def pin_gif_corpus(self, gif_blobs: list[bytes], arrival_window: int = 16, release_fraction: float = -1.0) -> tuple[View, int, View, int]:
         joined, s_count, mcap = b"".join(gif_blobs), len(gif_blobs), max(1, min(64, int(arrival_window)))
@@ -657,11 +658,9 @@ def default_engine() -> AppleTileEngine:
 
 
 def get_vocab_tables(v: VocabTables | bytes) -> VocabTables:
-    if isinstance(v, VocabTables) or hasattr(v, "piece_deltas"):
-        return v
+    if isinstance(v, VocabTables) or hasattr(v, "piece_deltas"): return v
     k = hash(v); vt = _VOCAB_CACHE.get(k)
-    if vt is None:
-        vt = _VOCAB_CACHE[k] = pack_ccv1_tables(bytes(v))
+    if vt is None: vt = _VOCAB_CACHE[k] = pack_ccv1_tables(bytes(v))
     return vt
 
 
