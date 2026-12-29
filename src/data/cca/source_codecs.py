@@ -841,8 +841,137 @@ def _sample_media(cfg, src, split, counter, is_chat, modality, state):
     raise RuntimeError(f"No {modality} observation for {src.name} {split}")
 
 
+def _live_archive_partition(cfg, src: IndexedCorpusSource, state):
+    key = ("live_archive", src.name)
+    if key in state:
+        return state[key]
+    with state.get("lock", nullcontext()):
+        if key in state:
+            return state[key]
+        adir = Path(src.archive_dir or cfg.base_dir).expanduser().resolve()
+        rows = {s: {m: [] for m in src.modalities} for s in ("train", "holdout")}
+        add = lambda p_id, mod, item: rows[_parent_split(p_id, cfg.holdout_mod)][mod].append(item) if mod in rows["train"] else None
+        if src.kind in ("gif_fields", "field_tapes"):
+            tsv = Path(src.index_tsv).expanduser() if src.index_tsv else (adir / "index/originals/sources.tsv")
+            if tsv.is_file():
+                for ln in tsv.read_text(encoding="utf-8", errors="replace").splitlines()[1:]:
+                    cols = ln.split("\t")
+                    if len(cols) >= 2 and cols[1] in ("gif-still", "gif-animated") and (adir / cols[0]).is_file():
+                        add(cols[0], "motion" if cols[1] == "gif-animated" else "image", ("gif", cols[0], cols[0], None))
+        else:
+            works_map: dict[str, tuple[Path, int, int, str]] = {}
+            for w_tsv in sorted((adir / "index").rglob("works.tsv")) if (adir / "index").is_dir() else ():
+                sbin = w_tsv.with_name("spans.bin")
+                for ln in w_tsv.read_text(encoding="utf-8", errors="replace").splitlines():
+                    c = ln.split("\t")
+                    if len(c) >= 6 and c[4].isdecimal() and c[5].isdecimal():
+                        works_map[c[0]] = (sbin, int(c[4]), int(c[5]), c[3])
+            tsv = Path(src.index_tsv).expanduser() if src.index_tsv else (adir / "actions.tsv")
+            if tsv.is_file():
+                for ln in tsv.read_text(encoding="utf-8", errors="replace").splitlines()[1:]:
+                    c = ln.split("\t")
+                    if len(c) < 10 or (src.observation and c[3] != src.observation):
+                        continue
+                    path_s, parent_s, mod_s, obs_s = c[0], c[1], c[2], c[3]
+                    if mod_s not in rows["train"]:
+                        continue
+                    if obs_s == "field" and (adir / parent_s).is_file():
+                        add(parent_s, mod_s, ("gif", parent_s, parent_s, None))
+                    elif path_s.startswith("page/") and (adir / "pack/archive/data/mspa.json").is_file():
+                        _, pid, fld = (path_s.split("/", 2) + ["content"])[:3]
+                        add(parent_s, mod_s, ("mspa", parent_s, pid, fld))
+                    elif (adir / path_s).is_file():
+                        add(parent_s, mod_s, ("file", parent_s, path_s, works_map.get(path_s)))
+                    elif c[6] == "0" and (adir / c[5]).is_file():
+                        cut_b = int(c[13].split(",")[0].split("/")[1]) if len(c) > 13 and "/" in c[13] else 0
+                        add(parent_s, mod_s, ("u16", parent_s, c[5], (int(c[7]), int(c[8]), int(c[4]), cut_b)))
+        state[key] = {s: {m: tuple(v) for m, v in d.items() if v} for s, d in rows.items()}
+        return state[key]
+
+
+def _read_pk01_wire(raw: bytes) -> bytes:
+    pos, n, spans, pay = 4, len(raw), [], bytearray(b"PK01")
+    rv = lambda p: ccctok.decode_varint_buf(raw, p)
+    nb_s, pos = rv(pos); pay.extend(raw[4:pos]); spans.append((0, len(pay), -1, fourcc("MUX ")))
+    for _ in range(max(0, nb_s)):
+        s0 = len(pay)
+        for _ in range(9):
+            v, p2 = rv(pos); pay.extend(raw[pos:p2]); pos = p2
+            if len(spans) == 1 and _ == 1:
+                pay.extend(raw[pos:pos + v]); pos += v
+        ext_sz = v; spans.append((s0, len(pay), 0, fourcc("STRM"))); st_id = len(spans) - 1
+        if ext_sz > 0:
+            p0 = len(pay); pay.extend(raw[pos:pos + ext_sz]); pos += ext_sz; spans.append((p0, len(pay), st_id, fourcc("INIT")))
+    while pos < n:
+        t0 = len(pay); vals = []
+        for _ in range(7):
+            v, p2 = rv(pos)
+            if v < 0:
+                return ccctok.tokenize(raw)
+            pay.extend(raw[pos:p2]); pos = p2; vals.append(v)
+        flg_p, n_sd, pkt_sz = vals[4], vals[5], vals[6]
+        spans.append((t0, len(pay), 0, fourcc("TICK"))); tk_id = len(spans) - 1
+        for _ in range(n_sd):
+            sd0 = len(pay); _, p2 = rv(pos); sd_sz, p3 = rv(p2); pay.extend(raw[pos:p3 + max(0, sd_sz)]); pos = p3 + max(0, sd_sz)
+            spans.append((sd0, len(pay), tk_id, fourcc("SIDE")))
+        pk0 = len(pay); pay.extend(raw[pos:pos + pkt_sz]); pos += pkt_sz
+        spans.append((pk0, len(pay), tk_id, fourcc("VIDK" if (flg_p & 1) else "VIDP")))
+    return ccctok.tokenize_spans(bytes(pay), spans, fourcc("SPAN"), retain_tags=True)
+
+
+def _sample_live_archive(cfg, src: IndexedCorpusSource, split: str, counter: int, is_chat: bool, modality: str | None, state) -> SampledDocument:
+    part = _live_archive_partition(cfg, src, state)[split]
+    avail = tuple(m for m in src.modalities if m in part)
+    mod = modality if (modality in part) else avail[choose(counter, len(avail))]
+    kind_t, parent_id, loc, extra = part[mod][choose(counter + 1, len(part[mod]))]
+    adir = Path(src.archive_dir or cfg.base_dir).expanduser().resolve()
+    rf = cfg.coarse_stage_fraction if is_chat else -1.0
+    if kind_t == "gif":
+        raw = (adir / loc).read_bytes()
+        from .fused_views import tokenize_gif_field_fused
+        res = tokenize_gif_field_fused(raw, arrival_window=16, release_fraction=rf)
+        wire, cut = res if isinstance(res, tuple) else (res, 0)
+        return SampledDocument(parent_id, src.src_id, src.name, mod, wire, len(raw), is_chat, cut)
+    if kind_t == "mspa":
+        mkey = ("mspa_story", str(adir))
+        if mkey not in state:
+            with state.get("lock", nullcontext()):
+                if mkey not in state:
+                    state[mkey] = literal_json_loads((adir / "pack/archive/data/mspa.json").read_bytes())["story"]
+        txt = str((state[mkey].get(loc) or {}).get(extra, ""))
+        return _chat(src, parent_id, f"User: Page {loc} ({extra}):\nAssistant: ", txt) if is_chat else _text(src, parent_id, txt)
+    if kind_t == "u16":
+        id_off, id_cnt, src_b, cut_b = extra
+        with (adir / loc).open("rb") as f:
+            f.seek(id_off * 2); ids_b = f.read(id_cnt * 2)
+        ccv_p = next((p for p in (adir / (src.subject or "clodtok-768.ccv"), REPO_ROOT / "cmux-assets/main/closure-atlas/ccc/ccctok-clodtok/clodtok-768.ccv") if p.is_file()))
+        wire = clodtok.detokenize_ids(ids_b, ccv_p.read_bytes()).wire
+        return SampledDocument(parent_id, src.src_id, src.name, mod, wire, src_b, is_chat, cut_b if is_chat else 0)
+    raw = (adir / loc).read_bytes()
+    if loc.endswith(".pk01"):
+        wire = _read_pk01_wire(raw)
+        return SampledDocument(parent_id, src.src_id, src.name, mod, wire, len(raw), is_chat, max(1, len(wire) // 3) if is_chat else 0)
+    if extra is not None:
+        sbin, sp_first, sp_cnt, mode_s = extra
+        if sp_cnt > 0 and sbin.is_file():
+            with sbin.open("rb") as sf:
+                sf.seek(sp_first * 16); buf = sf.read(sp_cnt * 16)
+            spans, st = [], 0
+            for k in range(0, len(buf), 16):
+                end_b, par_u, role_u = struct.unpack_from("<QII", buf, k)
+                spans.append((st, end_b, -1 if par_u == 0xFFFFFFFF else par_u, role_u)); st = end_b
+            wire = ccctok.tokenize_spans(raw, spans, fourcc("SPAN"), retain_tags=True)
+            return SampledDocument(parent_id, src.src_id, src.name, mod, wire, len(raw), is_chat, max(1, len(wire) // 3) if is_chat else 0)
+        if mode_s == "text":
+            return _chat_bytes(src, parent_id, raw[:max(1, len(raw) // 3)], raw[max(1, len(raw) // 3):]) if is_chat else SampledDocument(parent_id, src.src_id, src.name, mod, ccctok.tokenize(raw, kind_tag=FOURCC_TEXT), len(raw), False, 0)
+    return _chat_bytes(src, parent_id, raw[:max(1, len(raw) // 3)], raw[max(1, len(raw) // 3):]) if is_chat else SampledDocument(parent_id, src.src_id, src.name, mod, ccctok.tokenize(raw), len(raw), False, 0)
+
+
 def has_split(cfg, src, split, state, modality=None) -> bool:
     match src:
+        case IndexedCorpusSource(kind="field_tapes" | "gif_fields" | "action_tapes"):
+            part = _live_archive_partition(cfg, src, state)[split]
+            return bool(part) if modality is None else modality in part
         case IndexedCorpusSource(kind="media"):
             available = _media_inputs(cfg, src, split, state)[3]
             return bool(available) if modality is None else modality in available
@@ -877,6 +1006,8 @@ def source_record(cfg, src, counter, state, split=None) -> OctetRecord:
 
 def sample_source_document(cfg, src, split, counter, is_chat, modality, state_cache) -> SampledDocument:
     match src:
+        case IndexedCorpusSource(kind="field_tapes" | "gif_fields" | "action_tapes"):
+            return _sample_live_archive(cfg, src, split, counter, is_chat, modality, state_cache)
         case IndexedCorpusSource(kind="media"):
             return _sample_media(cfg, src, split, counter, is_chat, modality, state_cache)
         case IndexedCorpusSource():

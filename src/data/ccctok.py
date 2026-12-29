@@ -579,18 +579,6 @@ def _dt_of(m: int, dt: int, wt: int) -> int:
     return l
 
 
-def _haar1d_fwd(x: torch.Tensor, dt: int) -> torch.Tensor:
-    cur, m = x.clone(), x.shape[0]
-    for d in range(dt, 0, -1):
-        e = _step_n(m, dt - d); ec, eh = (e + 1) >> 1, e >> 1
-        a0, b0 = cur[0:2 * eh:2].clone(), cur[1:2 * eh:2].clone()
-        df = a0 - b0; cur[:eh] = b0 + (df >> 1)
-        if e & 1:
-            cur[eh] = cur[2 * eh].clone()
-        cur[ec:ec + eh] = df
-    return cur
-
-
 def _haar1d_inv(w: torch.Tensor, dt: int) -> torch.Tensor:
     m, cur = w.shape[0], w[:1]
     for d in range(1, dt + 1):
@@ -608,74 +596,29 @@ def encode_cc01_field(
     arrival_window: int = 16, quant_shift: int = 0, deadzone: int = 0,
     ycocg: bool = False, progressive_bitplanes: bool = False, release_fraction: float | None = None,
 ) -> tuple[bytes, int, bool]:
-    arr = ycocg_forward_view(frames) if ycocg else frames.to(torch.int32)
-    f_tot, c_ch = int(arr.shape[0]), int(arr.shape[-1])
-    s_ext = (int(arr.shape[2]), int(arr.shape[1])) if s_rank == 2 else (int(arr.shape[1]),)
-    mcap = max(1, int(arrival_window))
-    flags = (0 if ycocg else 1) | ((int(quant_shift) & 7) << 1)
-    rmeta = _CC01_HDR.pack(CC01_TAG, s_rank + 1, 1, c_ch, flags, int(time_base[1]) & 0xFFFF, int(time_base[0]) & 0xFFFF)[4:]
-    rmeta += struct.pack("<HH", s_ext[0], s_ext[1]) if s_rank == 2 else struct.pack("<I", s_ext[0])
-    ds = (max(s_ext) - 1).bit_length() if max(s_ext) > 1 else 0
-    narr = (f_tot + mcap - 1) // mcap
-    anc, arrivals_out, nonempty = torch.zeros_like(arr[0]), [], False
-    for a in range(narr):
-        win = arr[a * mcap : min(f_tot, (a + 1) * mcap)]; m = int(win.shape[0])
-        dt = (m - 1).bit_length() if m > 1 else 0
-        tw = _haar1d_fwd(win - anc, dt) if dt > 0 else (win - anc); anc = win[-1]
-        bands_by_wt: list[list[torch.Tensor]] = []
-        for wt in range(m):
-            cur, dets = tw[wt], []
-            for _ in range(ds):
-                if s_rank == 2:
-                    hd, wd = cur.shape[0], cur.shape[1]; hh, wh = hd >> 1, wd >> 1
-                    hx = cur[:, 0:2 * wh:2] - cur[:, 1:2 * wh:2]; lx = torch.empty((hd, (wd + 1) >> 1, c_ch), dtype=torch.int32)
-                    lx[:, :wh] = cur[:, 1:2 * wh:2] + (hx >> 1)
-                    if wd & 1:
-                        lx[:, -1] = cur[:, -1]
-                    lh = lx[0:2 * hh:2] - lx[1:2 * hh:2]; ll = torch.empty(((hd + 1) >> 1, (wd + 1) >> 1, c_ch), dtype=torch.int32)
-                    ll[:hh] = lx[1:2 * hh:2] + (lh >> 1)
-                    if hd & 1:
-                        ll[-1] = lx[-1]
-                    hh_b = hx[0:2 * hh:2] - hx[1:2 * hh:2]; hl = torch.empty(((hd + 1) >> 1, wh, c_ch), dtype=torch.int32)
-                    hl[:hh] = hx[1:2 * hh:2] + (hh_b >> 1)
-                    if hd & 1:
-                        hl[-1] = hx[-1]
-                    dets.append(torch.cat((hl.reshape(-1), lh.reshape(-1), hh_b.reshape(-1)))); cur = ll
-                else:
-                    nd = cur.shape[0]; nh = nd >> 1
-                    df = cur[0:2 * nh:2] - cur[1:2 * nh:2]; ll = torch.empty(((nd + 1) >> 1, c_ch), dtype=torch.int32)
-                    ll[:nh] = cur[1:2 * nh:2] + (df >> 1)
-                    if nd & 1:
-                        ll[-1] = cur[-1]
-                    dets.append(df.reshape(-1)); cur = ll
-            bands_by_wt.append([cur.reshape(-1), *reversed(dets)])
-        nlids = (max(ds, dt) << 1) + 2; buckets: list[list[torch.Tensor]] = [[] for _ in range(nlids)]
-        for wt in range(m):
-            dtv, im = _dt_of(m, dt, wt), int(a > 0 or wt > 0)
-            for d in range(ds + 1):
-                b = bands_by_wt[wt][d]
-                if deadzone > 0 and (d > 0 or im > 0):
-                    b = torch.where(b.abs() <= deadzone, torch.zeros_like(b), b)
-                if quant_shift > 0 and (d > 0 or im > 0 or s_rank == 1):
-                    b = b.sign() * (b.abs() >> quant_shift)
-                buckets[(max(d, dtv) << 1) | im].append(b)
-        stgs = [torch.cat(bk) if bk else torch.empty(0, dtype=torch.int32) for bk in buckets]
-        nonempty = nonempty or any(bool(s.any()) for s in stgs)
-        arrivals_out.append((m, stgs))
-    if narr == 1:
-        st_l = [s.tolist() for s in arrivals_out[0][1] if s.numel() > 0]
-        res = tokenize_stages(FOURCC_CC01, bytes((arrivals_out[0][0],)) + rmeta, st_l, progressive_bitplanes=progressive_bitplanes, release_fraction=release_fraction)
-        return (res[0], res[1], nonempty) if isinstance(res, tuple) else (res, 0, nonempty)
-    out = bytearray(CCA3_MAGIC); rm = CC01_TAG + rmeta
-    out.extend((BIT_SPEC | BIT_META, SPEC_S8)); out.extend(encode_varint(len(rm))); out.extend(rm)
-    for m, stgs in arrivals_out:
-        out.extend((BIT_META, 1, m))
-        for lid, s in enumerate(stgs):
-            if s.numel() and bool(s.any()):
-                append_value_blind_stage(out, s.tolist(), leaf=True, meta=bytes((lid,)), inh_s8=True)
-        out.append(0)
-    out.extend(b"\x00\x00")
-    return bytes(out), 0, nonempty
+    from .cca.fused_views import encode_cc01_field_fused
+    wire, cut, nonempty = encode_cc01_field_fused(
+        frames, s_rank=s_rank, time_base=time_base, arrival_window=arrival_window,
+        quant_shift=quant_shift, deadzone=deadzone, ycocg=ycocg, release_fraction=release_fraction,
+    )
+    if not progressive_bitplanes:
+        return wire, cut, nonempty
+    forest = detokenize(wire); encs = forest.enclosures
+    rm = forest.wire[encs[0].meta_lo:encs[0].meta_hi]; rmeta = rm[4:]
+    m = forest.wire[encs[1].meta_lo] if len(encs) > 1 and encs[1].meta_hi > encs[1].meta_lo else int(frames.shape[0])
+    c_ch = int(frames.shape[-1]); cw, ch = (int(frames.shape[2]), int(frames.shape[1])) if s_rank == 2 else (int(frames.shape[1]), 1)
+    ds = (max(cw, ch) - 1).bit_length() if max(cw, ch) > 1 else 0
+    dt = (m - 1).bit_length() if m > 1 else 0; nlids = (max(ds, dt) << 1) + 2
+    sz_s = [c_ch if d == 0 else ((_step_n(ch, ds - d) * _step_n(cw, ds - d) - ((_step_n(ch, ds - d) + 1) >> 1) * ((_step_n(cw, ds - d) + 1) >> 1)) * c_ch if s_rank == 2 else (_step_n(cw, ds - d) >> 1) * c_ch) for d in range(ds + 1)]
+    ext_l = [0] * nlids
+    for wt in range(m):
+        dtv, im = _dt_of(m, dt, wt), int(wt > 0)
+        for d in range(ds + 1):
+            ext_l[(max(d, dtv) << 1) | im] += sz_s[d]
+    by_lid = {forest.wire[e.meta_lo]: list(forest.restore_enclosure_dense(i)) for i, e in enumerate(encs) if e.parent == 1 and e.meta_hi > e.meta_lo}
+    st_l = [by_lid.get(lid) or [0] * ext_l[lid] for lid in range(nlids) if ext_l[lid] > 0]
+    res = tokenize_stages(FOURCC_CC01, bytes((m,)) + rmeta, st_l, progressive_bitplanes=True, release_fraction=release_fraction)
+    return (res[0], res[1], nonempty) if isinstance(res, tuple) else (res, 0, nonempty)
 
 
 def read_cc01_field(wire_or_forest, *, through: int = (1 << 64) - 1, key_only: bool = False) -> FieldView:

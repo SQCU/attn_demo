@@ -171,17 +171,7 @@ class LiveCorpusLoader:
         return self._document(ordinal, False, selection)
 
     def _document(self, ordinal, window, selection):
-        request = self._selection(ordinal, **selection)
-        src = request[1]
-        if src.kind == "gif_fields" or (
-            src.kind in ("action_tapes", "field_tapes")
-            and codecs.field_source(self.cfg, src, self._state).dictionary == self._book_bytes
-        ):
-            if window:
-                return codecs.field_draw(*request, window=True, vocab=self.vocab)
-            path, field, size, prompt, ids, scopes = codecs.field_draw(*request, actions=True, vocab=self.vocab)
-            return self._live(ordinal, src.name, field, path, ids, scopes, src.src_id, size, prompt, request[4])
-        sample = codecs.sample_source_document(*request)
+        sample = codecs.sample_source_document(*self._selection(ordinal, **selection))
         if window:
             return clodtok.action_window(sample.wire, self.vocab, sample.raw_bytes,
                                          sample.prompt_byte_cut if sample.is_chat else 0)

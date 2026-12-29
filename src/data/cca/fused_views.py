@@ -13,13 +13,13 @@ from typing import NamedTuple
 import torch
 
 from src.data.ccctok import (
-    CCAForest, FieldView, SPAN_ENCLOSURE, SPAN_STREAM, SPAN_VALUES,
-    _sc_before, detokenize as cca3_detokenize, detokenize_outer_bytes as cca3_detokenize_outer_bytes,
-    encode_cc01_field, read_cc01_field, tokenize_spans as cca3_tokenize_spans,
-    ycocg_forward_view, ycocg_inverse_view,
+    CCAForest, SPAN_ENCLOSURE, SPAN_STREAM,
+    detokenize as cca3_detokenize, detokenize_outer_bytes as cca3_detokenize_outer_bytes,
+    read_cc01_field, tokenize_spans as cca3_tokenize_spans,
 )
 
 _DTYPE_MAP = {"u8": (torch.uint8, 1), "u16": (torch.uint16, 2), "i16": (torch.int16, 2), "i32": (torch.int32, 4), "i64": (torch.int64, 8), "f16": (torch.float16, 2)}
+_CASE_RANGES = ((65, 90, 32, False), (0xC0, 0xD6, 32, False), (0xD8, 0xDE, 32, False), (0x100, 0x12E, 1, True), (0x132, 0x136, 1, True), (0x139, 0x147, 1, True), (0x14A, 0x176, 1, True), (0x179, 0x17D, 1, True), (0x391, 0x3A1, 32, False), (0x3A3, 0x3AB, 32, False), (0x400, 0x40F, 80, False), (0x410, 0x42F, 32, False))
 
 Arena = NamedTuple("Arena", [("byte_size", int), ("mtl_buf", int), ("cpu_ptr", int), ("slab_u8", torch.Tensor), ("ane_in_surf", int), ("ane_out_surf", int), ("ane_in_mtl", int), ("ane_out_mtl", int), ("ane_in_obj", int), ("ane_out_obj", int)])
 Load = NamedTuple("Load", [("view", "View")])
@@ -28,33 +28,34 @@ AssocScan = NamedTuple("AssocScan", [("monoid", str), ("arg", object), ("axis", 
 FoldDyadic = NamedTuple("FoldDyadic", [("levels", tuple), ("fn", str), ("arg", object)])
 ANEConv1x1 = NamedTuple("ANEConv1x1", [("arg", object), ("weights_name", str)])
 Scatter = NamedTuple("Scatter", [("value", object), ("mask", object), ("offsets", object), ("dst", "View")])
-EncodedBatch = NamedTuple("EncodedBatch", [("ccc_wire", torch.Tensor), ("stream_bounds", torch.Tensor), ("spans", torch.Tensor), ("ids_u16", torch.Tensor), ("scopes_u16", torch.Tensor), ("id_bounds", torch.Tensor), ("ane_planes", int), ("gpu_commits", int), ("elapsed_s", float)])
+FieldSpec = NamedTuple("FieldSpec", [("frames", torch.Tensor), ("s_rank", int), ("time_base", tuple[int, int]), ("arrival_window", int), ("quant_shift", int), ("deadzone", int), ("ycocg", bool), ("release_fraction", float)])
+EncodedBatch = NamedTuple("EncodedBatch", [("ccc_wire", torch.Tensor), ("stream_bounds", torch.Tensor), ("prompt_cuts", torch.Tensor), ("spans", torch.Tensor), ("ids_u16", torch.Tensor), ("scopes_u16", torch.Tensor), ("id_bounds", torch.Tensor), ("ane_planes", int), ("gpu_commits", int), ("elapsed_s", float)])
 
 
 class View(NamedTuple):
     offset: int; shape: tuple[int, ...]; strides: tuple[int, ...]; dtype: str
 
-    def reshape(self, shape: tuple[int, ...], strides: tuple[int, ...]) -> View:
-        return self._replace(shape=shape, strides=strides)
-
-    def slice(self, start: int, size: int, axis: int = 0) -> View:
-        return self._replace(offset=self.offset + start * self.strides[axis], shape=self.shape[:axis] + (size,) + self.shape[axis + 1:])
-
-    def shift(self, k: int, axis: int = 0) -> View:
-        return self.slice(max(0, k), max(0, self.shape[axis] - abs(k)), axis)
-
+    def reshape(self, shape: tuple[int, ...], strides: tuple[int, ...]) -> View: return self._replace(shape=shape, strides=strides)
+    def slice(self, start: int, size: int, axis: int = 0) -> View: return self._replace(offset=self.offset + start * self.strides[axis], shape=self.shape[:axis] + (size,) + self.shape[axis + 1:])
+    def shift(self, k: int, axis: int = 0) -> View: return self.slice(max(0, k), max(0, self.shape[axis] - abs(k)), axis)
     def tensor(self, arena: Arena) -> torch.Tensor:
-        tdt, esz = _DTYPE_MAP[self.dtype]
-        tb = max((s - 1) * st for s, st in zip(self.shape, self.strides) if s > 0) + esz if all(self.shape) else 0
+        tdt, esz = _DTYPE_MAP[self.dtype]; tb = max((s - 1) * st for s, st in zip(self.shape, self.strides) if s > 0) + esz if all(self.shape) else 0
         return torch.as_strided(arena.slab_u8[self.offset:self.offset + max(esz, tb)].view(tdt), size=self.shape, stride=tuple(st // esz for st in self.strides))
-
 
 TileView = View
 
-
 def tensor_bytes(t: torch.Tensor) -> bytes:
-    c = t.contiguous().view(torch.uint8)
-    return ctypes.string_at(c.data_ptr(), c.numel()) if c.numel() else b""
+    c = t.contiguous().view(torch.uint8); return ctypes.string_at(c.data_ptr(), c.numel()) if c.numel() else b""
+
+def _build_land_bmp() -> torch.Tensor:
+    def cd(c: int, to_l: bool) -> int:
+        if c < 128: return 32 if (65 <= c <= 90 if to_l else 97 <= c <= 122) else 0
+        return next((d for rlo, rhi, d, st in _CASE_RANGES for lo, hi in (((rlo, rhi) if to_l else (rlo + d, rhi + d)),) if lo <= c <= hi and (not st or ((c - lo) & 1) == 0)), 0)
+    def lk(c: int) -> int:
+        if c < 128: return 1 if ((65 <= c <= 90) or (97 <= c <= 122)) else (2 if (32 < c < 127 and not (48 <= c <= 57)) else 0)
+        if (0x3400 <= c <= 0x4DBF) or (0x4E00 <= c <= 0x9FFF) or (0xF900 <= c <= 0xFAFF) or (0xAC00 <= c <= 0xD7A3) or c in (0x3005, 0x3006, 0x303B, 0x303C) or (0x3031 <= c <= 0x3035): return 0
+        return 1 if ((0xC0 <= c <= 0xD6) or (0xD8 <= c <= 0xF6) or (0xF8 <= c <= 0x2AF) or (0x370 <= c <= 0x52F) or (0x531 <= c <= 0x587) or (0x5D0 <= c <= 0x5EA) or (0x620 <= c <= 0x64A) or (0x904 <= c <= 0x939) or (0x3041 <= c <= 0x3096) or (0x30A1 <= c <= 0x30FA)) else 0
+    return torch.tensor([r | (int(dl != 0 and cd(lc, False) == dl and lk(lc) == 1) << 2) | (int(dl != 0) << 3) | (lc << 16) for c in range(65536) for r, dl in ((lk(c), cd(c, True)),) for lc in (c + dl,)], dtype=torch.int32)
 
 
 class VocabTables(NamedTuple):
@@ -65,54 +66,40 @@ class VocabTables(NamedTuple):
     words: tuple[bytes, ...]
 
     @property
-    def size(self) -> int:
-        return self.vocab_size
-
+    def size(self) -> int: return self.vocab_size
     def tile(self, data) -> bytes:
         raw = bytes(data)
-        if not raw:
-            return b""
+        if not raw: return b""
         ids_t, _, _ = default_engine().encode_spans_viterbi(torch.frombuffer(bytearray(raw), dtype=torch.uint8), torch.tensor([(0, len(raw), 6, 0)], dtype=torch.int32), torch.zeros(len(raw), dtype=torch.uint16), self, rounds=1)
         return tensor_bytes(ids_t)
 
-
 class ActionWindow:
     __slots__ = ("_ids", "_sc", "prompt_ids", "raw_bytes", "_cur")
-
     def __init__(self, ids_u16: bytes, scopes_u16: bytes, prompt_ids: int, raw_bytes: int) -> None:
-        self._ids, self._sc = array("H"), array("H")
-        self._ids.frombytes(ids_u16); self._sc.frombytes(scopes_u16)
+        self._ids, self._sc = array("H"), array("H"); self._ids.frombytes(ids_u16); self._sc.frombytes(scopes_u16)
         self.prompt_ids, self.raw_bytes, self._cur = int(prompt_ids), int(raw_bytes), 0
-
     @property
-    def pairs(self) -> int:
-        return max(0, len(self._ids) - 1)
-
+    def pairs(self) -> int: return max(0, len(self._ids) - 1)
     def copy_into(self, xm, ym, sm, mm) -> None:
-        n = len(xm); lo = self._cur; hi = lo + n
+        n = len(xm); lo = self._cur; hi = lo + n; p = self.prompt_ids
         xm[:] = self._ids[lo:hi]; ym[:] = self._ids[lo + 1:hi + 1]; sm[:] = self._sc[lo:hi]
-        p = self.prompt_ids
-        if p <= lo + 1:
-            mm[:] = array("f", [1.0]) * n
-        elif p >= hi + 1:
-            mm[:] = array("f", [0.0]) * n
-        else:
-            z = p - (lo + 1); mm[:z] = array("f", [0.0]) * z; mm[z:] = array("f", [1.0]) * (n - z)
+        if p <= lo + 1: mm[:] = array("f", [1.0]) * n
+        elif p >= hi + 1: mm[:] = array("f", [0.0]) * n
+        else: z = p - (lo + 1); mm[:z] = array("f", [0.0]) * z; mm[z:] = array("f", [1.0]) * (n - z)
         self._cur = hi
 
 
-def build_tokenizer_dag(raw_in: View, wire_io: View, ids_out: View, scopes_out: View, engrams_out: View):
-    pay_v = AssocScan("M_SUBBLOCK", Load(raw_in), 0, False)
-    bgra = Map("palette_gather", (AssocScan("M_LZW_EPOCH", pay_v, 0, False),))
-    ycocg = Map("lift_ycocg_r", (Map("temporal_delta", (AssocScan("M_DISPOSAL", bgra, 0, False),)),))
-    zz = Map("zigzag_nonzero_255varint", (FoldDyadic(("dt", "ds"), "clipped_s_haar", ycocg),))
+def build_tokenizer_dag(samples_in: View, wire_io: View, ids_out: View, scopes_out: View, engrams_out: View):
+    ycocg = Map("nd_ycocg_or_raw", (Map("temporal_arrival_delta", (Load(samples_in),)),))
+    zz = Map("zigzag_nonzero_255varint", (FoldDyadic(("dt", "ds"), "nd_clipped_s_haar", ycocg),))
     pyr = FoldDyadic((64,), "bitpack_u64_stage_shell", zz)
     enc_len = Map("cc01_stage_len", (pyr, zz))
     wire_w = Scatter(Map("pack_cc01_stage", (pyr, zz)), Map("nz", (enc_len,)), AssocScan("M_ADD_U32", enc_len, 0, False), wire_io)
-    t_suf = AssocScan("M_TROPICAL_PARAMETRIC", Map("pack_tropical", (wire_w, ANEConv1x1(wire_w, "ccv1_conv16x16"))), 0, True)
+    marked_w = Map("cca3_pervade_and_utf8_land_mark", (wire_w,))
+    t_suf = AssocScan("M_TROPICAL_PARAMETRIC", Map("pack_tropical", (marked_w, ANEConv1x1(marked_w, "ccv1_conv16x16"))), 0, True)
     keep = Map("hits_zero", (AssocScan("M_STEP", Map("argmin_step", (t_suf,)), 0, False),))
     toff = AssocScan("M_ADD_U32", keep, 0, False)
-    return (Scatter(Map("best_id", (t_suf,)), keep, toff, ids_out), Scatter(Map("pre_scope_u16", (pyr,)), keep, toff, scopes_out),
+    return (Scatter(Map("best_id", (t_suf,)), keep, toff, ids_out), Scatter(Map("pre_scope_u16", (marked_w,)), keep, toff, scopes_out),
             Scatter(Map("splitmix64_24head", (Load(ids_out), Load(scopes_out))), keep, toff, engrams_out))
 
 
@@ -226,26 +213,21 @@ def pack_ccv1_tables(ccv1_bytes: bytes) -> VocabTables:
     return VocabTables(method, count, ml, 127, torch.tensor([v if v < (1 << 31) else v - (1 << 32) for v in bloom_l], dtype=torch.int32), pair_tab, pmeta, deltas, id_offs, all_b, match_b, pw, pm, tuple(raw_words))
 
 
-class _MTLSize(ctypes.Structure):
-    _fields_ = [("w", ctypes.c_ulong), ("h", ctypes.c_ulong), ("d", ctypes.c_ulong)]
-
-
-class _BlockDesc(ctypes.Structure):
-    _fields_ = [("reserved", ctypes.c_ulong), ("size", ctypes.c_ulong)]
-
-
-class _ObjCGlobalBlock(ctypes.Structure):
-    _fields_ = [("isa", ctypes.c_void_p), ("flags", ctypes.c_int), ("reserved", ctypes.c_int), ("invoke", ctypes.c_void_p), ("descriptor", ctypes.POINTER(_BlockDesc))]
+class _MTLSize(ctypes.Structure): _fields_ = [("w", ctypes.c_ulong), ("h", ctypes.c_ulong), ("d", ctypes.c_ulong)]
+class _BlockDesc(ctypes.Structure): _fields_ = [("reserved", ctypes.c_ulong), ("size", ctypes.c_ulong)]
+class _ObjCGlobalBlock(ctypes.Structure): _fields_ = [("isa", ctypes.c_void_p), ("flags", ctypes.c_int), ("reserved", ctypes.c_int), ("invoke", ctypes.c_void_p), ("descriptor", ctypes.POINTER(_BlockDesc))]
 
 
 _OFF_RAW, _OFF_PAY, _OFF_META, _OFF_EQ, _OFF_SCR = 0x000000000, 0x008000000, 0x010000000, 0x014000000, 0x015000000
 _OFF_PIX, _OFF_WORK, _OFF_EPOOL, _OFF_LLGRID, _OFF_DPOOL = 0x019000000, 0x031000000, 0x051000000, 0x131000000, 0x141000000
 _OFF_PYR, _OFF_DIRTY, _OFF_TOUT, _OFF_TPOOL, _OFF_WIRE = 0x221000000, 0x231000000, 0x233000000, 0x235000000, 0x24D000000
 _OFF_WSCOPE, _OFF_SPANS, _OFF_SQUEUE, _OFF_DP_PK, _OFF_DP_CS = 0x27D000000, 0x2DD000000, 0x2E5000000, 0x2ED000000, 0x32D000000
-_OFF_IDS, _OFF_SCOPES, _OFF_VMETA, _OFF_VPOOL, _ARENA_BYTES = 0x34D000000, 0x36D000000, 0x38D000000, 0x38E000000, 0x390000000
-_M_STREAMS, _M_COUNTS, _M_FT, _M_TTAB, _M_ATAB = _OFF_META, _OFF_META + 0x0100000, _OFF_META + 0x0300000, _OFF_META + 0x0700000, _OFF_META + 0x0F00000
+_OFF_IDS, _OFF_SCOPES, _OFF_VMETA, _OFF_VPOOL, _OFF_SLICES = 0x34D000000, 0x36D000000, 0x38D000000, 0x38E000000, 0x390000000
+_OFF_SAMPLES, _ARENA_BYTES = 0x398000000, 0x3B0000000
+_M_FDESC, _M_COUNTS, _M_FT, _M_TTAB, _M_ATAB = _OFF_META, _OFF_META + 0x0100000, _OFF_META + 0x0300000, _OFF_META + 0x0700000, _OFF_META + 0x0F00000
 _M_STAB, _M_WDOFF, _M_SMETA, _M_AMETA, _M_IBOUNDS = _OFF_META + 0x1300000, _OFF_META + 0x1B00000, _OFF_META + 0x2300000, _OFF_META + 0x2400000, _OFF_META + 0x2800000
 _M_KR, _M_KA, _M_IND, _M_P0, _M_P1 = _OFF_META + 0x2900000, _OFF_META + 0x2A00000, _OFF_META + 0x2C00000, _OFF_META + 0x2C10000, _OFF_META + 0x2C14000
+_M_P2, _M_P3, _M_P4, _M_LANDBMP, _M_CTAB = _OFF_META + 0x2C18000, _OFF_META + 0x2C1C000, _OFF_META + 0x2C20000, _OFF_META + 0x2C30000, _OFF_META + 0x2D00000
 
 
 class AppleTileEngine:
@@ -274,41 +256,34 @@ class AppleTileEngine:
         if not self.library:
             raise RuntimeError(f"Failed to load AIR metallib: {self._ns_err(err)}")
         self.pipelines: dict[str, int] = {}
-        for name in ("round_reset", "gif_scan", "scan_counts", "lzw_deframe", "lzw_decode", "canvas_roll", "haar_fold", "pack_stage_cca3", "stream_layout", "pack_streams", "clodtok_viterbi", "scan_spans", "clodtok_emit"):
+        for name in ("round_reset", "field_scan", "scan_counts", "lzw_deframe", "lzw_decode", "nd_sample_roll", "nd_haar_fold", "pack_stage_cca3", "stream_layout", "pack_streams", "cca3_scan", "utf8_land_mark", "scan_spans", "clodtok_viterbi", "clodtok_emit"):
             fn, perr = self._call(ctypes.c_void_p, self.library, b"newFunctionWithName:", (ctypes.c_void_p,), self._ns_str(name)), ctypes.c_void_p(0)
             pso = self._call(ctypes.c_void_p, self.device, b"newComputePipelineStateWithFunction:error:", (ctypes.c_void_p, ctypes.POINTER(ctypes.c_void_p)), fn, ctypes.byref(perr))
             if not pso:
                 raise RuntimeError(f"Failed to materialize {name}: {self._ns_err(perr)}")
             self.pipelines[name] = pso
         self.arena = self._init_arena(_ARENA_BYTES, 2048)
-        self.arena.slab_u8[_M_P0:_M_P0 + 4].view(torch.int32).fill_(0); self.arena.slab_u8[_M_P1:_M_P1 + 4].view(torch.int32).fill_(1)
+        for p_off, val in ((_M_P0, 0), (_M_P1, 1), (_M_P2, 2), (_M_P3, 3), (_M_P4, 4)):
+            self.arena.slab_u8[p_off:p_off + 4].view(torch.int32).fill_(val)
+        self.arena.slab_u8[_M_LANDBMP:_M_LANDBMP + 262144].view(torch.int32).copy_(_build_land_bmp())
         self._vcache_id = -1; self._init_ane_fw2fw(2048)
 
     def _sel(self, name: bytes) -> int:
         s = self._sels.get(name)
-        if s is None:
-            s = self._sels[name] = self._objc.sel_registerName(name)
+        if s is None: s = self._sels[name] = self._objc.sel_registerName(name)
         return s
-
     def _call(self, restype, obj: int, sel_name: bytes, argtypes: tuple = (), *args):
         key = (restype, argtypes); fn = self._fns.get(key)
-        if fn is None:
-            fn = self._fns[key] = ctypes.CFUNCTYPE(restype, ctypes.c_void_p, ctypes.c_void_p, *argtypes)(self._msg_addr)
+        if fn is None: fn = self._fns[key] = ctypes.CFUNCTYPE(restype, ctypes.c_void_p, ctypes.c_void_p, *argtypes)(self._msg_addr)
         return fn(obj, self._sel(sel_name), *args)
-
-    def _ns_str(self, s: str) -> int:
-        return self._call(ctypes.c_void_p, self._objc.objc_getClass(b"NSString"), b"stringWithUTF8String:", (ctypes.c_char_p,), s.encode("utf-8"))
-
+    def _ns_str(self, s: str) -> int: return self._call(ctypes.c_void_p, self._objc.objc_getClass(b"NSString"), b"stringWithUTF8String:", (ctypes.c_char_p,), s.encode("utf-8"))
     def _ns_err(self, err_ptr: ctypes.c_void_p) -> str:
-        if not err_ptr.value:
-            return "unknown"
+        if not err_ptr.value: return "unknown"
         cstr = self._call(ctypes.c_char_p, self._call(ctypes.c_void_p, err_ptr.value, b"localizedDescription"), b"UTF8String")
         return cstr.decode("utf-8", errors="replace") if cstr else "error"
-
     def _ns_dict(self, pairs: list[tuple[int, int]]) -> int:
         cls, n = self._objc.objc_getClass(b"NSDictionary"), len(pairs)
-        if n == 0:
-            return self._call(ctypes.c_void_p, cls, b"dictionary")
+        if n == 0: return self._call(ctypes.c_void_p, cls, b"dictionary")
         vals, keys = (ctypes.c_void_p * n)(*(v for _, v in pairs)), (ctypes.c_void_p * n)(*(k for k, _ in pairs))
         return self._call(ctypes.c_void_p, cls, b"dictionaryWithObjects:forKeys:count:", (ctypes.c_void_p, ctypes.c_void_p, ctypes.c_ulong), ctypes.addressof(vals), ctypes.addressof(keys), n)
 
@@ -430,6 +405,17 @@ class AppleTileEngine:
     def _barrier(self, enc: int) -> None:
         self._call(None, enc, b"memoryBarrierWithScope:", (ctypes.c_ulong,), 1)
 
+    def _encode_viterbi_tail(self, enc: int, s_count: int, w_o: int, ws_o: int, sp_o: int, sm_o: int, isp_o: int, iq_o: int) -> None:
+        ab = self.arena.mtl_buf
+        self._dispatch(enc, "scan_spans", ((ab, _M_P0), (ab, _OFF_VMETA), (ab, sm_o), (ab, sp_o), (ab, _OFF_SLICES), (ab, _M_IBOUNDS), (ab, _OFF_SQUEUE), (ab, iq_o)), s_count, 32); self._barrier(enc)
+        self._dispatch(enc, "scan_spans", ((ab, _M_P1), (ab, _OFF_VMETA), (ab, sm_o), (ab, sp_o), (ab, _OFF_SLICES), (ab, _M_IBOUNDS), (ab, _OFF_SQUEUE), (ab, iq_o)), 1, 32); self._barrier(enc)
+        self._dispatch_indirect(enc, "scan_spans", ((ab, _M_P2), (ab, _OFF_VMETA), (ab, sm_o), (ab, sp_o), (ab, _OFF_SLICES), (ab, _M_IBOUNDS), (ab, _OFF_SQUEUE), (ab, iq_o)), ab, isp_o, 32); self._barrier(enc)
+        self._dispatch_indirect(enc, "clodtok_viterbi", ((ab, w_o), (ab, sm_o), (ab, _OFF_VMETA), (ab, _OFF_VPOOL), (ab, _M_P0), (ab, sp_o), (ab, iq_o), (ab, _OFF_SLICES), (ab, _OFF_SQUEUE), (ab, _OFF_DP_PK), (ab, _OFF_DP_CS)), ab, iq_o, 32); self._barrier(enc)
+        self._dispatch(enc, "clodtok_viterbi", ((ab, w_o), (ab, sm_o), (ab, _OFF_VMETA), (ab, _OFF_VPOOL), (ab, _M_P1), (ab, sp_o), (ab, iq_o), (ab, _OFF_SLICES), (ab, _OFF_SQUEUE), (ab, _OFF_DP_PK), (ab, _OFF_DP_CS)), 640, 32); self._barrier(enc)
+        self._dispatch(enc, "scan_spans", ((ab, _M_P3), (ab, _OFF_VMETA), (ab, sm_o), (ab, sp_o), (ab, _OFF_SLICES), (ab, _M_IBOUNDS), (ab, _OFF_SQUEUE), (ab, iq_o)), s_count, 32); self._barrier(enc)
+        self._dispatch(enc, "scan_spans", ((ab, _M_P4), (ab, _OFF_VMETA), (ab, sm_o), (ab, sp_o), (ab, _OFF_SLICES), (ab, _M_IBOUNDS), (ab, _OFF_SQUEUE), (ab, iq_o)), 1, 32); self._barrier(enc)
+        self._dispatch_indirect(enc, "clodtok_emit", ((ab, _OFF_VMETA), (ab, iq_o), (ab, _OFF_SLICES), (ab, _M_IBOUNDS), (ab, _OFF_DP_PK), (ab, ws_o), (ab, _OFF_IDS), (ab, _OFF_SCOPES)), ab, iq_o, 32)
+
     def pin_vocab(self, vocab: VocabTables) -> None:
         if self._vcache_id == id(vocab):
             return
@@ -438,36 +424,60 @@ class AppleTileEngine:
         self.arena.slab_u8[_OFF_VMETA:_OFF_VMETA + meta_i32.numel() * 4].view(torch.int32).copy_(meta_i32)
         self.arena.slab_u8[_OFF_VPOOL:_OFF_VPOOL + vocab.match_bytes.numel()].copy_(vocab.match_bytes); self._vcache_id = id(vocab)
 
-    def pin_gif_corpus(self, gif_blobs: list[bytes]) -> tuple[View, int, View, int]:
-        joined, s_count = b"".join(gif_blobs), len(gif_blobs); n_raw = len(joined)
+    def pin_gif_corpus(self, gif_blobs: list[bytes], arrival_window: int = 16, release_fraction: float = -1.0) -> tuple[View, int, View, int]:
+        joined, s_count, mcap = b"".join(gif_blobs), len(gif_blobs), max(1, min(64, int(arrival_window)))
+        rel_q8 = max(1, min(255, round(float(release_fraction) * 256))) if float(release_fraction) >= 0.0 else 0
+        n_raw = len(joined)
         if n_raw:
             self.arena.slab_u8[_OFF_RAW:_OFF_RAW + n_raw].copy_(torch.frombuffer(bytearray(joined), dtype=torch.uint8))
-        offs, cur = [], 0
+        rows, cur = [], 0
         for b in gif_blobs:
-            offs.append((cur, len(b), len(offs), 0)); cur += len(b)
-        if offs:
-            self.arena.slab_u8[_M_STREAMS:_M_STREAMS + s_count * 16].view(torch.int32).copy_(torch.tensor(offs, dtype=torch.int32).reshape(-1))
-        return View(_OFF_RAW, (n_raw,), (1,), "u8"), self.arena.mtl_buf, View(_M_STREAMS, (s_count, 4), (16, 4), "i32"), self.arena.mtl_buf
+            rows.append((cur, len(b), 0, 0, 4, 2, mcap, 0, 1, 100, rel_q8, 1)); cur += len(b)
+        if rows:
+            self.arena.slab_u8[_M_FDESC:_M_FDESC + s_count * 48].view(torch.int32).copy_(torch.tensor(rows, dtype=torch.int32).reshape(-1))
+        return View(_OFF_RAW, (n_raw,), (1,), "u8"), self.arena.mtl_buf, View(_M_FDESC, (s_count, 12), (48, 4), "i32"), self.arena.mtl_buf
 
-    def encode_gif_batch(self, raw_view: View, _rm: int, streams_view: View, _sm: int, vocab: VocabTables | None = None, want_ids: bool = True, rounds: int = 1, arrival_window: int = 16) -> EncodedBatch:
-        s_count = streams_view.shape[0]; mcap = max(1, min(64, int(arrival_window)))
+    def pin_nd_fields(self, specs: list[FieldSpec]) -> tuple[View, int, View, int]:
+        s_count, rows, chunks, cur = len(specs), [], [], 0
+        for sp in specs:
+            fr, sr = sp.frames, int(sp.s_rank)
+            if sr == 2:
+                nf, ch, cw, c_ch = int(fr.shape[0]), int(fr.shape[1]), int(fr.shape[2]), int(fr.shape[3])
+                t16 = (fr[..., [2, 1, 0, 3]] if (sp.ycocg and c_ch == 4) else (fr[..., [2, 1, 0]] if (sp.ycocg and c_ch == 3) else fr)).to(torch.int16).contiguous().reshape(-1)
+            else:
+                nf, ch, cw, c_ch = int(fr.shape[0]), 1, int(fr.shape[1]), int(fr.shape[2])
+                t16 = fr.to(torch.int16).contiguous().reshape(-1)
+            mcap = max(1, min(64, int(sp.arrival_window)))
+            flg = (0 if sp.ycocg else 1) | ((int(sp.quant_shift) & 7) << 1) | ((max(0, int(sp.deadzone)) & 0xFFF) << 4)
+            rel_q8 = max(1, min(255, round(float(sp.release_fraction) * 256))) if float(sp.release_fraction) >= 0.0 else 0
+            rows.append((cur, nf, ch, cw, c_ch, sr, mcap, flg, int(sp.time_base[0]) & 0xFFFF, int(sp.time_base[1]) & 0xFFFF, rel_q8, 0))
+            chunks.append(t16); cur += int(t16.numel())
+        if cur:
+            flat = chunks[0] if len(chunks) == 1 else torch.cat(chunks)
+            self.arena.slab_u8[_OFF_SAMPLES:_OFF_SAMPLES + cur * 2].view(torch.int16).copy_(flat)
+        if rows:
+            self.arena.slab_u8[_M_FDESC:_M_FDESC + s_count * 48].view(torch.int32).copy_(torch.tensor(rows, dtype=torch.int32).reshape(-1))
+        return View(_OFF_SAMPLES, (cur,), (2,), "i16"), self.arena.mtl_buf, View(_M_FDESC, (s_count, 12), (48, 4), "i32"), self.arena.mtl_buf
+
+    def encode_field_batch(self, _in_view: View, _im: int, fdesc_view: View, _fm: int, vocab: VocabTables | None = None, want_ids: bool = True, rounds: int = 1, *, any_gif: bool = True) -> EncodedBatch:
+        s_count = fdesc_view.shape[0]
         if s_count == 0:
             z8, z16, z32 = torch.empty(0, dtype=torch.uint8), torch.empty(0, dtype=torch.uint16), torch.zeros((0, 2), dtype=torch.int32)
-            return EncodedBatch(z8, z32, torch.zeros((0, 4), dtype=torch.int32), z16, z16, z32, 0, 0, 0.0)
+            return EncodedBatch(z8, z32, torch.empty(0, dtype=torch.int32), torch.zeros((0, 4), dtype=torch.int32), z16, z16, torch.zeros((0, 3), dtype=torch.int32), 0, 0, 0.0)
         ab, ane_in_b, ane_in_o = self.arena.mtl_buf, (self.arena.ane_in_mtl or self.arena.mtl_buf), (0 if self.arena.ane_in_mtl else _OFF_TPOOL)
         if want_ids and vocab is not None:
             self.pin_vocab(vocab)
-        self.arena.slab_u8[_M_FT:_M_FT + 32].view(torch.int32).copy_(torch.tensor([s_count, mcap, 0, 0, 0, 0, 0, 0], dtype=torch.int32))
+        self.arena.slab_u8[_M_FT:_M_FT + 32].view(torch.int32).copy_(torch.tensor([s_count, 0, 0, 0, 0, 0, 0, 0], dtype=torch.int32))
         hdr_sm = torch.tensor([0, 0, s_count, 0], dtype=torch.int32)
         self.arena.slab_u8[_M_SMETA:_M_SMETA + 16].view(torch.int32).copy_(hdr_sm)
         self.arena.slab_u8[_M_SMETA + 0x80000:_M_SMETA + 0x80010].view(torch.int32).copy_(hdr_sm)
-        self.arena.slab_u8[_OFF_SQUEUE:_OFF_SQUEUE + 32].zero_()
         lzw_warps, cbs, mapped_reqs, ane_planes, ev_a, ev_b = min(1280, max(32, s_count * 16)), [], [], 0, [], []
-        gscan_views = ((ab, _OFF_RAW), (ab, _M_STREAMS), (ab, _M_COUNTS), (ab, _M_FT), (ab, _M_TTAB), (ab, _M_ATAB), (ab, _M_STAB), (ab, _M_WDOFF))
+        fscan_v = ((ab, _OFF_RAW), (ab, _M_FDESC), (ab, _M_COUNTS), (ab, _M_FT), (ab, _M_TTAB), (ab, _M_ATAB), (ab, _M_STAB), (ab, _M_WDOFF), (ab, _M_CTAB))
         t0 = time.perf_counter()
         for r_idx in range(rounds):
             sl = r_idx & 1
-            w_o, ws_o, sp_o, sm_o, isp_o = _OFF_WIRE + sl * 0x18000000, _OFF_WSCOPE + sl * 0x30000000, _OFF_SPANS + sl * 0x04000000, _M_SMETA + sl * 0x80000, _M_IND + 48 + sl * 16
+            w_o, ws_o, sp_o, sm_o = _OFF_WIRE + sl * 0x18000000, _OFF_WSCOPE + sl * 0x30000000, _OFF_SPANS + sl * 0x04000000, _M_SMETA + sl * 0x80000
+            isp_o, iq_o = _M_IND + 48 + sl * 16, _M_IND + 80 + sl * 16
             cb0 = self._call(ctypes.c_void_p, self.queue, b"commandBuffer")
             if r_idx > 0:
                 self._call(None, cb0, b"encodeWaitForEvent:value:", (ctypes.c_void_p, ctypes.c_uint64), self.shared_ev, ev_a[r_idx - 1])
@@ -477,20 +487,22 @@ class AppleTileEngine:
                 self._call(None, cb0, b"encodeWaitForEvent:value:", (ctypes.c_void_p, ctypes.c_uint64), self.shared_ev, ev_b[r_idx - 2])
             enc0 = self._call(ctypes.c_void_p, cb0, b"computeCommandEncoder")
             if r_idx == 0:
-                self._dispatch(enc0, "gif_scan", gscan_views, (s_count + 31) // 32, 32); self._barrier(enc0)
+                self._dispatch(enc0, "field_scan", fscan_v, (s_count + 31) // 32, 32); self._barrier(enc0)
                 self._dispatch(enc0, "scan_counts", ((ab, _M_COUNTS), (ab, _M_FT), (ab, _M_IND)), 1, 32); self._barrier(enc0)
-                self._dispatch(enc0, "gif_scan", gscan_views, (s_count + 31) // 32, 32); self._barrier(enc0)
+                self._dispatch(enc0, "field_scan", fscan_v, (s_count + 31) // 32, 32); self._barrier(enc0)
             self._dispatch(enc0, "round_reset", ((ab, _M_FT), (ab, _OFF_TOUT), (ab, _OFF_EQ), (ab, _OFF_DPOOL), (ab, _OFF_LLGRID)), 512, 32); self._barrier(enc0)
-            self._dispatch_indirect(enc0, "lzw_deframe", ((ab, _OFF_RAW), (ab, _M_FT), (ab, _OFF_PAY), (ab, _OFF_EQ)), ab, _M_IND, 32); self._barrier(enc0)
-            self._dispatch(enc0, "lzw_decode", ((ab, _OFF_RAW), (ab, _OFF_PAY), (ab, _M_FT), (ab, _OFF_EQ), (ab, _M_P0), (ab, _OFF_PIX), (ab, _OFF_SCR)), lzw_warps, 32); self._barrier(enc0)
-            self._dispatch(enc0, "lzw_decode", ((ab, _OFF_RAW), (ab, _OFF_PAY), (ab, _M_FT), (ab, _OFF_EQ), (ab, _M_P1), (ab, _OFF_PIX), (ab, _OFF_SCR)), lzw_warps, 32); self._barrier(enc0)
-            self._dispatch_indirect(enc0, "canvas_roll", ((ab, _OFF_RAW), (ab, _M_FT), (ab, _OFF_PIX), (ab, _M_COUNTS), (ab, _M_TTAB), (ab, _M_ATAB), (ab, _OFF_WORK), (ab, _OFF_EPOOL), (ab, _OFF_DIRTY), (ab, _OFF_TOUT)), ab, _M_IND + 12, 32); self._barrier(enc0)
-            self._dispatch_indirect(enc0, "haar_fold", ((ab, _M_P0), (ab, _M_COUNTS), (ab, _M_FT), (ab, _M_TTAB), (ab, _M_ATAB), (ab, _OFF_DIRTY), (ab, _M_WDOFF), (ab, _OFF_EPOOL), (ab, _OFF_DPOOL), (ab, _OFF_LLGRID)), ab, _OFF_TOUT + 4, 32); self._barrier(enc0)
-            self._dispatch_indirect(enc0, "haar_fold", ((ab, _M_P1), (ab, _M_COUNTS), (ab, _M_FT), (ab, _M_TTAB), (ab, _M_ATAB), (ab, _OFF_DIRTY), (ab, _M_WDOFF), (ab, _OFF_EPOOL), (ab, _OFF_DPOOL), (ab, _OFF_LLGRID)), ab, _M_IND, 32); self._barrier(enc0)
-            self._dispatch(enc0, "pack_stage_cca3", ((ab, _M_P0), (ab, _OFF_DPOOL), (ab, _M_STAB), (ab, _OFF_PYR), (ab, _OFF_TPOOL), (ab, _OFF_TOUT)), 1024, 32); self._barrier(enc0)
-            self._dispatch_indirect(enc0, "pack_stage_cca3", ((ab, _M_P1), (ab, _OFF_DPOOL), (ab, _M_STAB), (ab, _OFF_PYR), (ab, _OFF_TPOOL), (ab, _OFF_TOUT)), ab, _M_IND + 24, 32); self._barrier(enc0)
-            self._dispatch(enc0, "stream_layout", ((ab, _M_COUNTS), (ab, _M_ATAB), (ab, _M_P0), (ab, _M_STAB), (ab, _OFF_TOUT), (ab, sm_o), (ab, _M_AMETA), (ab, _M_KR), (ab, _M_KA), (ab, w_o), (ab, ws_o), (ab, sp_o), (ab, isp_o)), s_count, 32); self._barrier(enc0)
-            self._dispatch(enc0, "stream_layout", ((ab, _M_COUNTS), (ab, _M_ATAB), (ab, _M_P1), (ab, _M_STAB), (ab, _OFF_TOUT), (ab, sm_o), (ab, _M_AMETA), (ab, _M_KR), (ab, _M_KA), (ab, w_o), (ab, ws_o), (ab, sp_o), (ab, isp_o)), 1, 32); self._barrier(enc0)
+            if any_gif:
+                self._dispatch_indirect(enc0, "lzw_deframe", ((ab, _OFF_RAW), (ab, _M_FT), (ab, _OFF_PAY), (ab, _OFF_EQ)), ab, _M_IND, 32); self._barrier(enc0)
+                self._dispatch(enc0, "lzw_decode", ((ab, _OFF_RAW), (ab, _OFF_PAY), (ab, _M_FT), (ab, _OFF_EQ), (ab, _M_P0), (ab, _OFF_PIX), (ab, _OFF_SCR)), lzw_warps, 32); self._barrier(enc0)
+                self._dispatch(enc0, "lzw_decode", ((ab, _OFF_RAW), (ab, _OFF_PAY), (ab, _M_FT), (ab, _OFF_EQ), (ab, _M_P1), (ab, _OFF_PIX), (ab, _OFF_SCR)), lzw_warps, 32); self._barrier(enc0)
+            self._dispatch_indirect(enc0, "nd_sample_roll", ((ab, _OFF_RAW), (ab, _OFF_SAMPLES), (ab, _M_FDESC), (ab, _M_FT), (ab, _OFF_PIX), (ab, _M_COUNTS), (ab, _M_TTAB), (ab, _M_ATAB), (ab, _OFF_WORK), (ab, _OFF_EPOOL), (ab, _OFF_DIRTY), (ab, _OFF_TOUT)), ab, _M_IND + 12, 32); self._barrier(enc0)
+            self._dispatch_indirect(enc0, "nd_haar_fold", ((ab, _M_P0), (ab, _M_FDESC), (ab, _M_COUNTS), (ab, _M_FT), (ab, _M_TTAB), (ab, _M_ATAB), (ab, _OFF_DIRTY), (ab, _M_WDOFF), (ab, _OFF_EPOOL), (ab, _OFF_DPOOL), (ab, _OFF_LLGRID)), ab, _OFF_TOUT + 4, 32); self._barrier(enc0)
+            self._dispatch_indirect(enc0, "nd_haar_fold", ((ab, _M_P1), (ab, _M_FDESC), (ab, _M_COUNTS), (ab, _M_FT), (ab, _M_TTAB), (ab, _M_ATAB), (ab, _OFF_DIRTY), (ab, _M_WDOFF), (ab, _OFF_EPOOL), (ab, _OFF_DPOOL), (ab, _OFF_LLGRID)), ab, _M_IND, 32); self._barrier(enc0)
+            for p_off, ind_o in ((_M_P0, -1), (_M_P1, _M_IND + 36), (_M_P2, _M_IND + 24), (_M_P3, _M_IND + 36)):
+                pv = ((ab, p_off), (ab, _OFF_DPOOL), (ab, _M_STAB), (ab, _M_CTAB), (ab, _OFF_PYR), (ab, _OFF_TPOOL), (ab, _OFF_TOUT))
+                (self._dispatch(enc0, "pack_stage_cca3", pv, 1024, 32) if ind_o < 0 else self._dispatch_indirect(enc0, "pack_stage_cca3", pv, ab, ind_o, 32)); self._barrier(enc0)
+            self._dispatch(enc0, "stream_layout", ((ab, _M_FDESC), (ab, _M_COUNTS), (ab, _M_ATAB), (ab, _M_P0), (ab, _M_STAB), (ab, _OFF_TOUT), (ab, sm_o), (ab, _M_AMETA), (ab, _M_KR), (ab, _M_KA), (ab, w_o), (ab, ws_o), (ab, sp_o), (ab, isp_o)), s_count, 32); self._barrier(enc0)
+            self._dispatch(enc0, "stream_layout", ((ab, _M_FDESC), (ab, _M_COUNTS), (ab, _M_ATAB), (ab, _M_P1), (ab, _M_STAB), (ab, _OFF_TOUT), (ab, sm_o), (ab, _M_AMETA), (ab, _M_KR), (ab, _M_KA), (ab, w_o), (ab, ws_o), (ab, sp_o), (ab, isp_o)), 1, 32); self._barrier(enc0)
             self._dispatch_indirect(enc0, "pack_streams", ((ab, _M_STAB), (ab, _M_ATAB), (ab, _OFF_TOUT), (ab, _OFF_TPOOL), (ab, sm_o), (ab, _M_KA), (ab, w_o), (ab, ws_o), (ab, sp_o), (ane_in_b, ane_in_o)), ab, _M_IND + 24, 32)
             if want_ids and vocab is not None:
                 ev0, ev1, ev2 = self._ev_counter + 1, self._ev_counter + 2, self._ev_counter + 3
@@ -508,11 +520,7 @@ class AppleTileEngine:
                 if r_idx > 0:
                     self._call(None, cb1, b"encodeWaitForEvent:value:", (ctypes.c_void_p, ctypes.c_uint64), self.shared_ev, ev_b[r_idx - 1])
                 enc1 = self._call(ctypes.c_void_p, cb1, b"computeCommandEncoder")
-                self._dispatch_indirect(enc1, "clodtok_viterbi", ((ab, w_o), (ab, sm_o), (ab, _OFF_VMETA), (ab, _OFF_VPOOL), (ab, _M_P0), (ab, sp_o), (ab, _OFF_SQUEUE), (ab, _OFF_DP_PK), (ab, _OFF_DP_CS)), ab, isp_o, 32); self._barrier(enc1)
-                self._dispatch(enc1, "clodtok_viterbi", ((ab, w_o), (ab, sm_o), (ab, _OFF_VMETA), (ab, _OFF_VPOOL), (ab, _M_P1), (ab, sp_o), (ab, _OFF_SQUEUE), (ab, _OFF_DP_PK), (ab, _OFF_DP_CS)), 640, 32); self._barrier(enc1)
-                self._dispatch(enc1, "scan_spans", ((ab, _M_P0), (ab, sm_o), (ab, sp_o), (ab, _M_IBOUNDS), (ab, _OFF_SQUEUE)), s_count, 32); self._barrier(enc1)
-                self._dispatch(enc1, "scan_spans", ((ab, _M_P1), (ab, sm_o), (ab, sp_o), (ab, _M_IBOUNDS), (ab, _OFF_SQUEUE)), 1, 32); self._barrier(enc1)
-                self._dispatch_indirect(enc1, "clodtok_emit", ((ab, _OFF_VMETA), (ab, sm_o), (ab, sp_o), (ab, _M_IBOUNDS), (ab, _OFF_DP_PK), (ab, ws_o), (ab, _OFF_IDS), (ab, _OFF_SCOPES)), ab, isp_o, 32)
+                self._encode_viterbi_tail(enc1, s_count, w_o, ws_o, sp_o, sm_o, isp_o, iq_o)
                 self._call(None, enc1, b"endEncoding")
                 self._call(None, cb1, b"encodeWaitForEvent:value:", (ctypes.c_void_p, ctypes.c_uint64), self.shared_ev, w_ev)
                 self._call(None, cb1, b"encodeSignalEvent:value:", (ctypes.c_void_p, ctypes.c_uint64), self.shared_ev, ev2); self._call(None, cb1, b"commit")
@@ -525,15 +533,29 @@ class AppleTileEngine:
         lsl = (rounds - 1) & 1; sm_f, sp_f, w_f = _M_SMETA + lsl * 0x80000, _OFF_SPANS + lsl * 0x04000000, _OFF_WIRE + lsl * 0x18000000
         slab = self.arena.slab_u8; sm_hdr = slab[sm_f:sm_f + 16].view(torch.int32)
         total_wire, n_spans_out, total_toks = int(sm_hdr[0].item()), int(sm_hdr[1].item()), int(sm_hdr[3].item())
-        s_bounds = slab[sm_f + 16:sm_f + 16 + s_count * 16].view(torch.int32).reshape(s_count, 4)[:, :2].contiguous()
+        s_rows = slab[sm_f + 16:sm_f + 16 + s_count * 16].view(torch.int32).reshape(s_count, 4)
+        s_bounds = s_rows[:, :2].contiguous()
         spans_out = slab[sp_f:sp_f + n_spans_out * 16].view(torch.int32).reshape(n_spans_out, 4)
+        p_cuts = torch.zeros(s_count, dtype=torch.int32)
+        if n_spans_out:
+            pm = (spans_out[:, 3] & 0x40000000) != 0
+            if bool(pm.any()):
+                ps = spans_out[pm]; p_docs = (ps[:, 3] & 0x3FFFFFFF).to(torch.int64)
+                p_ends = ps[:, 0] + ps[:, 1] - s_bounds[p_docs, 0]
+                p_cuts.scatter_reduce_(0, p_docs, p_ends, reduce="amax", include_self=True)
         wire_v = View(w_f, (total_wire,), (1,), "u8").tensor(self.arena)
         if want_ids and vocab is not None:
             ids_v, sc_v = View(_OFF_IDS, (total_toks,), (2,), "u16").tensor(self.arena), View(_OFF_SCOPES, (total_toks,), (2,), "u16").tensor(self.arena)
-            ib_v = slab[_M_IBOUNDS:_M_IBOUNDS + s_count * 8].view(torch.int32).reshape(s_count, 2)
+            ib_v = slab[_M_IBOUNDS:_M_IBOUNDS + s_count * 16].view(torch.int32).reshape(s_count, 4)[:, :3].contiguous()
         else:
-            ids_v = sc_v = torch.empty(0, dtype=torch.uint16); ib_v = torch.zeros((s_count, 2), dtype=torch.int32)
-        return EncodedBatch(wire_v, s_bounds, spans_out, ids_v, sc_v, ib_v, ane_planes, rounds, elapsed)
+            ids_v = sc_v = torch.empty(0, dtype=torch.uint16); ib_v = torch.zeros((s_count, 3), dtype=torch.int32)
+        return EncodedBatch(wire_v, s_bounds, p_cuts, spans_out, ids_v, sc_v, ib_v, ane_planes, rounds, elapsed)
+
+    def encode_gif_batch(self, raw_view: View, rm: int, streams_view: View, sm: int, vocab: VocabTables | None = None, want_ids: bool = True, rounds: int = 1, arrival_window: int = 16) -> EncodedBatch:
+        if streams_view.shape[0]:
+            fdesc = self.arena.slab_u8[_M_FDESC:_M_FDESC + streams_view.shape[0] * 48].view(torch.int32).reshape(-1, 12)
+            fdesc[:, 6] = max(1, min(64, int(arrival_window)))
+        return self.encode_field_batch(raw_view, rm, streams_view, sm, vocab=vocab, want_ids=want_ids, rounds=rounds, any_gif=True)
 
     def encode_spans_viterbi(self, wire_u8: torch.Tensor, spans_i32: torch.Tensor, wscope_u16: torch.Tensor, vocab: VocabTables, rounds: int = 1) -> tuple[torch.Tensor, torch.Tensor, float]:
         w_len, n_sp = int(wire_u8.numel()), int(spans_i32.shape[0])
@@ -542,23 +564,62 @@ class AppleTileEngine:
         self.pin_vocab(vocab); ab, slab = self.arena.mtl_buf, self.arena.slab_u8
         slab[_OFF_WIRE:_OFF_WIRE + w_len].copy_(wire_u8); slab[_OFF_WSCOPE:_OFF_WSCOPE + w_len * 2].view(torch.uint16).copy_(wscope_u16)
         slab[_M_SMETA:_M_SMETA + 32].view(torch.int32).copy_(torch.tensor([w_len, n_sp, 1, 0, 0, w_len, 0, n_sp], dtype=torch.int32))
-        slab[_OFF_SPANS:_OFF_SPANS + n_sp * 16].view(torch.int32).copy_(spans_i32.to(torch.int32).contiguous().reshape(-1)); slab[_OFF_SQUEUE:_OFF_SQUEUE + 32].zero_()
-        sp32, w_gr, cbs, t0 = max(1, (n_sp + 31) // 32), min(1280, max(1, ((w_len >> 8) + n_sp + 31) // 32)), [], time.perf_counter()
+        slab[_M_IND + 48:_M_IND + 60].view(torch.int32).copy_(torch.tensor([n_sp, 1, 1], dtype=torch.int32))
+        slab[_OFF_SPANS:_OFF_SPANS + n_sp * 16].view(torch.int32).copy_(spans_i32.to(torch.int32).contiguous().reshape(-1))
+        cbs, t0 = [], time.perf_counter()
         for r_idx in range(rounds):
             cb = self._call(ctypes.c_void_p, self.queue, b"commandBuffer")
-            if r_idx > 0:
+            if r_idx > 0 or self._ev_counter > 0:
                 self._call(None, cb, b"encodeWaitForEvent:value:", (ctypes.c_void_p, ctypes.c_uint64), self.shared_ev, self._ev_counter)
             enc = self._call(ctypes.c_void_p, cb, b"computeCommandEncoder")
-            self._dispatch(enc, "clodtok_viterbi", ((ab, _OFF_WIRE), (ab, _M_SMETA), (ab, _OFF_VMETA), (ab, _OFF_VPOOL), (ab, _M_P0), (ab, _OFF_SPANS), (ab, _OFF_SQUEUE), (ab, _OFF_DP_PK), (ab, _OFF_DP_CS)), sp32, 32); self._barrier(enc)
-            self._dispatch(enc, "clodtok_viterbi", ((ab, _OFF_WIRE), (ab, _M_SMETA), (ab, _OFF_VMETA), (ab, _OFF_VPOOL), (ab, _M_P1), (ab, _OFF_SPANS), (ab, _OFF_SQUEUE), (ab, _OFF_DP_PK), (ab, _OFF_DP_CS)), w_gr, 32); self._barrier(enc)
-            self._dispatch(enc, "scan_spans", ((ab, _M_P0), (ab, _M_SMETA), (ab, _OFF_SPANS), (ab, _M_IBOUNDS), (ab, _OFF_SQUEUE)), 1, 32); self._barrier(enc)
-            self._dispatch(enc, "scan_spans", ((ab, _M_P1), (ab, _M_SMETA), (ab, _OFF_SPANS), (ab, _M_IBOUNDS), (ab, _OFF_SQUEUE)), 1, 32); self._barrier(enc)
-            self._dispatch(enc, "clodtok_emit", ((ab, _OFF_VMETA), (ab, _M_SMETA), (ab, _OFF_SPANS), (ab, _M_IBOUNDS), (ab, _OFF_DP_PK), (ab, _OFF_WSCOPE), (ab, _OFF_IDS), (ab, _OFF_SCOPES)), sp32, 32)
+            self._encode_viterbi_tail(enc, 1, _OFF_WIRE, _OFF_WSCOPE, _OFF_SPANS, _M_SMETA, _M_IND + 48, _M_IND + 80)
             self._call(None, enc, b"endEncoding"); self._ev_counter += 1
             self._call(None, cb, b"encodeSignalEvent:value:", (ctypes.c_void_p, ctypes.c_uint64), self.shared_ev, self._ev_counter); self._call(None, cb, b"commit"); cbs.append(cb)
         self._call(None, cbs[-1], b"waitUntilCompleted"); dt = time.perf_counter() - t0
         tot = int(slab[_M_SMETA:_M_SMETA + 16].view(torch.int32)[3].item())
         return slab[_OFF_IDS:_OFF_IDS + tot * 2].view(torch.uint16).clone(), slab[_OFF_SCOPES:_OFF_SCOPES + tot * 2].view(torch.uint16).clone(), dt
+
+    def encode_wires_batch(self, wires: list[bytes], vocab: VocabTables, release_bytes: list[int] | None = None) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, float]:
+        s_count = len(wires)
+        if s_count == 0:
+            z16 = torch.empty(0, dtype=torch.uint16); return z16, z16, torch.zeros((0, 3), dtype=torch.int32), 0.0
+        joined = b"".join(wires); n_raw = len(joined)
+        if n_raw == 0:
+            z16 = torch.empty(0, dtype=torch.uint16); return z16, z16, torch.zeros((s_count, 3), dtype=torch.int32), 0.0
+        self.pin_vocab(vocab); ab, slab = self.arena.mtl_buf, self.arena.slab_u8
+        slab[_OFF_WIRE:_OFF_WIRE + n_raw].copy_(torch.frombuffer(bytearray(joined), dtype=torch.uint8))
+        docs, cur = [], 0
+        for i, w in enumerate(wires):
+            rel = int(release_bytes[i]) if (release_bytes is not None and i < len(release_bytes)) else 0
+            docs.append((cur, len(w), max(0, rel), 0)); cur += len(w)
+        slab[_M_FDESC:_M_FDESC + s_count * 16].view(torch.int32).copy_(torch.tensor(docs, dtype=torch.int32).reshape(-1))
+        sm0, sm1 = _M_SMETA, _M_SMETA + 0x80000
+        sp0, sp1 = _OFF_SPANS, _OFF_SPANS + 0x04000000
+        w1, ws1 = _OFF_WIRE + 0x18000000, _OFF_WSCOPE + 0x30000000
+        ind_c, iq_o = _M_IND + 112, _M_IND + 80
+        slab[sm0:sm0 + 16].view(torch.int32).copy_(torch.tensor([0, 0, s_count, 0], dtype=torch.int32))
+        t0 = time.perf_counter()
+        cb = self._call(ctypes.c_void_p, self.queue, b"commandBuffer")
+        if self._ev_counter > 0:
+            self._call(None, cb, b"encodeWaitForEvent:value:", (ctypes.c_void_p, ctypes.c_uint64), self.shared_ev, self._ev_counter)
+        enc = self._call(ctypes.c_void_p, cb, b"computeCommandEncoder")
+        for p_off, grp in ((_M_P0, s_count), (_M_P1, 1), (_M_P2, s_count)):
+            self._dispatch(enc, "cca3_scan", ((ab, _OFF_WIRE), (ab, _M_FDESC), (ab, _OFF_VMETA), (ab, p_off), (ab, sm0), (ab, _OFF_WSCOPE), (ab, sp0), (ab, ind_c)), grp, 32); self._barrier(enc)
+        if vocab.method in (3, 4):
+            lv = lambda p_off: ((ab, _OFF_WIRE), (ab, _OFF_WSCOPE), (ab, sp0), (ab, _M_LANDBMP), (ab, _OFF_VMETA), (ab, p_off), (ab, sm0), (ab, _M_CTAB), (ab, w1), (ab, ws1), (ab, sp1), (ab, sm1), (ab, ind_c))
+            self._dispatch_indirect(enc, "utf8_land_mark", lv(_M_P0), ab, ind_c, 32); self._barrier(enc)
+            self._dispatch(enc, "utf8_land_mark", lv(_M_P1), s_count, 32); self._barrier(enc)
+            self._dispatch(enc, "utf8_land_mark", lv(_M_P2), 1, 32); self._barrier(enc)
+            self._dispatch_indirect(enc, "utf8_land_mark", lv(_M_P3), ab, ind_c + 12, 32); self._barrier(enc)
+            self._encode_viterbi_tail(enc, s_count, w1, ws1, sp1, sm1, ind_c + 24, iq_o); sm_f = sm1
+        else:
+            self._encode_viterbi_tail(enc, s_count, _OFF_WIRE, _OFF_WSCOPE, sp0, sm0, ind_c + 12, iq_o); sm_f = sm0
+        self._call(None, enc, b"endEncoding"); self._ev_counter += 1
+        self._call(None, cb, b"encodeSignalEvent:value:", (ctypes.c_void_p, ctypes.c_uint64), self.shared_ev, self._ev_counter); self._call(None, cb, b"commit")
+        self._call(None, cb, b"waitUntilCompleted"); dt = time.perf_counter() - t0
+        tot = int(slab[sm_f:sm_f + 16].view(torch.int32)[3].item())
+        ib = slab[_M_IBOUNDS:_M_IBOUNDS + s_count * 16].view(torch.int32).reshape(s_count, 4)[:, :3].clone()
+        return slab[_OFF_IDS:_OFF_IDS + tot * 2].view(torch.uint16).clone(), slab[_OFF_SCOPES:_OFF_SCOPES + tot * 2].view(torch.uint16).clone(), ib, dt
 
 
 _ENGINE: AppleTileEngine | None = None
@@ -585,59 +646,47 @@ def get_vocab_tables(v: VocabTables | bytes) -> VocabTables:
     return vt
 
 
-def tokenize_gif_field_fused(data: bytes, *, cuts: bool = False, arrival_window: int = 16):
-    eng = default_engine(); rv, rm, sv, sm = eng.pin_gif_corpus([bytes(data)])
-    wire = tensor_bytes(eng.encode_gif_batch(rv, rm, sv, sm, vocab=None, want_ids=False, rounds=1, arrival_window=arrival_window).ccc_wire)
+def encode_cc01_field_fused(
+    frames: torch.Tensor, *, s_rank: int = 2, time_base: tuple[int, int] = (1, 100),
+    arrival_window: int = 16, quant_shift: int = 0, deadzone: int = 0,
+    ycocg: bool = False, release_fraction: float | None = None,
+) -> tuple[bytes, int, bool]:
+    rf = -1.0 if release_fraction is None else float(release_fraction)
+    eng = default_engine()
+    sv, sm, fv, fm = eng.pin_nd_fields([FieldSpec(frames, int(s_rank), (int(time_base[0]), int(time_base[1])), int(arrival_window), int(quant_shift), int(deadzone), bool(ycocg), rf)])
+    res = eng.encode_field_batch(sv, sm, fv, fm, vocab=None, want_ids=False, rounds=1, any_gif=False)
+    wire = tensor_bytes(res.ccc_wire); cut = int(res.prompt_cuts[0].item()) if res.prompt_cuts.numel() else 0
+    return wire, cut, int(res.spans.shape[0]) > 5 + 3 * int((int(frames.shape[0]) + max(1, int(arrival_window)) - 1) // max(1, int(arrival_window)))
+
+
+def tokenize_gif_field_fused(data: bytes, *, cuts: bool = False, arrival_window: int = 16, release_fraction: float = -1.0):
+    eng = default_engine(); rv, rm, fv, fm = eng.pin_gif_corpus([bytes(data)], arrival_window=arrival_window, release_fraction=release_fraction)
+    res = eng.encode_field_batch(rv, rm, fv, fm, vocab=None, want_ids=False, rounds=1, any_gif=True)
+    wire = tensor_bytes(res.ccc_wire)
+    if float(release_fraction) >= 0.0:
+        return wire, int(res.prompt_cuts[0].item())
     return (wire, [(0, len(wire))]) if cuts else wire
 
 
 def tokenize_gif_ids_fused(data: bytes, vocab_or_bytes: VocabTables | bytes, *, cuts: bool = False, arrival_window: int = 16):
-    eng, vt = default_engine(), get_vocab_tables(vocab_or_bytes); rv, rm, sv, sm = eng.pin_gif_corpus([bytes(data)])
-    res = eng.encode_gif_batch(rv, rm, sv, sm, vocab=vt, want_ids=True, rounds=1, arrival_window=arrival_window)
+    eng, vt = default_engine(), get_vocab_tables(vocab_or_bytes); rv, rm, fv, fm = eng.pin_gif_corpus([bytes(data)], arrival_window=arrival_window)
+    res = eng.encode_field_batch(rv, rm, fv, fm, vocab=vt, want_ids=True, rounds=1, any_gif=True)
     ids_b, sc_b = tensor_bytes(res.ids_u16), tensor_bytes(res.scopes_u16)
     return (ids_b, sc_b, [(0, res.ids_u16.numel())]) if cuts else (ids_b, sc_b)
 
 
+def encode_wires_batch_fused(wires: list[bytes], vocab_or_bytes: VocabTables | bytes, release_bytes: list[int] | None = None) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, float]:
+    return default_engine().encode_wires_batch([bytes(w) for w in wires], get_vocab_tables(vocab_or_bytes), release_bytes)
+
+
 def encode_wire_to_ids_fused(wire: bytes, vocab_or_bytes: VocabTables | bytes, release_byte: int | None = None):
-    vt, forest = get_vocab_tables(vocab_or_bytes), cca3_detokenize(wire)
-    leaves = [s for s in forest.spans if s.wire_hi > s.wire_lo and s.kind not in (SPAN_STREAM, SPAN_ENCLOSURE)]
-    if not leaves:
+    raw = bytes(wire)
+    if not raw:
         return (b"", b"", 0) if release_byte is not None else (b"", b"")
-    has_txt = (vt.method in (3, 4)) and any(s.kind == SPAN_VALUES and _is_text_u8_enc(forest, s.owner) for s in leaves)
-    if not has_txt:
-        sp_l = [(s.wire_lo, s.wire_hi - s.wire_lo, s.kind, 0) for s in leaves]
-        ids_u16, sc_u16, _ = default_engine().encode_spans_viterbi(torch.frombuffer(bytearray(forest.wire), dtype=torch.uint8), torch.tensor(sp_l, dtype=torch.int32), forest.wscope_u16, vt, rounds=1)
-        ids_b, sc_b = tensor_bytes(ids_u16), tensor_bytes(sc_u16)
-        if release_byte is None:
-            return ids_b, sc_b
-        if int(release_byte) <= 0:
-            return ids_b, sc_b, 0
-        idx64 = ids_u16.view(torch.int16).to(torch.int64) & 0xFFFF
-        ends = torch.cumsum(vt.id_offsets[idx64 + 1] - vt.id_offsets[idx64], dim=0)
-        return ids_b, sc_b, int((ends <= int(release_byte)).sum().item())
-    from src.data.clodtok import spelling_intervals_bytes
-    buf_w, buf_sc, sp_l, sp_meta = bytearray(), array("H"), [], []
-    ws_list, w_len_orig, sc_after_end = forest.wscope_u16.tolist(), len(forest.wire), _sc_before(0, 2, 0, 1)
-    for s in leaves:
-        is_txt = s.kind == SPAN_VALUES and _is_text_u8_enc(forest, s.owner)
-        parts = spelling_intervals_bytes(forest.wire[s.wire_lo:s.wire_hi], is_txt, vt.method)
-        for pi, ch in enumerate(parts):
-            o0 = len(buf_w); buf_w.extend(ch); buf_sc.extend([s.scope_u16] * len(ch) if is_txt else ws_list[s.wire_lo:s.wire_hi])
-            sp_l.append((o0, len(ch), s.kind, 0))
-            sp_meta.append((s.wire_hi, is_txt and (pi == len(parts) - 1) and (forest.wire[s.wire_hi - 1] != 0xF6), ws_list[s.wire_hi] if s.wire_hi < w_len_orig else sc_after_end))
-    eng = default_engine()
-    ids_u16, sc_u16, _ = eng.encode_spans_viterbi(torch.frombuffer(buf_w, dtype=torch.uint8), torch.tensor(sp_l, dtype=torch.int32), torch.frombuffer(buf_sc, dtype=torch.uint16), vt, rounds=1)
-    n_sp, slab = len(sp_l), eng.arena.slab_u8
-    sp_offs = slab[_OFF_SPANS:_OFF_SPANS + n_sp * 16].view(torch.int32).reshape(n_sp, 4)[:, 2].tolist() + [int(ids_u16.numel())]
-    prompt, rel = 0, (int(release_byte) if release_byte is not None else 0)
-    for idx_sp, (whi, trail_chk, nxt_sc) in enumerate(sp_meta):
-        t0, t1 = sp_offs[idx_sp], sp_offs[idx_sp + 1]
-        if trail_chk and t1 > t0 and int(ids_u16[t1 - 1].view(torch.int16).item() & 0xFFFF) == 0xF6:
-            sc_u16[t1 - 1] = nxt_sc
-        if rel > 0 and whi <= rel:
-            prompt = t1
+    rel = [max(0, int(release_byte))] if release_byte is not None else None
+    ids_u16, sc_u16, ib, _ = default_engine().encode_wires_batch([raw], get_vocab_tables(vocab_or_bytes), rel)
     ids_b, sc_b = tensor_bytes(ids_u16), tensor_bytes(sc_u16)
-    return (ids_b, sc_b, prompt) if release_byte is not None else (ids_b, sc_b)
+    return (ids_b, sc_b, int(ib[0, 2].item())) if release_byte is not None else (ids_b, sc_b)
 
 
 def _ref_viterbi_span(span_bytes: bytes, vt: VocabTables) -> list[int]:
@@ -663,7 +712,7 @@ def _ref_viterbi_span(span_bytes: bytes, vt: VocabTables) -> list[int]:
 
 
 if __name__ == "__main__":
-    from src.data.clodtok import StreamingIDTransducer, VocabTrainConfig, detokenize_ids_forest, fit_joint, pack_ccv1
+    from src.data.clodtok import StreamingIDTransducer, VocabTrainConfig, detokenize_ids_forest, fit_joint, pack_ccv1, unpack_ccv1
     roster_path, asset_root, ccv_path = Path(sys.argv[1]), Path(sys.argv[2]), Path(sys.argv[3])
     rounds = int(sys.argv[4]) if len(sys.argv) > 4 else 4
     gifs = [(asset_root / ln.strip()).read_bytes() for ln in roster_path.read_text().splitlines() if ln.strip()]
@@ -695,8 +744,15 @@ if __name__ == "__main__":
     f_hi = read_cc01_field(tokenize_gif_field_fused(gifs[0], arrival_window=1))
     pix_exact = bool(torch.equal(f_full.frames_bgra, f_hi.frames_bgra))
     prefix_causal = (f_quarter.frames_bgra.shape[1:] == f_full.frames_bgra.shape[1:]) and (f_quarter.frames_bgra.shape[0] >= 1)
-    hs_sample = b'<span style="color: #0715cd">EB: HELLO THERE world!</span>\n<span style="color: #b536da">TT: Nested closure check.</span>'
-    hs_spans = [(0, 29, -1, 0x4F544147), (29, 51, 0, 0x54584554), (51, 59, 0, 0x43544147), (59, 88, -1, 0x4F544147), (88, 113, 3, 0x54584554), (113, 120, 3, 0x43544147)]
+    aud_in = (torch.arange(8192, dtype=torch.int16).reshape(1, 4096, 2) % 997) - 498
+    aud_w, aud_cut, aud_ne = encode_cc01_field_fused(aud_in, s_rank=1, time_base=(1, 16000), arrival_window=1, release_fraction=0.5)
+    vid_in = (torch.arange(8 * 48 * 64 * 3, dtype=torch.uint8).reshape(8, 48, 64, 3) * 29) & 0xFF
+    vid_w_lo, _, _ = encode_cc01_field_fused(vid_in, s_rank=2, arrival_window=8, ycocg=True)
+    vid_w_hi, _, _ = encode_cc01_field_fused(vid_in, s_rank=2, arrival_window=1, ycocg=True)
+    nd_exact = bool(torch.equal(read_cc01_field(aud_w).frames_bgra, aud_in.to(torch.int32))) and (0 < aud_cut < len(aud_w)) and aud_ne and bool(torch.equal(read_cc01_field(vid_w_lo).frames_bgra[..., :3], vid_in)) and bool(torch.equal(read_cc01_field(vid_w_lo).frames_bgra, read_cc01_field(vid_w_hi).frames_bgra))
+    hs_sample = '<span style="color: #0715cd">EB: HELLO THERE world! Don\'t worry — café Ελληνικά Кириллица 漢字 🚀 \xf5\xf9!</span>\n<span style="color: #b536da">TT: Nested closure check</span>'.encode("utf-8")
+    p1 = hs_sample.index(b">") + 1; p2 = hs_sample.index(b"</span>"); p3 = hs_sample.index(b"\n") + 1; p4 = hs_sample.index(b">", p3) + 1; p5 = hs_sample.rindex(b"</span>")
+    hs_spans = [(0, p1, -1, 0x4F544147), (p1, p2, 0, 0x54584554), (p2, p3, 0, 0x43544147), (p3, p4, -1, 0x4F544147), (p4, p5, 3, 0x54584554), (p5, len(hs_sample), 3, 0x43544147)]
     hs_wire, param_ok = cca3_tokenize_spans(hs_sample, hs_spans, retain_tags=True), True
     for m_id, v_sz, mx_l in ((0, 256, 1), (1, 768, 12), (2, 2048, 16), (3, 768, 12), (4, 1024, 36)):
         p_f = ccv_path.parent / f"{ {1:'mingram-last',2:'mingram',3:'clodtok'}.get(m_id, 'x') }-{v_sz}.ccv"
@@ -706,8 +762,6 @@ if __name__ == "__main__":
             vt_m = pack_ccv1_tables(pack_ccv1(0, tuple(bytes((b,)) for b in range(256)), (-6.0,) * 256))
         else:
             art = fit_joint(((hs_wire, w0_bytes[:4096]),), (1.0,), VocabTrainConfig(vocab_size=v_sz - 1, max_piece_len=16, em_iters=1), method=4)
-            _, ps, scs = struct.unpack_from("<4sBI", art.ccv1_bytes, 0), [], []
-            from src.data.clodtok import unpack_ccv1
             _, ps_t, sc_t = unpack_ccv1(art.ccv1_bytes)
             long_p = b"\xf8\xf5" + b"unseenlongcapspiececheck" * 2
             vt_m = pack_ccv1_tables(pack_ccv1(4, ps_t + ((long_p[:mx_l],) if long_p[:mx_l] not in ps_t else ()), sc_t + ((-1.0,) if long_p[:mx_l] not in ps_t else ())))
@@ -723,5 +777,5 @@ if __name__ == "__main__":
         f"toks_M={tok_count/1e6:.3f} Mtok_s={tok_count/dt/1e6:.2f} ID_GBps={tok_count*2/dt/1e9:.3f}\n"
         f"wire_roundtrip_exact={wire_exact} strict_valid={strict_ok}/{n_audit} zero_lifted={zero_lifted}/{n_audit} "
         f"id_mismatches={id_mismatches} scope_mismatches={scope_mismatches} field0_frames={tuple(f_full.frames_bgra.shape)} "
-        f"hi_vs_lo_pixel_exact={pix_exact} prefix_25pct_causal={prefix_causal} parametric_methods_0_to_4_exact={param_ok} engram_shape={tuple(b32.shape)}"
+        f"hi_vs_lo_pixel_exact={pix_exact} prefix_25pct_causal={prefix_causal} nd_modalities_exact={nd_exact} parametric_methods_0_to_4_exact={param_ok} engram_shape={tuple(b32.shape)}"
     )

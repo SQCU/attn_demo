@@ -12,9 +12,9 @@ from .ccctok import (
     detokenize as cca3_detokenize, detokenize_outer_bytes as cca3_detokenize_outer_bytes,
 )
 from .cca.fused_views import (
-    ActionWindow, VocabTables, _is_text_u8_enc, default_engine, detokenize_ids_view,
-    encode_wire_to_ids_fused, engram_keys_view, get_vocab_tables, pack_ccv1_tables,
-    splitmix64_tensor, tensor_bytes, tokenize_gif_ids_fused,
+    ActionWindow, VocabTables, _M_SMETA, _OFF_SPANS, _OFF_WIRE, _is_text_u8_enc,
+    default_engine, detokenize_ids_view, encode_wire_to_ids_fused, encode_wires_batch_fused,
+    engram_keys_view, get_vocab_tables, pack_ccv1_tables, splitmix64_tensor, tensor_bytes, tokenize_gif_ids_fused,
 )
 
 VOCAB_METHODS = {"raw": 0, "mingram-last": 1, "mingram": 2, "clodtok": 3, "clodtok-caps": 4}
@@ -538,17 +538,15 @@ def fit_joint(groups, weights=None, config: VocabTrainConfig = _DEFAULT_TRAIN_CO
     for g_docs, gw in zip(g_tup, w_tup):
         if gw <= 0 or not g_docs:
             continue
-        buf, sp_l = bytearray(), []
-        for doc in g_docs:
-            f = cca3_detokenize(doc)
-            for s in f.spans:
-                if s.wire_hi > s.wire_lo and s.kind not in (SPAN_STREAM, SPAN_ENCLOSURE):
-                    is_txt = (method in (3, 4)) and s.kind == SPAN_VALUES and _is_text_u8_enc(f, s.owner)
-                    for ch in spelling_intervals_bytes(f.wire[s.wire_lo:s.wire_hi], is_txt, method):
-                        o0 = len(buf); buf.extend(ch); sp_l.append((o0, len(ch), s.kind, 0))
-        if not buf:
+        eng = default_engine(); vt_tmp = pack_ccv1_tables(pack_ccv1(int(method), _ATOMS, (-6.0,) * 256))
+        eng.encode_wires_batch(list(g_docs), vt_tmp); slab = eng.arena.slab_u8
+        sm_o, w_o, sp_o = (_M_SMETA + 0x80000, _OFF_WIRE + 0x18000000, _OFF_SPANS + 0x04000000) if method in (3, 4) else (_M_SMETA, _OFF_WIRE, _OFF_SPANS)
+        hdr = slab[sm_o:sm_o + 16].view(torch.int32); w_tot, n_sp = int(hdr[0].item()), int(hdr[1].item())
+        if w_tot == 0 or n_sp == 0:
             continue
-        raw_g = bytes(buf); g_chunks.append((gw, raw_g, sp_l)); scale = gw / max(1, len(raw_g))
+        raw_g = tensor_bytes(slab[w_o:w_o + w_tot])
+        sp_l = [tuple(r) for r in slab[sp_o:sp_o + n_sp * 16].view(torch.int32).reshape(n_sp, 4).tolist() if r[1] > 0]
+        g_chunks.append((gw, raw_g, sp_l)); scale = gw / max(1, len(raw_g))
         t_u8 = torch.frombuffer(bytearray(raw_g), dtype=torch.uint8)
         for ln in range(2, min(max_l + 1, len(raw_g) + 1)):
             wins = t_u8.unfold(0, ln, 1)
