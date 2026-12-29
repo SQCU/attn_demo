@@ -55,7 +55,7 @@ def _build_land_bmp() -> torch.Tensor:
         if c < 128: return 1 if ((65 <= c <= 90) or (97 <= c <= 122)) else (2 if (32 < c < 127 and not (48 <= c <= 57)) else 0)
         if (0x3400 <= c <= 0x4DBF) or (0x4E00 <= c <= 0x9FFF) or (0xF900 <= c <= 0xFAFF) or (0xAC00 <= c <= 0xD7A3) or c in (0x3005, 0x3006, 0x303B, 0x303C) or (0x3031 <= c <= 0x3035): return 0
         return 1 if ((0xC0 <= c <= 0xD6) or (0xD8 <= c <= 0xF6) or (0xF8 <= c <= 0x2AF) or (0x370 <= c <= 0x52F) or (0x531 <= c <= 0x587) or (0x5D0 <= c <= 0x5EA) or (0x620 <= c <= 0x64A) or (0x904 <= c <= 0x939) or (0x3041 <= c <= 0x3096) or (0x30A1 <= c <= 0x30FA)) else 0
-    return torch.tensor([r | (int(dl != 0 and cd(lc, False) == dl and lk(lc) == 1) << 2) | (int(dl != 0) << 3) | (lc << 16) for c in range(65536) for r, dl in ((lk(c), cd(c, True)),) for lc in (c + dl,)], dtype=torch.int32)
+    return torch.tensor([r | (int(dl != 0 and cd(lc, False) == dl and lk(lc) == 1) << 2) | (int(dl != 0) << 3) | (lc << 16) for c in range(65536) for r, dl in ((lk(c), cd(c, True)),) for lc in (c + dl,)], dtype=torch.int64).to(torch.int32)
 
 
 class VocabTables(NamedTuple):
