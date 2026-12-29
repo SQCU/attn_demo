@@ -540,7 +540,7 @@ def fit_joint(groups, weights=None, config: VocabTrainConfig = _DEFAULT_TRAIN_CO
             continue
         eng = default_engine(); vt_tmp = pack_ccv1_tables(pack_ccv1(int(method), _ATOMS, (-6.0,) * 256))
         eng.encode_wires_batch(list(g_docs), vt_tmp); slab = eng.arena.slab_u8
-        sm_o, w_o, sp_o = (_M_SMETA + 0x80000, _OFF_WIRE + 0x18000000, _OFF_SPANS + 0x04000000) if method in (3, 4) else (_M_SMETA, _OFF_WIRE, _OFF_SPANS)
+        sm_o, w_o, sp_o = (_M_SMETA + 0x80000, _OFF_WIRE + 0x18000000, _OFF_SPANS + 0x06000000) if method in (3, 4) else (_M_SMETA, _OFF_WIRE, _OFF_SPANS)
         hdr = slab[sm_o:sm_o + 16].view(torch.int32); w_tot, n_sp = int(hdr[0].item()), int(hdr[1].item())
         if w_tot == 0 or n_sp == 0:
             continue

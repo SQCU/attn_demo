@@ -221,9 +221,9 @@ class _ObjCGlobalBlock(ctypes.Structure): _fields_ = [("isa", ctypes.c_void_p), 
 _OFF_RAW, _OFF_PAY, _OFF_META, _OFF_EQ, _OFF_SCR = 0x000000000, 0x008000000, 0x010000000, 0x014000000, 0x015000000
 _OFF_PIX, _OFF_WORK, _OFF_EPOOL, _OFF_LLGRID, _OFF_DPOOL = 0x019000000, 0x031000000, 0x051000000, 0x131000000, 0x141000000
 _OFF_PYR, _OFF_DIRTY, _OFF_TOUT, _OFF_TPOOL, _OFF_WIRE = 0x221000000, 0x231000000, 0x233000000, 0x235000000, 0x24D000000
-_OFF_WSCOPE, _OFF_SPANS, _OFF_SQUEUE, _OFF_DP_PK, _OFF_DP_CS = 0x27D000000, 0x2DD000000, 0x2E5000000, 0x2ED000000, 0x32D000000
-_OFF_IDS, _OFF_SCOPES, _OFF_VMETA, _OFF_VPOOL, _OFF_SLICES = 0x34D000000, 0x36D000000, 0x38D000000, 0x38E000000, 0x390000000
-_OFF_SAMPLES, _ARENA_BYTES = 0x398000000, 0x3B0000000
+_OFF_WSCOPE, _OFF_SPANS, _OFF_SQUEUE, _OFF_DP_PK, _OFF_DP_CS = 0x27D000000, 0x2DD000000, 0x2E9000000, 0x2F1000000, 0x331000000
+_OFF_IDS, _OFF_SCOPES, _OFF_VMETA, _OFF_VPOOL, _OFF_SLICES = 0x351000000, 0x371000000, 0x391000000, 0x392000000, 0x394000000
+_OFF_SAMPLES, _ARENA_BYTES = 0x39C000000, 0x3B4000000
 _M_FDESC, _M_COUNTS, _M_FT, _M_TTAB, _M_ATAB = _OFF_META, _OFF_META + 0x0100000, _OFF_META + 0x0300000, _OFF_META + 0x0700000, _OFF_META + 0x0F00000
 _M_STAB, _M_WDOFF, _M_SMETA, _M_AMETA, _M_IBOUNDS = _OFF_META + 0x1300000, _OFF_META + 0x1B00000, _OFF_META + 0x2300000, _OFF_META + 0x2400000, _OFF_META + 0x2800000
 _M_KR, _M_KA, _M_IND, _M_P0, _M_P1 = _OFF_META + 0x2900000, _OFF_META + 0x2A00000, _OFF_META + 0x2C00000, _OFF_META + 0x2C10000, _OFF_META + 0x2C14000
@@ -476,7 +476,7 @@ class AppleTileEngine:
         t0 = time.perf_counter()
         for r_idx in range(rounds):
             sl = r_idx & 1
-            w_o, ws_o, sp_o, sm_o = _OFF_WIRE + sl * 0x18000000, _OFF_WSCOPE + sl * 0x30000000, _OFF_SPANS + sl * 0x04000000, _M_SMETA + sl * 0x80000
+            w_o, ws_o, sp_o, sm_o = _OFF_WIRE + sl * 0x18000000, _OFF_WSCOPE + sl * 0x30000000, _OFF_SPANS + sl * 0x06000000, _M_SMETA + sl * 0x80000
             isp_o, iq_o = _M_IND + 48 + sl * 16, _M_IND + 80 + sl * 16
             cb0 = self._call(ctypes.c_void_p, self.queue, b"commandBuffer")
             if r_idx > 0:
@@ -530,7 +530,7 @@ class AppleTileEngine:
         self._call(None, cbs[-1], b"waitUntilCompleted"); elapsed = time.perf_counter() - t0
         for req_h in mapped_reqs:
             self._call(None, self.ane_client, b"unmapIOSurfacesWithModel:request:", (ctypes.c_void_p, ctypes.c_void_p), self.ane_inner, req_h)
-        lsl = (rounds - 1) & 1; sm_f, sp_f, w_f = _M_SMETA + lsl * 0x80000, _OFF_SPANS + lsl * 0x04000000, _OFF_WIRE + lsl * 0x18000000
+        lsl = (rounds - 1) & 1; sm_f, sp_f, w_f = _M_SMETA + lsl * 0x80000, _OFF_SPANS + lsl * 0x06000000, _OFF_WIRE + lsl * 0x18000000
         slab = self.arena.slab_u8; sm_hdr = slab[sm_f:sm_f + 16].view(torch.int32)
         total_wire, n_spans_out, total_toks = int(sm_hdr[0].item()), int(sm_hdr[1].item()), int(sm_hdr[3].item())
         s_rows = slab[sm_f + 16:sm_f + 16 + s_count * 16].view(torch.int32).reshape(s_count, 4)
@@ -594,7 +594,7 @@ class AppleTileEngine:
             docs.append((cur, len(w), max(0, rel), 0)); cur += len(w)
         slab[_M_FDESC:_M_FDESC + s_count * 16].view(torch.int32).copy_(torch.tensor(docs, dtype=torch.int32).reshape(-1))
         sm0, sm1 = _M_SMETA, _M_SMETA + 0x80000
-        sp0, sp1 = _OFF_SPANS, _OFF_SPANS + 0x04000000
+        sp0, sp1 = _OFF_SPANS, _OFF_SPANS + 0x06000000
         w1, ws1 = _OFF_WIRE + 0x18000000, _OFF_WSCOPE + 0x30000000
         ind_c, iq_o = _M_IND + 112, _M_IND + 80
         slab[sm0:sm0 + 16].view(torch.int32).copy_(torch.tensor([0, 0, s_count, 0], dtype=torch.int32))
