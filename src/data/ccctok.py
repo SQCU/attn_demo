@@ -1,5 +1,6 @@
-"""ccctok — causal closure collapsing tokenizer (single CCA3 wire implementation, zero C/C++)."""
+"""ccctok — causal closure collapsing tokenizer (single value-blind CCA3 wire implementation, zero C/C++)."""
 from __future__ import annotations
+from array import array
 import struct
 from typing import NamedTuple
 import torch
@@ -18,10 +19,10 @@ CCAEnclosure = NamedTuple("CCAEnclosure", [("parent", int), ("span_idx", int), (
 
 
 def splitmix64_u64(x: int) -> int:
-    u = (x + 0x9E3779B97F4A7C15) & 0xFFFFFFFFFFFFFFFF
-    u = ((u ^ (u >> 30)) * 0xBF58476D1CE4E5B9) & 0xFFFFFFFFFFFFFFFF
-    u = ((u ^ (u >> 27)) * 0x94D049BB133111EB) & 0xFFFFFFFFFFFFFFFF
-    return (u ^ (u >> 31)) & 0xFFFFFFFFFFFFFFFF
+    u = (x + 0x9E3779B97F4A7C15) & _UINT64_MASK
+    u = ((u ^ (u >> 30)) * 0xBF58476D1CE4E5B9) & _UINT64_MASK
+    u = ((u ^ (u >> 27)) * 0x94D049BB133111EB) & _UINT64_MASK
+    return (u ^ (u >> 31)) & _UINT64_MASK
 
 
 def _sc_before(h: int, phase: int, spec: int, depth: int) -> int:
@@ -47,7 +48,7 @@ def _sc_meta(h: int, meta: bytes | memoryview) -> int:
 
 
 def encode_varint(v: int) -> bytes:
-    x, out = v & 0xFFFFFFFFFFFFFFFF, bytearray()
+    x, out = v & _UINT64_MASK, bytearray()
     while x >= 0x80:
         out.append((x & 0x7F) | 0x80); x >>= 7
     out.append(x)
@@ -105,6 +106,50 @@ def _full_support_pyramid(extent: int) -> bytes:
     return b"".join(reversed(levels))
 
 
+def _encode_pyramid_sites(out: bytearray, ext: int, sites: list[int]) -> None:
+    if ext <= 64:
+        if ext > 1:
+            out.extend(sum(1 << i for i in sites).to_bytes((ext + 7) >> 3, "little"))
+        return
+    h, cap = 1, 64
+    while cap < ext:
+        cap <<= 6; h += 1
+    lvl_maps = [{i: 1 for i in sites}]
+    for _ in range(h):
+        cur, par = lvl_maps[-1], {}
+        for idx in sorted(cur):
+            par[idx >> 6] = par.get(idx >> 6, 0) | (1 << (idx & 63))
+        lvl_maps.append(par)
+    for lv in range(h, 0, -1):
+        for k in sorted(lvl_maps[lv]):
+            out.extend(lvl_maps[lv][k].to_bytes(8, "little"))
+
+
+def _decode_pyramid_sites(wire: bytes, sup_lo: int, extent: int, mark: int) -> list[int]:
+    if extent == 0:
+        return []
+    if extent == 1 and (mark & BIT_VALUES):
+        return [0]
+    if extent <= 64:
+        w = int.from_bytes(wire[sup_lo:sup_lo + ((extent + 7) >> 3)], "little") & ((1 << extent) - 1)
+        return [b for b in range(extent) if (w >> b) & 1]
+    h, cap = 1, 64
+    while cap < extent:
+        cap <<= 6; h += 1
+    pos, bases = sup_lo, [0]
+    for lv in range(h - 1, -1, -1):
+        sh, nxt = lv * 6, []
+        for base in bases:
+            w = struct.unpack_from("<Q", wire, pos)[0]; pos += 8
+            while w:
+                lsb = w & -w; addr = base + ((lsb.bit_length() - 1) << sh)
+                if addr < extent:
+                    nxt.append(addr)
+                w ^= lsb
+        bases = nxt
+    return bases
+
+
 def _append_raw_byte_enclosure(out: bytearray, payload: bytes, meta: bytes, leaf: bool, inh_spec: int) -> int:
     ext = len(payload); nv = ext > 0; ns = (inh_spec != SPEC_U8) and (nv or not leaf)
     out.append(BIT_EXTENT | (BIT_SPEC if ns else 0) | (BIT_META if meta else 0) | ((BIT_SUPPORT | BIT_VALUES) if nv else 0) | (BIT_LEAF if leaf else 0))
@@ -140,55 +185,31 @@ def tokenize_spans(data, spans, kind_tag=0x4E415053, *, retain_tags=False) -> by
     n = len(sp_l); open_st, active = [], [False] * n
     children: list[list[int]] = [[] for _ in range(n)]; roots: list[int] = []
     for i, (_, _, par, _) in enumerate(sp_l):
-        t = par & 0xFFFFFFFF
-        while t != 0xFFFFFFFF and (t >= i or not active[t]):
-            t = (sp_l[t][2] & 0xFFFFFFFF) if t < i else 0xFFFFFFFF
+        t = -1 if int(par) in (-1, 0xFFFF, 0xFFFFFFFF) else int(par)
+        while t != -1 and (t >= i or not active[t]):
+            p2 = int(sp_l[t][2]) if t < i else -1
+            t = -1 if p2 in (-1, 0xFFFF, 0xFFFFFFFF) else p2
         while open_st and open_st[-1] != t:
             active[open_st.pop()] = False
-        active[i] = True; open_st.append(i); (roots if t == 0xFFFFFFFF else children[t]).append(i)
+        active[i] = True; open_st.append(i); (roots if t == -1 else children[t]).append(i)
     out, rmeta = bytearray(CCA3_MAGIC), (struct.pack("<I", int(kind_tag) & 0xFFFFFFFF) if kind_tag else b"")
     out.append(BIT_EXTENT | BIT_SPEC | (BIT_META if rmeta else 0)); out.extend(encode_varint(len(src))); out.append(SPEC_U8)
     if rmeta:
         out.extend(encode_varint(len(rmeta))); out.extend(rmeta)
 
-    def emit_node(idx: int, inh_sp: int) -> None:
-        lo, hi, _, tag = sp_l[idx]; ch = children[idx]
-        meta = struct.pack("<I", tag & 0xFFFFFFFF) if (retain_tags and tag) else b""
+    def emit_node(idx: int, inh_sp: int, inh_tag: int) -> None:
+        lo, hi, _, tag = sp_l[idx]; ch = children[idx]; tg = int(tag) & 0xFFFFFFFF
+        meta = struct.pack("<I", tg) if (retain_tags and tg != (inh_tag & 0xFFFFFFFF)) else b""
         nsp = _append_raw_byte_enclosure(out, src[lo:hi], meta, leaf=(len(ch) == 0), inh_spec=inh_sp)
         for c in ch:
-            emit_node(c, nsp)
+            emit_node(c, nsp, tg)
         if ch:
             out.append(0)
 
     for r in roots:
-        emit_node(r, SPEC_U8)
-    out.extend(b"\x00\x00")
+        emit_node(r, SPEC_U8, int(kind_tag))
+    out.append(0)
     return bytes(out)
-
-
-def _decode_pyramid_sites(wire: bytes, sup_lo: int, extent: int, mark: int) -> list[int]:
-    if extent == 0:
-        return []
-    if extent == 1 and (mark & BIT_VALUES):
-        return [0]
-    if extent <= 64:
-        w = int.from_bytes(wire[sup_lo:sup_lo + ((extent + 7) >> 3)], "little") & ((1 << extent) - 1)
-        return [b for b in range(extent) if (w >> b) & 1]
-    h, cap = 1, 64
-    while cap < extent:
-        cap <<= 6; h += 1
-    pos, bases = sup_lo, [0]
-    for lv in range(h - 1, -1, -1):
-        sh, nxt = lv * 6, []
-        for base in bases:
-            w = struct.unpack_from("<Q", wire, pos)[0]; pos += 8
-            while w:
-                lsb = w & -w; addr = base + ((lsb.bit_length() - 1) << sh)
-                if addr < extent:
-                    nxt.append(addr)
-                w ^= lsb
-        bases = nxt
-    return bases
 
 
 def _unpack_cca3_values(wire: bytes, val_lo: int, n: int, spec: int) -> list[int]:
@@ -208,27 +229,54 @@ class CCAForest(NamedTuple):
     wire: bytes; spans: tuple[CCASpan, ...]; enclosures: tuple[CCAEnclosure, ...]
     wscope_u16: torch.Tensor; strict_valid: bool; closed: bool; lifted_count: int
 
+    @property
+    def pending(self) -> bool:
+        return not self.closed
+
     def replay_leaves(self) -> bytes:
         return b"".join(self.wire[s.wire_lo:s.wire_hi] for s in self.spans if s.kind not in (SPAN_STREAM, SPAN_ENCLOSURE))
+
+    def restore_bytes(self, idx: int = 0, limit: int = 1 << 60) -> bytes:
+        if not (0 <= idx < len(self.enclosures)):
+            return b""
+        lim = int(limit); root = self.enclosures[idx]
+        if (root.val_spec & 0x1F) == SPEC_U8 and root.val_hi > root.val_lo and (root.mark & BIT_LEAF):
+            return self.wire[root.val_lo:min(root.val_hi, root.val_lo + lim)]
+        out = bytearray()
+        for i in range(idx, len(self.enclosures)):
+            e = self.enclosures[i]
+            if i > idx and (e.parent == 0xFFFFFFFF or e.parent < idx):
+                break
+            if (e.val_spec & 0x1F) == SPEC_U8 and e.val_hi > e.val_lo and len(out) < lim:
+                out.extend(self.wire[e.val_lo:e.val_lo + min(lim - len(out), e.val_hi - e.val_lo)])
+        return bytes(out)
 
     def restore_enclosure_sparse(self, idx: int) -> tuple[list[int], list[int]]:
         e = self.enclosures[idx]
         if not (e.occ_count and e.extent and (e.mark & BIT_SUPPORT)):
             return [], []
         sites = [s for s in _decode_pyramid_sites(self.wire, e.sup_lo, e.extent, e.mark) if s < e.extent]
+        if e.val_spec == SPEC_S8:
+            u8s = list(self.wire[e.val_lo:e.val_lo + len(sites)])
+            if not (e.mark & BIT_LEAF) and idx + 1 < len(self.enclosures) and self.enclosures[idx + 1].parent == idx:
+                ch = self.enclosures[idx + 1]; ov_buf = self.wire[ch.val_lo:ch.val_hi]; pos = 0
+                for k, d in enumerate(u8s):
+                    if d == 255 and pos < len(ov_buf):
+                        ex, pos = decode_varint_buf(ov_buf, pos)
+                        u8s[k] = 255 + max(0, ex)
+            return sites, [zigzag_decode(z + 1) for z in u8s]
         return sites, _unpack_cca3_values(self.wire, e.val_lo, len(sites), e.val_spec)[:len(sites)]
 
-    def restore_enclosure_dense(self, idx: int, limit: int = 1 << 60) -> list[int]:
+    def restore_enclosure_dense(self, idx: int, limit: int = 1 << 60) -> array:
         e = self.enclosures[idx]; ext = int(e.extent)
         if ext * 8 > int(limit):
             raise ValueError("dense restore exceeds limit")
         out = [0] * ext
-        sites, vals = self.restore_enclosure_sparse(idx)
-        for s, v in zip(sites, vals):
+        for s, v in zip(*self.restore_enclosure_sparse(idx)):
             out[s] = v
-        return out
+        return array("q", out)
 
-    def restore_progressive_dense(self, root_idx: int, limit: int = 1 << 60) -> list[int]:
+    def restore_progressive_dense(self, root_idx: int, limit: int = 1 << 60) -> array:
         root = self.enclosures[root_idx]; ext = int(root.extent)
         if root.meta_hi - root.meta_lo < 6 or ext * 8 > int(limit):
             raise ValueError("invalid progressive root")
@@ -264,93 +312,20 @@ class CCAForest(NamedTuple):
                     pos += take
                     if pos >= len(bits):
                         break
-        return out
-
-
-def _smix_i64(x: torch.Tensor) -> torch.Tensor:
-    u = x + (-7046029254386353131)
-    u = (u ^ ((u >> 30) & 0x3FFFFFFFF)) * (-4658895280553007687)
-    u = (u ^ ((u >> 27) & 0x1FFFFFFFFF)) * (-7723592293110705685)
-    return u ^ ((u >> 31) & 0x1FFFFFFFF)
-
-
-def _detokenize_hc01(wire: bytes) -> CCAForest | None:
-    n = len(wire)
-    if n < 23 or wire[:9] != b"CCA3\x07\x80\x20\x0c\x0c" or wire[9:13] != b"HC01" or wire[-2:] != b"\x00\x00":
-        return None
-    pos, tiles, up_q = 21, [], struct.Struct("<Q").unpack_from
-    while pos < n - 2:
-        bm = wire[pos]
-        if bm not in (0x3C, 0x3E):
-            return None
-        s16 = 1 if bm == 0x3E else 0; hl = 2 + s16
-        if pos + hl + 12 > n - 2 or (s16 and wire[pos + 1] != 0x0D) or wire[pos + hl - 1] != 4:
-            return None
-        k = up_q(wire, pos + hl + 4)[0].bit_count(); vp = pos + hl + 12 + (k << 3)
-        if vp > n - 2:
-            return None
-        lms = struct.unpack_from(f"<{k}Q", wire, pos + hl + 12) if k else ()
-        if 0 in lms:
-            return None
-        occ = sum(w.bit_count() for w in lms); end_p = vp + (occ << s16)
-        if end_p > n - 2 or occ == 0:
-            return None
-        tiles.append((pos, hl, s16, vp, end_p, occ)); pos = end_p
-    if pos != n - 2:
-        return None
-    pk_h = struct.Struct("<H").pack; ws_ba = bytearray(n * 2)
-    sc_mag, sc_b1, kr0 = _sc_before(0, 1, 0, 1), _sc_before(0, 2, 0, 1), _sc_child(0, 7, 2)
-    sc_re, sc_rs, kr1 = _sc_before(kr0, 3, 0, 2), _sc_before(kr0, 4, 0, 2), _sc_spec(kr0, 12)
-    sc_rml, sc_rm, kr2 = _sc_before(kr1, 5, 12, 2), _sc_before(kr1, 6, 12, 2), _sc_meta(kr1, wire[9:21])
-    sc_b2 = _sc_before(kr2, 2, 12, 2)
-    ws_ba[:8] = pk_h(sc_mag) * 4; ws_ba[8:10] = pk_h(sc_b1); ws_ba[10:14] = pk_h(sc_re) * 2
-    ws_ba[14:16] = pk_h(sc_rs); ws_ba[16:18] = pk_h(sc_rml); ws_ba[18:42] = pk_h(sc_rm) * 12
-    ws_ba[(n - 2) * 2:(n - 1) * 2] = pk_h(sc_b2); ws_ba[(n - 1) * 2:n * 2] = pk_h(sc_b1)
-    spans = [CCASpan(0xFFFFFFFF, 0, SPAN_STREAM, 0, 0, 0, n, 0), CCASpan(0, 0, SPAN_HEADER, 0, 0, 0, 4, sc_mag),
-             CCASpan(0, 0, SPAN_ENCLOSURE, 12, 7, 4, 21, sc_b1), CCASpan(2, 0, SPAN_HEADER, 12, 7, 4, 9, sc_b1), CCASpan(2, 0, SPAN_META, 12, 7, 9, 21, sc_rm)]
-    encs = [CCAEnclosure(0xFFFFFFFF, 2, 7, 12, 4096, 4, n - 1, 9, 21, 21, 21, 21, 21, 0, False, True)]
-    if tiles:
-        m = len(tiles); kt0_0, kt0_1 = _sc_child(kr2, 0x3C, 3), _sc_child(kr2, 0x3E, 3); kts_1 = _sc_spec(kt0_1, 13)
-        hdr0 = pk_h(sc_b2) + pk_h(_sc_before(kt0_0, 5, 12, 3)) + pk_h(_sc_before(kt0_0, 6, 12, 3)) * 4
-        hdr1 = pk_h(sc_b2) + pk_h(_sc_before(kt0_1, 4, 12, 3)) + pk_h(_sc_before(kts_1, 5, 13, 3)) + pk_h(_sc_before(kts_1, 6, 13, 3)) * 4
-        sc_tm0, sc_tm1 = _sc_before(kt0_0, 6, 12, 3), _sc_before(kts_1, 6, 13, 3)
-        meta_t = torch.frombuffer(bytearray(b"".join(wire[p + hl:p + hl + 4] for p, hl, *_ in tiles)), dtype=torch.uint8).reshape(m, 4).to(torch.int64)
-        mh = torch.full((m,), 0x4D4554415F534350, dtype=torch.int64)
-        for col in range(4):
-            mh = _smix_i64(mh ^ meta_t[:, col])
-        s16_t = torch.tensor([t[2] for t in tiles], dtype=torch.int64)
-        u2i = lambda v: v if v < (1 << 63) else v - (1 << 64)
-        kt1 = _smix_i64(torch.where(s16_t == 1, u2i(kts_1), u2i(kt0_0)) ^ mh); spb = 12 + s16_t
-        s7, s8 = _smix_i64(kt1 ^ (7 << 40) ^ (spb << 32) ^ 3), _smix_i64(kt1 ^ (8 << 40) ^ (spb << 32) ^ 3)
-        sup_l = ((s7 ^ (s7 >> 16) ^ (s7 >> 32) ^ (s7 >> 48)) & 0xFFFF).tolist()
-        val_l = ((s8 ^ (s8 >> 16) ^ (s8 >> 32) ^ (s8 >> 48)) & 0xFFFF).tolist()
-        sp_mk, enc_mk = CCASpan._make, CCAEnclosure._make
-        for idx, ((p, hl, s16, vp, ep, occ), sc_s, sc_v) in enumerate(zip(tiles, sup_l, val_l), 1):
-            mp, sp_p, vs, bm = p + hl, p + hl + 4, 12 + s16, 0x3C + (s16 << 1)
-            ws_ba[p * 2:sp_p * 2] = hdr1 if s16 else hdr0
-            ws_ba[sp_p * 2:vp * 2] = pk_h(sc_s) * (vp - sp_p); ws_ba[vp * 2:ep * 2] = pk_h(sc_v) * (ep - vp)
-            esp = len(spans)
-            spans.extend((sp_mk((2, idx, SPAN_ENCLOSURE, vs, bm, p, sp_p, sc_b2)), sp_mk((esp, idx, SPAN_HEADER, vs, bm, p, mp, sc_b2)),
-                          sp_mk((esp, idx, SPAN_META, vs, bm, mp, sp_p, sc_tm1 if s16 else sc_tm0)), sp_mk((esp, idx, SPAN_SUPPORT, vs, bm, sp_p, vp, sc_s)), sp_mk((esp, idx, SPAN_VALUES, vs, bm, vp, ep, sc_v))))
-            encs.append(enc_mk((0, esp, bm, vs, 4096, p, ep, mp, sp_p, sp_p, vp, vp, ep, occ, True, True)))
-    spans.extend((CCASpan(2, 0, SPAN_CLOSE, 12, 0, n - 2, n - 1, sc_b2), CCASpan(0, 0, SPAN_CLOSE, 0, 0, n - 1, n, sc_b1)))
-    return CCAForest(wire, tuple(spans), tuple(encs), torch.frombuffer(ws_ba, dtype=torch.uint16), True, True, 0)
+        return array("q", out)
 
 
 def detokenize(wire_in: bytes | bytearray | memoryview) -> CCAForest:
-    wire = bytes(wire_in); fast = _detokenize_hc01(wire)
-    if fast is not None:
-        return fast
-    n = len(wire); pk_h = struct.Struct("<H").pack
+    wire = bytes(wire_in); n = len(wire); pk_h = struct.Struct("<H").pack
     ws_ba = bytearray(n * 2)
     if n < 4 or wire[:4] != CCA3_MAGIC:
         return CCAForest(wire, (CCASpan(0xFFFFFFFF, 0, SPAN_LITERAL, 0, 0, 0, n, 0),) if n else (), (), torch.frombuffer(ws_ba, dtype=torch.uint16) if n else torch.empty(0, dtype=torch.uint16), False, False, 1 if n else 0)
     sc_mag = _sc_before(0, 1, 0, 1); ws_ba[:8] = pk_h(sc_mag) * 4
     spans: list[CCASpan] = [CCASpan(0xFFFFFFFF, 0, SPAN_STREAM, 0, 0, 0, n, 0), CCASpan(0, 0, SPAN_HEADER, 0, 0, 0, 4, sc_mag)]
-    encs: list[CCAEnclosure] = []; stack: list[list] = [[0, 1, 0, 0xFF, 0, False, 0, 0xFFFFFFFF, 0]]
+    encs: list[CCAEnclosure] = []; stack: list[list] = [[0, 1, 0, 0xFF, 0, False, 0, 0xFFFFFFFF, 0, 0, 0]]
     pos, lifted, closed = 4, 0, False
     while pos < n:
-        h0, dp0, sp0, inh_sp, inh_ext, inh_hext, p_sp, p_enc, inh_occ = stack[-1]
+        h0, dp0, sp0, inh_sp, inh_ext, inh_hext, p_sp, p_enc, inh_occ, inh_mlo, inh_mhi = stack[-1]
         b_mark, sc_body = wire[pos], _sc_before(h0, 2, sp0, dp0); ws_ba[pos * 2:pos * 2 + 2] = pk_h(sc_body)
         if b_mark == 0:
             spans.append(CCASpan(p_sp, p_enc if p_enc != 0xFFFFFFFF else 0, SPAN_CLOSE, sp0, 0, pos, pos + 1, sc_body)); pos += 1
@@ -373,18 +348,18 @@ def detokenize(wire_in: bytes | bytearray | memoryview) -> CCAForest:
             if pos >= n or (wire[pos] & 0xC0):
                 lifted += 1; break
             ws_ba[pos * 2:pos * 2 + 2] = pk_h(_sc_before(kh, 4, ksp, dp1)); vspec = wire[pos]; pos += 1; kh = _sc_spec(kh, vspec); ksp = vspec; has_spec = True
-        meta_lo = meta_hi = pos
+        meta_lo, meta_hi, has_meta = inh_mlo, inh_mhi, False
         if b_mark & BIT_META:
             p0 = pos; mlen, pos = decode_varint_buf(wire, pos); ws_ba[p0 * 2:pos * 2] = pk_h(_sc_before(kh, 5, ksp, dp1)) * (pos - p0)
             if mlen < 0 or pos + mlen > n:
                 lifted += 1; break
-            hdr_hi, meta_lo, meta_hi, sc_m = pos, pos, pos + mlen, _sc_before(kh, 6, ksp, dp1); ws_ba[meta_lo * 2:meta_hi * 2] = pk_h(sc_m) * mlen; pos = meta_hi
+            hdr_hi, meta_lo, meta_hi, sc_m, has_meta = pos, pos, pos + mlen, _sc_before(kh, 6, ksp, dp1), True; ws_ba[meta_lo * 2:meta_hi * 2] = pk_h(sc_m) * mlen; pos = meta_hi
         else:
             hdr_hi, sc_m = pos, 0
         enc_idx, enc_sp = len(encs), len(spans)
         spans.append(CCASpan(p_sp, enc_idx, SPAN_ENCLOSURE, vspec, b_mark, hdr_lo, pos, sc_body))
         spans.append(CCASpan(enc_sp, enc_idx, SPAN_HEADER, vspec, b_mark, hdr_lo, hdr_hi, sc_body))
-        if meta_hi > meta_lo:
+        if has_meta and meta_hi > meta_lo:
             spans.append(CCASpan(enc_sp, enc_idx, SPAN_META, vspec, b_mark, meta_lo, meta_hi, sc_m)); kh = _sc_meta(kh, wire[meta_lo:meta_hi])
         sup_lo = sup_hi = pos; occ = 0
         if b_mark & BIT_SUPPORT:
@@ -435,7 +410,7 @@ def detokenize(wire_in: bytes | bytearray | memoryview) -> CCAForest:
         is_leaf = (b_mark & BIT_LEAF) != 0
         encs.append(CCAEnclosure(p_enc, enc_sp, b_mark, vspec, ext, hdr_lo, pos, meta_lo, meta_hi, sup_lo, sup_hi, val_lo, val_hi, occ, is_leaf, True))
         if not is_leaf:
-            stack.append([kh, dp1, ksp, vspec if has_spec else inh_sp, ext, has_ext, enc_sp, enc_idx, 0 if (b_mark & BIT_SUPPORT) and occ == 0 else (occ if (b_mark & BIT_SUPPORT) else inh_occ)])
+            stack.append([kh, dp1, ksp, vspec if has_spec else inh_sp, ext, has_ext, enc_sp, enc_idx, 0 if (b_mark & BIT_SUPPORT) and occ == 0 else (occ if (b_mark & BIT_SUPPORT) else inh_occ), meta_lo, meta_hi])
     strict_ok = (lifted == 0) and (len(stack) == 1) and all(e.complete and e.intact for e in encs)
     return CCAForest(wire, tuple(spans), tuple(encs), torch.frombuffer(ws_ba, dtype=torch.uint16), strict_ok, closed or len(stack) == 1, lifted)
 
@@ -454,25 +429,6 @@ def detokenize_into(wire, target) -> bool:
         return False
     memoryview(target)[:] = raw
     return True
-
-
-def _encode_pyramid_sites(out: bytearray, ext: int, sites: list[int]) -> None:
-    if ext <= 64:
-        if ext > 1:
-            out.extend(sum(1 << i for i in sites).to_bytes((ext + 7) >> 3, "little"))
-        return
-    h, cap = 1, 64
-    while cap < ext:
-        cap <<= 6; h += 1
-    lvl_maps = [{i: 1 for i in sites}]
-    for _ in range(h):
-        cur, par = lvl_maps[-1], {}
-        for idx in sorted(cur):
-            par[idx >> 6] = par.get(idx >> 6, 0) | (1 << (idx & 63))
-        lvl_maps.append(par)
-    for lv in range(h, 0, -1):
-        for k in sorted(lvl_maps[lv]):
-            out.extend(lvl_maps[lv][k].to_bytes(8, "little"))
 
 
 def _pack_1bit(out: bytearray, bits: list[int]) -> None:
@@ -508,32 +464,57 @@ def _append_progressive_enclosure(out: bytearray, kind_tag: int, meta: bytes, st
     out.append(0)
 
 
-def _encode_signed_stage(out: bytearray, stage, leaf: bool) -> None:
+def append_value_blind_stage(out: bytearray, stage, *, leaf: bool = True, meta: bytes = b"", inh_s8: bool = True) -> None:
+    """Equal-Support Law: fixed SPEC_S8 primary u8 digits min(255, zz_nz(v)) + optional 255-excess LEB128 child."""
     vals = [int(v) for v in stage]; ext = len(vals)
     nz = [(i, zigzag_encode(v) - 1) for i, v in enumerate(vals) if v != 0]
     if not nz:
-        out.append(BIT_EXTENT | (BIT_LEAF if leaf else 0)); out.extend(encode_varint(ext)); return
-    max_zz = max(z for _, z in nz); s16 = max_zz > 255; spec = 0x0F if max_zz > 65535 else (SPEC_S16 if s16 else SPEC_S8)
-    out.append(BIT_EXTENT | BIT_SPEC | BIT_SUPPORT | BIT_VALUES | (BIT_LEAF if leaf else 0)); out.extend(encode_varint(ext)); out.append(spec)
+        out.append(BIT_EXTENT | (BIT_META if meta else 0) | (BIT_LEAF if leaf else 0))
+        out.extend(encode_varint(ext))
+        if meta:
+            out.extend(encode_varint(len(meta))); out.extend(meta)
+        return
+    ovf = [z - 255 for _, z in nz if z >= 255]
+    has_ov = len(ovf) > 0; is_leaf = leaf and not has_ov; need_sp = not inh_s8
+    out.append(BIT_EXTENT | (BIT_SPEC if need_sp else 0) | (BIT_META if meta else 0) | BIT_SUPPORT | BIT_VALUES | (BIT_LEAF if is_leaf else 0))
+    out.extend(encode_varint(ext))
+    if need_sp:
+        out.append(SPEC_S8)
+    if meta:
+        out.extend(encode_varint(len(meta))); out.extend(meta)
     _encode_pyramid_sites(out, ext, [i for i, _ in nz])
-    out.extend(struct.pack(f"<{len(nz)}Q", *(z for _, z in nz)) if spec == 0x0F else (struct.pack(f"<{len(nz)}H", *(z for _, z in nz)) if s16 else bytes(z for _, z in nz)))
+    out.extend(bytes(255 if z >= 255 else z for _, z in nz))
+    if has_ov:
+        ov_b = b"".join(encode_varint(x) for x in ovf)
+        out.append(BIT_EXTENT | BIT_SPEC | BIT_SUPPORT | BIT_VALUES | BIT_LEAF)
+        out.extend(encode_varint(len(ov_b))); out.append(SPEC_U8)
+        out.extend(_full_support_pyramid(len(ov_b))); out.extend(ov_b)
+        if leaf:
+            out.append(0)
 
 
 def tokenize_stages(kind_tag, meta, stages, nest_chain=False, *, progressive_bitplanes=False, min_plane=0, release_fraction=None):
+    st_l = list(stages); n = len(st_l)
     out, m_bytes, cuts = bytearray(CCA3_MAGIC), struct.pack("<I", int(kind_tag) & 0xFFFFFFFF) + bytes(meta), []
-    out.append(BIT_META); out.extend(encode_varint(len(m_bytes))); out.extend(m_bytes)
-    for stg in stages:
+    out.append(BIT_EXTENT | BIT_SPEC | BIT_META | (BIT_LEAF if n == 0 else 0)); out.append(0); out.append(SPEC_S8)
+    out.extend(encode_varint(len(m_bytes))); out.extend(m_bytes)
+    for stg in st_l:
         if progressive_bitplanes:
             _append_progressive_enclosure(out, int(kind_tag), b"", stg, int(min_plane))
         else:
-            _encode_signed_stage(out, stg, leaf=not nest_chain)
+            append_value_blind_stage(out, stg, leaf=not nest_chain, inh_s8=True)
         cuts.append(len(out))
     if nest_chain and not progressive_bitplanes:
-        out.extend(b"\x00" * len(stages))
-    out.extend(b"\x00\x00")
+        out.extend(b"\x00" * n)
+    if n > 0:
+        out.append(0)
     if release_fraction is None:
         return bytes(out)
-    return bytes(out), (cuts[min(len(cuts) - 1, max(0, int(len(cuts) * float(release_fraction))))] if cuts else len(out))
+    rf = float(release_fraction)
+    if rf < 0 or n == 0:
+        return bytes(out), 0
+    rc = min(max(1, round(min(max(rf, 0.0), 1.0) * n)), n - 1 if n > 1 else 1)
+    return bytes(out), cuts[rc - 1]
 
 
 def tokenize_bitplanes(kind_tag, meta, dense, min_plane=0) -> bytes:
@@ -542,7 +523,7 @@ def tokenize_bitplanes(kind_tag, meta, dense, min_plane=0) -> bytes:
 
 def encode_stream(kind_tag, shared_meta, arrivals, progressive_bitplanes=False, min_plane=0, close_stream=True) -> bytes:
     out, rm = bytearray(CCA3_MAGIC), struct.pack("<I", int(kind_tag) & 0xFFFFFFFF) + bytes(shared_meta)
-    out.append(BIT_META); out.extend(encode_varint(len(rm))); out.extend(rm)
+    out.append(BIT_SPEC | BIT_META); out.append(SPEC_S8); out.extend(encode_varint(len(rm))); out.extend(rm)
     for arr_meta, stages in arrivals:
         am = bytes(arr_meta)
         out.extend(bytes((BIT_META,)) + encode_varint(len(am)) + am if am else bytes((BIT_EXTENT, 0)))
@@ -550,7 +531,7 @@ def encode_stream(kind_tag, shared_meta, arrivals, progressive_bitplanes=False, 
             if progressive_bitplanes:
                 _append_progressive_enclosure(out, int(kind_tag), b"", stg, int(min_plane))
             else:
-                _encode_signed_stage(out, stg, leaf=True)
+                append_value_blind_stage(out, stg, leaf=True, inh_s8=True)
         out.append(0)
     out.append(0)
     if close_stream:
@@ -558,14 +539,245 @@ def encode_stream(kind_tag, shared_meta, arrivals, progressive_bitplanes=False, 
     return bytes(out)
 
 
-def tokenize_gif_field(data, *, cuts=False):
+def ycocg_forward_view(bgra_u8: torch.Tensor) -> torch.Tensor:
+    x = bgra_u8.to(torch.int32); b, g, r, a = x[..., 0], x[..., 1], x[..., 2], x[..., 3]
+    co = r - b; t = b + (co >> 1); cg = g - t
+    return torch.stack((t + (cg >> 1), co, cg, a), dim=-1)
+
+
+def ycocg_inverse_view(ycocga: torch.Tensor) -> torch.Tensor:
+    y, co, cg, a = ycocga[..., 0], ycocga[..., 1], ycocga[..., 2], ycocga[..., 3]
+    t = y - (cg >> 1); g = cg + t; b = t - (co >> 1)
+    return torch.stack((b, g, b + co, a), dim=-1).clamp(0, 255).to(torch.uint8)
+
+
+CC01_TAG = b"CC01"
+FOURCC_CC01 = int.from_bytes(CC01_TAG, "little")
+_CC01_HDR = struct.Struct("<4sBBBBHH")
+
+
+class FieldView(NamedTuple):
+    width: int; height: int; loops: int; durations: tuple[int, ...]; time_base: tuple[int, int]
+    image_terms: int; motion_terms: int; changes: int; frames_bgra: torch.Tensor
+
+    def displays(self):
+        return (bytes(f.contiguous().view(torch.uint8).tolist()) for f in self.frames_bgra.unbind(0))
+
+
+def _step_n(x: int, k: int) -> int:
+    for _ in range(k):
+        x = (x + 1) >> 1
+    return x
+
+
+def _dt_of(m: int, dt: int, wt: int) -> int:
+    if wt == 0:
+        return 0
+    l = 1
+    while l < dt and wt >= _step_n(m, dt - l):
+        l += 1
+    return l
+
+
+def _haar1d_fwd(x: torch.Tensor, dt: int) -> torch.Tensor:
+    cur, m = x.clone(), x.shape[0]
+    for d in range(dt, 0, -1):
+        e = _step_n(m, dt - d); ec, eh = (e + 1) >> 1, e >> 1
+        a0, b0 = cur[0:2 * eh:2].clone(), cur[1:2 * eh:2].clone()
+        df = a0 - b0; cur[:eh] = b0 + (df >> 1)
+        if e & 1:
+            cur[eh] = cur[2 * eh].clone()
+        cur[ec:ec + eh] = df
+    return cur
+
+
+def _haar1d_inv(w: torch.Tensor, dt: int) -> torch.Tensor:
+    m, cur = w.shape[0], w[:1]
+    for d in range(1, dt + 1):
+        e = _step_n(m, dt - d); ec, eh = (e + 1) >> 1, e >> 1
+        df = w[ec:ec + eh]; nxt = torch.empty((e, *w.shape[1:]), dtype=torch.int32)
+        b0 = cur[:eh] - (df >> 1); nxt[0:2 * eh:2] = b0 + df; nxt[1:2 * eh:2] = b0
+        if e & 1:
+            nxt[-1] = cur[-1]
+        cur = nxt
+    return cur
+
+
+def encode_cc01_field(
+    frames: torch.Tensor, *, s_rank: int = 2, time_base: tuple[int, int] = (1, 100),
+    arrival_window: int = 16, quant_shift: int = 0, deadzone: int = 0,
+    ycocg: bool = False, progressive_bitplanes: bool = False, release_fraction: float | None = None,
+) -> tuple[bytes, int, bool]:
+    arr = ycocg_forward_view(frames) if ycocg else frames.to(torch.int32)
+    f_tot, c_ch = int(arr.shape[0]), int(arr.shape[-1])
+    s_ext = (int(arr.shape[2]), int(arr.shape[1])) if s_rank == 2 else (int(arr.shape[1]),)
+    mcap = max(1, int(arrival_window))
+    flags = (0 if ycocg else 1) | ((int(quant_shift) & 7) << 1)
+    rmeta = _CC01_HDR.pack(CC01_TAG, s_rank + 1, 1, c_ch, flags, int(time_base[1]) & 0xFFFF, int(time_base[0]) & 0xFFFF)[4:]
+    rmeta += struct.pack("<HH", s_ext[0], s_ext[1]) if s_rank == 2 else struct.pack("<I", s_ext[0])
+    ds = (max(s_ext) - 1).bit_length() if max(s_ext) > 1 else 0
+    narr = (f_tot + mcap - 1) // mcap
+    anc, arrivals_out, nonempty = torch.zeros_like(arr[0]), [], False
+    for a in range(narr):
+        win = arr[a * mcap : min(f_tot, (a + 1) * mcap)]; m = int(win.shape[0])
+        dt = (m - 1).bit_length() if m > 1 else 0
+        tw = _haar1d_fwd(win - anc, dt) if dt > 0 else (win - anc); anc = win[-1]
+        bands_by_wt: list[list[torch.Tensor]] = []
+        for wt in range(m):
+            cur, dets = tw[wt], []
+            for _ in range(ds):
+                if s_rank == 2:
+                    hd, wd = cur.shape[0], cur.shape[1]; hh, wh = hd >> 1, wd >> 1
+                    hx = cur[:, 0:2 * wh:2] - cur[:, 1:2 * wh:2]; lx = torch.empty((hd, (wd + 1) >> 1, c_ch), dtype=torch.int32)
+                    lx[:, :wh] = cur[:, 1:2 * wh:2] + (hx >> 1)
+                    if wd & 1:
+                        lx[:, -1] = cur[:, -1]
+                    lh = lx[0:2 * hh:2] - lx[1:2 * hh:2]; ll = torch.empty(((hd + 1) >> 1, (wd + 1) >> 1, c_ch), dtype=torch.int32)
+                    ll[:hh] = lx[1:2 * hh:2] + (lh >> 1)
+                    if hd & 1:
+                        ll[-1] = lx[-1]
+                    hh_b = hx[0:2 * hh:2] - hx[1:2 * hh:2]; hl = torch.empty(((hd + 1) >> 1, wh, c_ch), dtype=torch.int32)
+                    hl[:hh] = hx[1:2 * hh:2] + (hh_b >> 1)
+                    if hd & 1:
+                        hl[-1] = hx[-1]
+                    dets.append(torch.cat((hl.reshape(-1), lh.reshape(-1), hh_b.reshape(-1)))); cur = ll
+                else:
+                    nd = cur.shape[0]; nh = nd >> 1
+                    df = cur[0:2 * nh:2] - cur[1:2 * nh:2]; ll = torch.empty(((nd + 1) >> 1, c_ch), dtype=torch.int32)
+                    ll[:nh] = cur[1:2 * nh:2] + (df >> 1)
+                    if nd & 1:
+                        ll[-1] = cur[-1]
+                    dets.append(df.reshape(-1)); cur = ll
+            bands_by_wt.append([cur.reshape(-1), *reversed(dets)])
+        nlids = (max(ds, dt) << 1) + 2; buckets: list[list[torch.Tensor]] = [[] for _ in range(nlids)]
+        for wt in range(m):
+            dtv, im = _dt_of(m, dt, wt), int(a > 0 or wt > 0)
+            for d in range(ds + 1):
+                b = bands_by_wt[wt][d]
+                if deadzone > 0 and (d > 0 or im > 0):
+                    b = torch.where(b.abs() <= deadzone, torch.zeros_like(b), b)
+                if quant_shift > 0 and (d > 0 or im > 0 or s_rank == 1):
+                    b = b.sign() * (b.abs() >> quant_shift)
+                buckets[(max(d, dtv) << 1) | im].append(b)
+        stgs = [torch.cat(bk) if bk else torch.empty(0, dtype=torch.int32) for bk in buckets]
+        nonempty = nonempty or any(bool(s.any()) for s in stgs)
+        arrivals_out.append((m, stgs))
+    if narr == 1:
+        st_l = [s.tolist() for s in arrivals_out[0][1] if s.numel() > 0]
+        res = tokenize_stages(FOURCC_CC01, bytes((arrivals_out[0][0],)) + rmeta, st_l, progressive_bitplanes=progressive_bitplanes, release_fraction=release_fraction)
+        return (res[0], res[1], nonempty) if isinstance(res, tuple) else (res, 0, nonempty)
+    out = bytearray(CCA3_MAGIC); rm = CC01_TAG + rmeta
+    out.extend((BIT_SPEC | BIT_META, SPEC_S8)); out.extend(encode_varint(len(rm))); out.extend(rm)
+    for m, stgs in arrivals_out:
+        out.extend((BIT_META, 1, m))
+        for lid, s in enumerate(stgs):
+            if s.numel() and bool(s.any()):
+                append_value_blind_stage(out, s.tolist(), leaf=True, meta=bytes((lid,)), inh_s8=True)
+        out.append(0)
+    out.extend(b"\x00\x00")
+    return bytes(out), 0, nonempty
+
+
+def read_cc01_field(wire_or_forest, *, through: int = (1 << 64) - 1, key_only: bool = False) -> FieldView:
+    raw = bytes(wire_or_forest) if isinstance(wire_or_forest, (bytes, bytearray, memoryview)) else wire_or_forest.wire
+    forest = detokenize(raw[:min(len(raw), int(through))]); encs = forest.enclosures
+    if not encs or encs[0].meta_hi - encs[0].meta_lo < 15:
+        return FieldView(0, 0, 0, (), (1, 100), 0, 0, 0, torch.empty((0, 0, 0, 4), dtype=torch.uint8))
+    rm = forest.wire[encs[0].meta_lo:encs[0].meta_hi]
+    if rm[:4] != CC01_TAG:
+        return FieldView(0, 0, 0, (), (1, 100), 0, 0, 0, torch.empty((0, 0, 0, 4), dtype=torch.uint8))
+    flat_single = (len(rm) in (13, 17)) and (rm[5] in (2, 3)); off_h = 1 if flat_single else 0
+    rank, t_rank, c_ch, flags, tb_den, tb_num = struct.unpack_from("<BBBBHH", rm, 4 + off_h)
+    s_rank = rank - t_rank; raw_int, qshift = bool(flags & 1), (flags >> 1) & 7
+    cw, ch = struct.unpack_from("<HH", rm, 12 + off_h) if s_rank == 2 else (struct.unpack_from("<I", rm, 12 + off_h)[0], 1)
+    ds = (max(cw, ch) - 1).bit_length() if max(cw, ch) > 1 else 0
+    hd_l, wd_l = [_step_n(ch, ds - d) for d in range(ds + 1)], [_step_n(cw, ds - d) for d in range(ds + 1)]
+    sz_s = [c_ch if d == 0 else ((hd_l[d] * wd_l[d] - ((hd_l[d] + 1) >> 1) * ((wd_l[d] + 1) >> 1)) * c_ch) for d in range(ds + 1)]
+    kids0 = [i for i, e in enumerate(encs) if e.parent == 0]
+    arr_list, cur_dur = ([(rm[4], 10, kids0, True)] if flat_single else []), 10
+    if not flat_single:
+        for ai in kids0:
+            am = forest.wire[encs[ai].meta_lo:encs[ai].meta_hi]
+            if not am:
+                continue
+            if len(am) >= 2:
+                cur_dur = am[1]
+            arr_list.append((am[0], cur_dur, [i for i, e in enumerate(encs) if e.parent == ai], False))
+            if key_only:
+                break
+    anc = torch.zeros((ch, cw, c_ch) if s_rank == 2 else (cw, c_ch), dtype=torch.int32)
+    frames_out, durs, img_t, mot_t, changes = [], [], 0, 0, 0
+    for a_ord, (m, dur_a, stg_idxs, is_flat) in enumerate(arr_list):
+        if m == 0:
+            continue
+        dt = (m - 1).bit_length() if m > 1 else 0; nlids = (max(ds, dt) << 1) + 2
+        ext_l, slots = [0] * nlids, []
+        for wt in range(m):
+            dtv, im = _dt_of(m, dt, wt), int(a_ord > 0 or wt > 0); row_sl = []
+            for d in range(ds + 1):
+                lid = (max(d, dtv) << 1) | im; row_sl.append((lid, ext_l[lid], sz_s[d])); ext_l[lid] += sz_s[d]
+            slots.append(row_sl)
+        nonempty_lids = [lid for lid in range(nlids) if ext_l[lid] > 0]
+        dense_l = [torch.zeros(ext_l[lid], dtype=torch.int32) for lid in range(nlids)]
+        for ord_k, si in enumerate(stg_idxs):
+            se = encs[si]
+            lid = (nonempty_lids[ord_k] if ord_k < len(nonempty_lids) else -1) if is_flat else (forest.wire[se.meta_lo] if se.meta_hi > se.meta_lo else -1)
+            if not (0 <= lid < nlids) or ext_l[lid] == 0:
+                continue
+            if (se.mark & BIT_META) and is_flat and se.val_spec == 1:
+                vals_t = torch.tensor(forest.restore_progressive_dense(si, limit=ext_l[lid] * 8), dtype=torch.int32)
+                dense_l[lid][:min(ext_l[lid], vals_t.numel())] = vals_t[:ext_l[lid]]; occ = int((vals_t != 0).sum().item())
+            else:
+                sites, vals = forest.restore_enclosure_sparse(si); occ = len(sites)
+                if occ:
+                    dense_l[lid][torch.tensor(sites, dtype=torch.int64)] = torch.tensor(vals, dtype=torch.int32)
+            if qshift > 0 and (lid > 0 or s_rank == 1):
+                dense_l[lid] = dense_l[lid] << qshift
+            changes += int(occ > 0); img_t += occ if (lid & 1) == 0 else 0; mot_t += occ if (lid & 1) == 1 else 0
+        if s_rank == 2:
+            ll = torch.stack([dense_l[slots[wt][0][0]][slots[wt][0][1]:slots[wt][0][1] + c_ch] for wt in range(m)], dim=0).reshape(m, 1, 1, c_ch)
+            for d in range(1, ds + 1):
+                hd, wd = hd_l[d], wd_l[d]; hc, wc, hh, wh = (hd + 1) >> 1, (wd + 1) >> 1, hd >> 1, wd >> 1
+                det = torch.stack([dense_l[slots[wt][d][0]][slots[wt][d][1]:slots[wt][d][1] + sz_s[d]] for wt in range(m)], dim=0)
+                n1, n2 = hc * wh * c_ch, (hc * wh + hh * wc) * c_ch
+                hl_b, lh_b, hh_b = det[:, :n1].reshape(m, hc, wh, c_ch), det[:, n1:n2].reshape(m, hh, wc, c_ch), det[:, n2:].reshape(m, hh, wh, c_ch)
+                lx = torch.empty((m, hd, wc, c_ch), dtype=torch.int32); lx1 = ll[:, :hh] - (lh_b >> 1); lx[:, 0:2 * hh:2] = lx1 + lh_b; lx[:, 1:2 * hh:2] = lx1
+                if hd & 1:
+                    lx[:, -1] = ll[:, -1]
+                hx = torch.empty((m, hd, wh, c_ch), dtype=torch.int32); hx1 = hl_b[:, :hh] - (hh_b >> 1); hx[:, 0:2 * hh:2] = hx1 + hh_b; hx[:, 1:2 * hh:2] = hx1
+                if hd & 1:
+                    hx[:, -1] = hl_b[:, -1]
+                nxt = torch.empty((m, hd, wd, c_ch), dtype=torch.int32); p1 = lx[:, :, :wh] - (hx >> 1); nxt[:, :, 0:2 * wh:2] = p1 + hx; nxt[:, :, 1:2 * wh:2] = p1
+                if wd & 1:
+                    nxt[:, :, -1] = lx[:, :, -1]
+                ll = nxt
+        else:
+            ll = torch.stack([dense_l[slots[wt][0][0]][slots[wt][0][1]:slots[wt][0][1] + c_ch] for wt in range(m)], dim=0).reshape(m, 1, c_ch)
+            for d in range(1, ds + 1):
+                wd = wd_l[d]; wh = wd >> 1
+                df = torch.stack([dense_l[slots[wt][d][0]][slots[wt][d][1]:slots[wt][d][1] + sz_s[d]] for wt in range(m)], dim=0).reshape(m, wh, c_ch)
+                nxt = torch.empty((m, wd, c_ch), dtype=torch.int32); p1 = ll[:, :wh] - (df >> 1); nxt[:, 0:2 * wh:2] = p1 + df; nxt[:, 1:2 * wh:2] = p1
+                if wd & 1:
+                    nxt[:, -1] = ll[:, -1]
+                ll = nxt
+        rec = (_haar1d_inv(ll, dt) if dt > 0 else ll) + anc; anc = rec[-1]
+        if key_only:
+            rec, m = rec[:1], 1
+        frames_out.append(rec.clamp(0, 255).to(torch.uint8) if (raw_int and s_rank == 2) else (rec if raw_int else ycocg_inverse_view(rec)))
+        durs.extend([dur_a] * m)
+        if key_only:
+            break
+    full = torch.cat(frames_out, dim=0) if frames_out else torch.empty((0, ch, cw, c_ch) if s_rank == 2 else (0, cw, c_ch), dtype=torch.uint8)
+    return FieldView(cw, ch, 0, tuple(durs), (tb_num, tb_den), img_t, mot_t, changes, full)
+
+
+def tokenize_gif_field(data, *, cuts=False, arrival_window: int = 16):
     from .cca.fused_views import tokenize_gif_field_fused
-    return tokenize_gif_field_fused(data, cuts=bool(cuts))
+    return tokenize_gif_field_fused(data, cuts=bool(cuts), arrival_window=int(arrival_window))
 
 
-def read_field(wire, *, through=(1 << 64) - 1, key_only=False):
-    from .cca.fused_views import read_hc01_field
-    return read_hc01_field(wire, through=int(through), key_only=bool(key_only))
+def read_field(wire, *, through=(1 << 64) - 1, key_only=False) -> FieldView:
+    return read_cc01_field(wire, through=int(through), key_only=bool(key_only))
 
 
 def close_ancestors(forest: CCAForest, keep_mask) -> list[bool]:
@@ -589,32 +801,51 @@ def beam(forest: CCAForest, keep_mask) -> bytes:
 
 class _StreamWriter:
     def __init__(self, write_magic: bool = True) -> None:
-        self._buf, self._depth = bytearray(CCA3_MAGIC if write_magic else b""), 0
+        self._buf, self._depth, self._specs = bytearray(CCA3_MAGIC if write_magic else b""), 0, [0xFF]
 
-    def begin_enclosure(self, *, extent: int | None = None, has_extent: bool = False, bit_width: int = 8, is_signed: bool = False, meta: bytes = b"") -> None:
+    @property
+    def size(self) -> int:
+        return len(self._buf)
+
+    def bytes(self) -> bytes:
+        return bytes(self._buf)
+
+    def begin_enclosure(self, *, extent: int | None = None, has_extent: bool = False, bit_width: int | None = None, is_signed: bool = False, meta: bytes = b"") -> None:
         he = has_extent or (extent is not None)
-        spec = ({0: 0, 1: 1, 2: 2, 4: 3, 8: 4, 16: 5, 32: 6, 64: 7}.get(int(bit_width), 4)) | (8 if is_signed else 0)
-        self._buf.append((BIT_EXTENT if he else 0) | BIT_SPEC | (BIT_META if meta else 0))
+        if bit_width is not None or is_signed:
+            bw = 8 if bit_width is None else int(bit_width)
+            spec = ({0: 0, 1: 1, 2: 2, 4: 3, 8: 4, 16: 5, 32: 6, 64: 7}.get(bw, 4)) | (8 if is_signed else 0)
+            ns = spec != self._specs[-1]
+        else:
+            spec, ns = self._specs[-1], False
+        self._buf.append((BIT_EXTENT if he else 0) | (BIT_SPEC if ns else 0) | (BIT_META if meta else 0))
         if he:
             self._buf.extend(encode_varint(int(extent or 0)))
-        self._buf.append(spec)
+        if ns:
+            self._buf.append(spec)
         if meta:
             self._buf.extend(encode_varint(len(meta))); self._buf.extend(meta)
-        self._depth += 1
+        self._depth += 1; self._specs.append(spec)
 
     def write_bytes(self, payload: bytes) -> None:
-        b = bytes(payload)
-        self._buf.append(BIT_EXTENT | BIT_SPEC | ((BIT_SUPPORT | BIT_VALUES) if b else 0) | BIT_LEAF)
-        self._buf.extend(encode_varint(len(b))); self._buf.append(SPEC_U8)
-        if b:
-            self._buf.extend(_full_support_pyramid(len(b))); self._buf.extend(b)
+        _append_raw_byte_enclosure(self._buf, bytes(payload), b"", leaf=True, inh_spec=self._specs[-1])
 
     def write_stage(self, vals) -> None:
-        _encode_signed_stage(self._buf, vals, leaf=True)
+        append_value_blind_stage(self._buf, vals, leaf=True, inh_s8=(self._specs[-1] == SPEC_S8))
+
+    def write_stages(self, kind_tag: int, stages, *, progressive_bitplanes: bool = False, min_plane: int = 0) -> None:
+        for stg in stages:
+            if progressive_bitplanes:
+                _append_progressive_enclosure(self._buf, int(kind_tag), b"", stg, int(min_plane))
+            else:
+                self.write_stage(stg)
+
+    def write_close_stream(self) -> None:
+        self._buf.append(0)
 
     def end_enclosure(self) -> None:
         if self._depth > 0:
-            self._buf.append(0); self._depth -= 1
+            self._buf.append(0); self._depth -= 1; self._specs.pop()
 
     def finish(self, close_stream: bool = True) -> bytes:
         while self._depth > 0:

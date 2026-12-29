@@ -25,8 +25,8 @@ from src.artifact_publication import bytes_sha256, canonical_json_dumps
 from src.literal_json import literal_json_loads
 
 from ..header import ccctok, clodtok
+from ..ccctok import encode_cc01_field
 from ..source_sampling import SPLITMIX64_GAMMA, mix_uint64_scalar
-from .refinement_bridge import _i64_array, dyadic_analyze_hierarchy
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 _MASK = (1 << 64) - 1
@@ -499,20 +499,9 @@ def fourcc(tag: str) -> int:
     return int.from_bytes(b, "little")
 
 
-FOURCC_TEXT, FOURCC_IMG2, FOURCC_MOT2, FOURCC_AUD1 = map(fourcc, ("TEXT", "IMG2", "MOT2", "AUD1"))
-_IMG_META_STRUCT = struct.Struct("<HHHHBB")
-_AUD_META_STRUCT = struct.Struct("<IHBBH")
+FOURCC_TEXT = fourcc("TEXT")
 _HEADING_UNDERLINE_RE = re.compile(r"^[\s=\-*~#_+]{4,}$")
 _HEADING_PREFIX_RE = re.compile(r"^(?:[0-9IVX]+(?:\.[0-9a-zA-Z]+)*[\.\)\s]+|\[[^\]]{2,32}\]\s*|Section\s+\w+[:.\-\s]+)(.{3,70})$")
-
-
-def _quant_shift_deadzone(t: torch.Tensor, shift: int, deadzone: int = 0) -> torch.Tensor:
-    out = torch.round(t).to(torch.int64)
-    if deadzone > 0:
-        out = torch.where(out.abs() <= deadzone, torch.zeros_like(out), out)
-    if shift > 0:
-        out = out.sign() * (out.abs() >> shift)
-    return out
 
 
 def _sample_tsv_line_o1(path: Path, split: str | None, counter: int) -> list[str]:
@@ -820,16 +809,13 @@ def _sample_media(cfg, src, split, counter, is_chat, modality, state):
                     break
                 if frames is None:
                     continue
-                if motion:
-                    target = frames[1].to(torch.float64) - frames[0].to(torch.float64)
-                    tag, shift, deadzone = FOURCC_MOT2, cfg.media_motion_quant_shift, cfg.media_motion_deadzone
-                else:
-                    target = frames[0].to(torch.float64)
-                    tag, shift, deadzone = FOURCC_IMG2, cfg.media_image_quant_shift, 0
-                    progressive = not is_chat and choose(draw + 3, 1 << 53) < cfg.image_bitplane_prob * (1 << 53)
-                hier = dyadic_analyze_hierarchy(target, quant_scale=1.0, max_levels=cfg.media_image_haar_levels)
-                stages = [_quant_shift_deadzone(st, shift if i else 0, deadzone if i else 0) for i, st in enumerate(hier.stages)]
-                meta = _IMG_META_STRUCT.pack(size, size, 3, len(stages) - 1, shift, 2 if motion else int(progressive))
+                shift = cfg.media_motion_quant_shift if motion else cfg.media_image_quant_shift
+                deadzone = cfg.media_motion_deadzone if motion else 0
+                progressive = not motion and not is_chat and choose(draw + 3, 1 << 53) < cfg.image_bitplane_prob * (1 << 53)
+                wire, cut, nonempty = encode_cc01_field(
+                    frames, arrival_window=2 if motion else 1, quant_shift=shift, deadzone=deadzone,
+                    progressive_bitplanes=progressive, release_fraction=cfg.coarse_stage_fraction if is_chat else -1.0,
+                )
                 raw_bytes = frames[-1].numel()
             case "audio":
                 if tiles and (not videos or choose(draw, 100) < 45):
@@ -842,17 +828,15 @@ def _sample_media(cfg, src, split, counter, is_chat, modality, state):
                     break
                 if pcm is None:
                     continue
-                tag, shift = FOURCC_AUD1, cfg.media_audio_quant_shift
-                hier = dyadic_analyze_hierarchy(pcm[:, None].to(torch.float64), quant_scale=1.0, max_levels=cfg.media_audio_haar_levels)
-                stages = [_quant_shift_deadzone(st, shift, cfg.media_audio_deadzone if i else 0) for i, st in enumerate(hier.stages)]
-                meta = _AUD_META_STRUCT.pack(cfg.media_audio_sr, pcm.numel(), 1, len(stages) - 1, shift)
+                wire, cut, nonempty = encode_cc01_field(
+                    pcm.reshape(1, -1, 1), s_rank=1, time_base=(1, cfg.media_audio_sr), arrival_window=1,
+                    quant_shift=cfg.media_audio_quant_shift, deadzone=cfg.media_audio_deadzone,
+                    release_fraction=cfg.coarse_stage_fraction if is_chat else -1.0,
+                )
                 raw_bytes = pcm.numel() * pcm.element_size()
             case _: raise ValueError(f"Unknown modality {modality}")
-        if cfg.require_nonempty_media and not any(bool(st.any()) for st in stages):
+        if cfg.require_nonempty_media and not nonempty:
             continue
-        wire, cut = ccctok.tokenize_stages(
-            tag, meta, [_i64_array(st) for st in stages], progressive_bitplanes=progressive,
-            release_fraction=cfg.coarse_stage_fraction if is_chat else -1)
         return SampledDocument(parent, src.src_id, src.name, modality, wire, raw_bytes, is_chat, cut)
     raise RuntimeError(f"No {modality} observation for {src.name} {split}")
 

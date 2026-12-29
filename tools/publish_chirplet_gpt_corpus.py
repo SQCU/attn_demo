@@ -16,8 +16,6 @@ from src.literal_json import literal_json_loads
 from src.data.header import (
     chirplet_parameter_chart, normalized_chirplet_coordinates, fit_parametric_chirplets,
     evaluate_parametric_chirplets, encode_chirplet_description, decode_chirplet_description,
-)
-from src.data.cca.refinement_bridge import (
     lower_chirplet_description_to_cca2, restore_chirplet_description_from_cca2,
 )
 from src.data.dataset_service import DatasetBlobDescriptor, make_dataset_descriptor, publish_dataset_descriptor

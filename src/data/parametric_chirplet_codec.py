@@ -338,3 +338,52 @@ def decode_chirplet_description(payload, *, device) -> DecodedChirpletDescriptio
         normalized = ((base + residual / ((1 << residual_bits) - 1) - 0.5) / ((1 << bits) - 1)).clamp(0, 1)
     return DecodedChirpletDescription(chart, chart.lower + normalized * (chart.upper - chart.lower),
                                      extents, sigma, tau)
+
+
+def lower_chirplet_description_to_cca2(payload: bytes) -> bytes:
+    """Lower a CHP1 chirplet description into 1-byte-marked progressive CCA3 bit-planes."""
+    from .ccctok import tokenize_bitplanes
+
+    magic, rank, channels, bits, residual_bits, count, _s, _t = CHIRPLET_HEADER.unpack_from(payload)
+    if magic != b"CHP1":
+        raise ValueError(f"expected CHP1 payload, got {magic!r}")
+    field_count = sum(chirplet_field_widths(rank, channels))
+    off = CHIRPLET_HEADER.size + 4 * rank + 8 * field_count
+    meta, scalar_count = payload[:off], count * field_count
+    byte_count = (scalar_count * bits + 7) // 8
+    base = torch.tensor(unpack_chirplet_unsigned_codes(payload[off : off + byte_count], scalar_count, bits), dtype=torch.int64)
+    codes = ((base << residual_bits) | torch.tensor(unpack_chirplet_unsigned_codes(payload[off + byte_count :], scalar_count, residual_bits), dtype=torch.int64)) if residual_bits else base
+    return tokenize_bitplanes(int.from_bytes(b"CHP1", "little"), meta, codes.tolist())
+
+
+def restore_chirplet_description_from_cca2(wire: bytes, *, return_info: bool = False) -> bytes | tuple[bytes, dict]:
+    """Total decoder over all V* for CCA3 CHP1 chirplet descriptions."""
+    from .ccctok import detokenize
+
+    raw = bytes(wire); forest = detokenize(raw)
+    def ret(out_b: bytes, status: str):
+        return (out_b, {"strict_valid": bool(forest.strict_valid), "pending": bool(forest.pending), "lifted_count": int(forest.lifted_count), "wire_bytes": len(raw), "status": status}) if return_info else out_b
+    if not forest.enclosures:
+        return ret(b"", "no_enclosures")
+    root = forest.enclosures[0]
+    if root.meta_lo + 6 > root.meta_hi or root.meta_hi > len(raw) or raw[root.meta_lo : root.meta_lo + 4] != b"CHP1":
+        return ret(b"", "invalid_chp1_magic" if root.meta_lo + 6 <= root.meta_hi <= len(raw) else "lifted_root_meta")
+    meta = raw[root.meta_lo + 6 : root.meta_hi]
+    if len(meta) < CHIRPLET_HEADER.size:
+        return ret(b"", "truncated_chp1_meta")
+    magic, rank, channels, bits, residual_bits, count, _s, _t = CHIRPLET_HEADER.unpack_from(meta, 0)
+    if magic != b"CHP1" or not (1 <= rank <= 16 and 1 <= channels <= 64 and 1 <= bits <= 32 and residual_bits <= 32):
+        return ret(b"", "invalid_chp1_geometry")
+    field_count = sum(chirplet_field_widths(rank, channels)); scalar_count = count * field_count
+    if len(meta) != CHIRPLET_HEADER.size + 4 * rank + 8 * field_count or scalar_count > 64_000_000:
+        return ret(b"", "truncated_chp1_chart" if scalar_count <= 64_000_000 else "chp1_extent_overflow")
+    try:
+        codes = torch.tensor(forest.restore_progressive_dense(0, limit=scalar_count * 8), dtype=torch.int64).reshape(-1)
+    except ValueError:
+        return ret(b"", "invalid_chp1_extent")
+    if codes.numel() != scalar_count and not forest.pending:
+        return ret(b"", "invalid_chp1_extent")
+    padded = torch.nn.functional.pad(codes, (0, scalar_count - codes.numel())) if codes.numel() < scalar_count else codes[:scalar_count]
+    u_codes = padded & ((1 << (bits + residual_bits)) - 1)
+    payload = (meta + pack_chirplet_unsigned_codes(u_codes >> residual_bits, bits) + pack_chirplet_unsigned_codes(u_codes & ((1 << residual_bits) - 1), residual_bits)) if residual_bits else (meta + pack_chirplet_unsigned_codes(u_codes, bits))
+    return ret(payload, "partial_lifted" if forest.lifted_count else ("pending" if forest.pending else "ok"))
