@@ -440,38 +440,50 @@ def _opus_manifest_rows(manifest: str, media_names: tuple[str, ...], base: Path)
 def iter_zip_stream_slices(zip_path: Path):
     fd = os.open(zip_path, os.O_RDONLY)
     try:
-        sz = os.fstat(fd).st_size
+        sz, win = os.fstat(fd).st_size, 4_194_304
         if sz < 30:
             return
-        with mmap.mmap(fd, sz, access=mmap.ACCESS_READ) as mm:
-            pos = 0
-            while pos + 30 <= sz:
-                if mm[pos:pos + 4] != b"PK\x03\x04":
-                    nxt = mm.find(b"PK\x03\x04", pos + 1)
-                    if nxt < 0:
-                        break
-                    pos = nxt
-                _, flg, comp, _, _, _, csz, usz, nlen, elen = struct.unpack_from("<HHHHHIIIHH", mm, pos + 4)
-                nm = mm[pos + 30:pos + 30 + nlen].decode("utf-8", errors="replace")
-                d0, trunc = pos + 30 + nlen + elen, False
-                if flg & 8:
-                    q = d0
-                    while True:
-                        dd = mm.find(b"PK\x07\x08", q)
-                        if dd < 0 or dd + 16 > sz:
-                            csz = usz = max(0, sz - d0); pos, trunc = sz, True; break
-                        _, cs32, us32 = struct.unpack_from("<III", mm, dd + 4)
-                        if cs32 == dd - d0 and (dd + 16 == sz or mm[dd + 16:dd + 18] == b"PK"):
-                            csz, usz, pos = cs32, us32, dd + 16; break
-                        if dd + 24 <= sz:
-                            _, cs64, us64 = struct.unpack_from("<IQQ", mm, dd + 4)
-                            if cs64 == dd - d0 and (dd + 24 == sz or mm[dd + 24:dd + 26] == b"PK"):
-                                csz, usz, pos = cs64, us64, dd + 24; break
-                        q = dd + 1
-                else:
-                    pos = d0 + csz
-                if not nm.endswith("/") and (comp == 0 or (comp == 8 and not trunc)) and d0 + csz <= sz:
-                    yield nm, usz if comp == 8 else csz, FileSlice(zip_path, d0, None, csz if comp == 8 else 0)
+
+        def find_sig(sig: bytes, q: int) -> int:
+            while q < sz:
+                k = os.pread(fd, min(win + 32, sz - q), q).find(sig)
+                if k >= 0:
+                    return q + k
+                q += win
+            return -1
+
+        pos = 0
+        while pos + 30 <= sz:
+            hdr = os.pread(fd, min(4096, sz - pos), pos)
+            if hdr[:4] != b"PK\x03\x04":
+                nxt = find_sig(b"PK\x03\x04", pos + 1)
+                if nxt < 0:
+                    break
+                pos = nxt; continue
+            _, flg, comp, _, _, _, csz, usz, nlen, elen = struct.unpack_from("<HHHHHIIIHH", hdr, 4)
+            if 30 + nlen > len(hdr):
+                hdr = os.pread(fd, min(30 + nlen, sz - pos), pos)
+            nm = hdr[30:30 + nlen].decode("utf-8", errors="replace")
+            d0, trunc = pos + 30 + nlen + elen, False
+            if flg & 8:
+                q = d0
+                while True:
+                    dd = find_sig(b"PK\x07\x08", q)
+                    if dd < 0 or dd + 16 > sz:
+                        csz = usz = max(0, sz - d0); pos, trunc = sz, True; break
+                    tail = os.pread(fd, min(26, sz - dd), dd)
+                    _, cs32, us32 = struct.unpack_from("<III", tail, 4)
+                    if cs32 == dd - d0 and (len(tail) == 16 or tail[16:18] == b"PK"):
+                        csz, usz, pos = cs32, us32, dd + 16; break
+                    if len(tail) >= 24:
+                        _, cs64, us64 = struct.unpack_from("<IQQ", tail, 4)
+                        if cs64 == dd - d0 and (len(tail) == 24 or tail[24:26] == b"PK"):
+                            csz, usz, pos = cs64, us64, dd + 24; break
+                    q = dd + 1
+            else:
+                pos = d0 + csz
+            if not nm.endswith("/") and (comp == 0 or (comp == 8 and not trunc)) and d0 + csz <= sz:
+                yield nm, usz if comp == 8 else csz, FileSlice(zip_path, d0, None, csz if comp == 8 else 0)
     finally:
         os.close(fd)
 
