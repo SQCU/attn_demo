@@ -1,6 +1,7 @@
 """ccctok — causal closure collapsing tokenizer (single value-blind CCA3 wire implementation, zero C/C++)."""
 from __future__ import annotations
 from array import array
+import math
 import struct
 from typing import NamedTuple
 import torch
@@ -558,6 +559,7 @@ def ycocg_inverse_view(ycocga: torch.Tensor) -> torch.Tensor:
 CC01_TAG = b"CC01"
 FOURCC_CC01 = int.from_bytes(CC01_TAG, "little")
 _CC01_HDR = struct.Struct("<4sBBBBHH")
+CHIRP_RATES: tuple[float, ...] = (0.0, 1.0, -1.0, 3.0, -3.0, 6.0, -6.0, 12.0)
 
 
 class FieldView(NamedTuple):
@@ -574,9 +576,11 @@ def _step_n(x: int, k: int) -> int:
     return x
 
 
-def _dt_of(m: int, dt: int, wt: int) -> int:
+def _dt_of(m: int, dt: int, wt: int, is_chirp: bool = False) -> int:
     if wt == 0:
         return 0
+    if is_chirp:
+        return ((wt + 1) >> 1).bit_length()
     l = 1
     while l < dt and wt >= _step_n(m, dt - l):
         l += 1
@@ -595,28 +599,108 @@ def _haar1d_inv(w: torch.Tensor, dt: int) -> torch.Tensor:
     return cur
 
 
+def _chirp1d_inv(w: torch.Tensor, r_idx: int, s_rank: int) -> torch.Tensor:
+    m = int(w.shape[0])
+    scale = 0.5 if s_rank == 2 else 16.0
+    re = w[..., 0::2].to(torch.float32) * scale
+    im = w[..., 1::2].to(torch.float32) * scale
+    z = torch.zeros_like(re, dtype=torch.complex64)
+    for wt in range(m):
+        q = (wt + 1) >> 1
+        z[(q if (wt & 1) else (m - q)) % m] = torch.complex(re[wt], im[wt])
+    u = ((torch.arange(m, dtype=torch.float32) + 0.5) / float(m) - 0.5).reshape((m,) + (1,) * (re.ndim - 1))
+    phase = 2.0 * math.pi * CHIRP_RATES[r_idx & 7] * (u * u)
+    rec = (torch.fft.ifft(z, dim=0, norm="ortho") * torch.complex(torch.cos(phase), torch.sin(phase))).real
+    return rec.round().to(torch.int32)
+
+
+def _sqrt_hann_window(window: int) -> torch.Tensor:
+    return torch.sin(math.pi * (torch.arange(window, dtype=torch.float32) + 0.5) / float(window))
+
+
+def window_ola_analysis(
+    samples_i16: torch.Tensor, *, window: int = 32, arrival_windows: int = 64,
+) -> tuple[torch.Tensor, int]:
+    """50%-overlapped periodic sqrt-Hann COLA framing -> [N_arr * M, B_windows, C] int16 field."""
+    x = samples_i16.to(torch.int16)
+    if x.ndim == 1:
+        x = x.unsqueeze(-1)
+    n_orig, c_ch = int(x.shape[0]), int(x.shape[1])
+    m = max(4, min(32, int(window) & ~1))
+    hop = m >> 1
+    if n_orig == 0:
+        return torch.zeros((m, 1, max(1, c_ch)), dtype=torch.int16), 0
+    pad_l = hop
+    rem = (n_orig + pad_l) % hop
+    pad_r = hop + ((hop - rem) % hop)
+    xp = torch.nn.functional.pad(x.to(torch.float32).transpose(0, 1), (pad_l, pad_r)).transpose(0, 1)
+    wins = xp.unfold(0, m, hop)  # [n_wins, C, M]
+    w_tot = int(wins.shape[0])
+    b_win = max(1, min(int(arrival_windows), w_tot))
+    n_arr = (w_tot + b_win - 1) // b_win
+    if n_arr * b_win > w_tot:
+        wins = torch.nn.functional.pad(wins, (0, 0, 0, 0, 0, n_arr * b_win - w_tot))
+    w_fn = _sqrt_hann_window(m).reshape(1, 1, m)
+    framed = (wins * w_fn).round().clamp(-32768, 32767).to(torch.int16)  # [N_arr * B, C, M]
+    field = framed.reshape(n_arr, b_win, c_ch, m).permute(0, 3, 1, 2).contiguous().reshape(n_arr * m, b_win, c_ch)
+    return field, n_orig
+
+
+def synthesize_ola_chirplet_stream(
+    wire_or_field, *, orig_samples: int = 0, window: int = 32, through: int = (1 << 64) - 1,
+) -> torch.Tensor:
+    """Invert a (T=1, R=1) COLA chirplet CC01 stream back to click-free continuous [N, C] int16 waveform."""
+    fv = wire_or_field if isinstance(wire_or_field, FieldView) else read_cc01_field(wire_or_field, through=through)
+    fr = fv.frames_bgra
+    if fr.numel() == 0:
+        return torch.zeros((max(0, orig_samples), 1), dtype=torch.int16)
+    m = max(4, min(32, int(window) & ~1))
+    hop = m >> 1
+    tot_t, b_win, c_ch = int(fr.shape[0]), int(fr.shape[1]), int(fr.shape[2])
+    n_arr = tot_t // m
+    if n_arr == 0:
+        return torch.zeros((max(0, orig_samples), c_ch), dtype=torch.int16)
+    wins = fr[:n_arr * m].to(torch.float32).reshape(n_arr, m, b_win, c_ch).permute(0, 2, 1, 3).reshape(n_arr * b_win, m, c_ch)
+    w_fn = _sqrt_hann_window(m).reshape(1, m, 1)
+    weighted = wins * w_fn
+    n_wins = int(weighted.shape[0])
+    out_len = (n_wins - 1) * hop + m
+    out = torch.zeros((out_len, c_ch), dtype=torch.float32)
+    even = weighted[0::2]
+    out[:even.shape[0] * m].add_(even.reshape(-1, c_ch))
+    if n_wins > 1:
+        odd = weighted[1::2]
+        out[hop:hop + odd.shape[0] * m].add_(odd.reshape(-1, c_ch))
+    trimmed = out[hop:hop + orig_samples] if orig_samples > 0 else out[hop:max(hop, out_len - hop)]
+    return trimmed.round().clamp(-32768, 32767).to(torch.int16)
+
+
 def encode_cc01_field(
     frames: torch.Tensor, *, s_rank: int = 2, time_base: tuple[int, int] = (1, 100),
     arrival_window: int = 16, quant_shift: int = 0, deadzone: int = 0,
     ycocg: bool = False, progressive_bitplanes: bool = False, release_fraction: float | None = None,
+    chirplet: bool = True, chirp_rate_idx: int = 1, windowed_ola: bool = False,
 ) -> tuple[bytes, int, bool]:
     from .cca.fused_views import encode_cc01_field_fused
     wire, cut, nonempty = encode_cc01_field_fused(
         frames, s_rank=s_rank, time_base=time_base, arrival_window=arrival_window,
         quant_shift=quant_shift, deadzone=deadzone, ycocg=ycocg, release_fraction=release_fraction,
+        chirplet=chirplet, chirp_rate_idx=chirp_rate_idx, windowed_ola=windowed_ola,
     )
     if not progressive_bitplanes:
         return wire, cut, nonempty
     forest = detokenize(wire); encs = forest.enclosures
     rm = forest.wire[encs[0].meta_lo:encs[0].meta_hi]; rmeta = rm[4:]
     m = forest.wire[encs[1].meta_lo] if len(encs) > 1 and encs[1].meta_hi > encs[1].meta_lo else int(frames.shape[0])
-    c_ch = int(frames.shape[-1]); cw, ch = (int(frames.shape[2]), int(frames.shape[1])) if s_rank == 2 else (int(frames.shape[1]), 1)
+    is_chirp = bool(rm[7] & 0x10) if len(rm) >= 8 else False
+    c_ch = rm[6] if len(rm) >= 7 else int(frames.shape[-1])
+    cw, ch = (int(frames.shape[2]), int(frames.shape[1])) if s_rank == 2 else (int(frames.shape[1]), 1)
     ds = (max(cw, ch) - 1).bit_length() if max(cw, ch) > 1 else 0
     dt = (m - 1).bit_length() if m > 1 else 0; nlids = (max(ds, dt) << 1) + 2
     sz_s = [c_ch if d == 0 else ((_step_n(ch, ds - d) * _step_n(cw, ds - d) - ((_step_n(ch, ds - d) + 1) >> 1) * ((_step_n(cw, ds - d) + 1) >> 1)) * c_ch if s_rank == 2 else (_step_n(cw, ds - d) >> 1) * c_ch) for d in range(ds + 1)]
     ext_l = [0] * nlids
     for wt in range(m):
-        dtv, im = _dt_of(m, dt, wt), int(wt > 0)
+        dtv, im = _dt_of(m, dt, wt, is_chirp), int(wt > 0)
         for d in range(ds + 1):
             ext_l[(max(d, dtv) << 1) | im] += sz_s[d]
     by_lid = {forest.wire[e.meta_lo]: list(forest.restore_enclosure_dense(i)) for i, e in enumerate(encs) if e.parent == 1 and e.meta_hi > e.meta_lo}
@@ -633,9 +717,12 @@ def read_cc01_field(wire_or_forest, *, through: int = (1 << 64) - 1, key_only: b
     rm = forest.wire[encs[0].meta_lo:encs[0].meta_hi]
     if rm[:4] != CC01_TAG:
         return FieldView(0, 0, 0, (), (1, 100), 0, 0, 0, torch.empty((0, 0, 0, 4), dtype=torch.uint8))
-    flat_single = (len(rm) in (13, 17)) and (rm[5] in (2, 3)); off_h = 1 if flat_single else 0
-    rank, t_rank, c_ch, flags, tb_den, tb_num = struct.unpack_from("<BBBBHH", rm, 4 + off_h)
-    s_rank = rank - t_rank; raw_int, qshift = bool(flags & 1), (flags >> 1) & 7
+    flat_single = (len(rm) in (13, 17)) and ((rm[5] & 0x0F) in (2, 3)); off_h = 1 if flat_single else 0
+    rank, t_raw, c_ch, flags, tb_den, tb_num = struct.unpack_from("<BBBBHH", rm, 4 + off_h)
+    no_anc, t_rank = bool(t_raw & 0x10), t_raw & 0x0F
+    s_rank = (rank & 0x0F) - t_rank; raw_int, qshift = bool(flags & 1), (flags >> 1) & 7
+    is_chirp, r_idx = bool(flags & 0x10), (flags >> 5) & 7
+    c_out = (c_ch >> 1) if is_chirp else c_ch
     cw, ch = struct.unpack_from("<HH", rm, 12 + off_h) if s_rank == 2 else (struct.unpack_from("<I", rm, 12 + off_h)[0], 1)
     ds = (max(cw, ch) - 1).bit_length() if max(cw, ch) > 1 else 0
     hd_l, wd_l = [_step_n(ch, ds - d) for d in range(ds + 1)], [_step_n(cw, ds - d) for d in range(ds + 1)]
@@ -652,7 +739,7 @@ def read_cc01_field(wire_or_forest, *, through: int = (1 << 64) - 1, key_only: b
             arr_list.append((am[0], cur_dur, [i for i, e in enumerate(encs) if e.parent == ai], False))
             if key_only:
                 break
-    anc = torch.zeros((ch, cw, c_ch) if s_rank == 2 else (cw, c_ch), dtype=torch.int32)
+    anc = torch.zeros((ch, cw, c_out) if s_rank == 2 else (cw, c_out), dtype=torch.int32)
     frames_out, durs, img_t, mot_t, changes = [], [], 0, 0, 0
     for a_ord, (m, dur_a, stg_idxs, is_flat) in enumerate(arr_list):
         if m == 0:
@@ -660,7 +747,7 @@ def read_cc01_field(wire_or_forest, *, through: int = (1 << 64) - 1, key_only: b
         dt = (m - 1).bit_length() if m > 1 else 0; nlids = (max(ds, dt) << 1) + 2
         ext_l, slots = [0] * nlids, []
         for wt in range(m):
-            dtv, im = _dt_of(m, dt, wt), int(a_ord > 0 or wt > 0); row_sl = []
+            dtv, im = _dt_of(m, dt, wt, is_chirp), int(a_ord > 0 or wt > 0); row_sl = []
             for d in range(ds + 1):
                 lid = (max(d, dtv) << 1) | im; row_sl.append((lid, ext_l[lid], sz_s[d])); ext_l[lid] += sz_s[d]
             slots.append(row_sl)
@@ -707,14 +794,17 @@ def read_cc01_field(wire_or_forest, *, through: int = (1 << 64) - 1, key_only: b
                 if wd & 1:
                     nxt[:, -1] = ll[:, -1]
                 ll = nxt
-        rec = (_haar1d_inv(ll, dt) if dt > 0 else ll) + anc; anc = rec[-1]
+        t_rec = _chirp1d_inv(ll, r_idx, s_rank) if is_chirp else (_haar1d_inv(ll, dt) if dt > 0 else ll)
+        rec = t_rec if no_anc else (t_rec + anc)
+        if not no_anc:
+            anc = rec[-1]
         if key_only:
             rec, m = rec[:1], 1
         frames_out.append(rec.clamp(0, 255).to(torch.uint8) if (raw_int and s_rank == 2) else (rec if raw_int else ycocg_inverse_view(rec)))
         durs.extend([dur_a] * m)
         if key_only:
             break
-    full = torch.cat(frames_out, dim=0) if frames_out else torch.empty((0, ch, cw, c_ch) if s_rank == 2 else (0, cw, c_ch), dtype=torch.uint8)
+    full = torch.cat(frames_out, dim=0) if frames_out else torch.empty((0, ch, cw, c_out) if s_rank == 2 else (0, cw, c_out), dtype=torch.uint8)
     return FieldView(cw, ch, 0, tuple(durs), (tb_num, tb_den), img_t, mot_t, changes, full)
 
 

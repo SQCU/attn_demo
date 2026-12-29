@@ -3,20 +3,27 @@ from __future__ import annotations
 
 from array import array
 from collections.abc import Mapping
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing, nullcontext
+import csv
 import fnmatch
 import glob
 import gzip
 from heapq import nsmallest
+import io
 from itertools import islice
+import lzma
+import math
 import mimetypes
-import mmap
 import os
 from pathlib import Path
 import re
+import resource
 import sqlite3
 import struct
 import subprocess
+import tempfile
+import time
 import tomllib
 from typing import NamedTuple
 import zlib
@@ -27,7 +34,7 @@ from src.artifact_publication import bytes_sha256, canonical_json_dumps
 from src.literal_json import literal_json_loads
 
 from ..header import ccctok, clodtok
-from ..ccctok import encode_cc01_field
+from ..ccctok import encode_cc01_field, synthesize_ola_chirplet_stream, window_ola_analysis
 from ..source_sampling import SPLITMIX64_GAMMA, mix_uint64_scalar
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -833,44 +840,866 @@ def iter_uhc_pack_slices(pack_root: Path, *, referenced_only: bool = False):
         yield rel, fp.stat().st_size, FileSlice(fp, 0, None, 0)
 
 
-def decode_nd_media_field(raw: bytes, ext: str):
+class MuxReencodeConfig(NamedTuple):
+    """Explicit parameterized demux, perceptual reference stream-reencoding, and remux policy."""
+    audio_opus_bitrate_bps: int = 24000
+    audio_sample_rate: int = 24000
+    audio_channels: int = 1
+    audio_window: int = 32
+    audio_arrival_windows: int = 256
+    audio_chirp_rate_idx: int = 1
+    audio_quant_shift: int = 1
+    audio_deadzone: int = 1
+    motion_fps: int = 12
+    motion_max_dim: int = 320
+    motion_arrival_window: int = 16
+    motion_chirp_rate_idx: int = 1
+    motion_quant_shift: int = 1
+    motion_deadzone: int = 2
+    motion_chunk_frames: int = 64
+    image_quant_shift: int = 0
+    timeseries_window: int = 32
+    timeseries_arrival_windows: int = 128
+    timeseries_chirp_rate_idx: int = 1
+    streaming_regime: str = "balanced"
+    ffmpeg_bin: str = "ffmpeg"
+
+
+DEFAULT_MUX_REENCODE_CONFIG = MuxReencodeConfig()
+HIGHSTREAMING_MUX_CONFIG = MuxReencodeConfig(audio_arrival_windows=8, motion_arrival_window=4, timeseries_arrival_windows=8, streaming_regime="highstreaminguinely")
+LOWSTREAMING_MUX_CONFIG = MuxReencodeConfig(audio_arrival_windows=1024, motion_arrival_window=32, timeseries_arrival_windows=512, streaming_regime="lowstreaminguinely")
+
+_RASTER_EXTS = frozenset({"png", "jpg", "jpeg", "webp", "bmp", "ico", "dds", "tif", "tiff", "tga"})
+_AUDIO_EXTS = frozenset({"wav", "mp3", "ogg", "oga", "m4a", "flac", "aac", "opus", "mpga", "wma", "aif", "aiff"})
+_VIDEO_EXTS = frozenset({"mp4", "webm", "flv", "mov", "wmv", "avi", "mkv", "mpg", "mpeg", "m4v", "ogv"})
+_TEXT_EXTS = frozenset({"html", "htm", "txt", "md", "js", "css", "json", "xml", "lua", "py", "yaml", "yml", "ini", "sh", "gexf", "svg", "rtf", "aspx", "config", "log", "info", "gitignore"})
+
+
+def _classify_stream_kind(head: bytes, ext: str, base: str = "") -> str:
+    n = len(head)
+    if n >= 6 and head[:6] in (b"GIF87a", b"GIF89a"):
+        return "gif"
+    if n >= 12 and head[:3] in (b"FWS", b"CWS", b"ZWS") and 1 <= head[3] <= 50:
+        return "swf"
+    if n >= 8 and head[:8] == b"\x89PNG\r\n\x1a\n":
+        return "video" if b"acTL" in head[:256] else "raster"
+    if n >= 3 and head[:3] == b"\xff\xd8\xff":
+        return "raster"
+    if n >= 12 and head[:4] == b"RIFF":
+        tag4 = head[8:12]
+        if tag4 == b"WEBP":
+            return "video" if b"ANIM" in head[:128] else "raster"
+        if tag4 == b"WAVE":
+            return "audio"
+        if tag4 == b"AVI ":
+            return "video"
+    if n >= 4 and (head[:4] == b"DDS " or head[:4] == b"\x00\x00\x01\x00" or (head[:2] == b"BM" and ext == "bmp")):
+        return "raster"
+    if n >= 4 and (head[:4] in (b"fLaC", b"OggS") or head[:3] == b"ID3" or (n >= 2 and head[0] == 0xFF and (head[1] & 0xE0) == 0xE0 and ext in _AUDIO_EXTS)):
+        if head[:4] == b"OggS" and (b"theora" in head[:256] or ext == "ogv"):
+            return "video"
+        return "audio"
+    if n >= 12 and head[4:8] == b"ftyp":
+        return "audio" if head[8:12] in (b"M4A ", b"M4B ") or ext == "m4a" else "video"
+    if n >= 4 and (head[:4] == b"\x1a\x45\xdf\xa3" or head[:4] == b"FLV\x01" or head[:4] == b"\x30\x26\xb2\x75"):
+        return "video"
+    if ext == "swf":
+        return "swf"
+    if ext in _AUDIO_EXTS:
+        return "audio"
+    if ext in _VIDEO_EXTS:
+        return "video"
+    if ext in _RASTER_EXTS:
+        return "raster"
+    if ext in ("csv", "tsv"):
+        return "table"
+    if ext in _TEXT_EXTS or base in ("text", "text2") or head.lstrip()[:14].upper() == b"<!DOCTYPE HTML":
+        return "text"
+    return "binary"
+
+
+def _cca3_compound(tag4: bytes, meta_tail: bytes, child_wires: list[bytes]) -> bytes:
+    out, rm = bytearray(ccctok.CCA3_MAGIC), tag4 + meta_tail
+    out.append(ccctok.BIT_SPEC | ccctok.BIT_META); out.append(ccctok.SPEC_S8)
+    out.extend(ccctok.encode_varint(len(rm))); out.extend(rm)
+    for cw in child_wires:
+        if len(cw) >= 5 and cw[:4] == ccctok.CCA3_MAGIC:
+            out.extend(cw[4:] if (cw[4] & ccctok.BIT_LEAF) else cw[4:-1])
+    out.extend(b"\x00\x00")
+    return bytes(out)
+
+
+def opus_reference_transcode_pcm(
+    raw_or_path: bytes | Path, ext: str = "", cfg: MuxReencodeConfig = DEFAULT_MUX_REENCODE_CONFIG,
+    *, max_duration_s: float = 0.0, seek_s: float = 0.0,
+) -> tuple[torch.Tensor, int] | None:
+    """Transcode audio through perceptual libopus (>95% compression reference) and decode to reference int16 PCM."""
+    sr, nch, br = max(8000, int(cfg.audio_sample_rate)), max(1, min(2, int(cfg.audio_channels))), max(6000, int(cfg.audio_opus_bitrate_bps))
+    in_arg = str(raw_or_path) if isinstance(raw_or_path, Path) else "pipe:0"
+    payload = None if isinstance(raw_or_path, Path) else bytes(raw_or_path)
+    if payload is not None and not payload:
+        return None
+    pre = [cfg.ffmpeg_bin, "-nostdin", "-loglevel", "error", "-threads", "1"]
+    if seek_s > 0.0:
+        pre.extend(["-ss", f"{seek_s:.3f}"])
+    dur_args = ["-t", f"{max_duration_s:.3f}"] if max_duration_s > 0.0 else []
+    fmt_in = ["-f", ext] if (payload is not None and ext in ("mp3", "wav", "ogg", "flac", "aac")) else []
+    enc = subprocess.run(
+        [*pre, *fmt_in, "-i", in_arg, *dur_args, "-vn", "-sn", "-ac", str(nch), "-ar", str(sr),
+         "-c:a", "libopus", "-b:a", str(br), "-vbr", "on", "-compression_level", "5",
+         "-frame_duration", "20", "-application", "audio", "-f", "ogg", "pipe:1"],
+        input=payload, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=120, check=False,
+    )
+    if enc.returncode != 0 or not enc.stdout:
+        if fmt_in:
+            enc = subprocess.run(
+                [*pre, "-i", in_arg, *dur_args, "-vn", "-sn", "-ac", str(nch), "-ar", str(sr),
+                 "-c:a", "libopus", "-b:a", str(br), "-vbr", "on", "-compression_level", "5",
+                 "-frame_duration", "20", "-application", "audio", "-f", "ogg", "pipe:1"],
+                input=payload, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=120, check=False,
+            )
+        if enc.returncode != 0 or not enc.stdout:
+            return None
+    opus_b = enc.stdout
+    dec = subprocess.run(
+        [cfg.ffmpeg_bin, "-nostdin", "-loglevel", "error", "-threads", "1", "-c:a", "libopus", "-f", "ogg",
+         "-i", "pipe:0", "-vn", "-sn", "-ac", str(nch), "-ar", str(sr), "-f", "s16le", "pipe:1"],
+        input=opus_b, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=120, check=False,
+    )
+    usable = (len(dec.stdout) // (2 * nch)) * (2 * nch)
+    if dec.returncode != 0 or usable == 0:
+        return None
+    pcm = torch.frombuffer(bytearray(dec.stdout[:usable]), dtype=torch.int16).reshape(-1, nch)
+    return pcm, len(opus_b)
+
+
+def pcm_to_chirplet_field_specs(
+    pcm: torch.Tensor, cfg: MuxReencodeConfig = DEFAULT_MUX_REENCODE_CONFIG, *, release_fraction: float = -1.0,
+) -> tuple[list, list[int]]:
     from .fused_views import FieldSpec
-    if ext in ("png", "jpg", "jpeg") and len(raw) >= 24:
-        if ext == "png":
-            if raw[:8] != b"\x89PNG\r\n\x1a\n" or b"acTL" in raw[:256]:
-                return None
-            w0, h0 = struct.unpack_from(">II", raw, 16)
-            if w0 == 0 or h0 == 0 or ((w0 + 31) >> 5) * ((h0 + 31) >> 5) > 6912:
-                return None
-        elif raw[:2] != b"\xff\xd8":
-            return None
-        try:
-            from torchvision.io import decode_image
-            img = decode_image(torch.frombuffer(bytearray(raw), dtype=torch.uint8))
-        except Exception:
-            return None
-        if img.ndim != 3:
+    x = pcm.to(torch.int16)
+    if x.ndim == 1:
+        x = x.unsqueeze(-1)
+    n_tot, m_win = int(x.shape[0]), max(4, min(32, int(cfg.audio_window) & ~1))
+    seg_cap = 524_288
+    specs, seg_lens = [], []
+    for s0 in range(0, max(1, n_tot), seg_cap):
+        chunk = x[s0:min(n_tot, s0 + seg_cap)]
+        field, n_orig = window_ola_analysis(chunk, window=m_win, arrival_windows=cfg.audio_arrival_windows)
+        specs.append(FieldSpec(
+            field, 1, (1, max(1, min(65535, int(cfg.audio_sample_rate)))), m_win,
+            int(cfg.audio_quant_shift), int(cfg.audio_deadzone), False, float(release_fraction),
+            True, int(cfg.audio_chirp_rate_idx), True,
+        ))
+        seg_lens.append(n_orig)
+    return specs, seg_lens
+
+
+def _encode_specs_wires(specs: list, eng=None) -> list[bytes]:
+    if not specs:
+        return []
+    from .fused_views import default_engine, tensor_bytes
+    engine = eng or default_engine()
+    wires: list[bytes] = []
+    i, n = 0, len(specs)
+    while i < n:
+        j, ns, nf = i, 0, 0
+        while j < n and (j - i) < 64:
+            sj, fj = int(specs[j].frames.numel()), int(specs[j].frames.shape[0])
+            if j > i and (ns + sj > 12_000_000 or nf + fj > 32_768):
+                break
+            ns += sj; nf += fj; j += 1
+        with engine._lock:
+            sv, sm, fv, fm = engine.pin_nd_fields(specs[i:j])
+            res = engine.encode_field_batch(sv, sm, fv, fm, vocab=None, want_ids=False, rounds=1, any_gif=False)
+            wb = tensor_bytes(res.ccc_wire); sb = res.stream_bounds.tolist()
+        for w0, wl in sb:
+            wires.append(wb[w0:w0 + wl])
+        i = j
+    return wires
+
+
+def encode_audio_chirplet_wire(
+    raw_or_path: bytes | Path, ext: str = "", cfg: MuxReencodeConfig = DEFAULT_MUX_REENCODE_CONFIG,
+    *, release_fraction: float = -1.0, eng=None,
+) -> tuple[bytes, int, int] | None:
+    """Perceptual >95%-Opus reference transcode -> (T=1, R=1) COLA chirplet CC01/AUD1 CCA3 wire."""
+    tr = opus_reference_transcode_pcm(raw_or_path, ext, cfg)
+    if tr is None:
+        return None
+    pcm, opus_len = tr
+    n_samp, n_ch = int(pcm.shape[0]), int(pcm.shape[1])
+    specs, _ = pcm_to_chirplet_field_specs(pcm, cfg, release_fraction=release_fraction)
+    wires = _encode_specs_wires(specs, eng=eng)
+    if len(wires) == 1:
+        return wires[0], opus_len, n_samp
+    meta = struct.pack("<IIHH", n_samp, int(cfg.audio_sample_rate), n_ch, max(4, min(32, int(cfg.audio_window) & ~1)))
+    return _cca3_compound(b"AUD1", meta, wires), opus_len, n_samp
+
+
+def restore_audio_chirplet_wire(
+    wire: bytes, *, orig_samples: int = 0, window: int = 32, through: int = (1 << 64) - 1,
+) -> torch.Tensor:
+    """Synthesize continuous PCM from a standalone CC01 or multi-segment AUD1 chirplet wire under prefix cut `through`."""
+    forest = ccctok.detokenize(wire[:min(len(wire), int(through))])
+    encs = forest.enclosures
+    if not encs:
+        return torch.zeros((max(0, orig_samples), 1), dtype=torch.int16)
+    rm = forest.wire[encs[0].meta_lo:encs[0].meta_hi]
+    if rm[:4] == b"CC01":
+        return synthesize_ola_chirplet_stream(forest, orig_samples=orig_samples, window=window)
+    if rm[:4] == b"AUD1" and len(rm) >= 16:
+        n_tot, _, n_ch, m_win = struct.unpack_from("<IIHH", rm, 4)
+        want = orig_samples or n_tot
+        parts = []
+        for idx, e in enumerate(encs):
+            if e.parent == 0 and forest.wire[e.meta_lo:e.meta_lo + 4] == b"CC01":
+                sub_w = ccctok.CCA3_MAGIC + forest.wire[e.wire_lo:e.wire_hi] + (b"\x00" if e.complete else b"")
+                rem = max(0, want - sum(int(p.shape[0]) for p in parts)) if want else 0
+                seg_n = min(524_288, rem) if want else 0
+                parts.append(synthesize_ola_chirplet_stream(sub_w, orig_samples=seg_n, window=m_win))
+        if not parts:
+            return torch.zeros((max(0, want), max(1, n_ch)), dtype=torch.int16)
+        cat = torch.cat(parts, dim=0)
+        return cat[:want] if (want and int(cat.shape[0]) > want) else cat
+    return torch.zeros((max(0, orig_samples), 1), dtype=torch.int16)
+
+
+def decode_nd_media_field(raw: bytes, ext: str, cfg: MuxReencodeConfig = DEFAULT_MUX_REENCODE_CONFIG):
+    from .fused_views import FieldSpec
+    kind = _classify_stream_kind(raw[:256], ext)
+    if kind == "raster" and len(raw) >= 16:
+        img = None
+        if ext in ("png", "jpg", "jpeg") or raw[:8] == b"\x89PNG\r\n\x1a\n" or raw[:3] == b"\xff\xd8\xff":
+            try:
+                from torchvision.io import decode_image
+                t = decode_image(torch.frombuffer(bytearray(raw), dtype=torch.uint8))
+                if t.ndim == 3 and int(t.shape[0]) in (1, 2, 3, 4):
+                    img = t
+            except Exception:
+                img = None
+        if img is None:
+            pr = subprocess.run(
+                [cfg.ffmpeg_bin, "-nostdin", "-loglevel", "error", "-threads", "1", "-i", "pipe:0",
+                 "-vframes", "1", "-vf", "scale='min(2048,iw)':'min(2048,ih)'", "-f", "image2pipe", "-vcodec", "png", "pipe:1"],
+                input=raw, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=30, check=False,
+            )
+            if pr.returncode == 0 and pr.stdout:
+                try:
+                    from torchvision.io import decode_image
+                    t = decode_image(torch.frombuffer(bytearray(pr.stdout), dtype=torch.uint8))
+                    if t.ndim == 3 and int(t.shape[0]) in (1, 2, 3, 4):
+                        img = t
+                except Exception:
+                    img = None
+        if img is None:
             return None
         c, h, w = int(img.shape[0]), int(img.shape[1]), int(img.shape[2])
-        if c not in (1, 2, 3, 4) or h <= 0 or w <= 0 or ((w + 31) >> 5) * ((h + 31) >> 5) > 6912 or (3 * h * w * c) // 4 > 16_000_000:
+        if h <= 0 or w <= 0:
             return None
-        return FieldSpec(img.permute(1, 2, 0).unsqueeze(0), 2, (1, 1), 1, 0, 0, c >= 3, -1.0)
-    if ext == "wav" and len(raw) >= 44 and raw[:4] == b"RIFF" and raw[8:12] == b"WAVE":
-        pos, n, afmt, nch, sr, bps, d_off, d_len = 12, len(raw), 0, 0, 16000, 0, 0, 0
-        while pos + 8 <= n:
-            cid, csz = raw[pos:pos + 4], struct.unpack_from("<I", raw, pos + 4)[0]; pos += 8
-            if cid == b"fmt " and csz >= 16 and pos + 16 <= n:
-                afmt, nch, sr, _, _, bps = struct.unpack_from("<HHIIHH", raw, pos)
-            elif cid == b"data":
-                d_off, d_len = pos, min(csz, n - pos); break
-            pos += csz + (csz & 1)
-        if afmt == 1 and nch in (1, 2) and bps in (8, 16) and d_len > 0:
-            ns = d_len // ((bps >> 3) * nch)
-            if 0 < ns and ((ns + 1023) >> 10) <= 6912:
-                nb = ns * (bps >> 3) * nch
-                pcm = (torch.frombuffer(bytearray(raw[d_off:d_off + nb]), dtype=torch.int16) if bps == 16 else (torch.frombuffer(bytearray(raw[d_off:d_off + nb]), dtype=torch.uint8).to(torch.int16) - 128)).reshape(1, ns, nch)
-                return FieldSpec(pcm, 1, (1, max(1, min(65535, sr))), 1, 0, 0, False, -1.0)
+        if ((w + 31) >> 5) * ((h + 31) >> 5) > 6912 or (3 * h * w * c) // 4 > 16_000_000:
+            sc = min(1.0, math.sqrt(8_000_000.0 / float(max(1, h * w))))
+            nh, nw = max(1, int(h * sc)), max(1, int(w * sc))
+            img = torch.nn.functional.interpolate(img.unsqueeze(0).to(torch.float32), size=(nh, nw), mode="bilinear", align_corners=False).round().clamp(0, 255).to(torch.uint8).squeeze(0)
+            c, h, w = int(img.shape[0]), int(img.shape[1]), int(img.shape[2])
+        return FieldSpec(img.permute(1, 2, 0).unsqueeze(0), 2, (1, 1), 1, int(cfg.image_quant_shift), 0, c >= 3, -1.0, False, 0, False)
+    if kind == "audio":
+        tr = opus_reference_transcode_pcm(raw, ext, cfg)
+        if tr is None:
+            return None
+        specs, _ = pcm_to_chirplet_field_specs(tr[0], cfg)
+        return specs[0] if len(specs) == 1 else None
     return None
+
+
+def encode_video_mux_wire(
+    raw_or_path: bytes | Path, ext: str = "", cfg: MuxReencodeConfig = DEFAULT_MUX_REENCODE_CONFIG,
+    *, release_fraction: float = -1.0, eng=None,
+) -> tuple[bytes, int, int] | None:
+    """Demux multi-track video into (T=1,R=3) Motion Chirplets + >95%-Opus (T=1,R=1) Audio Chirplets and remux causally as MUX1."""
+    from .fused_views import FieldSpec
+    fps, mdim, c_frames = max(1, int(cfg.motion_fps)), max(32, int(cfg.motion_max_dim) & ~1), max(4, int(cfg.motion_chunk_frames))
+    tmp_p: Path | None = None
+    try:
+        if isinstance(raw_or_path, Path):
+            in_path = raw_or_path
+        else:
+            if not raw_or_path:
+                return None
+            tf = tempfile.NamedTemporaryFile(suffix=f".{ext or 'mp4'}", delete=False)
+            tf.write(raw_or_path); tf.close(); tmp_p = in_path = Path(tf.name)
+        probe = subprocess.run(
+            [cfg.ffmpeg_bin.replace("ffmpeg", "ffprobe"), "-v", "error", "-select_streams", "v:0",
+             "-show_entries", "stream=width,height", "-of", "csv=p=0:s=x", str(in_path)],
+            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, timeout=15, check=False,
+        )
+        w0, h0 = 320, 240
+        if probe.returncode == 0 and "x" in probe.stdout:
+            pts = probe.stdout.strip().splitlines()[0].split("x")
+            if len(pts) >= 2 and pts[0].isdigit() and pts[1].isdigit():
+                pw, ph = int(pts[0]), int(pts[1])
+                if pw > 0 and ph > 0:
+                    sc = min(1.0, float(mdim) / float(max(pw, ph)))
+                    w0, h0 = max(2, int(round(pw * sc)) & ~1), max(2, int(round(ph * sc)) & ~1)
+        aud_tr = opus_reference_transcode_pcm(in_path, ext, cfg)
+        aud_pcm, opus_b = (aud_tr[0], aud_tr[1]) if aud_tr is not None else (None, 0)
+        sr, m_win = int(cfg.audio_sample_rate), max(4, min(32, int(cfg.audio_window) & ~1))
+        samp_per_chunk = int(round((c_frames / float(fps)) * sr))
+        vproc = subprocess.Popen(
+            [cfg.ffmpeg_bin, "-nostdin", "-loglevel", "error", "-threads", "2", "-i", str(in_path),
+             "-an", "-sn", "-vf", f"fps={fps},scale={w0}:{h0}:flags=bilinear", "-f", "rawvideo", "-pix_fmt", "rgb24", "pipe:1"],
+            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+        )
+        fbytes = w0 * h0 * 3; chunk_bytes = c_frames * fbytes
+        intervals: list[tuple[FieldSpec, FieldSpec | None]] = []
+        tot_frames, a_pos = 0, 0
+        try:
+            while True:
+                buf = bytearray()
+                while len(buf) < chunk_bytes:
+                    part = vproc.stdout.read(chunk_bytes - len(buf)) if vproc.stdout else b""
+                    if not part:
+                        break
+                    buf.extend(part)
+                nf = len(buf) // fbytes
+                if nf == 0:
+                    break
+                fr_t = torch.frombuffer(memoryview(buf)[:nf * fbytes], dtype=torch.uint8).clone().reshape(nf, h0, w0, 3)
+                v_sp = FieldSpec(fr_t, 2, (1, fps), min(nf, max(2, min(32, int(cfg.motion_arrival_window)))), int(cfg.motion_quant_shift), int(cfg.motion_deadzone), True, float(release_fraction), nf > 1, int(cfg.motion_chirp_rate_idx), False)
+                a_sp = None
+                if aud_pcm is not None and a_pos < int(aud_pcm.shape[0]):
+                    take = int(aud_pcm.shape[0]) - a_pos if nf < c_frames else min(int(aud_pcm.shape[0]) - a_pos, samp_per_chunk)
+                    if take > 0:
+                        afield, _ = window_ola_analysis(aud_pcm[a_pos:a_pos + take], window=m_win, arrival_windows=cfg.audio_arrival_windows)
+                        a_sp = FieldSpec(afield, 1, (1, sr), m_win, int(cfg.audio_quant_shift), int(cfg.audio_deadzone), False, float(release_fraction), True, int(cfg.audio_chirp_rate_idx), True)
+                        a_pos += take
+                intervals.append((v_sp, a_sp)); tot_frames += nf
+                if nf < c_frames:
+                    break
+        finally:
+            if vproc.stdout:
+                vproc.stdout.close()
+            vproc.wait(timeout=15)
+        if not intervals and aud_pcm is None:
+            return None
+        tail_specs: list = []
+        if aud_pcm is not None and a_pos < int(aud_pcm.shape[0]):
+            tail_specs, _ = pcm_to_chirplet_field_specs(aud_pcm[a_pos:], cfg, release_fraction=release_fraction)
+        all_specs: list = []
+        for v_sp, a_sp in intervals:
+            all_specs.append(v_sp)
+            if a_sp is not None:
+                all_specs.append(a_sp)
+        all_specs.extend(tail_specs)
+        enc_wires = _encode_specs_wires(all_specs, eng=eng)
+        wi, interval_wires = 0, []
+        for idx_i, (_, a_sp) in enumerate(intervals):
+            kids = [enc_wires[wi]]; wi += 1
+            if a_sp is not None:
+                kids.append(enc_wires[wi]); wi += 1
+            interval_wires.append(_cca3_compound(b"INTV", struct.pack("<I", idx_i), kids))
+        for tw in enc_wires[wi:]:
+            interval_wires.append(tw)
+        meta = struct.pack("<HHHHII", w0, h0, fps, sr // 100, tot_frames, int(aud_pcm.shape[0]) if aud_pcm is not None else 0)
+        return _cca3_compound(b"MUX1", meta, interval_wires), opus_b, tot_frames
+    finally:
+        if tmp_p is not None:
+            try:
+                tmp_p.unlink()
+            except OSError:
+                pass
+
+
+def _swf_clean_jpeg(data: bytes, jtables: bytes) -> bytes:
+    b = data.replace(b"\xff\xd9\xff\xd8", b"")
+    if jtables and not b.startswith(b"\xff\xd8"):
+        jt = jtables[:-2] if jtables.endswith(b"\xff\xd9") else jtables
+        b = jt + (b[2:] if b.startswith(b"\xff\xd8") else b)
+    elif jtables and b.startswith(b"\xff\xd8") and b"\xff\xdb" not in b[:256]:
+        jt = jtables[:-2] if jtables.endswith(b"\xff\xd9") else jtables
+        b = jt + b[2:]
+    return b
+
+
+def _swf_lossless_bitmap(payload: bytes, tag_type: int):
+    from .fused_views import FieldSpec
+    if len(payload) < 8:
+        return None
+    _, fmt, bw, bh = struct.unpack_from("<HBHH", payload, 0)
+    if bw == 0 or bh == 0 or ((bw + 31) >> 5) * ((bh + 31) >> 5) > 6912 or bw * bh > 4_000_000:
+        return None
+    try:
+        if fmt == 3 and len(payload) >= 9:
+            ncol = payload[7] + 1; csz = 4 if tag_type == 36 else 3
+            zd = zlib.decompress(payload[8:])
+            pbytes = ncol * csz; rstride = (bw + 3) & ~3
+            if len(zd) < pbytes + rstride * bh:
+                return None
+            pal = torch.frombuffer(bytearray(zd[:pbytes]), dtype=torch.uint8).reshape(ncol, csz)
+            idx = torch.frombuffer(bytearray(zd[pbytes:pbytes + rstride * bh]), dtype=torch.uint8).reshape(bh, rstride)[:, :bw].to(torch.int64).clamp_max(ncol - 1)
+            img = pal[idx]
+            return FieldSpec(img.unsqueeze(0), 2, (1, 1), 1, 0, 0, True, -1.0, False, 0, False)
+        if fmt == 5:
+            zd = zlib.decompress(payload[7:])
+            if len(zd) < bw * bh * 4:
+                return None
+            argb = torch.frombuffer(bytearray(zd[:bw * bh * 4]), dtype=torch.uint8).reshape(bh, bw, 4)
+            rgba = torch.stack((argb[..., 1], argb[..., 2], argb[..., 3], argb[..., 0]), dim=-1) if tag_type == 36 else argb[..., 1:4]
+            return FieldSpec(rgba.unsqueeze(0), 2, (1, 1), 1, 0, 0, True, -1.0, False, 0, False)
+    except zlib.error:
+        return None
+    return None
+
+
+def _pcm_to_wav_bytes(pcm_raw: bytes, sr: int, nch: int, bits: int) -> bytes:
+    ba = nch * (bits >> 3)
+    return struct.pack("<4sI4s4sIHIIHH4sI", b"RIFF", 36 + len(pcm_raw), b"WAVE", b"fmt ", 16, 1, nch, sr, sr * ba, ba, bits, b"data", len(pcm_raw)) + pcm_raw
+
+
+def demux_reencode_swf_wire(
+    raw: bytes, cfg: MuxReencodeConfig = DEFAULT_MUX_REENCODE_CONFIG, *, eng=None,
+) -> tuple[bytes, dict[str, int]] | None:
+    """Demux FWS/CWS/ZWS SWF into >95%-Opus Audio Chirplets, 2D Haar Rasters, AVM1/AVM2 Bytecode, and Timeline VGPH -> SWF1."""
+    if len(raw) < 12 or raw[:3] not in (b"FWS", b"CWS", b"ZWS"):
+        return None
+    sig, ver, ulen = raw[:3], raw[3], struct.unpack_from("<I", raw, 4)[0]
+    try:
+        if sig == b"FWS":
+            body = raw[8:]
+        elif sig == b"CWS":
+            body = zlib.decompress(raw[8:])
+        else:
+            if len(raw) < 17:
+                return None
+            body = lzma.decompress(raw[12:17] + struct.pack("<Q", max(0, ulen - 8)) + raw[17:])
+    except (zlib.error, lzma.LZMAError, EOFError):
+        return None
+    if len(body) < 9:
+        return None
+    nbits = body[0] >> 3; rlen = (5 + 4 * nbits + 7) >> 3
+    if rlen + 4 > len(body):
+        return None
+    fps_8_8, fcnt = struct.unpack_from("<HH", body, rlen)
+    pos, n = rlen + 4, len(body)
+    jtables = b""
+    img_jobs: list[tuple[int, object]] = []
+    aud_blobs: list[tuple[int, bytes, str]] = []
+    stream_mp3, stream_pcm, stream_fmt, stream_sr, stream_ch, stream_bits = bytearray(), bytearray(), -1, 22050, 1, 16
+    avm1_buf, avm2_buf, vgph_buf = bytearray(), bytearray(), bytearray()
+    n_rasters = n_sounds = n_avm = n_show = 0
+    sr_tab = (5512, 11025, 22050, 44100)
+    while pos + 2 <= n:
+        th = struct.unpack_from("<H", body, pos)[0]; pos += 2
+        tt, tl = th >> 6, th & 0x3F
+        if tl == 0x3F:
+            if pos + 4 > n:
+                break
+            tl = struct.unpack_from("<I", body, pos)[0]; pos += 4
+        if pos + tl > n:
+            tl = n - pos
+        pay = body[pos:pos + tl]; pos += tl
+        if tt == 0:
+            break
+        if tt == 8:
+            jtables = pay
+        elif tt in (6, 21, 35, 90) and len(pay) > 6:
+            cid = struct.unpack_from("<H", pay, 0)[0]
+            ib = pay[2:] if tt in (6, 21) else (pay[6:6 + struct.unpack_from("<I", pay, 2)[0]] if tt == 35 else pay[8:8 + struct.unpack_from("<I", pay, 2)[0]])
+            ext_i = "png" if ib[:8] == b"\x89PNG\r\n\x1a\n" else ("gif" if ib[:6] in (b"GIF87a", b"GIF89a") else "jpg")
+            if ext_i == "jpg":
+                ib = _swf_clean_jpeg(ib, jtables if tt == 6 else b"")
+            sp = decode_nd_media_field(ib, ext_i, cfg)
+            if sp is not None:
+                img_jobs.append((cid, sp)); n_rasters += 1
+        elif tt in (20, 36):
+            cid = struct.unpack_from("<H", pay, 0)[0] if len(pay) >= 2 else 0
+            sp = _swf_lossless_bitmap(pay, tt)
+            if sp is not None:
+                img_jobs.append((cid, sp)); n_rasters += 1
+        elif tt == 14 and len(pay) > 7:
+            sid, sflg = struct.unpack_from("<HB", pay, 0)
+            sfmt, ssr, s16, sch = (sflg >> 4) & 0xF, sr_tab[(sflg >> 2) & 3], (16 if (sflg & 2) else 8), (2 if (sflg & 1) else 1)
+            if sfmt == 2 and len(pay) > 9:
+                aud_blobs.append((sid, pay[9:], "mp3")); n_sounds += 1
+            elif sfmt in (0, 3) and len(pay) > 7:
+                aud_blobs.append((sid, _pcm_to_wav_bytes(pay[7:], ssr, sch, s16), "wav")); n_sounds += 1
+        elif tt in (18, 45) and len(pay) >= 4:
+            sflg = pay[1]
+            stream_fmt, stream_sr, stream_bits, stream_ch = (sflg >> 4) & 0xF, sr_tab[(sflg >> 2) & 3], (16 if (sflg & 2) else 8), (2 if (sflg & 1) else 1)
+        elif tt == 19 and len(pay) > 4:
+            if stream_fmt == 2:
+                stream_mp3.extend(pay[4:])
+            elif stream_fmt in (0, 3):
+                stream_pcm.extend(pay)
+        elif tt in (12, 59):
+            avm1_buf.extend(struct.pack("<HI", tt, len(pay)) + pay); n_avm += 1
+        elif tt in (72, 82):
+            avm2_buf.extend(struct.pack("<HI", tt, len(pay)) + pay); n_avm += 1
+        else:
+            if tt == 1:
+                n_show += 1
+            vgph_buf.extend(struct.pack("<HI", tt, len(pay)) + pay)
+    del body
+    if stream_mp3:
+        aud_blobs.append((0xFFFF, bytes(stream_mp3), "mp3")); stream_mp3.clear(); n_sounds += 1
+    elif stream_pcm:
+        aud_blobs.append((0xFFFF, _pcm_to_wav_bytes(bytes(stream_pcm), stream_sr, stream_ch, stream_bits), "wav")); stream_pcm.clear(); n_sounds += 1
+    all_specs = [sp for _, sp in img_jobs]
+    aud_ranges: list[tuple[int, int, int, int]] = []
+    opus_bytes = 0
+    for sid, ab, aext in aud_blobs:
+        tr = opus_reference_transcode_pcm(ab, aext, cfg)
+        if tr is not None:
+            pcm, ob = tr; opus_bytes += ob
+            sps, _ = pcm_to_chirplet_field_specs(pcm, cfg)
+            i0 = len(all_specs); all_specs.extend(sps); aud_ranges.append((sid, i0, len(all_specs), int(pcm.shape[0])))
+    aud_blobs.clear()
+    enc_wires = _encode_specs_wires(all_specs, eng=eng) if all_specs else []
+    children: list[bytes] = []
+    for k, (_, _) in enumerate(img_jobs):
+        children.append(enc_wires[k])
+    for sid, i0, i1, nsamp in aud_ranges:
+        if i1 - i0 == 1:
+            children.append(enc_wires[i0])
+        elif i1 > i0:
+            children.append(_cca3_compound(b"AUD1", struct.pack("<IIHH", nsamp, int(cfg.audio_sample_rate), int(cfg.audio_channels), int(cfg.audio_window)), enc_wires[i0:i1]))
+    if avm1_buf:
+        children.append(ccctok.tokenize(bytes(avm1_buf), kind_tag=fourcc("AVM1"))); avm1_buf.clear()
+    if avm2_buf:
+        children.append(ccctok.tokenize(bytes(avm2_buf), kind_tag=fourcc("AVM2"))); avm2_buf.clear()
+    if vgph_buf:
+        children.append(ccctok.tokenize(bytes(vgph_buf), kind_tag=fourcc("VGPH"))); vgph_buf.clear()
+    swf_meta = struct.pack("<BHHIII", ver, fps_8_8, fcnt, n_rasters, n_sounds, n_avm)
+    return _cca3_compound(b"SWF1", swf_meta, children), {"rasters": n_rasters, "sounds": n_sounds, "avm": n_avm, "frames": n_show, "opus_bytes": opus_bytes}
+
+
+def encode_timeseries_chirplet_wire(
+    raw: bytes, ext: str = "csv", cfg: MuxReencodeConfig = DEFAULT_MUX_REENCODE_CONFIG, *, eng=None,
+) -> bytes | None:
+    """Parse numeric CSV/TSV time series [N >= 8, C >= 1] -> invertible affine chart TSR1 + (T=1, R=1) Chirplet CC01."""
+    try:
+        txt = raw.decode("utf-8")
+    except UnicodeDecodeError:
+        return None
+    delim = "\t" if ext == "tsv" else ","
+    rows_f: list[list[float]] = []
+    reader = csv.reader(io.StringIO(txt), delimiter=delim)
+    first = next(reader, None)
+    if not first:
+        return None
+    def parse_nums(r: list[str]) -> list[float] | None:
+        vals = []
+        for cell in r:
+            s = cell.strip()
+            if not s:
+                continue
+            try:
+                v = float(s)
+                if not math.isfinite(v):
+                    return None
+                vals.append(v)
+            except ValueError:
+                return None
+        return vals if vals else None
+    p0 = parse_nums(first)
+    if p0 is not None:
+        rows_f.append(p0)
+    for r in reader:
+        if not r or all(not c.strip() for c in r):
+            continue
+        pr = parse_nums(r)
+        if pr is None:
+            return None
+        rows_f.append(pr)
+    if len(rows_f) < 8:
+        return None
+    c_tot = len(rows_f[0])
+    if c_tot == 0 or c_tot > 32 or any(len(r) != c_tot for r in rows_f):
+        return None
+    t_f = torch.tensor(rows_f, dtype=torch.float32)  # [N, C]
+    n_len = int(t_f.shape[0])
+    c_min = t_f.amin(dim=0); c_max = t_f.amax(dim=0)
+    span = (c_max - c_min).clamp_min(1e-12)
+    norm_i16 = (((t_f - c_min) / span - 0.5) * 32760.0).round().clamp(-16380, 16380).to(torch.int16)
+    m_win = max(4, min(32, min(int(cfg.timeseries_window), n_len) & ~1))
+    from .fused_views import FieldSpec
+    specs = []
+    for c0 in range(0, c_tot, 4):
+        sub = norm_i16[:, c0:min(c_tot, c0 + 4)]
+        field, _ = window_ola_analysis(sub, window=m_win, arrival_windows=cfg.timeseries_arrival_windows)
+        specs.append(FieldSpec(field, 1, (1, 1), m_win, 0, 0, False, -1.0, True, int(cfg.timeseries_chirp_rate_idx), True))
+    wires = _encode_specs_wires(specs, eng=eng)
+    chart = struct.pack("<IHH", n_len, c_tot, m_win) + struct.pack(f"<{c_tot}f", *c_min.tolist()) + struct.pack(f"<{c_tot}f", *span.tolist())
+    return _cca3_compound(b"TSR1", chart, wires)
+
+
+def decode_timeseries_chirplet_wire(wire: bytes, *, through: int = (1 << 64) - 1) -> torch.Tensor:
+    """Invert a TSR1 time-series chirplet closure (or any byte prefix `through`) to physical [N, C] float32 values."""
+    forest = ccctok.detokenize(wire[:min(len(wire), int(through))])
+    encs = forest.enclosures
+    if not encs:
+        return torch.empty((0, 0), dtype=torch.float32)
+    rm = forest.wire[encs[0].meta_lo:encs[0].meta_hi]
+    if len(rm) < 12 or rm[:4] != b"TSR1":
+        return torch.empty((0, 0), dtype=torch.float32)
+    n_len, c_tot, m_win = struct.unpack_from("<IHH", rm, 4)
+    if len(rm) < 12 + 8 * c_tot:
+        return torch.empty((0, 0), dtype=torch.float32)
+    c_min = torch.tensor(struct.unpack_from(f"<{c_tot}f", rm, 12), dtype=torch.float32)
+    span = torch.tensor(struct.unpack_from(f"<{c_tot}f", rm, 12 + 4 * c_tot), dtype=torch.float32)
+    out = torch.zeros((n_len, c_tot), dtype=torch.float32)
+    c_cur = 0
+    for e in encs:
+        if e.parent == 0 and forest.wire[e.meta_lo:e.meta_lo + 4] == b"CC01" and c_cur < c_tot:
+            sub_w = ccctok.CCA3_MAGIC + forest.wire[e.wire_lo:e.wire_hi] + (b"\x00" if e.complete else b"")
+            rec_i16 = synthesize_ola_chirplet_stream(sub_w, orig_samples=n_len, window=m_win)
+            k_ch = min(int(rec_i16.shape[1]), c_tot - c_cur)
+            take_n = min(n_len, int(rec_i16.shape[0]))
+            out[:take_n, c_cur:c_cur + k_ch] = (rec_i16[:take_n, :k_ch].to(torch.float32) / 32760.0 + 0.5) * span[c_cur:c_cur + k_ch] + c_min[c_cur:c_cur + k_ch]
+            c_cur += k_ch
+    return out
+
+
+def mux_reencode_octets(
+    raw: bytes, name: str = "", cfg: MuxReencodeConfig = DEFAULT_MUX_REENCODE_CONFIG,
+    *, release_fraction: float = -1.0, eng=None,
+) -> tuple[bytes, str]:
+    """Universal deterministic demux / perceptual-Opus / (T,R,C)-chirplet re-encode / remux over arbitrary octets."""
+    base = name.rsplit("/", 1)[-1]
+    ext = base.rsplit(".", 1)[-1].lower() if "." in base else ""
+    kind = _classify_stream_kind(raw[:256], ext, base)
+    if kind == "gif" and len(raw) >= 14 and 0x2C in raw[13:]:
+        gw, gh = struct.unpack_from("<HH", raw, 6)
+        if 0 < gw and 0 < gh and ((gw + 31) >> 5) * ((gh + 31) >> 5) <= 6912 and len(raw) <= 8_000_000:
+            from .fused_views import tokenize_gif_field_fused
+            res = tokenize_gif_field_fused(raw, arrival_window=cfg.motion_arrival_window, release_fraction=release_fraction, chirplet=True, chirp_rate_idx=cfg.motion_chirp_rate_idx)
+            w = res[0] if isinstance(res, tuple) else res
+            return w, "motion"
+    if kind == "raster":
+        sp = decode_nd_media_field(raw, ext, cfg)
+        if sp is not None:
+            sp = sp._replace(release_fraction=float(release_fraction))
+            return _encode_specs_wires([sp], eng=eng)[0], "image"
+    if kind == "audio":
+        ar = encode_audio_chirplet_wire(raw, ext, cfg, release_fraction=release_fraction, eng=eng)
+        if ar is not None:
+            return ar[0], "audio"
+    if kind == "video":
+        vr = encode_video_mux_wire(raw, ext, cfg, release_fraction=release_fraction, eng=eng)
+        if vr is not None:
+            return vr[0], "motion"
+    if kind == "swf":
+        sr = demux_reencode_swf_wire(raw, cfg, eng=eng)
+        if sr is not None:
+            return sr[0], "swf_mux"
+    if kind == "table":
+        tw = encode_timeseries_chirplet_wire(raw, ext, cfg, eng=eng)
+        if tw is not None:
+            return tw, "timeseries"
+        return ccctok.tokenize(raw, kind_tag=FOURCC_TEXT), "text"
+    if kind == "text":
+        return ccctok.tokenize(raw, kind_tag=FOURCC_TEXT), "text"
+    return ccctok.tokenize(raw, kind_tag=fourcc("BYTE")), "binary"
+
+
+def retokenize_muxed_slice_stream(
+    slices_iter, vt, eng, stream_large_fn, *, max_files: int = 0, decode_media: bool = True, mux_cfg: MuxReencodeConfig | None = None,
+) -> dict[str, object]:
+    """Stream-demux, >95%-Opus reference-transcode, GPU/ANE (T,R,C) chirplet-encode, remux, and clodtok-tile a corpus."""
+    cfg, t0 = mux_cfg or DEFAULT_MUX_REENCODE_CONFIG, time.perf_counter()
+    t_txt, t_byt = FOURCC_TEXT, fourcc("BYTE")
+    n_files = n_gif = n_raster = n_audio = n_video = n_swf = n_ts = n_txt = n_bin = n_stream = 0
+    in_b = wire_b = tok_n = opus_b = 0
+    gif_q, gif_b, nd_q, nd_s, wire_q, wire_qb = [], 0, [], 0, [], 0
+    cur_p, cur_fd = None, -1
+
+    def flush_gifs(aw: int | None = None) -> None:
+        nonlocal gif_b, wire_b, tok_n
+        if not gif_q:
+            return
+        with eng._lock:
+            rv, rm, fv, fm = eng.pin_gif_corpus(gif_q, arrival_window=aw or cfg.motion_arrival_window, chirplet=True, chirp_rate_idx=cfg.motion_chirp_rate_idx)
+            res = eng.encode_field_batch(rv, rm, fv, fm, vocab=vt, want_ids=True, rounds=1, any_gif=True)
+            wire_b += int(res.ccc_wire.numel()); tok_n += int(res.ids_u16.numel())
+        gif_q.clear(); gif_b = 0
+
+    def flush_nd() -> None:
+        nonlocal nd_s, wire_b, tok_n
+        if not nd_q:
+            return
+        with eng._lock:
+            sv, sm, fv, fm = eng.pin_nd_fields(nd_q)
+            res = eng.encode_field_batch(sv, sm, fv, fm, vocab=vt, want_ids=True, rounds=1, any_gif=False)
+            wire_b += int(res.ccc_wire.numel()); tok_n += int(res.ids_u16.numel())
+        nd_q.clear(); nd_s = 0
+
+    def push_wire(w: bytes) -> None:
+        nonlocal wire_qb, wire_b, tok_n
+        if len(w) > 8_000_000:
+            flush_wires()
+            with eng._lock:
+                c_ids, _, _, _ = eng.encode_wires_batch([w], vt)
+            wire_b += len(w); tok_n += int(c_ids.numel()); return
+        if wire_q and (wire_qb + len(w) > 8_000_000 or len(wire_q) >= 512):
+            flush_wires()
+        wire_q.append(w); wire_qb += len(w)
+
+    def flush_wires() -> None:
+        nonlocal wire_qb, wire_b, tok_n
+        if not wire_q:
+            return
+        with eng._lock:
+            ids_t, _, _, _ = eng._encode_wires_chunk(wire_q, vt, count_only=True)
+        wire_b += wire_qb; tok_n += int(ids_t.numel()); wire_q.clear(); wire_qb = 0
+
+    def read_slice_bytes(fd: int, sl: FileSlice, usz: int) -> bytes:
+        rb = os.pread(fd, sl.deflate_bytes or usz, sl.offset)
+        return zlib.decompress(rb, -15)[:usz] if sl.deflate_bytes else rb
+
+    pool = ThreadPoolExecutor(max_workers=8)
+    pending_jobs: list = []
+
+    def drain_jobs(limit: int = 0) -> None:
+        nonlocal n_audio, n_video, n_swf, n_raster, n_bin, opus_b, nd_s
+        while len(pending_jobs) > limit:
+            kind_j, fut = pending_jobs.pop(0)
+            out_j = fut.result()
+            if kind_j == "audio" and out_j is not None:
+                sps, ob = out_j; opus_b += ob; n_audio += 1
+                if len(sps) == 1:
+                    ns = int(sps[0].frames.numel())
+                    if nd_q and (nd_s + ns > 10_000_000 or len(nd_q) >= 32):
+                        flush_nd()
+                    nd_q.append(sps[0]); nd_s += ns
+                else:
+                    wires = _encode_specs_wires(sps, eng=eng)
+                    push_wire(_cca3_compound(b"AUD1", struct.pack("<IIHH", 0, int(cfg.audio_sample_rate), int(cfg.audio_channels), int(cfg.audio_window)), wires))
+            elif kind_j == "raster" and out_j is not None:
+                ns = int(out_j.frames.numel()); n_raster += 1
+                if nd_q and (nd_s + ns > 10_000_000 or len(nd_q) >= 32):
+                    flush_nd()
+                nd_q.append(out_j); nd_s += ns
+            elif kind_j == "video" and out_j is not None:
+                w_v, ob, _ = out_j; opus_b += ob; n_video += 1; push_wire(w_v)
+            elif kind_j == "swf" and out_j is not None:
+                w_s, st_s = out_j; opus_b += st_s["opus_bytes"]; n_swf += 1; push_wire(w_s)
+            elif isinstance(out_j, bytes):
+                n_bin += 1; push_wire(out_j)
+
+    def _job_audio(src_in, ext_a: str):
+        tr = opus_reference_transcode_pcm(src_in, ext_a, cfg)
+        if tr is None:
+            raw_b = src_in.read_bytes() if isinstance(src_in, Path) else src_in
+            return ccctok.tokenize(raw_b, kind_tag=t_byt)
+        sps, _ = pcm_to_chirplet_field_specs(tr[0], cfg)
+        return sps, tr[1]
+
+    def _job_raster(raw_r: bytes, ext_r: str):
+        sp = decode_nd_media_field(raw_r, ext_r, cfg)
+        return sp if sp is not None else ccctok.tokenize(raw_r, kind_tag=t_byt)
+
+    try:
+        for nm, usz, sl in slices_iter:
+            if max_files and n_files >= max_files:
+                break
+            if sl.path != cur_p:
+                if cur_fd >= 0:
+                    os.close(cur_fd)
+                cur_p, cur_fd = sl.path, os.open(sl.path, os.O_RDONLY)
+            base = nm.rsplit("/", 1)[-1]; ext = base.rsplit(".", 1)[-1].lower() if "." in base else ""
+            n_files += 1
+            direct_file = (sl.offset == 0 and sl.deflate_bytes == 0 and sl.gzip_offset is None)
+            if sl.deflate_bytes:
+                dco = zlib.decompressobj(-15)
+                head = dco.decompress(os.pread(cur_fd, min(1024, sl.deflate_bytes), sl.offset), 256)
+            else:
+                head = os.pread(cur_fd, min(256, usz), sl.offset)
+            kind = _classify_stream_kind(head, ext, base) if decode_media else ("gif" if head[:6] in (b"GIF87a", b"GIF89a") else ("text" if ext in _TEXT_EXTS or base in ("text", "text2") else "binary"))
+            if decode_media and kind == "audio" and direct_file:
+                in_b += usz; drain_jobs(12)
+                pending_jobs.append(("audio", pool.submit(_job_audio, sl.path, ext))); continue
+            if decode_media and kind == "video" and direct_file:
+                in_b += usz; drain_jobs(4)
+                pending_jobs.append(("video", pool.submit(encode_video_mux_wire, sl.path, ext, cfg, eng=eng))); continue
+            if (usz > 8_000_000 or sl.deflate_bytes > 8_000_000) and kind not in ("audio", "video", "swf", "raster", "gif"):
+                drain_jobs(0); flush_wires()
+                wb, tn = stream_large_fn(eng, vt, cur_fd, sl, usz, t_txt if kind == "text" else t_byt)
+                in_b += usz; wire_b += wb; tok_n += tn
+                if kind == "text":
+                    n_txt += 1
+                else:
+                    n_bin += 1
+                n_stream += 1; continue
+            if (usz > 64_000_000) and not direct_file and kind in ("audio", "video"):
+                tf = tempfile.NamedTemporaryFile(suffix=f".{ext or 'bin'}", delete=False)
+                try:
+                    if sl.deflate_bytes:
+                        dc = zlib.decompressobj(-15)
+                        for o in range(0, sl.deflate_bytes, 4_194_304):
+                            tf.write(dc.decompress(os.pread(cur_fd, min(4_194_304, sl.deflate_bytes - o), sl.offset + o)))
+                    else:
+                        for o in range(0, usz, 4_194_304):
+                            tf.write(os.pread(cur_fd, min(4_194_304, usz - o), sl.offset + o))
+                    tf.close(); in_b += usz; tp = Path(tf.name)
+                    if kind == "audio":
+                        ar = encode_audio_chirplet_wire(tp, ext, cfg, eng=eng)
+                        if ar is not None:
+                            opus_b += ar[1]; n_audio += 1; push_wire(ar[0]); continue
+                    else:
+                        vr = encode_video_mux_wire(tp, ext, cfg, eng=eng)
+                        if vr is not None:
+                            opus_b += vr[1]; n_video += 1; push_wire(vr[0]); continue
+                finally:
+                    try:
+                        os.unlink(tf.name)
+                    except OSError:
+                        pass
+            raw = read_slice_bytes(cur_fd, sl, usz); in_b += len(raw)
+            if kind == "gif" and len(raw) >= 14 and 0x2C in raw[13:]:
+                gw, gh = struct.unpack_from("<HH", raw, 6)
+                if 0 < gw and 0 < gh and ((gw + 31) >> 5) * ((gh + 31) >> 5) <= 6912 and len(raw) <= 8_000_000:
+                    if len(raw) > 800_000 or gw * gh > 350_000:
+                        flush_gifs(); gif_q.append(raw); flush_gifs(max(1, min(cfg.motion_arrival_window, 4_000_000 // max(1, gw * gh)))); n_gif += 1; continue
+                    if gif_q and (gif_b + len(raw) > 1_500_000 or len(gif_q) >= 16):
+                        flush_gifs()
+                    gif_q.append(raw); gif_b += len(raw); n_gif += 1; continue
+                if decode_media:
+                    vr = encode_video_mux_wire(raw, "gif", cfg, eng=eng)
+                    if vr is not None:
+                        opus_b += vr[1]; n_video += 1; push_wire(vr[0]); del raw; continue
+            if decode_media and kind == "raster":
+                drain_jobs(16); pending_jobs.append(("raster", pool.submit(_job_raster, raw, ext))); del raw; continue
+            if decode_media and kind == "audio":
+                drain_jobs(12); pending_jobs.append(("audio", pool.submit(_job_audio, raw, ext))); del raw; continue
+            if decode_media and kind == "video":
+                drain_jobs(4); pending_jobs.append(("video", pool.submit(encode_video_mux_wire, raw, ext, cfg, eng=eng))); del raw; continue
+            if decode_media and kind == "swf":
+                sr = demux_reencode_swf_wire(raw, cfg, eng=eng); del raw
+                if sr is not None:
+                    opus_b += sr[1]["opus_bytes"]; n_swf += 1; push_wire(sr[0]); continue
+                continue
+            if decode_media and kind == "table":
+                tw = encode_timeseries_chirplet_wire(raw, ext, cfg, eng=eng)
+                if tw is not None:
+                    n_ts += 1; push_wire(tw); del raw; continue
+                kind = "text"
+            is_tf = (kind == "text")
+            w = ccctok.tokenize(raw, kind_tag=t_txt if is_tf else t_byt); del raw
+            push_wire(w); n_txt += int(is_tf); n_bin += int(not is_tf)
+    finally:
+        drain_jobs(0); pool.shutdown(wait=True)
+        if cur_fd >= 0:
+            os.close(cur_fd)
+    flush_gifs(); flush_nd(); flush_wires()
+    rss_mb = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / (1024 * 1024)
+    return {
+        "files": n_files, "gif_chirplet_cc01": n_gif, "raster_cc01": n_raster,
+        "audio_opus_chirplet": n_audio, "video_mux_chirplet": n_video, "swf_mux_chirplet": n_swf,
+        "timeseries_chirplet": n_ts, "text_cca3": n_txt, "binary_cca3": n_bin,
+        "streamed_large": n_stream, "skipped": 0, "in_bytes": in_b, "opus_ref_bytes": opus_b,
+        "wire_bytes": wire_b, "tokens": tok_n, "elapsed_s": round(time.perf_counter() - t0, 3),
+        "max_rss_mb": round(rss_mb, 1),
+    }
 
 
 def fourcc(tag: str) -> int:
@@ -1185,7 +2014,7 @@ def _sample_media(cfg, src, split, counter, is_chat, modality, state):
                     parent, frames = still.parent_id, _rgb(cfg, "pipe:0", 0, 1, size, size, curriculum=True, packet=still.read_bytes())
                 elif videos:
                     path, seek = _video_seek(cfg, state, videos, draw)
-                    parent, frames = Path(path).name, _rgb(cfg, path, seek, 2 if motion else 1, size, size, curriculum=True)
+                    parent, frames = Path(path).name, _rgb(cfg, path, seek, 8 if motion else 1, size, size, curriculum=True)
                 else:
                     break
                 if frames is None:
@@ -1194,25 +2023,34 @@ def _sample_media(cfg, src, split, counter, is_chat, modality, state):
                 deadzone = cfg.media_motion_deadzone if motion else 0
                 progressive = not motion and not is_chat and choose(draw + 3, 1 << 53) < cfg.image_bitplane_prob * (1 << 53)
                 wire, cut, nonempty = encode_cc01_field(
-                    frames, arrival_window=2 if motion else 1, quant_shift=shift, deadzone=deadzone,
+                    frames, arrival_window=8 if motion else 1, quant_shift=shift, deadzone=deadzone, ycocg=True,
                     progressive_bitplanes=progressive, release_fraction=cfg.coarse_stage_fraction if is_chat else -1.0,
+                    chirplet=motion, chirp_rate_idx=1,
                 )
-                raw_bytes = frames[-1].numel()
+                raw_bytes = frames.numel()
             case "audio":
                 if tiles and (not videos or choose(draw, 100) < 45):
                     tile = tiles[choose(draw + 1, len(tiles))]
                     parent, pcm = tile.parent_id, _pcm(cfg, "pipe:0", 0, cfg.media_audio_samples, packet=tile.read_bytes(), counter=draw + 2)
                 elif videos:
                     path, seek = _video_seek(cfg, state, videos, draw)
-                    parent, pcm = Path(path).name, _pcm(cfg, path, seek, cfg.media_audio_samples)
+                    tr = opus_reference_transcode_pcm(
+                        Path(path), "", MuxReencodeConfig(audio_opus_bitrate_bps=24000, audio_sample_rate=cfg.media_audio_sr, ffmpeg_bin=cfg.binaries.ffmpeg),
+                        max_duration_s=max(0.5, cfg.media_audio_samples / float(cfg.media_audio_sr) + 0.1), seek_s=seek,
+                    )
+                    parent, pcm = Path(path).name, (tr[0][:cfg.media_audio_samples, 0] if (tr is not None and int(tr[0].shape[0]) >= cfg.media_audio_samples) else None)
                 else:
                     break
                 if pcm is None:
                     continue
+                afield, _ = window_ola_analysis(pcm.reshape(-1, 1), window=32, arrival_windows=64)
                 wire, cut, nonempty = encode_cc01_field(
-                    pcm.reshape(1, -1, 1), s_rank=1, time_base=(1, cfg.media_audio_sr), arrival_window=1,
-                    quant_shift=cfg.media_audio_quant_shift, deadzone=cfg.media_audio_deadzone,
+                    afield, s_rank=1, time_base=(1, cfg.media_audio_sr), arrival_window=32,
+                    quant_shift=max(0, min(3, cfg.media_audio_quant_shift - 4)), deadzone=cfg.media_audio_deadzone,
                     release_fraction=cfg.coarse_stage_fraction if is_chat else -1.0,
+                    chirplet=True, chirp_rate_idx=1, windowed_ola=True,
+                )
+                raw_bytes = pcm.numel() * pcm.element_size()
                 )
                 raw_bytes = pcm.numel() * pcm.element_size()
             case _: raise ValueError(f"Unknown modality {modality}")
@@ -1434,7 +2272,9 @@ def sample_source_document(cfg, src, split, counter, is_chat, modality, state_ca
         case _:
             rec = source_record(cfg, src, counter, state_cache, split)
     raw = rec.read_bytes()
-    if is_chat:
+    wire, det_mod = mux_reencode_octets(raw, rec.name, release_fraction=cfg.coarse_stage_fraction if is_chat else -1.0)
+    if is_chat and det_mod == "text":
         cut = max(1, len(raw) // 3)
         return _chat_bytes(src, rec.parent_id, raw[:cut], raw[cut:])
-    return SampledDocument(rec.parent_id, src.src_id, src.name, modality or src.modalities[0], ccctok.tokenize(raw), len(raw), False, 0)
+    cut_b = max(1, int(len(wire) * cfg.coarse_stage_fraction)) if is_chat else 0
+    return SampledDocument(rec.parent_id, src.src_id, src.name, modality or (det_mod if det_mod in src.modalities else src.modalities[0]), wire, len(raw), is_chat, cut_b)

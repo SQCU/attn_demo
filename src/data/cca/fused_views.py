@@ -1,12 +1,12 @@
 """Fused whole-slab View & Associative-Scan DAG for ccctok (CCA3/CC01) and parametric clodtok (CCV1)."""
 from __future__ import annotations
 from array import array
-import ctypes, os, struct, sys, tempfile, time
+import ctypes, math, os, struct, sys, tempfile, time
 from pathlib import Path
 from threading import RLock
 from typing import NamedTuple
 import torch
-from src.data.ccctok import CCAForest, SPAN_ENCLOSURE, SPAN_STREAM, detokenize as cca3_detokenize, detokenize_outer_bytes as cca3_detokenize_outer_bytes, read_cc01_field, tokenize_spans as cca3_tokenize_spans
+from src.data.ccctok import CCAForest, CHIRP_RATES, SPAN_ENCLOSURE, SPAN_STREAM, detokenize as cca3_detokenize, detokenize_outer_bytes as cca3_detokenize_outer_bytes, read_cc01_field, tokenize_spans as cca3_tokenize_spans
 
 _DTYPE_MAP = {"u8": (torch.uint8, 1), "u16": (torch.uint16, 2), "i16": (torch.int16, 2), "i32": (torch.int32, 4), "i64": (torch.int64, 8), "f16": (torch.float16, 2)}
 _CASE_RANGES = ((65, 90, 32, False), (0xC0, 0xD6, 32, False), (0xD8, 0xDE, 32, False), (0x100, 0x12E, 1, True), (0x132, 0x136, 1, True), (0x139, 0x147, 1, True), (0x14A, 0x176, 1, True), (0x179, 0x17D, 1, True), (0x391, 0x3A1, 32, False), (0x3A3, 0x3AB, 32, False), (0x400, 0x40F, 80, False), (0x410, 0x42F, 32, False))
@@ -18,7 +18,10 @@ AssocScan = NamedTuple("AssocScan", [("monoid", str), ("arg", object), ("axis", 
 FoldDyadic = NamedTuple("FoldDyadic", [("levels", tuple), ("fn", str), ("arg", object)])
 ANEConv1x1 = NamedTuple("ANEConv1x1", [("arg", object), ("weights_name", str)])
 Scatter = NamedTuple("Scatter", [("value", object), ("mask", object), ("offsets", object), ("dst", "View")])
-FieldSpec = NamedTuple("FieldSpec", [("frames", torch.Tensor), ("s_rank", int), ("time_base", tuple[int, int]), ("arrival_window", int), ("quant_shift", int), ("deadzone", int), ("ycocg", bool), ("release_fraction", float)])
+class FieldSpec(NamedTuple):
+    frames: torch.Tensor; s_rank: int; time_base: tuple[int, int]; arrival_window: int
+    quant_shift: int; deadzone: int; ycocg: bool; release_fraction: float
+    chirplet: bool = True; chirp_rate_idx: int = 1; windowed_ola: bool = False
 EncodedBatch = NamedTuple("EncodedBatch", [("ccc_wire", torch.Tensor), ("stream_bounds", torch.Tensor), ("prompt_cuts", torch.Tensor), ("spans", torch.Tensor), ("ids_u16", torch.Tensor), ("scopes_u16", torch.Tensor), ("id_bounds", torch.Tensor), ("ane_planes", int), ("gpu_commits", int), ("elapsed_s", float)])
 
 
@@ -49,6 +52,15 @@ def _build_land_bmp() -> torch.Tensor:
         dl = torch.where((dl == 0) & ml, d, dl); du = torch.where((du == 0) & mu, d, du)
     lc = c + dl; inv = ((dl != 0) & (du[lc.clamp(0, 65535)] == dl) & (role[lc.clamp(0, 65535)] == 1)).to(torch.int64)
     return (role | (inv << 2) | ((dl != 0).to(torch.int64) << 3) | (lc << 16)).to(torch.int32)
+
+def _build_chirp_q13() -> torch.Tensor:
+    tab, rates = torch.zeros((8, 32, 32, 32), dtype=torch.int32), torch.tensor(CHIRP_RATES, dtype=torch.float64).reshape(8, 1, 1)
+    for m in range(1, 33):
+        t, wt = torch.arange(m, dtype=torch.float64).reshape(1, 1, m), torch.arange(m, dtype=torch.int64)
+        q = (wt + 1) >> 1; k = torch.where((wt & 1) != 0, q, m - q).remainder(m).to(torch.float64).reshape(1, m, 1)
+        u = (t + 0.5) / float(m) - 0.5; ph, sc = 2.0 * math.pi * ((k * t) / float(m) + rates * (u * u)), 8192.0 / math.sqrt(float(m))
+        tab[:, m - 1, :m, :m] = ((torch.round(sc * torch.cos(ph)).to(torch.int64) & 0xFFFF) | ((torch.round(-sc * torch.sin(ph)).to(torch.int64) & 0xFFFF) << 16)).to(torch.int32)
+    return tab.reshape(-1)
 
 
 class VocabTables(NamedTuple):
@@ -222,7 +234,7 @@ _OFF_IDS, _OFF_SCOPES, _OFF_VMETA, _OFF_VPOOL, _OFF_SLICES = 0xA4000000, 0xAC000
 _OFF_SAMPLES, _ARENA_BYTES = 0xB6000000, 0xBA000000
 _M_FDESC, _M_COUNTS, _M_FT, _M_TTAB, _M_ATAB = _OFF_META, _OFF_META + 0x0100000, _OFF_META + 0x0300000, _OFF_META + 0x0700000, _OFF_META + 0x0F00000
 _M_STAB, _M_WDOFF, _M_SMETA, _M_AMETA, _M_IBOUNDS = _OFF_META + 0x1300000, _OFF_META + 0x1B00000, _OFF_META + 0x2300000, _OFF_META + 0x2400000, _OFF_META + 0x2800000
-_M_KR, _M_KA, _M_IND, _M_P0, _M_P1 = _OFF_META + 0x2900000, _OFF_META + 0x2A00000, _OFF_META + 0x2C00000, _OFF_META + 0x2C10000, _OFF_META + 0x2C14000
+_M_KR, _M_KA, _M_CHIRP, _M_IND, _M_P0, _M_P1 = _OFF_META + 0x2900000, _OFF_META + 0x2A00000, _OFF_META + 0x2A80000, _OFF_META + 0x2C00000, _OFF_META + 0x2C10000, _OFF_META + 0x2C14000
 _M_P2, _M_P3, _M_P4, _M_LANDBMP, _M_CTAB = _OFF_META + 0x2C18000, _OFF_META + 0x2C1C000, _OFF_META + 0x2C20000, _OFF_META + 0x2C30000, _OFF_META + 0x2D00000
 
 
@@ -263,6 +275,7 @@ class AppleTileEngine:
         for p_off, val in ((_M_P0, 0), (_M_P1, 1), (_M_P2, 2), (_M_P3, 3), (_M_P4, 4)):
             self.arena.slab_u8[p_off:p_off + 4].view(torch.int32).fill_(val)
         self.arena.slab_u8[_M_LANDBMP:_M_LANDBMP + 262144].view(torch.int32).copy_(_build_land_bmp())
+        self.arena.slab_u8[_M_CHIRP:_M_CHIRP + 0x100000].view(torch.int32).copy_(_build_chirp_q13())
         self._vcache_key, self._lock = (-1, -1), RLock(); self._init_ane_fw2fw(2048)
 
     def _sel(self, name: bytes) -> int:
@@ -414,15 +427,16 @@ class AppleTileEngine:
         self.arena.slab_u8[_OFF_VMETA:_OFF_VMETA + meta_i32.numel() * 4].view(torch.int32).copy_(meta_i32)
         self.arena.slab_u8[_OFF_VPOOL:_OFF_VPOOL + vocab.match_bytes.numel()].copy_(vocab.match_bytes)
 
-    def pin_gif_corpus(self, gif_blobs: list[bytes], arrival_window: int = 16, release_fraction: float = -1.0) -> tuple[View, int, View, int]:
-        joined, s_count, mcap = b"".join(gif_blobs), len(gif_blobs), max(1, min(64, int(arrival_window)))
+    def pin_gif_corpus(self, gif_blobs: list[bytes], arrival_window: int = 16, release_fraction: float = -1.0, *, chirplet: bool = True, chirp_rate_idx: int = 1) -> tuple[View, int, View, int]:
+        joined, s_count, mcap = b"".join(gif_blobs), len(gif_blobs), max(1, min(32 if chirplet else 64, int(arrival_window)))
+        flg = ((1 << 16) if chirplet else 0) | ((int(chirp_rate_idx) & 7) << 17)
         rel_q8 = max(1, min(255, round(float(release_fraction) * 256))) if float(release_fraction) >= 0.0 else 0
         n_raw = len(joined)
         if n_raw:
             self.arena.slab_u8[_OFF_RAW:_OFF_RAW + n_raw].copy_(torch.frombuffer(bytearray(joined), dtype=torch.uint8))
         rows, cur = [], 0
         for b in gif_blobs:
-            rows.append((cur, len(b), 0, 0, 4, 2, mcap, 0, 1, 100, rel_q8, 1)); cur += len(b)
+            rows.append((cur, len(b), 0, 0, 4, 2, mcap, flg, 1, 100, rel_q8, 1)); cur += len(b)
         if rows:
             self.arena.slab_u8[_M_FDESC:_M_FDESC + s_count * 48].view(torch.int32).copy_(torch.tensor(rows, dtype=torch.int32).reshape(-1))
         return View(_OFF_RAW, (n_raw,), (1,), "u8"), self.arena.mtl_buf, View(_M_FDESC, (s_count, 12), (48, 4), "i32"), self.arena.mtl_buf
@@ -432,8 +446,8 @@ class AppleTileEngine:
         for sp in specs:
             fr, sr = sp.frames, int(sp.s_rank)
             nf, ch, cw, c_ch = (int(fr.shape[0]), int(fr.shape[1]), int(fr.shape[2]), int(fr.shape[3])) if sr == 2 else (int(fr.shape[0]), 1, int(fr.shape[1]), int(fr.shape[2]))
-            t16 = fr.to(torch.int16).contiguous().reshape(-1); mcap = max(1, min(64, int(sp.arrival_window)))
-            flg = (0 if sp.ycocg else 1) | ((int(sp.quant_shift) & 7) << 1) | ((max(0, int(sp.deadzone)) & 0xFFF) << 4)
+            t16 = fr.to(torch.int16).contiguous().reshape(-1); mcap = max(1, min(32 if sp.chirplet else 64, int(sp.arrival_window)))
+            flg = (0 if sp.ycocg else 1) | ((int(sp.quant_shift) & 7) << 1) | ((max(0, int(sp.deadzone)) & 0xFFF) << 4) | ((1 << 16) if sp.chirplet else 0) | ((int(sp.chirp_rate_idx) & 7) << 17) | ((1 << 20) if sp.windowed_ola else 0)
             rel_q8 = max(1, min(255, round(float(sp.release_fraction) * 256))) if float(sp.release_fraction) >= 0.0 else 0
             rows.append((cur, nf, ch, cw, c_ch, sr, mcap, flg, int(sp.time_base[0]) & 0xFFFF, int(sp.time_base[1]) & 0xFFFF, rel_q8, 0))
             chunks.append(t16); cur += int(t16.numel())
@@ -524,7 +538,7 @@ class AppleTileEngine:
     def encode_gif_batch(self, raw_view: View, rm: int, streams_view: View, sm: int, vocab: VocabTables | None = None, want_ids: bool = True, rounds: int = 1, arrival_window: int = 16) -> EncodedBatch:
         if streams_view.shape[0]:
             fdesc = self.arena.slab_u8[_M_FDESC:_M_FDESC + streams_view.shape[0] * 48].view(torch.int32).reshape(-1, 12)
-            fdesc[:, 6] = max(1, min(64, int(arrival_window)))
+            fdesc[:, 6] = torch.where(((fdesc[:, 7] >> 16) & 1) != 0, max(1, min(32, int(arrival_window))), max(1, min(64, int(arrival_window))))
         return self.encode_field_batch(raw_view, rm, streams_view, sm, vocab=vocab, want_ids=want_ids, rounds=rounds, any_gif=True)
 
     def encode_spans_viterbi(self, wire_u8: torch.Tensor, spans_i32: torch.Tensor, wscope_u16: torch.Tensor | None, vocab: VocabTables, rounds: int = 1, *, count_only: bool = False) -> tuple[torch.Tensor, torch.Tensor, float]:
@@ -632,25 +646,25 @@ def get_vocab_tables(v: VocabTables | bytes) -> VocabTables:
     if vt is None: vt = _VOCAB_CACHE[k] = pack_ccv1_tables(bytes(v))
     return vt
 
-def encode_cc01_field_fused(frames: torch.Tensor, *, s_rank: int = 2, time_base: tuple[int, int] = (1, 100), arrival_window: int = 16, quant_shift: int = 0, deadzone: int = 0, ycocg: bool = False, release_fraction: float | None = None) -> tuple[bytes, int, bool]:
+def encode_cc01_field_fused(frames: torch.Tensor, *, s_rank: int = 2, time_base: tuple[int, int] = (1, 100), arrival_window: int = 16, quant_shift: int = 0, deadzone: int = 0, ycocg: bool = False, release_fraction: float | None = None, chirplet: bool = True, chirp_rate_idx: int = 1, windowed_ola: bool = False) -> tuple[bytes, int, bool]:
     rf, eng = (-1.0 if release_fraction is None else float(release_fraction)), default_engine()
     with eng._lock:
-        sv, sm, fv, fm = eng.pin_nd_fields([FieldSpec(frames, int(s_rank), (int(time_base[0]), int(time_base[1])), int(arrival_window), int(quant_shift), int(deadzone), bool(ycocg), rf)])
+        sv, sm, fv, fm = eng.pin_nd_fields([FieldSpec(frames, int(s_rank), (int(time_base[0]), int(time_base[1])), int(arrival_window), int(quant_shift), int(deadzone), bool(ycocg), rf, bool(chirplet), int(chirp_rate_idx), bool(windowed_ola))])
         res = eng.encode_field_batch(sv, sm, fv, fm, vocab=None, want_ids=False, rounds=1, any_gif=False)
         return tensor_bytes(res.ccc_wire), (int(res.prompt_cuts[0].item()) if res.prompt_cuts.numel() else 0), int(res.spans.shape[0]) > 5 + 3 * int((int(frames.shape[0]) + max(1, int(arrival_window)) - 1) // max(1, int(arrival_window)))
 
-def tokenize_gif_field_fused(data: bytes, *, cuts: bool = False, arrival_window: int = 16, release_fraction: float = -1.0):
+def tokenize_gif_field_fused(data: bytes, *, cuts: bool = False, arrival_window: int = 16, release_fraction: float = -1.0, chirplet: bool = True, chirp_rate_idx: int = 1):
     eng = default_engine()
     with eng._lock:
-        rv, rm, fv, fm = eng.pin_gif_corpus([bytes(data)], arrival_window=arrival_window, release_fraction=release_fraction)
+        rv, rm, fv, fm = eng.pin_gif_corpus([bytes(data)], arrival_window=arrival_window, release_fraction=release_fraction, chirplet=chirplet, chirp_rate_idx=chirp_rate_idx)
         res = eng.encode_field_batch(rv, rm, fv, fm, vocab=None, want_ids=False, rounds=1, any_gif=True)
         wire, cut = tensor_bytes(res.ccc_wire), int(res.prompt_cuts[0].item())
     return (wire, cut) if float(release_fraction) >= 0.0 else ((wire, [(0, len(wire))]) if cuts else wire)
 
-def tokenize_gif_ids_fused(data: bytes, vocab_or_bytes: VocabTables | bytes, *, cuts: bool = False, arrival_window: int = 16):
+def tokenize_gif_ids_fused(data: bytes, vocab_or_bytes: VocabTables | bytes, *, cuts: bool = False, arrival_window: int = 16, chirplet: bool = True, chirp_rate_idx: int = 1):
     eng, vt = default_engine(), get_vocab_tables(vocab_or_bytes)
     with eng._lock:
-        rv, rm, fv, fm = eng.pin_gif_corpus([bytes(data)], arrival_window=arrival_window)
+        rv, rm, fv, fm = eng.pin_gif_corpus([bytes(data)], arrival_window=arrival_window, chirplet=chirplet, chirp_rate_idx=chirp_rate_idx)
         res = eng.encode_field_batch(rv, rm, fv, fm, vocab=vt, want_ids=True, rounds=1, any_gif=True)
         ids_b, sc_b, nt = tensor_bytes(res.ids_u16), tensor_bytes(res.scopes_u16), res.ids_u16.numel()
     return (ids_b, sc_b, [(0, nt)]) if cuts else (ids_b, sc_b)
@@ -716,74 +730,17 @@ def retokenize_homestuck_mspa(mspa_path: Path, vocab_or_bytes: VocabTables | byt
         out.append((label, len(fields), sum(map(len, fields)), sum(map(len, rew)), sum(map(len, wires)), tids - sids, sids, tids == int(ib[:, 1].sum().item()) and rec_ok, time.perf_counter() - t0))
     return out
 
-def retokenize_slice_stream(slices_iter, vocab_or_bytes: VocabTables | bytes, *, max_files: int = 0, decode_media: bool = True) -> dict[str, object]:
-    from src.data.ccctok import tokenize as cca3_tokenize
-    from src.data.cca.source_codecs import decode_nd_media_field
-    vt, eng, t0 = get_vocab_tables(vocab_or_bytes), default_engine(), time.perf_counter()
-    t_txt, t_byt, txt_exts = int.from_bytes(b"TEXT", "little"), int.from_bytes(b"BYTE", "little"), {"html", "htm", "txt", "md", "js", "css", "json", "xml", "csv", "tsv", "lua", "py", "yaml", "yml", "ini"}
-    n_files = n_gif = n_nd = n_txt = n_bin = n_stream = in_b = wire_b = tok_n = 0
-    gif_q, gif_b, nd_q, nd_s, wire_q, wire_qb, cur_p, cur_fd = [], 0, [], 0, [], 0, None, -1
-    def flush_gifs(aw: int = 16) -> None:
-        nonlocal gif_b, wire_b, tok_n
-        if not gif_q: return
-        with eng._lock:
-            rv, rm, fv, fm = eng.pin_gif_corpus(gif_q, arrival_window=aw); res = eng.encode_field_batch(rv, rm, fv, fm, vocab=vt, want_ids=True, rounds=1, any_gif=True)
-            wire_b += int(res.ccc_wire.numel()); tok_n += int(res.ids_u16.numel())
-        gif_q.clear(); gif_b = 0
-    def flush_nd() -> None:
-        nonlocal nd_s, wire_b, tok_n
-        if not nd_q: return
-        with eng._lock:
-            sv, sm, fv, fm = eng.pin_nd_fields(nd_q); res = eng.encode_field_batch(sv, sm, fv, fm, vocab=vt, want_ids=True, rounds=1, any_gif=False)
-            wire_b += int(res.ccc_wire.numel()); tok_n += int(res.ids_u16.numel())
-        nd_q.clear(); nd_s = 0
-    def flush_wires() -> None:
-        nonlocal wire_qb, wire_b, tok_n
-        if not wire_q: return
-        with eng._lock: ids_t, _, _, _ = eng._encode_wires_chunk(wire_q, vt, count_only=True)
-        wire_b += wire_qb; tok_n += int(ids_t.numel()); wire_q.clear(); wire_qb = 0
-    try:
-        for nm, usz, sl in slices_iter:
-            if max_files and n_files >= max_files: break
-            if sl.path != cur_p:
-                if cur_fd >= 0: os.close(cur_fd)
-                cur_p, cur_fd = sl.path, os.open(sl.path, os.O_RDONLY)
-            base = nm.rsplit("/", 1)[-1]; ext = base.rsplit(".", 1)[-1].lower() if "." in base else ""; is_t = ext in txt_exts or base in ("text", "text2"); n_files += 1
-            if usz > 8_000_000 or sl.deflate_bytes > 8_000_000:
-                flush_wires(); wb, tn = _stream_large_slice_viterbi(eng, vt, cur_fd, sl, usz, t_byt)
-                in_b += usz; wire_b += wb; tok_n += tn; n_bin += 1; n_stream += 1; continue
-            rb = os.pread(cur_fd, sl.deflate_bytes or usz, sl.offset)
-            raw = (__import__("zlib").decompress(rb, -15)[:usz]) if sl.deflate_bytes else rb; del rb; in_b += len(raw)
-            if ext == "gif" and len(raw) >= 14 and raw[:6] in (b"GIF87a", b"GIF89a") and 0x2C in raw[13:]:
-                gw, gh = struct.unpack_from("<HH", raw, 6)
-                if 0 < gw and 0 < gh and ((gw + 31) >> 5) * ((gh + 31) >> 5) <= 6912 and len(raw) <= 8_000_000:
-                    if len(raw) > 800_000 or gw * gh > 350_000:
-                        flush_gifs(); gif_q.append(raw); flush_gifs(max(1, min(16, 4_000_000 // max(1, gw * gh)))); n_gif += 1; continue
-                    if gif_q and (gif_b + len(raw) > 1_500_000 or len(gif_q) >= 16): flush_gifs()
-                    gif_q.append(raw); gif_b += len(raw); n_gif += 1; continue
-            if decode_media and ext in ("png", "jpg", "jpeg", "wav"):
-                fsp = decode_nd_media_field(raw, ext)
-                if fsp is not None:
-                    ns = int(fsp.frames.numel())
-                    if nd_q and (nd_s + ns > 6_000_000 or len(nd_q) >= 32): flush_nd()
-                    nd_q.append(fsp); nd_s += ns; n_nd += 1; continue
-            is_tf = is_t or raw.lstrip()[:14].upper() == b"<!DOCTYPE HTML"
-            w = cca3_tokenize(raw, kind_tag=t_txt if is_tf else t_byt); del raw
-            if wire_q and (wire_qb + len(w) > 8_000_000 or len(wire_q) >= 512): flush_wires()
-            wire_q.append(w); wire_qb += len(w); n_txt += int(is_tf); n_bin += int(not is_tf)
-    finally:
-        if cur_fd >= 0: os.close(cur_fd)
-    flush_gifs(); flush_nd(); flush_wires()
-    rss_mb = __import__("resource").getrusage(__import__("resource").RUSAGE_SELF).ru_maxrss / (1024 * 1024)
-    return {"files": n_files, "gif_cc01": n_gif, "nd_cc01": n_nd, "text_cca3": n_txt, "byte_cca3": n_bin, "streamed_large": n_stream, "skipped": 0, "in_bytes": in_b, "wire_bytes": wire_b, "tokens": tok_n, "elapsed_s": round(time.perf_counter() - t0, 3), "max_rss_mb": round(rss_mb, 1)}
+def retokenize_slice_stream(slices_iter, vocab_or_bytes: VocabTables | bytes, *, max_files: int = 0, decode_media: bool = True, mux_cfg=None) -> dict[str, object]:
+    from src.data.cca.source_codecs import retokenize_muxed_slice_stream
+    return retokenize_muxed_slice_stream(slices_iter, get_vocab_tables(vocab_or_bytes), default_engine(), _stream_large_slice_viterbi, max_files=max_files, decode_media=decode_media, mux_cfg=mux_cfg)
 
-def retokenize_zip_stream(zip_path: Path, vocab_or_bytes: VocabTables | bytes, *, max_files: int = 0, decode_media: bool = True) -> dict[str, object]:
+def retokenize_zip_stream(zip_path: Path, vocab_or_bytes: VocabTables | bytes, *, max_files: int = 0, decode_media: bool = True, mux_cfg=None) -> dict[str, object]:
     from src.data.cca.source_codecs import iter_zip_stream_slices
-    return retokenize_slice_stream(iter_zip_stream_slices(zip_path), vocab_or_bytes, max_files=max_files, decode_media=decode_media)
+    return retokenize_slice_stream(iter_zip_stream_slices(zip_path), vocab_or_bytes, max_files=max_files, decode_media=decode_media, mux_cfg=mux_cfg)
 
-def retokenize_asset_pack(pack_root: Path, vocab_or_bytes: VocabTables | bytes, *, referenced_only: bool = False, max_files: int = 0, decode_media: bool = True) -> dict[str, object]:
+def retokenize_asset_pack(pack_root: Path, vocab_or_bytes: VocabTables | bytes, *, referenced_only: bool = False, max_files: int = 0, decode_media: bool = True, mux_cfg=None) -> dict[str, object]:
     from src.data.cca.source_codecs import iter_uhc_pack_slices
-    return retokenize_slice_stream(iter_uhc_pack_slices(pack_root, referenced_only=referenced_only), vocab_or_bytes, max_files=max_files, decode_media=decode_media)
+    return retokenize_slice_stream(iter_uhc_pack_slices(pack_root, referenced_only=referenced_only), vocab_or_bytes, max_files=max_files, decode_media=decode_media, mux_cfg=mux_cfg)
 
 if __name__ == "__main__":
     mode_cli, src_p, ccv_p = sys.argv[1], Path(sys.argv[2]), Path(sys.argv[3])

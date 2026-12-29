@@ -23,10 +23,20 @@ _TRITON_ONLY_MODULES = frozenset({
 
 _MODULE_EXPORTS: dict[str, tuple[str, ...]] = {
     ".ccctok": (
+        "CHIRP_RATES", "FieldView", "encode_cc01_field", "read_cc01_field",
+        "window_ola_analysis", "synthesize_ola_chirplet_stream",
         "tokenize", "tokenize_stages", "tokenize_bitplanes", "encode_stream",
         "tokenize_spans", "tokenize_gif_field", "read_field", "detokenize",
         "detokenize_into", "detokenize_outer_bytes", "beam", "close_ancestors",
         "transducer", "stream_writer",
+    ),
+    ".cca.source_codecs": (
+        "MuxReencodeConfig", "DEFAULT_MUX_REENCODE_CONFIG",
+        "HIGHSTREAMING_MUX_CONFIG", "LOWSTREAMING_MUX_CONFIG",
+        "opus_reference_transcode_pcm", "encode_audio_chirplet_wire",
+        "restore_audio_chirplet_wire", "encode_video_mux_wire",
+        "demux_reencode_swf_wire", "encode_timeseries_chirplet_wire",
+        "decode_timeseries_chirplet_wire", "mux_reencode_octets",
     ),
     ".clodtok": (
         "IdsWithScopes", "EngramKeys", "id_transducer",
