@@ -487,7 +487,8 @@ class AppleTileEngine:
             self._dispatch_indirect(enc0, "canvas_roll", ((ab, _OFF_RAW), (ab, _M_FT), (ab, _OFF_PIX), (ab, _M_COUNTS), (ab, _M_TTAB), (ab, _M_ATAB), (ab, _OFF_WORK), (ab, _OFF_EPOOL), (ab, _OFF_DIRTY), (ab, _OFF_TOUT)), ab, _M_IND + 12, 32); self._barrier(enc0)
             self._dispatch_indirect(enc0, "haar_fold", ((ab, _M_P0), (ab, _M_COUNTS), (ab, _M_FT), (ab, _M_TTAB), (ab, _M_ATAB), (ab, _OFF_DIRTY), (ab, _M_WDOFF), (ab, _OFF_EPOOL), (ab, _OFF_DPOOL), (ab, _OFF_LLGRID)), ab, _OFF_TOUT + 4, 32); self._barrier(enc0)
             self._dispatch_indirect(enc0, "haar_fold", ((ab, _M_P1), (ab, _M_COUNTS), (ab, _M_FT), (ab, _M_TTAB), (ab, _M_ATAB), (ab, _OFF_DIRTY), (ab, _M_WDOFF), (ab, _OFF_EPOOL), (ab, _OFF_DPOOL), (ab, _OFF_LLGRID)), ab, _M_IND, 32); self._barrier(enc0)
-            self._dispatch_indirect(enc0, "pack_stage_cca3", ((ab, _OFF_DPOOL), (ab, _M_STAB), (ab, _OFF_PYR), (ab, _OFF_TPOOL), (ab, _OFF_TOUT)), ab, _M_IND + 24, 32); self._barrier(enc0)
+            self._dispatch(enc0, "pack_stage_cca3", ((ab, _M_P0), (ab, _OFF_DPOOL), (ab, _M_STAB), (ab, _OFF_PYR), (ab, _OFF_TPOOL), (ab, _OFF_TOUT)), 1024, 32); self._barrier(enc0)
+            self._dispatch_indirect(enc0, "pack_stage_cca3", ((ab, _M_P1), (ab, _OFF_DPOOL), (ab, _M_STAB), (ab, _OFF_PYR), (ab, _OFF_TPOOL), (ab, _OFF_TOUT)), ab, _M_IND + 24, 32); self._barrier(enc0)
             self._dispatch(enc0, "stream_layout", ((ab, _M_COUNTS), (ab, _M_ATAB), (ab, _M_P0), (ab, _M_STAB), (ab, _OFF_TOUT), (ab, sm_o), (ab, _M_AMETA), (ab, _M_KR), (ab, _M_KA), (ab, w_o), (ab, ws_o), (ab, sp_o), (ab, isp_o)), s_count, 32); self._barrier(enc0)
             self._dispatch(enc0, "stream_layout", ((ab, _M_COUNTS), (ab, _M_ATAB), (ab, _M_P1), (ab, _M_STAB), (ab, _OFF_TOUT), (ab, sm_o), (ab, _M_AMETA), (ab, _M_KR), (ab, _M_KA), (ab, w_o), (ab, ws_o), (ab, sp_o), (ab, isp_o)), 1, 32); self._barrier(enc0)
             self._dispatch_indirect(enc0, "pack_streams", ((ab, _M_STAB), (ab, _M_ATAB), (ab, _OFF_TOUT), (ab, _OFF_TPOOL), (ab, sm_o), (ab, _M_KA), (ab, w_o), (ab, ws_o), (ab, sp_o), (ane_in_b, ane_in_o)), ab, _M_IND + 24, 32)
@@ -621,7 +622,7 @@ def encode_wire_to_ids_fused(wire: bytes, vocab_or_bytes: VocabTables | bytes, r
         is_txt = s.kind == SPAN_VALUES and _is_text_u8_enc(forest, s.owner)
         parts = spelling_intervals_bytes(forest.wire[s.wire_lo:s.wire_hi], is_txt, vt.method)
         for pi, ch in enumerate(parts):
-            o0 = len(buf_w); buf_w.extend(ch); buf_sc.extend([s.scope_u16] * len(ch))
+            o0 = len(buf_w); buf_w.extend(ch); buf_sc.extend([s.scope_u16] * len(ch) if is_txt else ws_list[s.wire_lo:s.wire_hi])
             sp_l.append((o0, len(ch), s.kind, 0))
             sp_meta.append((s.wire_hi, is_txt and (pi == len(parts) - 1) and (forest.wire[s.wire_hi - 1] != 0xF6), ws_list[s.wire_hi] if s.wire_hi < w_len_orig else sc_after_end))
     eng = default_engine()
