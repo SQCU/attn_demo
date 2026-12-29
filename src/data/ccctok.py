@@ -319,6 +319,9 @@ def detokenize(wire_in: bytes | bytearray | memoryview) -> CCAForest:
     wire = bytes(wire_in); n = len(wire); pk_h = struct.Struct("<H").pack
     ws_ba = bytearray(n * 2)
     if n < 4 or wire[:4] != CCA3_MAGIC:
+        if n:
+            m = next((k for k in range(min(n, 4)) if wire[k] != CCA3_MAGIC[k]), min(n, 4))
+            ws_ba[:min(n, m + 1) * 2] = pk_h(_sc_before(0, 1, 0, 1)) * min(n, m + 1)
         return CCAForest(wire, (CCASpan(0xFFFFFFFF, 0, SPAN_LITERAL, 0, 0, 0, n, 0),) if n else (), (), torch.frombuffer(ws_ba, dtype=torch.uint16) if n else torch.empty(0, dtype=torch.uint16), False, False, 1 if n else 0)
     sc_mag = _sc_before(0, 1, 0, 1); ws_ba[:8] = pk_h(sc_mag) * 4
     spans: list[CCASpan] = [CCASpan(0xFFFFFFFF, 0, SPAN_STREAM, 0, 0, 0, n, 0), CCASpan(0, 0, SPAN_HEADER, 0, 0, 0, 4, sc_mag)]
