@@ -48,14 +48,17 @@ def tensor_bytes(t: torch.Tensor) -> bytes:
     c = t.contiguous().view(torch.uint8); return ctypes.string_at(c.data_ptr(), c.numel()) if c.numel() else b""
 
 def _build_land_bmp() -> torch.Tensor:
-    def cd(c: int, to_l: bool) -> int:
-        if c < 128: return 32 if (65 <= c <= 90 if to_l else 97 <= c <= 122) else 0
-        return next((d for rlo, rhi, d, st in _CASE_RANGES for lo, hi in (((rlo, rhi) if to_l else (rlo + d, rhi + d)),) if lo <= c <= hi and (not st or ((c - lo) & 1) == 0)), 0)
-    def lk(c: int) -> int:
-        if c < 128: return 1 if ((65 <= c <= 90) or (97 <= c <= 122)) else (2 if (32 < c < 127 and not (48 <= c <= 57)) else 0)
-        if (0x3400 <= c <= 0x4DBF) or (0x4E00 <= c <= 0x9FFF) or (0xF900 <= c <= 0xFAFF) or (0xAC00 <= c <= 0xD7A3) or c in (0x3005, 0x3006, 0x303B, 0x303C) or (0x3031 <= c <= 0x3035): return 0
-        return 1 if ((0xC0 <= c <= 0xD6) or (0xD8 <= c <= 0xF6) or (0xF8 <= c <= 0x2AF) or (0x370 <= c <= 0x52F) or (0x531 <= c <= 0x587) or (0x5D0 <= c <= 0x5EA) or (0x620 <= c <= 0x64A) or (0x904 <= c <= 0x939) or (0x3041 <= c <= 0x3096) or (0x30A1 <= c <= 0x30FA)) else 0
-    return torch.tensor([r | (int(dl != 0 and cd(lc, False) == dl and lk(lc) == 1) << 2) | (int(dl != 0) << 3) | (lc << 16) for c in range(65536) for r, dl in ((lk(c), cd(c, True)),) for lc in (c + dl,)], dtype=torch.int64).to(torch.int32)
+    c = torch.arange(65536, dtype=torch.int64)
+    c = torch.where(((c >= 0x3400) & (c <= 0x4DBF)) | ((c >= 0x4E00) & (c <= 0x9FFF)) | ((c >= 0xF900) & (c <= 0xFAFF)) | ((c >= 0xAC00) & (c <= 0xD7A3)), -1, c)
+    role = torch.where(((c >= 65) & (c <= 90)) | ((c >= 97) & (c <= 122)) | ((c >= 0xC0) & (c <= 0xD6)) | ((c >= 0xD8) & (c <= 0xF6)) | ((c >= 0xF8) & (c <= 0x2AF)) | ((c >= 0x370) & (c <= 0x52F)) | ((c >= 0x531) & (c <= 0x587)) | ((c >= 0x5D0) & (c <= 0x5EA)) | ((c >= 0x620) & (c <= 0x64A)) | ((c >= 0x904) & (c <= 0x939)) | ((c >= 0x3041) & (c <= 0x3096)) | ((c >= 0x30A1) & (c <= 0x30FA)), 1, torch.where((c > 32) & (c < 127) & ~((c >= 48) & (c <= 57)), 2, 0))
+    c = torch.arange(65536, dtype=torch.int64)
+    dl, du = torch.zeros_like(c), torch.zeros_like(c)
+    for rlo, rhi, d, st in _CASE_RANGES:
+        ml = (c >= rlo) & (c <= rhi) & (True if not st else (((c - rlo) & 1) == 0))
+        mu = (c >= rlo + d) & (c <= rhi + d) & (True if not st else (((c - rlo - d) & 1) == 0))
+        dl = torch.where((dl == 0) & ml, d, dl); du = torch.where((du == 0) & mu, d, du)
+    lc = c + dl; inv = ((dl != 0) & (du[lc.clamp(0, 65535)] == dl) & (role[lc.clamp(0, 65535)] == 1)).to(torch.int64)
+    return (role | (inv << 2) | ((dl != 0).to(torch.int64) << 3) | (lc << 16)).to(torch.int32)
 
 
 class VocabTables(NamedTuple):
@@ -149,9 +152,8 @@ def _is_text_u8_enc(forest: CCAForest, enc_idx: int) -> bool:
 
 def detokenize_ids_view(ids_u16: torch.Tensor, vocab: VocabTables, *, use_mps: bool = False) -> torch.Tensor:
     n = ids_u16.numel()
-    if n == 0:
-        return torch.empty(0, dtype=torch.uint8)
-    if use_mps and torch.backends.mps.is_available() and vocab.max_len <= 64:
+    if n == 0: return torch.empty(0, dtype=torch.uint8)
+    if use_mps and torch.backends.mps.is_available() and vocab.pad_words.numel() > 0:
         dev = torch.device("mps"); pw, pm = vocab.pad_words.to(dev), vocab.pad_masks.to(dev)
         parts = [pw[idx][pm[idx]] for i in range(0, n, 16_777_216) for idx in (ids_u16[i:i + 16_777_216].view(torch.int16).to(dev, torch.int64) & 0xFFFF,)]
         return (parts[0] if len(parts) == 1 else torch.cat(parts)).cpu()
@@ -161,56 +163,74 @@ def detokenize_ids_view(ids_u16: torch.Tensor, vocab: VocabTables, *, use_mps: b
     return vocab.all_bytes[torch.arange(tot, dtype=torch.int64) + torch.repeat_interleave(starts - out_starts, lens)] if tot else torch.empty(0, dtype=torch.uint8)
 
 
-def _pack_tail4(w: bytes) -> int:
-    v = 0
-    for k in range(2, min(len(w), 6)):
-        v |= w[k] << (8 * (k - 2))
-    return v if v < (1 << 31) else v - (1 << 32)
-
-
 def pack_ccv1_tables(ccv1_bytes: bytes) -> VocabTables:
     magic, method, count = struct.unpack_from("<4sBI", ccv1_bytes, 0)
     if magic != b"CCV1" or method not in (0, 1, 2, 3, 4) or not (256 <= count <= 65536):
         raise ValueError("invalid CCV1 dictionary header")
-    pos, raw_words, raw_bits = 9, [], []
-    for _ in range(count):
-        wlen, bits = struct.unpack_from("<IQ", ccv1_bytes, pos); pos += 12
-        raw_words.append(ccv1_bytes[pos:pos + wlen]); raw_bits.append(bits if bits < (1 << 63) else bits - (1 << 64)); pos += wlen
-    bits_t = torch.tensor(raw_bits, dtype=torch.int64)
+    pos, raw_words, raw_bits, id_l = 9, [b""] * count, array("q", [0]) * count, array("i", [0]) * count
+    unpack_iq = struct.Struct("<Iq").unpack_from
+    for idx_w in range(count):
+        wlen, bits = unpack_iq(ccv1_bytes, pos); pos += 12
+        raw_words[idx_w], raw_bits[idx_w], id_l[idx_w] = ccv1_bytes[pos:pos + wlen], bits, wlen; pos += wlen
+    bits_t, id_lens = torch.frombuffer(raw_bits, dtype=torch.int64).clone(), torch.frombuffer(id_l, dtype=torch.int32).clone()
     exps = ((bits_t >> 52) & 0x7FF).clamp_min(1); shifts = (int(exps.max().item()) - exps).clamp(0, 63)
     mant = (bits_t & ((1 << 52) - 1)) | ((((bits_t >> 52) & 0x7FF) != 0).to(torch.int64) << 52)
     weights = torch.where(shifts >= 63, torch.zeros_like(mant), (mant << 9) >> shifts)
-    s_list = torch.where(bits_t < 0, -weights, weights).tolist(); step64 = 1 << 48
-    deltas = torch.tensor([step64] * 256 + [step64 - (0 if method == 1 else (s_list[i] - sum(s_list[b] for b in raw_words[i])) >> 30) for i in range(256, count)], dtype=torch.int64)
-    id_lens = torch.tensor([len(w) for w in raw_words], dtype=torch.int32)
+    s_t = torch.where(bits_t < 0, -weights, weights); step64 = 1 << 48
     id_offs = torch.zeros(count + 1, dtype=torch.int32); id_offs[1:] = torch.cumsum(id_lens, dim=0)
     match_words = [w[::-1] for w in raw_words] if method == 1 else raw_words
     all_b = torch.frombuffer(bytearray(b"".join(raw_words)), dtype=torch.uint8).clone()
     match_b = torch.frombuffer(bytearray(b"".join(match_words)), dtype=torch.uint8).clone() if method == 1 else all_b
-    comp_ids, bloom_l, pair_ml = torch.arange(256, count, dtype=torch.int32), [0] * 256, [0] * 65536
-    if comp_ids.numel() and method > 0:
-        for i in range(256, count):
-            mw = match_words[i]; b0, b1 = mw[0], mw[1]; bloom_l[b0] |= 1 << (b1 & 31); pk = (b0 << 8) | b1
-            if len(mw) > pair_ml[pk]:
-                pair_ml[pk] = min(65535, len(mw))
-        pairs = torch.tensor([(match_words[i][0] << 8) | match_words[i][1] for i in range(256, count)], dtype=torch.int64)
-        order = torch.argsort(pairs, stable=True); sorted_id = comp_ids[order]; s_ids = sorted_id.tolist()
-        id_ln = torch.tensor([i | (len(match_words[i]) << 16) for i in s_ids], dtype=torch.int32)
-        ord_rank = torch.tensor([128 + len(raw_words[i]) if (method >= 3 and all(48 <= c <= 57 for c in raw_words[i])) else 128 - len(raw_words[i]) for i in s_ids], dtype=torch.int32)
-        pmeta = torch.stack((id_ln, ord_rank, torch.tensor([_pack_tail4(match_words[i]) for i in s_ids], dtype=torch.int32), id_offs[sorted_id.to(torch.int64)]), dim=-1).contiguous()
+    deltas = torch.full((count,), step64, dtype=torch.int64)
+    if count > 256 and method != 1:
+        c_offs = id_offs[256:count].to(torch.int64); c_lens = id_lens[256:count].to(torch.int64)
+        owners = torch.repeat_interleave(torch.arange(count - 256, dtype=torch.int64), c_lens)
+        atom_sum = torch.zeros(count - 256, dtype=torch.int64)
+        if owners.numel():
+            b_idx = torch.arange(owners.numel(), dtype=torch.int64) + torch.repeat_interleave(c_offs - (torch.cumsum(c_lens, dim=0) - c_lens), c_lens)
+            atom_sum.scatter_add_(0, owners, s_t[all_b[b_idx].to(torch.int64)])
+        deltas[256:] = step64 - ((s_t[256:] - atom_sum) >> 30)
+    n_comp = count - 256
+    if n_comp > 0 and method > 0:
+        c_offs = id_offs[256:count].to(torch.int64); c_lens = id_lens[256:count].to(torch.int64)
+        b0 = match_b[c_offs].to(torch.int64); b1 = match_b[c_offs + 1].to(torch.int64); pairs = (b0 << 8) | b1
+        bloom = torch.zeros(256, dtype=torch.int64)
+        for bit_k in range(32):
+            m_k = (b1 & 31) == bit_k
+            if bool(m_k.any()):
+                hit = torch.zeros(256, dtype=torch.int64); hit[b0[m_k]] = 1 << bit_k; bloom |= hit
+        pair_ml = torch.zeros(65536, dtype=torch.int32)
+        pair_ml.scatter_reduce_(0, pairs, c_lens.clamp_max(65535).to(torch.int32), reduce="amax", include_self=True)
+        order = torch.argsort(pairs, stable=True); comp_ids = torch.arange(256, count, dtype=torch.int32)[order]
+        soffs, slens = c_offs[order], c_lens[order]; tot_mb = int(match_b.numel())
+        mb_pad = torch.cat((match_b, torch.zeros(6, dtype=torch.uint8))) if tot_mb else torch.zeros(6, dtype=torch.uint8)
+        t4 = torch.zeros(n_comp, dtype=torch.int64)
+        for k in range(4):
+            t4 |= torch.where(slens > (k + 2), mb_pad[soffs + (k + 2)].to(torch.int64), 0) << (8 * k)
+        is_dig = torch.zeros(n_comp, dtype=torch.bool)
+        if method >= 3:
+            s_id64 = comp_ids.to(torch.int64); r_offs, r_lens = id_offs[s_id64].to(torch.int64), id_lens[s_id64].to(torch.int64)
+            ow = torch.repeat_interleave(torch.arange(n_comp, dtype=torch.int64), r_lens)
+            if ow.numel():
+                bi = torch.arange(ow.numel(), dtype=torch.int64) + torch.repeat_interleave(r_offs - (torch.cumsum(r_lens, dim=0) - r_lens), r_lens)
+                nd = torch.zeros(n_comp, dtype=torch.int32); nd.scatter_add_(0, ow, ((all_b[bi] < 48) | (all_b[bi] > 57)).to(torch.int32))
+                is_dig = (nd == 0) & (r_lens > 0)
+        sl32 = slens.to(torch.int32)
+        pmeta = torch.stack((comp_ids | (sl32 << 16), torch.where(is_dig, 128 + sl32, 128 - sl32), t4.to(torch.int32), soffs.to(torch.int32)), dim=-1).contiguous()
         cnts = torch.bincount(pairs[order], minlength=65536).to(torch.int32); starts = torch.cumsum(cnts, dim=0) - cnts
-        pair_tab = torch.stack((starts, (cnts & 0xFFFF) | (torch.tensor(pair_ml, dtype=torch.int32) << 16)), dim=-1).contiguous()
+        pair_tab = torch.stack((starts, (cnts & 0xFFFF) | (pair_ml << 16)), dim=-1).contiguous()
+        b1_bloom = bloom.to(torch.int32)
     else:
-        pmeta, pair_tab = torch.zeros((0, 4), dtype=torch.int32), torch.zeros((65536, 2), dtype=torch.int32)
+        pmeta, pair_tab, b1_bloom = torch.zeros((0, 4), dtype=torch.int32), torch.zeros((65536, 2), dtype=torch.int32), torch.zeros(256, dtype=torch.int32)
     ml = max(1, int(id_lens.max().item()))
-    if ml <= 64:
+    if ml <= 64 and count <= 8192:
         pw, pm = torch.zeros((count, ml), dtype=torch.uint8), torch.zeros((count, ml), dtype=torch.bool)
         for i, w in enumerate(raw_words):
             if w:
                 pw[i, :len(w)] = torch.frombuffer(bytearray(w), dtype=torch.uint8); pm[i, :len(w)] = True
     else:
         pw, pm = torch.empty((0, 0), dtype=torch.uint8), torch.empty((0, 0), dtype=torch.bool)
-    return VocabTables(method, count, ml, 127, torch.tensor([v if v < (1 << 31) else v - (1 << 32) for v in bloom_l], dtype=torch.int32), pair_tab, pmeta, deltas, id_offs, all_b, match_b, pw, pm, tuple(raw_words))
+    return VocabTables(method, count, ml, 127, b1_bloom, pair_tab, pmeta, deltas, id_offs, all_b, match_b, pw, pm, tuple(raw_words))
 
 
 class _MTLSize(ctypes.Structure): _fields_ = [("w", ctypes.c_ulong), ("h", ctypes.c_ulong), ("d", ctypes.c_ulong)]
