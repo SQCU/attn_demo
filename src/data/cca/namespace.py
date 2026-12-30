@@ -247,6 +247,8 @@ class BeamNamespace:
         dec = decode_mux_reencoded_wire(wb)
         if isinstance(dec, (bytes, bytearray)):
             return bytes(dec)[:raw_len]
+        if isinstance(dec, tuple):
+            return b"".join(tensor_bytes(x) for x in dec if hasattr(x, "numel"))
         if hasattr(dec, "frames_bgra"):
             return tensor_bytes(dec.frames_bgra)
         if isinstance(dec, dict):
