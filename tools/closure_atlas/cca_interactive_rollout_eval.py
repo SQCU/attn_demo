@@ -141,11 +141,11 @@ def _save_rollout_sheet(cap, dec, out_path: Path) -> dict[str, object]:
         ocr_txt = " ".join(vision_ocr_rgb_tensor(dec_t, raw_luma=True)[0].split())
         if ocr_txt:
             ocr_samples.append(ocr_txt[:140])
-        draw.text((pad, y0 + th + 6), f"Epoch #{ep_i} Raw Stage | CU01: {_format_action_short(act)}", fill=(150, 220, 255), font=f_sub)
-        draw.text((pad * 2 + tw, y0 + th + 6), f"Decoded CU01 4x4 Mild-OCR Stage (drop_L=2, max_band=1)", fill=(160, 245, 180), font=f_sub)
-        surf_1 = " ".join(s_txt.split())[:115]
+        draw.text((pad, y0 + th + 6), f"Epoch #{ep_i} Raw | {_format_action_short(act)[:48]}", fill=(150, 220, 255), font=f_sub)
+        draw.text((pad * 2 + tw, y0 + th + 6), "Decoded CU01 Mild-OCR Stage (2x2 Haar, max_band=1)", fill=(160, 245, 180), font=f_sub)
+        surf_1 = " ".join(s_txt.split())[:52]
         draw.text((pad, y0 + th + 26), f"Surfaced: {surf_1 or '(pure visual frame)'}", fill=(220, 220, 230), font=f_sub)
-        draw.text((pad * 2 + tw, y0 + th + 26), f"Stage Vision OCR: {ocr_txt[:102] or '(graphic stage)'}", fill=(255, 220, 150), font=f_sub)
+        draw.text((pad * 2 + tw, y0 + th + 26), f"Vision OCR: {ocr_txt[:52] or '(graphic stage)'}", fill=(255, 220, 150), font=f_sub)
 
     sheet.save(out_path)
     return {"saved": True, "figure": str(out_path.relative_to(REPO_ROOT)), "ocr_samples": ocr_samples}
@@ -248,7 +248,7 @@ def main() -> None:
 
         for swf_rel in SWF_TARGETS:
             cap = rollout_swf_interactive(
-                sess, swf_rel, max_decisions=18, ticks_per_burst=32, cu01_cfg=MILD_OCR_CU01_CONFIG,
+                sess, swf_rel, max_decisions=20, ticks_per_burst=120, cu01_cfg=MILD_OCR_CU01_CONFIG,
             )
             dec = decode_cu01_rollout_closure(cap.wire)
             dec_half = decode_cu01_rollout_closure(cap.wire, through=len(cap.wire) // 2)

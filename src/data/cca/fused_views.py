@@ -647,7 +647,7 @@ class AppleTileEngine:
             sm_o, w_o, sp_o = (_M_SMETA + 0x80000, _OFF_WIRE + 0x04000000, _OFF_SPANS + 0x01000000) if atom_vt.method in (3, 4) else (_M_SMETA, _OFF_WIRE, _OFF_SPANS)
             hdr = slab[sm_o:sm_o + 16].view(torch.int32); w_tot, n_sp = int(hdr[0].item()), int(hdr[1].item())
             if w_tot == 0 or n_sp == 0: return b"", []
-            return tensor_bytes(slab[w_o:w_o + w_tot]), [tuple(r) for r in slab[sp_o:sp_o + n_sp * 16].view(torch.int32).reshape(n_sp, 4).tolist() if r[1] > 0]
+            return tensor_bytes(slab[w_o:w_o + w_tot]), [(r[0], r[1], r[2], 0) for r in slab[sp_o:sp_o + n_sp * 16].view(torch.int32).reshape(n_sp, 4).tolist() if r[1] > 0]
 
 _ENGINE: AppleTileEngine | None = None
 _VOCAB_CACHE: dict[int, VocabTables] = {}

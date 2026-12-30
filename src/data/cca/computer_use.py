@@ -120,8 +120,8 @@ class CU01RolloutConfig(NamedTuple):
     mux_cfg: MuxReencodeConfig = DEFAULT_MUX_REENCODE_CONFIG
 
 
-DEFAULT_CU01_CONFIG = CU01RolloutConfig(drop_finest_levels=0, max_band=2)
-MILD_OCR_CU01_CONFIG = CU01RolloutConfig(drop_finest_levels=2, max_band=1)
+DEFAULT_CU01_CONFIG = CU01RolloutConfig(drop_finest_levels=0, max_band=2, motion_chirplet=True)
+MILD_OCR_CU01_CONFIG = CU01RolloutConfig(drop_finest_levels=1, max_band=1, motion_chirplet=False)
 
 
 class DecodedCU01Rollout(NamedTuple):

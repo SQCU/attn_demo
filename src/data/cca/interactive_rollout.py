@@ -531,7 +531,7 @@ def rollout_sburb_walkaround(
 
       const drainDialog = (label) => {{
         let guard = 0, captured = 0;
-        while (Sburb.dialoger.talking && guard < 240 && epochs.length < maxBoxes + 16) {{
+        while (Sburb.dialoger.talking && guard < 12 && epochs.length < maxBoxes + 16) {{
           guard++;
           for (let k = 0; k < 45 && !Sburb.dialoger.inPosition; k++) {{ stepN(1); }}
           Sburb.dialoger.inPosition = true;
@@ -543,7 +543,7 @@ def rollout_sburb_walkaround(
           const hashes = (Sburb.dialoger.hashes && Sburb.dialoger.hashes.lines) ? Sburb.dialoger.hashes.lines.join(" ") : "";
           const actor = Sburb.dialoger.actor || "";
           const txt = ((actor ? "[" + actor + "] " : "") + lines.join(" ") + (hashes ? " " + hashes : "")).trim();
-          const shouldGrab = (captured < 1) || (epochs.length % 6 === 0);
+          const shouldGrab = (captured === 0) || (epochs.length % 8 === 0);
           let png = "";
           if (shouldGrab) {{
             window.__sburbDraw();
@@ -557,7 +557,7 @@ def rollout_sburb_walkaround(
           captured++;
           Sburb.dialoger.nudge(); stepN(2);
         }}
-        Sburb.dialoger.talking = false;
+        if (Sburb.dialoger.talking) {{ Sburb.dialoger.skipAll(); stepN(2); }}
       }};
 
       const roomNames = Object.keys(Sburb.rooms || {{}});
@@ -672,7 +672,7 @@ def rollout_swf_interactive(
     swf_rel: str,
     *,
     max_decisions: int = 24,
-    ticks_per_burst: int = 36,
+    ticks_per_burst: int = 120,
     capture_wh: tuple[int, int] | None = None,
     policy_fn: ChoicePolicyFn | None = None,
     cu01_cfg: CU01RolloutConfig = MILD_OCR_CU01_CONFIG,
