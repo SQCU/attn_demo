@@ -305,9 +305,10 @@ def main() -> None:
     # Subsample 256 mspa pages (stride across all acts) vs 256 mspa pages + interactive dialogue + CU01 rollouts
     stride = max(1, len(mspa_markup) // 256)
     mspa_sample_wires = [ccctok.tokenize(b, kind_tag=int.from_bytes(b"TEXT", "little")) for b in mspa_markup[::stride][:256]]
+    sburb_xml_blobs = [b for b in game_xml_blobs if b"<sburb" in b[:256] or b"<dialog" in b[:512] or b"@" in b[:1024]]
     interactive_text_wires = [
         ccctok.tokenize(b, kind_tag=int.from_bytes(b"TEXT", "little"))
-        for b in (rollout_text_blobs + game_xml_blobs[:48] + swf_text_blobs[:64])
+        for b in (rollout_text_blobs + sburb_xml_blobs + swf_text_blobs[:64])
     ]
 
     v_cfg = clodtok.VocabTrainConfig(vocab_size=768, max_piece_len=16, overshoot=1.5, em_iters=2, min_pair_freq=3)
@@ -415,8 +416,8 @@ modalities = ["computer_use", "chat"]
             ek = clodtok.engram_extract_keys(ib, sb, num_buckets=65536)
             n_pos = len(ib) // 2
             engram_total_positions += n_pos
-            e_arr = torch.frombuffer(bytearray(ek.enclosure), dtype=torch.int64).view(n_pos, 8)
-            m_arr = torch.frombuffer(bytearray(ek.mixed), dtype=torch.int64).view(n_pos, 4)
+            e_arr = torch.frombuffer(bytearray(ek.enclosure_keys), dtype=torch.int64).view(n_pos, 8)
+            m_arr = torch.frombuffer(bytearray(ek.mixed_keys), dtype=torch.int64).view(n_pos, 4)
             nonzero_enclosure_heads += int((e_arr != 0).any(dim=1).sum().item())
             nonzero_mixed_heads += int((m_arr != 0).any(dim=1).sum().item())
 

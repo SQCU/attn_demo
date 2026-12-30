@@ -312,14 +312,17 @@ def cu01_rollout_closure(
         aw = min(max(1, int(cfg.arrival_window)), 32) if use_chirp else 1
         fps_hz = max(1, round(fps_q8 / 256.0))
         band_h = 2048
-        for y0 in range(0, pad_h, band_h):
-            y1 = min(pad_h, y0 + band_h)
-            sub_meta = struct.pack("<HH", y0, y1) + (f_meta if y0 == 0 else b"")
-            field_roots.append(FieldRoot(
-                FOURCC_STG0, frames_u8[:, y0:y1, :, :].contiguous(), sub_meta, 2,
-                (1, fps_hz), aw, int(cfg.stage_quant_shift), int(cfg.stage_deadzone),
-                True, use_chirp, int(cfg.motion_chirp_rate_idx), False, (0,),
-            ))
+        for f0 in range(0, nf, aw):
+            f1 = min(nf, f0 + aw)
+            g_chirp = use_chirp and (f1 - f0) > 1
+            for y0 in range(0, pad_h, band_h):
+                y1 = min(pad_h, y0 + band_h)
+                sub_meta = struct.pack("<HH", y0, y1) + (f_meta if (f0 == 0 and y0 == 0) else b"")
+                field_roots.append(FieldRoot(
+                    FOURCC_STG0, frames_u8[f0:f1, y0:y1, :, :].contiguous(), sub_meta, 2,
+                    (1, fps_hz), f1 - f0, int(cfg.stage_quant_shift), int(cfg.stage_deadzone),
+                    True, g_chirp, int(cfg.motion_chirp_rate_idx), False, (0,),
+                ))
 
     if audio_chunks:
         pcm = torch.cat(audio_chunks, dim=0)
@@ -432,7 +435,7 @@ def decode_cu01_rollout_closure(
             texts.append(br.payload.decode("utf-8", errors="replace"))
 
     kin_ts = torch.empty((0, 6), dtype=torch.float64)
-    stg_bands: list[torch.Tensor] = []
+    stg_gops: list[list[torch.Tensor]] = []
     frame_ep_idx: tuple[int, ...] = ()
     orig_w, orig_h = vw, vh
     aud_segs: list[torch.Tensor] = []
@@ -447,8 +450,12 @@ def decode_cu01_rollout_closure(
                 rec_q = torch.nn.functional.pad(rec_q, (0, 6 - int(rec_q.shape[-1])))
             kin_ts = rec_q[:, :6] * scales.unsqueeze(0) + means.unsqueeze(0)
         elif fr.tag4 == FOURCC_STG0 and fr.frames.numel() > 0:
-            stg_bands.append(fr.frames)
-            if len(fr.meta) >= 10:
+            y0_band = struct.unpack_from("<H", fr.meta, 0)[0] if len(fr.meta) >= 2 else 0
+            if y0_band == 0 or not stg_gops:
+                stg_gops.append([fr.frames])
+            else:
+                stg_gops[-1].append(fr.frames)
+            if len(fr.meta) >= 10 and not frame_ep_idx:
                 _, _, tw0, th0, nf0 = struct.unpack_from("<HHHHH", fr.meta, 0)
                 orig_w, orig_h = tw0, th0
                 avail = min(nf0, (len(fr.meta) - 10) // 2)
@@ -457,8 +464,9 @@ def decode_cu01_rollout_closure(
             seg_n = struct.unpack_from("<I", fr.meta, 2)[0] if len(fr.meta) >= 6 else 0
             aud_segs.append(cola_window_synthesize(fr.frames, orig_samples=seg_n, window=32))
 
-    if stg_bands:
-        stg = torch.cat(stg_bands, dim=1) if len(stg_bands) > 1 else stg_bands[0]
+    if stg_gops:
+        gop_tensors = [torch.cat(b, dim=1) if len(b) > 1 else b[0] for b in stg_gops]
+        stg = torch.cat(gop_tensors, dim=0) if len(gop_tensors) > 1 else gop_tensors[0]
         if orig_h > 0 and orig_w > 0:
             stg = stg[:, :orig_h, :orig_w, :3].contiguous()
     else:
