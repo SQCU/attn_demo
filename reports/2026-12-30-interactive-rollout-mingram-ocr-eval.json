@@ -1,0 +1,653 @@
+{
+  "schema": "cca_interactive_rollout_mingram_ocr_eval_v1",
+  "elapsed_total_s": 51.292,
+  "max_rss_mb": 3228.0,
+  "swf_471_static_text_and_button_audit": {
+    "total_swfs_scanned": 471,
+    "swfs_with_decoded_text": 140,
+    "define_text_glyph_runs": 895,
+    "define_edit_text_fields": 2065,
+    "avm_dialogue_strings": 3400,
+    "placed_button_targets": 3559,
+    "decoded_utf8_bytes": 390171,
+    "scan_elapsed_s": 10.384
+  },
+  "speaker_occurrence_audit": {
+    "mspa_json_only": {
+      "KANKRI": 0,
+      "MITUNA": 0,
+      "LATULA": 0,
+      "PORRIM": 0,
+      "KURLOZ": 0,
+      "MEULIN": 0,
+      "CRONUS": 0,
+      "HORUSS": 0,
+      "RUFIOH": 0,
+      "DAMARA": 0,
+      "ARANEA": 748,
+      "MEENAH": 1055,
+      "SQUAREWAVE": 1,
+      "SAWTOOTH": 1
+    },
+    "live_egocentric_rollout_sample": {
+      "KANKRI": 0,
+      "MITUNA": 12,
+      "LATULA": 23,
+      "PORRIM": 0,
+      "KURLOZ": 7,
+      "MEULIN": 20,
+      "CRONUS": 19,
+      "HORUSS": 17,
+      "RUFIOH": 17,
+      "DAMARA": 18,
+      "ARANEA": 8,
+      "MEENAH": 195,
+      "SQUAREWAVE": 0,
+      "SAWTOOTH": 0
+    },
+    "full_mspa_plus_interactive_and_swf": {
+      "KANKRI": 439,
+      "MITUNA": 159,
+      "LATULA": 637,
+      "PORRIM": 583,
+      "KURLOZ": 57,
+      "MEULIN": 205,
+      "CRONUS": 283,
+      "HORUSS": 229,
+      "RUFIOH": 332,
+      "DAMARA": 179,
+      "ARANEA": 1236,
+      "MEENAH": 4067,
+      "SQUAREWAVE": 1,
+      "SAWTOOTH": 1
+    }
+  },
+  "egocentric_rollouts": [
+    {
+      "source_id": "05260",
+      "engine": "sburb_html5",
+      "entry": "storyfiles/hs2/05260/05260.html",
+      "epochs": 228,
+      "captured_stage_frames": 40,
+      "virtual_ticks": 1377,
+      "virtual_realtime_s": 45.9,
+      "wall_elapsed_s": 2.63,
+      "speedup_vs_realtime": 17.45,
+      "raw_stage_bytes": 35100000,
+      "cu01_wire_bytes": 1829662,
+      "compression_vs_raw_stage": 19.18,
+      "clodtok_768_tokens": 1189951,
+      "prompt_visual_action_tokens": 1177927,
+      "id_roundtrip_exact": true,
+      "actions_decoded_exact": true,
+      "kinematics_chirplet_shape": [
+        228,
+        6
+      ],
+      "half_prefix_frames_recovered": 40,
+      "rooms_visited": [
+        "firstRoom",
+        "secondRoom",
+        "thirdRoom"
+      ],
+      "speakers_seen": [
+        "ARADIA",
+        "ARANEA",
+        "DAVE",
+        "DAVE_EBUBBLES",
+        "KANAYA",
+        "LATULA",
+        "MEENAH",
+        "ROSE"
+      ],
+      "surfaced_text_bytes": 16152,
+      "saved": true,
+      "figure": "figures/interactive_rollouts/sburb_05260_rollout.png",
+      "ocr_samples": [
+        "\u2022 Cloae conrarmation. BCI R 1t 09 F00 W It tO tak to mSomLT",
+        "\u2022 cisaa conrarmation.",
+        "* Clona canvarnation. 1510"
+      ]
+    },
+    {
+      "source_id": "05305",
+      "engine": "sburb_html5",
+      "entry": "storyfiles/hs2/05305/05305.html",
+      "epochs": 220,
+      "captured_stage_frames": 48,
+      "virtual_ticks": 1436,
+      "virtual_realtime_s": 47.87,
+      "wall_elapsed_s": 4.877,
+      "speedup_vs_realtime": 9.81,
+      "raw_stage_bytes": 42120000,
+      "cu01_wire_bytes": 1727843,
+      "compression_vs_raw_stage": 24.38,
+      "clodtok_768_tokens": 1110702,
+      "prompt_visual_action_tokens": 1096471,
+      "id_roundtrip_exact": true,
+      "actions_decoded_exact": true,
+      "kinematics_chirplet_shape": [
+        220,
+        6
+      ],
+      "half_prefix_frames_recovered": 48,
+      "rooms_visited": [
+        "firstRoom",
+        "secondRoom",
+        "fifthRoom",
+        "thirdRoom",
+        "sixthRoom",
+        "fourthRoom",
+        "seventhRoom",
+        "eighthRoom"
+      ],
+      "speakers_seen": [
+        "CRONUS",
+        "KARKAT",
+        "KURLOZ",
+        "MEENAH",
+        "MEULIN",
+        "MITUNA",
+        "REPEAT",
+        "TEREZI"
+      ],
+      "surfaced_text_bytes": 17244,
+      "saved": true,
+      "figure": "figures/interactive_rollouts/sburb_05305_rollout.png",
+      "ocr_samples": [
+        "\u00bb Clona convernation. Is 1t. 009d 10 0000",
+        "\u00bb cloxa convarmation. RochA-: vell 1east Four Bonest about it",
+        "* Ciosu conrarnation. UNSEE"
+      ]
+    },
+    {
+      "source_id": "05395",
+      "engine": "sburb_html5",
+      "entry": "storyfiles/hs2/05395/05395.html",
+      "epochs": 126,
+      "captured_stage_frames": 29,
+      "virtual_ticks": 714,
+      "virtual_realtime_s": 23.8,
+      "wall_elapsed_s": 1.041,
+      "speedup_vs_realtime": 22.86,
+      "raw_stage_bytes": 25447500,
+      "cu01_wire_bytes": 1717909,
+      "compression_vs_raw_stage": 14.81,
+      "clodtok_768_tokens": 1224416,
+      "prompt_visual_action_tokens": 1214955,
+      "id_roundtrip_exact": true,
+      "actions_decoded_exact": true,
+      "kinematics_chirplet_shape": [
+        126,
+        6
+      ],
+      "half_prefix_frames_recovered": 29,
+      "rooms_visited": [
+        "firstRoom"
+      ],
+      "speakers_seen": [
+        "DAMARA",
+        "HORUSS",
+        "LATULA",
+        "MEENAH",
+        "RUFIOH"
+      ],
+      "surfaced_text_bytes": 12389,
+      "saved": true,
+      "figure": "figures/interactive_rollouts/sburb_05395_rollout.png",
+      "ocr_samples": [
+        "\u00bb cloas conrarmation. MEENAH: what the fuck is that thing youre peotixing el1 yous talkin with",
+        "\u2192 Closa conrarnatian. BAMARL HOXATUZ",
+        "\u00bb clana conrarnation. MEE\u041aAR: naybe 1 had you all wrong"
+      ]
+    },
+    {
+      "source_id": "02791",
+      "engine": "ruffle_wasm",
+      "entry": "storyfiles/hs2/02791/02791.swf",
+      "epochs": 20,
+      "captured_stage_frames": 12,
+      "virtual_ticks": 2320,
+      "virtual_realtime_s": 77.33,
+      "wall_elapsed_s": 0.485,
+      "speedup_vs_realtime": 159.45,
+      "raw_stage_bytes": 10530000,
+      "cu01_wire_bytes": 154375,
+      "compression_vs_raw_stage": 68.21,
+      "clodtok_768_tokens": 89278,
+      "prompt_visual_action_tokens": 53816,
+      "id_roundtrip_exact": true,
+      "actions_decoded_exact": true,
+      "kinematics_chirplet_shape": [
+        20,
+        6
+      ],
+      "half_prefix_frames_recovered": 12,
+      "timeline_progress": [
+        "frames:0..1/36"
+      ],
+      "speakers_seen": [
+        "ARADIA",
+        "CCG",
+        "EQUIUS",
+        "ERIDAN",
+        "FEFERI",
+        "GAMZEE",
+        "KANAYA",
+        "KARKAT",
+        "NEPETA",
+        "PGA",
+        "SOLLUX",
+        "TAVROS",
+        "TEREZI",
+        "VRISKA"
+      ],
+      "surfaced_text_bytes": 40836,
+      "saved": true,
+      "figure": "figures/interactive_rollouts/swf_02791_rollout.png",
+      "ocr_samples": [
+        "12%",
+        "12%",
+        "12%",
+        "12%"
+      ]
+    },
+    {
+      "source_id": "03318",
+      "engine": "ruffle_wasm",
+      "entry": "storyfiles/hs2/03318/03318.swf",
+      "epochs": 20,
+      "captured_stage_frames": 12,
+      "virtual_ticks": 2320,
+      "virtual_realtime_s": 77.33,
+      "wall_elapsed_s": 0.434,
+      "speedup_vs_realtime": 178.19,
+      "raw_stage_bytes": 10530000,
+      "cu01_wire_bytes": 735127,
+      "compression_vs_raw_stage": 14.32,
+      "clodtok_768_tokens": 466901,
+      "prompt_visual_action_tokens": 445599,
+      "id_roundtrip_exact": true,
+      "actions_decoded_exact": true,
+      "kinematics_chirplet_shape": [
+        20,
+        6
+      ],
+      "half_prefix_frames_recovered": 12,
+      "timeline_progress": [
+        "frames:0..4/5"
+      ],
+      "speakers_seen": [
+        "ERIDAN",
+        "FEFERI",
+        "KANAYA",
+        "KARKAT",
+        "SOLLUX"
+      ],
+      "surfaced_text_bytes": 26323,
+      "saved": true,
+      "figure": "figures/interactive_rollouts/swf_03318_rollout.png",
+      "ocr_samples": []
+    },
+    {
+      "source_id": "03077",
+      "engine": "ruffle_wasm",
+      "entry": "storyfiles/hs2/03077/03077.swf",
+      "epochs": 20,
+      "captured_stage_frames": 12,
+      "virtual_ticks": 2320,
+      "virtual_realtime_s": 77.33,
+      "wall_elapsed_s": 0.735,
+      "speedup_vs_realtime": 105.22,
+      "raw_stage_bytes": 10530000,
+      "cu01_wire_bytes": 260161,
+      "compression_vs_raw_stage": 40.47,
+      "clodtok_768_tokens": 138787,
+      "prompt_visual_action_tokens": 126828,
+      "id_roundtrip_exact": true,
+      "actions_decoded_exact": true,
+      "kinematics_chirplet_shape": [
+        20,
+        6
+      ],
+      "half_prefix_frames_recovered": 12,
+      "timeline_progress": [
+        "frames:0..4/9"
+      ],
+      "speakers_seen": [
+        "HABERDASHER",
+        "JOHN",
+        "MERCHANT",
+        "SALAMANDER",
+        "VENDOR",
+        "VRISKA"
+      ],
+      "surfaced_text_bytes": 17955,
+      "saved": true,
+      "figure": "figures/interactive_rollouts/swf_03077_rollout.png",
+      "ocr_samples": [
+        "#9,417,612",
+        "F9,411,612",
+        "G40I #9,413,612",
+        "F9,411,612"
+      ]
+    },
+    {
+      "source_id": "05424",
+      "engine": "ruffle_wasm",
+      "entry": "storyfiles/hs2/05424/05424.swf",
+      "epochs": 20,
+      "captured_stage_frames": 12,
+      "virtual_ticks": 868,
+      "virtual_realtime_s": 34.72,
+      "wall_elapsed_s": 0.338,
+      "speedup_vs_realtime": 102.72,
+      "raw_stage_bytes": 10530000,
+      "cu01_wire_bytes": 651178,
+      "compression_vs_raw_stage": 16.17,
+      "clodtok_768_tokens": 408348,
+      "prompt_visual_action_tokens": 398849,
+      "id_roundtrip_exact": true,
+      "actions_decoded_exact": true,
+      "kinematics_chirplet_shape": [
+        20,
+        6
+      ],
+      "half_prefix_frames_recovered": 12,
+      "timeline_progress": [
+        "frames:0..833/5167"
+      ],
+      "speakers_seen": [],
+      "surfaced_text_bytes": 12778,
+      "saved": true,
+      "figure": "figures/interactive_rollouts/swf_05424_rollout.png",
+      "ocr_samples": [
+        "H",
+        "Oh, Isee. It's the Peies wanna\u00dfe. Soyou're the one ralsing this army. That's hilarious.",
+        "now qet in my army fore \u2022 poke you up beeyotch"
+      ]
+    },
+    {
+      "source_id": "04817",
+      "engine": "ruffle_wasm",
+      "entry": "storyfiles/hs2/04817/04817.swf",
+      "epochs": 20,
+      "captured_stage_frames": 12,
+      "virtual_ticks": 1989,
+      "virtual_realtime_s": 79.56,
+      "wall_elapsed_s": 0.486,
+      "speedup_vs_realtime": 163.7,
+      "raw_stage_bytes": 10530000,
+      "cu01_wire_bytes": 303289,
+      "compression_vs_raw_stage": 34.72,
+      "clodtok_768_tokens": 177835,
+      "prompt_visual_action_tokens": 170938,
+      "id_roundtrip_exact": true,
+      "actions_decoded_exact": true,
+      "kinematics_chirplet_shape": [
+        20,
+        6
+      ],
+      "half_prefix_frames_recovered": 12,
+      "timeline_progress": [
+        "frames:0..1980/6382"
+      ],
+      "speakers_seen": [],
+      "surfaced_text_bytes": 12235,
+      "saved": true,
+      "figure": "figures/interactive_rollouts/swf_04817_rollout.png",
+      "ocr_samples": [
+        "LAMD OF CrIFTS AnD HeLT",
+        "Wherever your house is now, it's sinking in a hurry. Better act fast FYmT"
+      ]
+    },
+    {
+      "source_id": "05031",
+      "engine": "ruffle_wasm",
+      "entry": "storyfiles/hs2/05031/05031.swf",
+      "epochs": 20,
+      "captured_stage_frames": 12,
+      "virtual_ticks": 105,
+      "virtual_realtime_s": 4.2,
+      "wall_elapsed_s": 0.282,
+      "speedup_vs_realtime": 14.89,
+      "raw_stage_bytes": 10530000,
+      "cu01_wire_bytes": 518817,
+      "compression_vs_raw_stage": 20.3,
+      "clodtok_768_tokens": 340552,
+      "prompt_visual_action_tokens": 340455,
+      "id_roundtrip_exact": true,
+      "actions_decoded_exact": true,
+      "kinematics_chirplet_shape": [
+        20,
+        6
+      ],
+      "half_prefix_frames_recovered": 12,
+      "timeline_progress": [
+        "frames:0..12/4066"
+      ],
+      "speakers_seen": [],
+      "surfaced_text_bytes": 74,
+      "saved": true,
+      "figure": "figures/interactive_rollouts/swf_05031_rollout.png",
+      "ocr_samples": [
+        "CHOOSE YOUR CHARACTERI",
+        "CHOOSE YOUR CHARACTERI",
+        "CHOOSE YOL RCHARALTERI",
+        "CHOOSE YOL RCHARALTERI"
+      ]
+    },
+    {
+      "source_id": "01940",
+      "engine": "ruffle_wasm",
+      "entry": "storyfiles/hs2/01940/01940.swf",
+      "epochs": 20,
+      "captured_stage_frames": 12,
+      "virtual_ticks": 2320,
+      "virtual_realtime_s": 92.8,
+      "wall_elapsed_s": 0.628,
+      "speedup_vs_realtime": 147.77,
+      "raw_stage_bytes": 10530000,
+      "cu01_wire_bytes": 583863,
+      "compression_vs_raw_stage": 18.04,
+      "clodtok_768_tokens": 362311,
+      "prompt_visual_action_tokens": 362206,
+      "id_roundtrip_exact": true,
+      "actions_decoded_exact": true,
+      "kinematics_chirplet_shape": [
+        20,
+        6
+      ],
+      "half_prefix_frames_recovered": 12,
+      "timeline_progress": [
+        "frames:0..2322/7299"
+      ],
+      "speakers_seen": [
+        "CREDITS"
+      ],
+      "surfaced_text_bytes": 84,
+      "saved": true,
+      "figure": "figures/interactive_rollouts/swf_01940_rollout.png",
+      "ocr_samples": [
+        "48"
+      ]
+    }
+  ],
+  "vocabulary_bias_comparison": {
+    "mingram_768": {
+      "quirk_probe_tokens_mspa_only": {
+        "KANKRI": 93,
+        "MITUNA": 62,
+        "LATULA": 74,
+        "PORRIM": 83,
+        "MEULIN": 71,
+        "CRONUS": 87,
+        "HORUSS": 83,
+        "RUFIOH": 80,
+        "DAMARA": 95,
+        "KURLOZ": 51,
+        "MINISTRIFE_VRISKA": 92,
+        "ALTERNIABOUND_KARKAT": 78
+      },
+      "quirk_probe_tokens_with_rollouts": {
+        "KANKRI": 92,
+        "MITUNA": 62,
+        "LATULA": 72,
+        "PORRIM": 81,
+        "MEULIN": 71,
+        "CRONUS": 85,
+        "HORUSS": 82,
+        "RUFIOH": 80,
+        "DAMARA": 93,
+        "KURLOZ": 51,
+        "MINISTRIFE_VRISKA": 90,
+        "ALTERNIABOUND_KARKAT": 75
+      },
+      "quirk_total_tokens_mspa_only": 949,
+      "quirk_total_tokens_with_rollouts": 934,
+      "quirk_token_reduction_pct": 1.58,
+      "dancestor_name_tokens_mspa_only": {
+        "KANKRI": 27,
+        "MITUNA": 28,
+        "LATULA": 28,
+        "PORRIM": 27,
+        "KURLOZ": 27,
+        "MEULIN": 27,
+        "CRONUS": 28,
+        "HORUSS": 27,
+        "RUFIOH": 28,
+        "DAMARA": 28,
+        "ARANEA": 27,
+        "MEENAH": 28,
+        "SQUAREWAVE": 35,
+        "SAWTOOTH": 32
+      },
+      "dancestor_name_tokens_with_rollouts": {
+        "KANKRI": 27,
+        "MITUNA": 28,
+        "LATULA": 28,
+        "PORRIM": 28,
+        "KURLOZ": 28,
+        "MEULIN": 27,
+        "CRONUS": 28,
+        "HORUSS": 28,
+        "RUFIOH": 28,
+        "DAMARA": 28,
+        "ARANEA": 27,
+        "MEENAH": 28,
+        "SQUAREWAVE": 35,
+        "SAWTOOTH": 31
+      },
+      "dancestor_name_total_mspa_only": 397,
+      "dancestor_name_total_with_rollouts": 399,
+      "fit_elapsed_s": 1.949
+    },
+    "clodtok_768": {
+      "quirk_probe_tokens_mspa_only": {
+        "KANKRI": 76,
+        "MITUNA": 73,
+        "LATULA": 83,
+        "PORRIM": 67,
+        "MEULIN": 74,
+        "CRONUS": 68,
+        "HORUSS": 74,
+        "RUFIOH": 56,
+        "DAMARA": 96,
+        "KURLOZ": 53,
+        "MINISTRIFE_VRISKA": 71,
+        "ALTERNIABOUND_KARKAT": 53
+      },
+      "quirk_probe_tokens_with_rollouts": {
+        "KANKRI": 71,
+        "MITUNA": 72,
+        "LATULA": 80,
+        "PORRIM": 66,
+        "MEULIN": 71,
+        "CRONUS": 65,
+        "HORUSS": 72,
+        "RUFIOH": 52,
+        "DAMARA": 97,
+        "KURLOZ": 54,
+        "MINISTRIFE_VRISKA": 70,
+        "ALTERNIABOUND_KARKAT": 48
+      },
+      "quirk_total_tokens_mspa_only": 844,
+      "quirk_total_tokens_with_rollouts": 818,
+      "quirk_token_reduction_pct": 3.08,
+      "dancestor_name_tokens_mspa_only": {
+        "KANKRI": 23,
+        "MITUNA": 23,
+        "LATULA": 23,
+        "PORRIM": 24,
+        "KURLOZ": 24,
+        "MEULIN": 22,
+        "CRONUS": 23,
+        "HORUSS": 23,
+        "RUFIOH": 24,
+        "DAMARA": 23,
+        "ARANEA": 15,
+        "MEENAH": 22,
+        "SQUAREWAVE": 30,
+        "SAWTOOTH": 27
+      },
+      "dancestor_name_tokens_with_rollouts": {
+        "KANKRI": 24,
+        "MITUNA": 24,
+        "LATULA": 24,
+        "PORRIM": 23,
+        "KURLOZ": 24,
+        "MEULIN": 21,
+        "CRONUS": 24,
+        "HORUSS": 23,
+        "RUFIOH": 24,
+        "DAMARA": 24,
+        "ARANEA": 16,
+        "MEENAH": 13,
+        "SQUAREWAVE": 29,
+        "SAWTOOTH": 26
+      },
+      "dancestor_name_total_mspa_only": 326,
+      "dancestor_name_total_with_rollouts": 319,
+      "fit_elapsed_s": 1.716
+    }
+  },
+  "live_multimodal_curriculum_and_engrams": {
+    "pretrain_draws": 12,
+    "chat_visual_to_text_draws": 12,
+    "modalities_drawn": [
+      "chat",
+      "computer_use",
+      "page_ocr"
+    ],
+    "sources_drawn": [
+      "hs_egocentric_cu01_rollouts",
+      "hs_still_pages_4x4_ocr"
+    ],
+    "exact_id_roundtrips": "24/24",
+    "chat_visual_prefix_cuts_valid": "12/12",
+    "engram_24head_positions": 4856350,
+    "engram_active_enclosure_positions": 4856350,
+    "engram_active_mixed_positions": 4856350,
+    "packed_window_valid_tokens": 0,
+    "deep_mild_ocr_page_config": {
+      "body_font_path": "/System/Library/Fonts/Supplemental/Verdana Bold.ttf",
+      "header_font_path": "/System/Library/Fonts/Supplemental/Verdana Bold.ttf",
+      "title_px": 30,
+      "body_px": 24,
+      "button_px": 22,
+      "cmd_px": 28,
+      "line_gap_px": 12,
+      "include_panel": true,
+      "reveal_hidden_spans": true,
+      "log_open": true,
+      "quant_shift": 0,
+      "deadzone": 0,
+      "drop_finest_levels": 2,
+      "max_band": 1,
+      "ycocg": true,
+      "markup_mode": "label",
+      "max_root_height": 2048,
+      "tesseract_bin": "/opt/homebrew/bin/tesseract"
+    }
+  }
+}
