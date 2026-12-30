@@ -22,6 +22,7 @@ if str(REPO_ROOT) not in sys.path:
 from PIL import Image
 import torch
 
+from src.data.cca.fused_views import tensor_bytes
 from src.data.cca.namespace import BeamNamespace, strip_llvm_bitcode_spans
 from src.data.cca.source_codecs import (
     DEFAULT_MUX_REENCODE_CONFIG,
@@ -272,7 +273,7 @@ def main() -> None:
         subprocess.run(
             ["ffmpeg", "-nostdin", "-loglevel", "error", "-f", "s16le", "-ar", "24000", "-ac", "1",
              "-i", "pipe:0", str(wav_p)],
-            input=bytes(memoryview(pcm_i16)), check=True,
+            input=tensor_bytes(pcm_i16), check=True,
         )
         aud_res = encode_audio_chirplet_wire(wav_p, "wav", DEFAULT_MUX_REENCODE_CONFIG)
         if aud_res is None:

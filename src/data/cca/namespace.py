@@ -17,6 +17,7 @@ if __name__ == "__main__":
     if str(root) not in sys.path:
         sys.path.insert(0, str(root))
 
+from src.data.cca.fused_views import tensor_bytes
 from src.data.cca.source_codecs import (
     DEFAULT_MUX_REENCODE_CONFIG,
     MuxReencodeConfig,
@@ -246,14 +247,11 @@ class BeamNamespace:
             return b""
         rm = fb.wire[fb.enclosures[0].meta_lo:fb.enclosures[0].meta_hi]
         if rm[:4] in (b"AUD1",) or (rm[:4] == b"CC01" and fmt == "audio"):
-            pcm = restore_audio_chirplet_wire(wb)
-            return bytes(memoryview(pcm.contiguous()))
+            return tensor_bytes(restore_audio_chirplet_wire(wb))
         if rm[:4] == b"TSR1":
-            ts = decode_timeseries_chirplet_wire(wb)
-            return bytes(memoryview(ts.contiguous()))
+            return tensor_bytes(decode_timeseries_chirplet_wire(wb))
         if rm[:4] == b"CC01":
-            fv = read_cc01_field(fb)
-            return bytes(memoryview(fv.frames_bgra.contiguous()))
+            return tensor_bytes(read_cc01_field(fb).frames_bgra)
         return wb
 
     def read(self, raw_path: str) -> OctetResponse:
