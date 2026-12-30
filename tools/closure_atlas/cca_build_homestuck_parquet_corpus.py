@@ -12,13 +12,15 @@ Builds 7 self-contained PAR1 Parquet stores under `/Users/mdot/datasets/homestuc
 from __future__ import annotations
 
 import argparse
-from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures import ThreadPoolExecutor
 import io
+import json
 import os
 from pathlib import Path
 import re
 import resource
 import struct
+import subprocess
 import sys
 import time
 import zlib
@@ -32,6 +34,7 @@ if str(REPO_ROOT) not in sys.path:
 
 from src.artifact_publication import write_json_atomic
 from src.data.cca.corpus_stores import _parquet_rows, iter_zip_stream_slices
+from src.data.cca.fused_views import encode_closures_fused
 from src.data.cca.source_codecs import (
     DEFAULT_MUX_REENCODE_CONFIG,
     MuxReencodeConfig,
@@ -45,13 +48,14 @@ from src.data.header import (
     DEEP_MILD_OCR_PAGE_CONFIG,
     DeclaredClosure,
     FieldRoot,
+    beam_page_spatial_band,
     decode_closure,
     decode_cu01_rollout_closure,
     detokenize,
     encode_closure,
-    encode_homestuck_page_wire,
     encode_parquet_columns,
     extract_swf_text_and_buttons,
+    homestuck_page_closure,
     load_uhc_story_index,
 )
 from src.literal_json import literal_json_loads
@@ -89,25 +93,37 @@ def _write_shard(out_dir: Path, prefix: str, shard_idx: int, rows: list[tuple[st
     return fname
 
 
-def _render_ocr_page_batch(args_tup: tuple[str, str, list[tuple[str, int, int]]]) -> list[tuple[str, str, bytes, str, int]]:
-    pack_s, mspa_s, items = args_tup
-    pack_root, mspa_path = Path(pack_s), Path(mspa_s)
-    out: list[tuple[str, str, bytes, str, int]] = []
+def _render_ocr_shard_to_disk(shard_idx: int, n_shards: int, out_dir: Path, pack_root: Path) -> tuple[str, int, int, int]:
+    torch.set_num_threads(1)
+    pack_root, mspa_path, idx_m, pages = load_uhc_story_index(pack_root)
+    chunk_sz = (len(pages) + n_shards - 1) // n_shards
+    sub_pages = pages[shard_idx * chunk_sz:(shard_idx + 1) * chunk_sz]
+    rows: list[tuple[str, str, bytes, str, int]] = []
+    wire_b = raw_b = 0
+    cfg = DEEP_MILD_OCR_PAGE_CONFIG
     fd = os.open(mspa_path, os.O_RDONLY)
     try:
-        for ord_i, (pid, lo, hi) in enumerate(items):
-            pslice = os.pread(fd, hi - lo, lo)
-            story_one = literal_json_loads(b"{" + pslice + b"}")
-            order = "visual_first" if (sum(pid.encode("utf-8")) & 1) == 0 else "markup_first"
-            wire, _, rendered = encode_homestuck_page_wire(
-                pid, story_one, pack_root=pack_root, cfg=DEEP_MILD_OCR_PAGE_CONFIG, order=order,
-            )
-            if _has_ge2_root_children(wire):
-                raw_sz = len(rendered.raw_markup) + int(rendered.rgb_u8.numel())
-                out.append((f"page_ocr/{pid}_{order}.cca3", "application/x-cca3-page", wire, f"mspa_{pid}", raw_sz))
+        for b0 in range(0, len(sub_pages), 32):
+            batch_pids = sub_pages[b0:b0 + 32]
+            batch_cls: list[DeclaredClosure] = []
+            batch_meta: list[tuple[str, str, int]] = []
+            for pid in batch_pids:
+                lo, hi = idx_m[pid]
+                story_one = literal_json_loads(b"{" + os.pread(fd, hi - lo, lo) + b"}")
+                order = "visual_first" if (sum(pid.encode("utf-8")) & 1) == 0 else "markup_first"
+                cl, rendered = homestuck_page_closure(pid, story_one, pack_root=pack_root, cfg=cfg, order=order)
+                batch_cls.append(cl)
+                batch_meta.append((pid, order, len(rendered.raw_markup) + int(rendered.rgb_u8.numel())))
+            for (wire, _), (pid, order, raw_sz) in zip(encode_closures_fused(batch_cls), batch_meta, strict=True):
+                if cfg.drop_finest_levels > 0 or cfg.max_band < 2:
+                    wire, _ = beam_page_spatial_band(wire, drop_finest_levels=cfg.drop_finest_levels, max_band=cfg.max_band)
+                if _has_ge2_root_children(wire):
+                    rows.append((f"page_ocr/{pid}_{order}.cca3", "application/x-cca3-page", wire, f"mspa_{pid}", raw_sz))
+                    wire_b += len(wire); raw_b += raw_sz
     finally:
         os.close(fd)
-    return out
+    fname = _write_shard(out_dir, "page_ocr", shard_idx, rows) if rows else ""
+    return fname, len(rows), wire_b, raw_b
 
 
 def _encode_still_panel_cpu(raw: bytes, max_dim: int = 160) -> tuple[bytes, int] | None:
@@ -213,10 +229,18 @@ def main() -> None:
     ap.add_argument("--cu01-dir", type=Path, default=DEFAULT_CU01_DIR)
     ap.add_argument("--out-dir", type=Path, default=DEFAULT_OUT_DIR)
     ap.add_argument("--report", type=Path, default=DEFAULT_REPORT)
-    ap.add_argument("--workers", type=int, default=10)
+    ap.add_argument("--workers", type=int, default=6)
     ap.add_argument("--max-still-panels", type=int, default=1536)
     ap.add_argument("--max-anim-gifs", type=int, default=640)
+    ap.add_argument("--ocr-shard-job", nargs=2, type=int, default=None, help=argparse.SUPPRESS)
     args = ap.parse_args()
+
+    if args.ocr_shard_job is not None:
+        si, n_sh = int(args.ocr_shard_job[0]), int(args.ocr_shard_job[1])
+        fn, cnt, wb, rb = _render_ocr_shard_to_disk(si, n_sh, args.out_dir, args.pack_root)
+        sys.stdout.write(json.dumps({"fname": fn, "cnt": cnt, "wb": wb, "rb": rb}) + "\n")
+        sys.stdout.flush()
+        os._exit(0)
 
     t0 = time.perf_counter()
     args.out_dir.mkdir(parents=True, exist_ok=True)
@@ -282,30 +306,33 @@ def main() -> None:
     stats["hs_scripts_dialogue"] = {"records": scr_tot, "raw_bytes": scr_raw_b, "shards": scr_shards}
     print(f"  -> {scr_tot} scripts across {len(scr_shards)} shards ({scr_raw_b:,} raw B)", flush=True)
 
-    # 3. hs_page_ocr (All 8,128 rendered PAGE PGIM_4x4 <-> TEXT closures in parallel)
+    # 3. hs_page_ocr (All 8,128 rendered PAGE PGIM_4x4 <-> TEXT closures across 16 isolated subprocess shards)
     print(f"[3/7] Rendering & encoding all {len(pages)} hs_page_ocr (PGIM_4x4 <-> TEXT) closures across {args.workers} workers...", flush=True)
     t_ocr = time.perf_counter()
-    page_items = [(pid, idx_m[pid][0], idx_m[pid][1]) for pid in pages]
-    batch_sz = 64
-    ocr_jobs = [
-        (str(pack_root), str(mspa_path), page_items[i:i + batch_sz])
-        for i in range(0, len(page_items), batch_sz)
-    ]
+    n_ocr_shards = 16
     ocr_shards: list[str] = []
-    ocr_buf: list[tuple[str, str, bytes, str, int]] = []
     ocr_tot = ocr_wire_b = ocr_raw_b = 0
-    with ProcessPoolExecutor(max_workers=max(1, int(args.workers))) as pool:
-        for b_idx, b_rows in enumerate(pool.map(_render_ocr_page_batch, ocr_jobs)):
-            for r in b_rows:
-                ocr_buf.append(r); ocr_tot += 1; ocr_wire_b += len(r[2]); ocr_raw_b += r[4]
-            while len(ocr_buf) >= 512:
-                ocr_shards.append(_write_shard(args.out_dir, "page_ocr", len(ocr_shards), ocr_buf[:512]))
-                del ocr_buf[:512]
-            if (b_idx + 1) % 20 == 0 or (b_idx + 1) == len(ocr_jobs):
-                print(f"  page_ocr progress: {ocr_tot}/{len(pages)} pages ({time.perf_counter() - t_ocr:.1f}s)", flush=True)
-    if ocr_buf:
-        ocr_shards.append(_write_shard(args.out_dir, "page_ocr", len(ocr_shards), ocr_buf))
-        ocr_buf.clear()
+    max_w = max(1, min(8, int(args.workers)))
+    for w0 in range(0, n_ocr_shards, max_w):
+        procs = []
+        for si in range(w0, min(n_ocr_shards, w0 + max_w)):
+            cmd = [
+                sys.executable, str(Path(__file__).resolve()),
+                "--pack-root", str(args.pack_root),
+                "--out-dir", str(args.out_dir),
+                "--ocr-shard-job", str(si), str(n_ocr_shards),
+            ]
+            procs.append((si, subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)))
+        for si, pr in procs:
+            out_s, err_s = pr.communicate()
+            if pr.returncode != 0:
+                raise RuntimeError(f"OCR shard {si} failed (rc={pr.returncode}):\n{err_s}")
+            payload = json.loads([ln for ln in out_s.splitlines() if ln.strip().startswith("{")][-1])
+            fname = str(payload["fname"])
+            if fname:
+                ocr_shards.append(fname)
+            ocr_tot += int(payload["cnt"]); ocr_wire_b += int(payload["wb"]); ocr_raw_b += int(payload["rb"])
+            print(f"  page_ocr shard {fname}: {ocr_tot}/{len(pages)} pages ({time.perf_counter() - t_ocr:.1f}s)", flush=True)
     stats["hs_page_ocr"] = {"records": ocr_tot, "wire_bytes": ocr_wire_b, "raw_bytes": ocr_raw_b, "shards": ocr_shards}
 
     # 4. hs_cu01_rollouts (All 174 persisted CU01 interactive rollouts with canonical parent_id & raw_bytes)
@@ -466,12 +493,11 @@ def main() -> None:
                     aud_shards.append(_write_shard(args.out_dir, "audio_opus", len(aud_shards), aud_rows))
                     aud_rows.clear()
 
+    aud_tasks: list[tuple[object, str, float, str, str, int]] = []
     for ap_f in sorted(pack_root.rglob("*")):
         if ap_f.is_file() and ap_f.suffix.lower() in (".mp3", ".ogg", ".oga", ".wav", ".flac", ".m4a"):
-            tr = opus_reference_transcode_pcm(ap_f, ap_f.suffix.lstrip(".").lower(), aud_cfg, max_duration_s=16.0)
-            if tr is not None:
-                rel_a = ap_f.relative_to(pack_root).as_posix()
-                _ingest_pcm_clips(tr[0], rel_a, f"aud_{_canon_stem(rel_a)}", max_clips=3)
+            rel_a = ap_f.relative_to(pack_root).as_posix()
+            aud_tasks.append((ap_f, ap_f.suffix.lstrip(".").lower(), 16.0, rel_a, f"aud_{_canon_stem(rel_a)}", 3))
 
     if args.archive_zip.is_file():
         zfd = os.open(args.archive_zip, os.O_RDONLY)
@@ -482,16 +508,13 @@ def main() -> None:
                 if ext_z in ("mp3", "ogg", "oga", "wav", "flac", "m4a") and 4096 <= usz <= 25_000_000:
                     rb = os.pread(zfd, sl.deflate_bytes or usz, sl.offset)
                     raw_z = zlib.decompress(rb, -15)[:usz] if sl.deflate_bytes else rb
-                    tr = opus_reference_transcode_pcm(raw_z, ext_z, aud_cfg, max_duration_s=14.0)
-                    if tr is not None:
-                        _ingest_pcm_clips(tr[0], f"zip_{Path(nm).stem}", f"zaud_{_canon_stem(nm)}", max_clips=2)
-                        z_aud_cnt += 1
-                        if z_aud_cnt >= 96:
-                            break
+                    aud_tasks.append((raw_z, ext_z, 14.0, f"zip_{Path(nm).stem}", f"zaud_{_canon_stem(nm)}", 2))
+                    z_aud_cnt += 1
+                    if z_aud_cnt >= 96:
+                        break
         finally:
             os.close(zfd)
 
-    # Also harvest embedded SWF soundtrack streams from non-twin musical SWFs
     seen_swf_aud: set[str] = set()
     for swf_p in all_swfs:
         c_st = _canon_stem(swf_p.name)
@@ -502,9 +525,17 @@ def main() -> None:
             continue
         seen_swf_aud.add(c_st)
         raw_s, ext_s = max(blobs, key=lambda kv: len(kv[0]))
-        tr = opus_reference_transcode_pcm(raw_s, ext_s, aud_cfg, max_duration_s=13.0)
-        if tr is not None:
-            _ingest_pcm_clips(tr[0], f"swf_ost_{swf_p.stem}", f"swf_{c_st}", max_clips=2)
+        aud_tasks.append((raw_s, ext_s, 13.0, f"swf_ost_{swf_p.stem}", f"swf_{c_st}", 2))
+
+    def _run_aud_one(t_arg: tuple[object, str, float, str, str, int]):
+        src_in, ext_i, max_d, lbl, ptag, m_cl = t_arg
+        tr = opus_reference_transcode_pcm(src_in, ext_i, aud_cfg, max_duration_s=max_d)
+        return (tr[0], lbl, ptag, m_cl) if tr is not None else None
+
+    with ThreadPoolExecutor(max_workers=10) as tpool:
+        for res_a in tpool.map(_run_aud_one, aud_tasks):
+            if res_a is not None:
+                _ingest_pcm_clips(*res_a)
 
     if aud_rows:
         aud_shards.append(_write_shard(args.out_dir, "audio_opus", len(aud_shards), aud_rows))

@@ -46,8 +46,8 @@ def main() -> None:
     ap.add_argument("--curriculum", type=Path, default=DEFAULT_CURRICULUM)
     ap.add_argument("--out-dir", type=Path, default=DEFAULT_OUT_DIR)
     ap.add_argument("--sizes", type=str, default="768,2048")
-    ap.add_argument("--docs-per-source", type=int, default=192)
-    ap.add_argument("--max-bytes-per-group", type=int, default=1_572_864)
+    ap.add_argument("--docs-per-source", type=int, default=320)
+    ap.add_argument("--max-bytes-per-group", type=int, default=2_621_440)
     ap.add_argument("--report", type=Path, default=None)
     args = ap.parse_args()
 
@@ -87,7 +87,7 @@ def main() -> None:
     emitted: dict[str, dict[str, object]] = {}
     for sz in sizes:
         cfg = clodtok.VocabTrainConfig(
-            vocab_size=sz, max_piece_len=12, overshoot=1.35, em_iters=3, floor=1e-30, min_pair_freq=2,
+            vocab_size=sz, max_piece_len=12, overshoot=1.35, em_iters=3, floor=1e-30, min_pair_freq=10,
         )
         for vname, meth in (("clodtok", 3), ("mingram", 2)):
             tf0 = time.perf_counter()
