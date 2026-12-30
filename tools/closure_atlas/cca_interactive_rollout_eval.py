@@ -138,7 +138,7 @@ def _save_rollout_sheet(cap, dec, out_path: Path) -> dict[str, object]:
         dec_im = Image.frombytes("RGB", (int(dec_t.shape[1]), int(dec_t.shape[0])), bytes(bytearray(dec_t.contiguous().view(-1).tolist())))
         sheet.paste(raw_im.resize((tw, th), Image.Resampling.NEAREST), (pad, y0))
         sheet.paste(dec_im.resize((tw, th), Image.Resampling.NEAREST), (pad * 2 + tw, y0))
-        ocr_txt = " ".join(vision_ocr_rgb_tensor(dec_t).split())
+        ocr_txt = " ".join(vision_ocr_rgb_tensor(dec_t, raw_luma=True)[0].split())
         if ocr_txt:
             ocr_samples.append(ocr_txt[:140])
         draw.text((pad, y0 + th + 6), f"Epoch #{ep_i} Raw Stage | CU01: {_format_action_short(act)}", fill=(150, 220, 255), font=f_sub)

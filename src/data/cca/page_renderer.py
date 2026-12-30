@@ -787,14 +787,23 @@ def vision_ocr_rgb_tensor(
     *,
     y_spans: tuple[tuple[int, int], ...] | None = None,
     x_span: tuple[int, int] | None = None,
+    raw_luma: bool = False,
 ) -> tuple[str, tuple[str, ...], float]:
-    """In-process Apple Vision (VNRecognizeTextRequest on ANE/GPU) over gutter-normalized ink tiles."""
+    """In-process Apple Vision (VNRecognizeTextRequest on ANE/GPU) over gutter-normalized or raw-luma tiles."""
     t0 = time.perf_counter()
-    bw = _build_ocr_ink_sheet(rgb_u8, y_spans, x_span)
+    if raw_luma:
+        img_t = rgb_u8[0] if rgb_u8.ndim == 4 else rgb_u8
+        if img_t.numel() == 0:
+            return "", (), 0.0
+        c3 = img_t[:, :, :3].to(torch.int32)
+        bw = ((77 * c3[:, :, 0] + 150 * c3[:, :, 1] + 29 * c3[:, :, 2]) >> 8).clamp(0, 255).to(torch.uint8)
+        bw = bw.repeat_interleave(2, dim=0).repeat_interleave(2, dim=1).contiguous()
+    else:
+        bw = _build_ocr_ink_sheet(rgb_u8, y_spans, x_span)
     if bw.numel() == 0:
         return "", (), 0.0
     all_lines: list[str] = []
-    for tile in _split_ink_tiles(bw, max_tile_h=960):
+    for tile in (_split_ink_tiles(bw, max_tile_h=960) if not raw_luma else (bw,)):
         all_lines.extend(_vision_ocr_tile_u8(tile))
     tup = tuple(all_lines)
     return "\n".join(tup), tup, (time.perf_counter() - t0) * 1000.0
