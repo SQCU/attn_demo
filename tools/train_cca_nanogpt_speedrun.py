@@ -296,8 +296,8 @@ def _score_completion_under_prompt(
     top_p: float,
 ) -> mx.array:
     """Differentiable per-token logp of recorded `gen_ids` without retokenizing."""
-    x_ids = mx.array([(prompt_ids + list(gen_ids))[:-1]], dtype=mx.uint16)
-    x_sc = mx.array([(prompt_scopes + list(gen_scopes))[:-1]], dtype=mx.uint16)
+    x_ids = mx.array([[*prompt_ids, *gen_ids][:-1]], dtype=mx.uint16)
+    x_sc = mx.array([[*prompt_scopes, *gen_scopes][:-1]], dtype=mx.uint16)
     act_logits = model(x_ids, scopes=x_sc, logit_start=len(prompt_ids) - 1)[0]
     return compute_top_p_logp_for_sequence(act_logits, mx.array(list(gen_ids), dtype=mx.uint16), temperature=temperature, top_p=top_p)
 
