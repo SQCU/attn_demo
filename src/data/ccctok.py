@@ -347,16 +347,7 @@ def encode_closure(closure: DeclaredClosure) -> tuple[bytes, int]:
         cut = bcut if bcut > 0 else (max(1, int(len(wire) * float(closure.release_fraction))) if float(closure.release_fraction) >= 0.0 else 0)
         return wire, cut
     from .cca.fused_views import encode_closures_fused
-    _, post_byte_roots = _partition_closure_byte_roots(closure)
-    wire, cut = encode_closures_fused([closure])[0]
-    if not post_byte_roots:
-        return wire, cut
-    body = bytearray(wire[:-2] if wire.endswith(b"\x00\x00") else wire)
-    post_cut = len(body)
-    for br in post_byte_roots:
-        _append_byte_root(body, br, inh_spec=SPEC_S8, as_bare_root=False)
-    body.extend(b"\x00\x00")
-    return bytes(body), (cut if cut > 0 else post_cut)
+    return encode_closures_fused([closure])[0]
 
 
 def bare_byte_header(byte_len: int, kind_tag: int) -> tuple[bytes, bytes]:

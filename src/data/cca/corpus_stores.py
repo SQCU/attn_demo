@@ -418,10 +418,13 @@ def _norm_uhc_ref(uri: str) -> str:
     return uri.replace("/Sfiles/", "/")
 
 
-def load_uhc_views_and_assets(pack_or_mspa: Path) -> tuple[dict[str, list[bytes]], list[str]]:
+def load_uhc_story_index(pack_or_mspa: Path) -> tuple[Path, Path, dict[str, tuple[int, int]], tuple[str, ...]]:
+    """Index mspa.json page byte spans in O(N) without retaining parsed JSON objects in RAM."""
     mspa_path = pack_or_mspa if pack_or_mspa.is_file() else (pack_or_mspa / "archive/data/mspa.json")
     pack_root = mspa_path.parents[2] if mspa_path.parent.name == "data" else mspa_path.parent
-    raw = mspa_path.read_bytes(); idx_m, depth, beg, k_s, pos, n = {}, 0, 0, "", 0, len(raw)
+    raw = mspa_path.read_bytes()
+    idx_m: dict[str, tuple[int, int]] = {}
+    depth, beg, k_s, pos, n = 0, 0, "", 0, len(raw)
     while pos < n:
         ch = raw[pos]
         if ch == 34:
@@ -439,7 +442,17 @@ def load_uhc_views_and_assets(pack_or_mspa: Path) -> tuple[dict[str, list[bytes]
                 break
             depth -= 1
         pos += 1
-    pages = [f"{p:06d}" for rng in ((1901, 4298), (4300, 4937), (4939, 4987), (4989, 9801), (9805, 10030)) for p in range(rng[0], rng[1] + 1)] + ["darkcage", "darkcage2", "pony", "pony2"]
+    del raw
+    candidates = [f"{p:06d}" for rng in ((1901, 4298), (4300, 4937), (4939, 4987), (4989, 9801), (9805, 10030)) for p in range(rng[0], rng[1] + 1)] + ["darkcage", "darkcage2", "pony", "pony2"]
+    present = tuple(pid for pid in candidates if pid in idx_m)
+    return pack_root, mspa_path, idx_m, present
+
+
+def load_uhc_views_and_assets(pack_or_mspa: Path) -> tuple[dict[str, list[bytes]], list[str]]:
+    pack_root, mspa_path, idx_m, pages = load_uhc_story_index(pack_or_mspa)
+    raw = mspa_path.read_bytes()
+    pos = max((hi for _, hi in idx_m.values()), default=0)
+    n = len(raw)
     markup_f, later_f, record_f, ref_set = [], [], [], set()
     for pid in pages:
         sp = idx_m.get(pid)
@@ -483,17 +496,20 @@ def load_uhc_views_and_assets(pack_or_mspa: Path) -> tuple[dict[str, list[bytes]
                         break
                 q += 1
     del raw
-    hs2 = pack_root / "storyfiles/hs2"
-    if hs2.is_dir():
-        for dirpath, dirnames, filenames in os.walk(hs2):
-            dirnames[:] = [d for d in dirnames if not d.startswith(".")]
-            for fn in filenames:
-                if not fn.startswith("."):
-                    fp = Path(dirpath) / fn
-                    if not fp.is_symlink() and fp.is_file():
-                        ref_set.add("storyfiles/hs2/" + fp.relative_to(hs2).as_posix())
+    for sub_rel in ("storyfiles/hs2", "archive/namcohigh/game/scripts"):
+        sub_dir = pack_root / sub_rel
+        if sub_dir.is_dir():
+            for dirpath, dirnames, filenames in os.walk(sub_dir):
+                dirnames[:] = [d for d in dirnames if not d.startswith(".")]
+                for fn in filenames:
+                    if not fn.startswith("."):
+                        fp = Path(dirpath) / fn
+                        if not fp.is_symlink() and fp.is_file():
+                            ref_set.add(fp.relative_to(pack_root).as_posix())
     sorted_assets = sorted(ref_set)
     game_f: list[bytes] = []
+    swf_text_f: list[bytes] = []
+    from .swf_inspect import extract_swf_text_and_buttons
     for rel in sorted_assets:
         base = rel.rsplit("/", 1)[-1]; ext = base.rsplit(".", 1)[-1].lower() if "." in base else ""
         if ext in ("xml", "html", "js", "txt") or base in ("text", "text2"):
@@ -504,7 +520,15 @@ def load_uhc_views_and_assets(pack_or_mspa: Path) -> tuple[dict[str, list[bytes]
                     rb.decode("utf-8"); game_f.append(rb)
                 except UnicodeDecodeError:
                     pass
-    return {"markup": markup_f, "later": later_f, "record": record_f, "damara": damara_f, "game": game_f}, sorted_assets
+        elif ext == "swf":
+            fp = pack_root / rel
+            if fp.is_file():
+                info = extract_swf_text_and_buttons(fp.read_bytes())
+                if info is not None:
+                    lines = [*info.static_texts, *info.edit_texts, *info.avm_dialogue]
+                    if lines:
+                        swf_text_f.append("\n".join(lines).encode("utf-8", errors="replace"))
+    return {"markup": markup_f, "later": later_f, "record": record_f, "damara": damara_f, "game": game_f, "swf_text": swf_text_f}, sorted_assets
 
 
 def iter_uhc_pack_slices(pack_root: Path, *, referenced_only: bool = False):

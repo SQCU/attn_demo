@@ -643,9 +643,18 @@ def swf_mux_closure(
         prereq.append(ByteRoot(b"AVM1", b"", bytes(avm1_buf)))
     if avm2_buf:
         prereq.append(ByteRoot(b"AVM2", b"", bytes(avm2_buf)))
+    from .swf_inspect import extract_swf_text_and_buttons
+    swf_txt = extract_swf_text_and_buttons(swf_bytes)
+    txt_bytes = b""
+    if swf_txt is not None:
+        lines = [*swf_txt.static_texts, *swf_txt.edit_texts, *swf_txt.avm_dialogue]
+        if lines:
+            txt_bytes = "\n".join(lines).encode("utf-8", errors="replace")
+            prereq.append(ByteRoot(b"TEXT", b"SWFT", txt_bytes))
     meta = struct.pack("<BBHIHH", ver, sig[0], fps_q8, ulen, fcnt, len(media_roots))
     return DeclaredClosure(b"SWF1", meta, (*prereq, *media_roots), float(release_fraction)), {
-        "rasters": n_rasters, "sounds": n_sounds, "avm": n_avm, "frames": fcnt, "opus_bytes": opus_tot,
+        "rasters": n_rasters, "sounds": n_sounds, "avm": n_avm, "frames": fcnt,
+        "opus_bytes": opus_tot, "text_bytes": len(txt_bytes),
     }
 
 
@@ -663,7 +672,7 @@ def demux_reencode_swf_wire(
 def restore_swf_mux_wire(wire: bytes, *, through: int = (1 << 64) - 1) -> dict[str, object]:
     """Invert any byte prefix `through` of an SWF1 closure: prerequisite VGPH/AVM bytecode arrives at stage 0."""
     dc = decode_closure(wire, through=through)
-    vgph = avm1 = avm2 = b""
+    vgph = avm1 = avm2 = text_b = b""
     for br in dc.byte_roots:
         if br.tag4 == b"VGPH":
             vgph = br.payload
@@ -671,6 +680,8 @@ def restore_swf_mux_wire(wire: bytes, *, through: int = (1 << 64) - 1) -> dict[s
             avm1 = br.payload
         elif br.tag4 == b"AVM2":
             avm2 = br.payload
+        elif br.tag4 == b"TEXT":
+            text_b = br.payload
     rasters: list[tuple[int, torch.Tensor]] = []
     snd_groups: dict[int, list[torch.Tensor]] = {}
     for fr in dc.field_roots:
@@ -682,7 +693,7 @@ def restore_swf_mux_wire(wire: bytes, *, through: int = (1 << 64) - 1) -> dict[s
             seg_n = struct.unpack_from("<I", fr.meta, 2)[0] if len(fr.meta) >= 6 else 0
             snd_groups.setdefault(sid, []).append(cola_window_synthesize(fr.frames, orig_samples=seg_n, window=32))
     sounds = [(sid, torch.cat(ps, dim=0) if len(ps) > 1 else ps[0]) for sid, ps in snd_groups.items()]
-    return {"vgph": vgph, "avm1": avm1, "avm2": avm2, "rasters": rasters, "sounds": sounds}
+    return {"vgph": vgph, "avm1": avm1, "avm2": avm2, "text": text_b.decode("utf-8", errors="replace"), "rasters": rasters, "sounds": sounds}
 
 
 def timeseries_chirplet_closure(
@@ -778,6 +789,9 @@ def decode_mux_reencoded_wire(wire: bytes, *, through: int = (1 << 64) - 1):
             return restore_video_mux_wire(wire, through=through)
         case b"SWF1":
             return restore_swf_mux_wire(wire, through=through)
+        case b"CU01":
+            from .computer_use import decode_cu01_rollout_closure
+            return decode_cu01_rollout_closure(dc)
         case b"TSR1":
             return decode_timeseries_chirplet_wire(wire, through=through)
         case _ if dc.field_roots:
@@ -793,6 +807,15 @@ def mux_reencode_octets(
     *, release_fraction: float = -1.0, eng=None,
 ) -> tuple[bytes, str]:
     """Universal deterministic demux / perceptual-Opus / (T,R,C)-chirplet re-encode / remux over arbitrary octets."""
+    if len(raw) >= 16 and raw[:4] == b"CCA3":
+        dc = decode_closure(raw, through=min(len(raw), 256))
+        k_map = {
+            b"CU01": "computer_use", b"PAGE": "page_ocr", b"SWF1": "swf_mux",
+            b"MUX1": "motion", b"MOT1": "motion", b"CC01": "motion",
+            b"AUD1": "audio", b"IMG1": "image", b"TSR1": "timeseries",
+            b"CHAT": "chat", b"TEXT": "text",
+        }
+        return raw, k_map.get(dc.kind4, "binary")
     from .fused_views import encode_closures_fused, tokenize_gif_field_fused
     base = name.rsplit("/", 1)[-1]
     ext = base.rsplit(".", 1)[-1].lower() if "." in base else ""

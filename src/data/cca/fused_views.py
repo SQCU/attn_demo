@@ -702,6 +702,14 @@ def _encode_giant_closure(eng: AppleTileEngine, cl: DeclaredClosure) -> tuple[by
     rcut = max(len(pro_b), int(len(pro_b) + (len(out) - 2 - len(pro_b)) * float(cl.release_fraction))) if float(cl.release_fraction) > 0.0 else 0
     return bytes(out), rcut
 
+def _attach_post_roots(cl: DeclaredClosure, wire: bytes, cut: int) -> tuple[bytes, int]:
+    from src.data.ccctok import SPEC_S8, _append_byte_root, _partition_closure_byte_roots
+    _, post = _partition_closure_byte_roots(cl)
+    if not post: return wire, cut
+    b = bytearray(wire[:-2] if wire.endswith(b"\x00\x00") else wire); pcut = len(b)
+    for br in post: _append_byte_root(b, br, inh_spec=SPEC_S8, as_bare_root=False)
+    b.extend(b"\x00\x00"); return bytes(b), (cut if cut > 0 else pcut)
+
 def encode_closures_fused(closures: list[DeclaredClosure], *, eng: AppleTileEngine | None = None) -> list[tuple[bytes, int]]:
     if not closures: return []
     engine, out, q_idx, q_cls, q_nf, q_ns, q_pb = eng or default_engine(), [(b"", 0)] * len(closures), [], [], 0, 0, 0
@@ -712,36 +720,31 @@ def encode_closures_fused(closures: list[DeclaredClosure], *, eng: AppleTileEngi
             sv, sm, fv, fm = engine.pin_closures(q_cls)
             res = engine.encode_field_batch(sv, sm, fv, fm, vocab=None, want_ids=False, rounds=1, any_gif=False)
             wb, sb, pc = tensor_bytes(res.ccc_wire), res.stream_bounds.tolist(), res.prompt_cuts.tolist()
-        for k, dst_i in enumerate(q_idx): out[dst_i] = (wb[sb[k][0]:sb[k][0] + sb[k][1]], pc[k])
+        for k, dst_i in enumerate(q_idx): out[dst_i] = _attach_post_roots(closures[dst_i], wb[sb[k][0]:sb[k][0] + sb[k][1]], pc[k])
         q_idx.clear(); q_cls.clear(); q_nf = q_ns = q_pb = 0
     for idx, cl in enumerate(closures):
         if not any(isinstance(r, FieldRoot) for r in cl.roots): out[idx] = encode_closure(cl); continue
         nf, ns, pb = _closure_frame_sample_cost(cl)
-        if nf > 28_000 or ns > 28_000_000 or pb > 12_000_000: flush(); out[idx] = _encode_giant_closure(engine, cl); continue
+        if nf > 28_000 or ns > 28_000_000 or pb > 12_000_000: flush(); out[idx] = _attach_post_roots(cl, *_encode_giant_closure(engine, cl)); continue
         if q_cls and (len(q_cls) >= 64 or q_nf + nf > 28_000 or q_ns + ns > 24_000_000 or q_pb + pb > 12_000_000): flush()
         q_idx.append(idx); q_cls.append(cl); q_nf += nf; q_ns += ns; q_pb += pb
     flush(); return out
 
 def encode_cc01_field_fused(frames: torch.Tensor, *, s_rank: int = 2, time_base: tuple[int, int] = (1, 100), arrival_window: int = 16, quant_shift: int = 0, deadzone: int = 0, ycocg: bool = False, release_fraction: float | None = None, chirplet: bool = True, chirp_rate_idx: int = 1, windowed_ola: bool = False) -> tuple[bytes, int, bool]:
-    rf = -1.0 if release_fraction is None else float(release_fraction)
-    cl = DeclaredClosure(CC01_TAG, b"", (FieldRoot(CC01_TAG, frames, b"", int(s_rank), (int(time_base[0]), int(time_base[1])), int(arrival_window), int(quant_shift), int(deadzone), bool(ycocg), bool(chirplet), int(chirp_rate_idx), bool(windowed_ola)),), rf)
-    wire, cut = encode_closures_fused([cl])[0]
-    pro, _, _, _ = build_closure_prologue(cl, raw_gif=False)
-    return wire, cut, len(wire) > len(pro) + 2
+    cl = DeclaredClosure(CC01_TAG, b"", (FieldRoot(CC01_TAG, frames, b"", int(s_rank), (int(time_base[0]), int(time_base[1])), int(arrival_window), int(quant_shift), int(deadzone), bool(ycocg), bool(chirplet), int(chirp_rate_idx), bool(windowed_ola)),), -1.0 if release_fraction is None else float(release_fraction))
+    wire, cut = encode_closures_fused([cl])[0]; return wire, cut, len(wire) > len(build_closure_prologue(cl, raw_gif=False)[0]) + 2
 
 def tokenize_gif_field_fused(data: bytes, *, cuts: bool = False, arrival_window: int = 16, release_fraction: float = -1.0, chirplet: bool = True, chirp_rate_idx: int = 1, quant_shift: int = 0, deadzone: int = 0):
     eng = default_engine()
     with eng._lock:
-        rv, rm, fv, fm = eng.pin_gif_corpus([bytes(data)], arrival_window=arrival_window, release_fraction=release_fraction, chirplet=chirplet, chirp_rate_idx=chirp_rate_idx, quant_shift=quant_shift, deadzone=deadzone)
-        res = eng.encode_field_batch(rv, rm, fv, fm, vocab=None, want_ids=False, rounds=1, any_gif=True)
+        res = eng.encode_field_batch(*eng.pin_gif_corpus([bytes(data)], arrival_window=arrival_window, release_fraction=release_fraction, chirplet=chirplet, chirp_rate_idx=chirp_rate_idx, quant_shift=quant_shift, deadzone=deadzone), vocab=None, want_ids=False, rounds=1, any_gif=True)
         wire, cut = tensor_bytes(res.ccc_wire), int(res.prompt_cuts[0].item())
     return (wire, cut) if float(release_fraction) >= 0.0 else ((wire, [(0, len(wire))]) if cuts else wire)
 
 def tokenize_gif_ids_fused(data: bytes, vocab_or_bytes: VocabTables | bytes, *, cuts: bool = False, arrival_window: int = 16, chirplet: bool = True, chirp_rate_idx: int = 1, quant_shift: int = 0, deadzone: int = 0):
     eng, vt = default_engine(), get_vocab_tables(vocab_or_bytes)
     with eng._lock:
-        rv, rm, fv, fm = eng.pin_gif_corpus([bytes(data)], arrival_window=arrival_window, chirplet=chirplet, chirp_rate_idx=chirp_rate_idx, quant_shift=quant_shift, deadzone=deadzone)
-        res = eng.encode_field_batch(rv, rm, fv, fm, vocab=vt, want_ids=True, rounds=1, any_gif=True)
+        res = eng.encode_field_batch(*eng.pin_gif_corpus([bytes(data)], arrival_window=arrival_window, chirplet=chirplet, chirp_rate_idx=chirp_rate_idx, quant_shift=quant_shift, deadzone=deadzone), vocab=vt, want_ids=True, rounds=1, any_gif=True)
         ids_b, sc_b, nt = tensor_bytes(res.ids_u16), tensor_bytes(res.scopes_u16), res.ids_u16.numel()
     return (ids_b, sc_b, [(0, nt)]) if cuts else (ids_b, sc_b)
 
@@ -781,18 +784,14 @@ def stream_large_slice_viterbi(eng: AppleTileEngine, vt: VocabTables, fd: int, s
         while cur > 1: lvls.append((cur >> 6, cur & 63)); cur = (cur >> 6) + int((cur & 63) > 0)
         tile_chunks((c for fw, rem in reversed(lvls) for c in ([ff8] * ((fw << 3) >> 23) + ([ff8[:(fw << 3) & 0x7FFFFF]] if ((fw << 3) & 0x7FFFFF) else []) + ([((1 << rem) - 1).to_bytes(8, "little")] if rem else []))), 5)
     if sl.deflate_bytes:
-        dco = __import__("zlib").decompressobj(-15)
-        tile_chunks((dco.decompress(os.pread(fd, min(8_388_608, sl.deflate_bytes - o), sl.offset + o)) for o in range(0, sl.deflate_bytes, 8_388_608)), 6)
-    else:
-        tile_chunks((os.pread(fd, min(8_388_608, byte_len - o), sl.offset + o) for o in range(0, byte_len, 8_388_608)), 6)
+        dco = __import__("zlib").decompressobj(-15); tile_chunks((dco.decompress(os.pread(fd, min(8_388_608, sl.deflate_bytes - o), sl.offset + o)) for o in range(0, sl.deflate_bytes, 8_388_608)), 6)
+    else: tile_chunks((os.pread(fd, min(8_388_608, byte_len - o), sl.offset + o) for o in range(0, byte_len, 8_388_608)), 6)
     return wire_b, tok_n
 
 def __getattr__(name: str):
     if name in ("retokenize_homestuck_mspa", "retokenize_slice_stream", "retokenize_zip_stream", "retokenize_asset_pack"):
-        from src.data.cca import corpus_stores
-        return getattr(corpus_stores, name)
+        return getattr(__import__("src.data.cca.corpus_stores", fromlist=[name]), name)
     raise AttributeError(name)
 
 if __name__ == "__main__":
-    from src.data.cca.corpus_stores import run_retokenize_cli
-    run_retokenize_cli(sys.argv[1:])
+    from src.data.cca.corpus_stores import run_retokenize_cli; run_retokenize_cli(sys.argv[1:])

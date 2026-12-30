@@ -513,11 +513,11 @@ def homestuck_page_closure(
         roots: tuple[ByteRoot | FieldRoot, ...] = tuple(f_roots)
     else:
         rew = encode_homestuck_markup(rendered.raw_markup, cfg.markup_mode)
-        b_meta = cfg.markup_mode.encode("ascii")[:8].ljust(8, b" ")
+        b_meta = FOURCC_PGTX + cfg.markup_mode.encode("ascii")[:8].ljust(8, b" ")
         if order == "visual_first":
-            roots = (*f_roots, ByteRoot(FOURCC_PGTX, b_meta, rew, requires=tuple(range(len(f_roots)))))
+            roots = (*f_roots, ByteRoot(b"TEXT", b_meta, rew, requires=tuple(range(len(f_roots)))))
         else:
-            roots = (ByteRoot(FOURCC_PGTX, b_meta, rew), *f_roots)
+            roots = (ByteRoot(b"TEXT", b_meta, rew), *f_roots)
     return DeclaredClosure(FOURCC_PAGE, meta, roots, release_fraction=release_fraction), rendered
 
 
@@ -604,7 +604,8 @@ def decode_homestuck_page_closure(
     markup = b""
     if dc.byte_roots:
         br = dc.byte_roots[0]
-        mode = br.meta[:8].decode("ascii", errors="replace").strip() or "label"
+        m_slice = br.meta[4:12] if br.meta[:4] == FOURCC_PGTX else br.meta[:8]
+        mode = m_slice.decode("ascii", errors="replace").strip() or "label"
         markup = decode_homestuck_markup(br.payload, mode) if mode != "literal" else br.payload
     return rgb, markup, info
 

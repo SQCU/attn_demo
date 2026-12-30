@@ -147,6 +147,8 @@ def live_identity(loader: LiveCorpusLoader) -> dict[str, str]:
     if loader.book is None:
         raise FileNotFoundError("Engram evaluation requires a vocabulary directory")
     files = [Path(__file__), loader.book,
+             data / "cca/computer_use.py", data / "cca/swf_inspect.py",
+             data / "cca/interactive_rollout.py",
              data / "cca/corpus_stores.py", data / "cca/live_corpus_loader.py",
              data / "cca/page_renderer.py", data / "cca/source_codecs.py",
              data / "header.py", data / "cca/fused_views.py",

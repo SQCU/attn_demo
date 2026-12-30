@@ -31,6 +31,7 @@ from ..ccctok import (
     DeclaredClosure,
     FieldRoot,
     build_closure_prologue,
+    detokenize,
     encode_closure,
     tokenize,
 )
@@ -48,6 +49,7 @@ from .corpus_stores import (
     encode_parquet_columns,
     iter_uhc_pack_slices,
     iter_zip_stream_slices,
+    load_uhc_story_index,
     load_uhc_views_and_assets,
     opus_manifest_rows,
     raster_manifest_rows,
@@ -196,11 +198,12 @@ def _spec(values: dict) -> SourceSpec:
             return ParquetSource(**fields)
         case "memory_db":
             return MemoryDBSource(**fields)
-        case "sectioned_articles" | "archived_guides" | "deletion_debates" | "threaded_posts" | "media" as kind:
-            is_med = (kind == "media")
+        case "sectioned_articles" | "archived_guides" | "deletion_debates" | "threaded_posts" | "media" | "homestuck_pages" as kind:
+            is_med = kind in ("media", "homestuck_pages")
             fields.setdefault("src_id", -1)
             fields.setdefault("arm", "multimodal" if is_med else "webtext")
-            fields.setdefault("modalities", ("image", "motion", "audio") if is_med else ("text", "chat"))
+            default_mods = ("page_ocr", "chat", "image", "text") if kind == "homestuck_pages" else (("image", "motion", "audio") if is_med else ("text", "chat"))
+            fields.setdefault("modalities", default_mods)
             fields.setdefault("weight", 1.0)
             return IndexedCorpusSource(**fields)
         case other:
@@ -586,11 +589,64 @@ def _sample_media(cfg, src, split, counter, is_chat, modality, state) -> Sampled
     raise RuntimeError(f"No {modality} observation for {src.name} {split}")
 
 
+def _homestuck_page_partitions(cfg, src: IndexedCorpusSource, state):
+    key = ("hs_pages", src.name)
+    if key not in state:
+        with state.get("lock", nullcontext()):
+            if key not in state:
+                pack_root, mspa_path, idx_m, pages = load_uhc_story_index(Path(src.archive_dir or src.jsonl_path))
+                parts: dict[str, list[str]] = {"train": [], "holdout": []}
+                for pid in pages:
+                    parts[_parent_split(pid, cfg.holdout_mod)].append(pid)
+                state[key] = (pack_root, mspa_path, idx_m, {k: tuple(v) for k, v in parts.items()})
+    return state[key]
+
+
+def _sample_homestuck_page(cfg, src: IndexedCorpusSource, split: str, counter: int, is_chat: bool, modality: str | None, state) -> SampledDocument:
+    from .page_renderer import DEEP_MILD_OCR_PAGE_CONFIG, encode_homestuck_page_wire
+    pack_root, mspa_path, idx_m, parts = _homestuck_page_partitions(cfg, src, state)
+    pids = parts[split]
+    if not pids:
+        raise ValueError(f"No {split} Homestuck pages in {mspa_path}")
+    pid = pids[choose(counter, len(pids))]
+    lo, hi = idx_m[pid]
+    fd = os.open(mspa_path, os.O_RDONLY)
+    try:
+        pslice = os.pread(fd, hi - lo, lo)
+    finally:
+        os.close(fd)
+    story_one = literal_json_loads(b"{" + pslice + b"}")
+    if modality == "image" and not is_chat:
+        order = "visual_only"
+    elif is_chat or choose(counter + 1, 2) == 0:
+        order = "visual_first"
+    else:
+        order = "markup_first"
+    wire, cut, rendered = encode_homestuck_page_wire(pid, story_one, pack_root=pack_root, cfg=DEEP_MILD_OCR_PAGE_CONFIG, order=order)
+    raw_sz = len(rendered.raw_markup) + int(rendered.rgb_u8.numel())
+    mod_out = modality or ("chat" if is_chat else "page_ocr")
+    return SampledDocument(pid, src.src_id, src.name, mod_out, wire, raw_sz, is_chat, cut if is_chat else 0)
+
+
+def _closure_trailing_text_cut(wire: bytes, fallback_frac: float) -> int:
+    forest = detokenize(wire)
+    children = [i for i, e in enumerate(forest.enclosures) if i > 0 and e.parent == 0]
+    if len(children) >= 2:
+        last_e = forest.enclosures[children[-1]]
+        if forest.wire[last_e.meta_lo:last_e.meta_lo + 4] == b"TEXT":
+            return last_e.wire_lo
+        first_e = forest.enclosures[children[0]]
+        return first_e.wire_hi
+    return max(1, int(len(wire) * fallback_frac))
+
+
 def has_split(cfg, src, split, state, modality=None) -> bool:
     match src:
         case IndexedCorpusSource(kind="media"):
             available = _media_inputs(cfg, src, split, state)[3]
             return bool(available) if modality is None else modality in available
+        case IndexedCorpusSource(kind="homestuck_pages"):
+            return bool(_homestuck_page_partitions(cfg, src, state)[3][split])
         case IndexedCorpusSource():
             return True
         case _:
@@ -624,6 +680,8 @@ def sample_source_document(cfg, src, split, counter, is_chat, modality, state_ca
     match src:
         case IndexedCorpusSource(kind="media"):
             return _sample_media(cfg, src, split, counter, is_chat, modality, state_cache)
+        case IndexedCorpusSource(kind="homestuck_pages"):
+            return _sample_homestuck_page(cfg, src, split, counter, is_chat, modality, state_cache)
         case IndexedCorpusSource():
             for attempt in range(32):
                 draw = splitmix64(counter + attempt)
@@ -640,10 +698,10 @@ def sample_source_document(cfg, src, split, counter, is_chat, modality, state_ca
             rec = source_record(cfg, src, counter, state_cache, split)
     raw = rec.read_bytes()
     wire, det_mod = mux_reencode_octets(raw, rec.name, release_fraction=cfg.coarse_stage_fraction if is_chat else -1.0)
-    if is_chat and det_mod == "text":
+    if is_chat and det_mod == "text" and raw[:4] != b"CCA3":
         cut = max(1, len(raw) // 3)
         return _chat_bytes(src, rec.parent_id, raw[:cut], raw[cut:])
-    cut_b = max(1, int(len(wire) * cfg.coarse_stage_fraction)) if is_chat else 0
+    cut_b = _closure_trailing_text_cut(wire, cfg.coarse_stage_fraction) if is_chat else 0
     return SampledDocument(rec.parent_id, src.src_id, src.name, modality or (det_mod if det_mod in src.modalities else src.modalities[0]), wire, len(raw), is_chat, cut_b)
 
 
