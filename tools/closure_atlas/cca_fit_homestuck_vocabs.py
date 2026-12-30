@@ -61,16 +61,9 @@ def main() -> None:
     group_meta: list[dict[str, object]] = []
 
     src_weights_pre = loader.weights[False]
-    for s_idx, src_name in enumerate(loader.source_names):
+    for src_name in loader.source_names:
         w_docs: list[bytes] = list(by_src_docs[src_name])
         tot_b = sum(len(w) for w in w_docs)
-        if len(w_docs) < 64:
-            for k in range(64 - len(w_docs)):
-                if tot_b >= int(args.max_bytes_per_group):
-                    break
-                samp = loader.sample(s_idx * 100_000 + k, split="train", is_chat=False, source=src_name)
-                w_docs.append(samp.wire)
-                tot_b += len(samp.wire)
         groups.append(w_docs)
         gw = float(src_weights_pre.get(src_name, 1.0 / len(loader.source_names)))
         weights.append(gw)
