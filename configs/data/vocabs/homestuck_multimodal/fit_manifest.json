@@ -1,0 +1,106 @@
+{
+ "curriculum": "configs/data/homestuck_multimodal_curriculum_768.toml",
+ "elapsed_s": 33.656,
+ "train_groups": [
+  {
+   "source": "hs_mspa_markup",
+   "docs": 320,
+   "wire_bytes": 255068,
+   "weight": 0.35
+  },
+  {
+   "source": "hs_scripts_dialogue",
+   "docs": 320,
+   "wire_bytes": 2404907,
+   "weight": 0.15
+  },
+  {
+   "source": "hs_page_ocr",
+   "docs": 44,
+   "wire_bytes": 2640748,
+   "weight": 0.15
+  },
+  {
+   "source": "hs_cu01_rollouts",
+   "docs": 7,
+   "wire_bytes": 3189142,
+   "weight": 0.1
+  },
+  {
+   "source": "hs_still_panels",
+   "docs": 108,
+   "wire_bytes": 2638998,
+   "weight": 0.08
+  },
+  {
+   "source": "hs_motion_panels_swfs",
+   "docs": 4,
+   "wire_bytes": 8277049,
+   "weight": 0.07
+  },
+  {
+   "source": "hs_audio_opus",
+   "docs": 8,
+   "wire_bytes": 2652880,
+   "weight": 0.1
+  }
+ ],
+ "dictionaries": {
+  "clodtok-768": {
+   "file": "clodtok-768.ccv",
+   "vocab_size": 768,
+   "method": 3,
+   "max_piece_len": 12,
+   "sha256": "b2601b612a028de0e4a1f848bff30d4f705e6d09f614d9f0e20caac5d3389e66",
+   "fit_sec": 6.249,
+   "dancestor_probe_tokens": 967,
+   "dancestor_bytes_per_token": 0.8097
+  },
+  "mingram-768": {
+   "file": "mingram-768.ccv",
+   "vocab_size": 768,
+   "method": 2,
+   "max_piece_len": 12,
+   "sha256": "2249de147dcb3c8b6a6b1b67391a33563317932bfca72519e7d40da51002046c",
+   "fit_sec": 5.368,
+   "dancestor_probe_tokens": 867,
+   "dancestor_bytes_per_token": 0.9031
+  },
+  "mingram-last-768": {
+   "file": "mingram-last-768.ccv",
+   "vocab_size": 768,
+   "method": 1,
+   "max_piece_len": 12,
+   "sha256": "443ff6acddb783b7a5442a6168d93b6b8bdd886504d526aba55964696146785f",
+   "exact_tail_parity": true
+  },
+  "clodtok-2048": {
+   "file": "clodtok-2048.ccv",
+   "vocab_size": 2048,
+   "method": 3,
+   "max_piece_len": 12,
+   "sha256": "f9f3adb0905fe719aba55a354be82e10ba0a4b4be187f3dda7d0fe136c54e615",
+   "fit_sec": 5.928,
+   "dancestor_probe_tokens": 779,
+   "dancestor_bytes_per_token": 1.0051
+  },
+  "mingram-2048": {
+   "file": "mingram-2048.ccv",
+   "vocab_size": 2048,
+   "method": 2,
+   "max_piece_len": 12,
+   "sha256": "d3d46309e60ae22a5b50e5ed50d8f1cd34ea30d81f3cf4ba80e2013cd624c539",
+   "fit_sec": 5.592,
+   "dancestor_probe_tokens": 757,
+   "dancestor_bytes_per_token": 1.0343
+  },
+  "mingram-last-2048": {
+   "file": "mingram-last-2048.ccv",
+   "vocab_size": 2048,
+   "method": 1,
+   "max_piece_len": 12,
+   "sha256": "3ff3eaba13f8743a3b98798c7be8b73a641f77a94589ce9869b54e5291060dc9",
+   "exact_tail_parity": true
+  }
+ }
+}
