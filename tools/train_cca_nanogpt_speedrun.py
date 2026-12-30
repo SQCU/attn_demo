@@ -431,11 +431,38 @@ def _accumulate(total, grads):
 def _sync_gradients(grads, dist_ctx: DistributedContext, scale: float):
     scaled = mutils.tree_map(lambda g: (g * scale).astype(mx.bfloat16), grads)
     mx.eval(scaled)
-    cstream = mx.cpu if dist_ctx.backend == "ring" else None
-    avg = nn.average_gradients(scaled, group=dist_ctx.group, all_reduce_size=8 * 1024 ** 2,
-                               communication_stream=cstream)
-    mx.eval(avg)
-    return avg
+    if dist_ctx.backend != "ring":
+        avg = nn.average_gradients(scaled, group=dist_ctx.group, all_reduce_size=32 * 1024 ** 2)
+        mx.eval(avg)
+        return avg
+    flat = mutils.tree_flatten(scaled)
+    inv_n = 1.0 / float(dist_ctx.world_size)
+    out_flat: list[tuple[str, mx.array]] = []
+    chunk_bytes = 4 * 1024 ** 2
+    i, n = 0, len(flat)
+    with mx.stream(mx.cpu):
+        while i < n:
+            j, tot_b, acc_elems = i, 0, 0
+            parts: list[mx.array] = []
+            offs: list[int] = []
+            while j < n and (j == i or tot_b + flat[j][1].nbytes <= chunk_bytes):
+                if parts:
+                    offs.append(acc_elems)
+                arr = flat[j][1]
+                parts.append(arr.reshape(-1))
+                acc_elems += arr.size
+                tot_b += arr.nbytes
+                j += 1
+            big = parts[0] if len(parts) == 1 else mx.concatenate(parts)
+            red = mx.distributed.all_sum(big, group=dist_ctx.group, stream=mx.cpu) * mx.array(inv_n, dtype=big.dtype)
+            mx.eval(red)
+            splits = [red] if len(parts) == 1 else mx.split(red, offs)
+            for k_off, sp in enumerate(splits):
+                nm, orig = flat[i + k_off]
+                out_flat.append((nm, sp.reshape(orig.shape)))
+            mx.eval([x[1] for x in out_flat[i:j]])
+            i = j
+    return mutils.tree_unflatten(out_flat)
 
 
 def _update_crossings(crossings: dict[str, dict[str, Any] | None], bpb: float, step: int, wall_sec: float, raw_bytes: int, tokens: int) -> None:
