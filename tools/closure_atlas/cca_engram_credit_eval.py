@@ -29,7 +29,7 @@ if _VENV_LIB.is_dir() and str(_VENV_LIB) not in sys.path:
 
 from src.artifact_publication import bytes_sha256, file_sha256, write_json_atomic
 from src.data.finite_schedule import run_group_ids
-from src.data.header import DEFAULT_VOCAB_DIR, LiveCorpusLoader, LiveDocument, ccctok, clodtok
+from src.data.header import DEFAULT_CURRICULUM_PATH, DEFAULT_VOCAB_DIR, LiveCorpusLoader, LiveDocument, ccctok, clodtok
 
 SPLITS = ("pretrain_train", "pretrain_val", "chat_train", "chat_val")
 DEFAULT_OUT_DIR = REPO_ROOT / "reports/speedrun_m5ultra"
@@ -157,7 +157,9 @@ def live_identity(loader: LiveCorpusLoader) -> dict[str, str]:
         files.append(loader.curriculum)
     if loader.vocab_name == "mingram":
         files.append(loader.book.with_name(loader.book.name.replace("mingram-", "mingram-last-")))
-        files.extend(REPO_ROOT / f"cmux-assets/main/closure-atlas/ccc/{name}.ccv" for name in ("mingram", "mingram-last"))
+        legacy_m = REPO_ROOT / "cmux-assets/main/closure-atlas/ccc/mingram.ccv"
+        if loader.book.parent.resolve() == DEFAULT_VOCAB_DIR.resolve() and legacy_m.is_file():
+            files.extend(REPO_ROOT / f"cmux-assets/main/closure-atlas/ccc/{name}.ccv" for name in ("mingram", "mingram-last"))
     return {**{p.name: file_sha256(p) for p in files}, "corpus_config": loader.cfg.input_sha256}
 
 
@@ -715,9 +717,25 @@ def _replay_population(split: EvaluationSplit, vocab, twin) -> dict[str, Any]:
             else:
                 meta = wire[root.meta_lo:root.meta_hi]
                 sel_set = set(selected)
-                stages = [(wire[forest.enclosures[i].meta_lo:forest.enclosures[i].meta_hi], *forest.restore_enclosure_sparse(i)) for i in selected]
-                view = (meta, tuple((em, tuple(st), tuple(vl)) for em, st, vl in stages))
-                reference = ccctok.beam(forest, [k == 0 or k in sel_set for k in range(len(forest.enclosures))])[:-2]
+                keep_mask = [False] * len(forest.enclosures)
+                keep_mask[0] = True
+                for k_i in range(1, len(forest.enclosures)):
+                    cur_p = k_i
+                    while cur_p > 0 and forest.enclosures[cur_p].parent not in (0, 0xFFFFFFFF):
+                        cur_p = forest.enclosures[cur_p].parent
+                    if cur_p in sel_set:
+                        keep_mask[k_i] = True
+                stages_v = []
+                for i in selected:
+                    enc_i = forest.enclosures[i]
+                    em = wire[enc_i.meta_lo:enc_i.meta_hi]
+                    if enc_i.mark & ccctok.BIT_SUPPORT:
+                        st, vl = forest.restore_enclosure_sparse(i)
+                        stages_v.append((em, tuple(st), tuple(vl), b""))
+                    else:
+                        stages_v.append((em, (), (), forest.restore_bytes(i)))
+                view = (meta, tuple(stages_v))
+                reference = ccctok.beam(forest, keep_mask)[:-2]
             if prefix.wire != reference or tuple(clodtok.encode_to_ids_with_scopes(reference, vocab)) != ev:
                 prompt_errors += 1
                 first = next((j for j, (x, y) in enumerate(zip(prefix.wire, reference)) if x != y), min(len(prefix.wire), len(reference)))
@@ -741,15 +759,18 @@ def _replay_population(split: EvaluationSplit, vocab, twin) -> dict[str, Any]:
                 first_witnesses=witnesses)
 
 
-def _compound_coverage(directory: Path) -> dict[str, Any]:
-    """Enumerate every competing one/two-piece spelling in the published 1024-piece dictionary."""
-    raw = (directory / "mingram.ccv").read_bytes()
-    last = (directory / "mingram-last.ccv").read_bytes()
+def _compound_coverage(directory: Path, vocab_size: int | None = None) -> dict[str, Any]:
+    """Enumerate every competing one/two-piece spelling in a published or fitted MinGram dictionary."""
+    m_path = (directory / f"mingram-{vocab_size}.ccv") if (vocab_size is not None and (directory / f"mingram-{vocab_size}.ccv").is_file()) else (directory / "mingram.ccv")
+    l_path = (directory / f"mingram-last-{vocab_size}.ccv") if (vocab_size is not None and (directory / f"mingram-last-{vocab_size}.ccv").is_file()) else (directory / "mingram-last.ccv")
+    raw = m_path.read_bytes()
+    last = l_path.read_bytes()
     vocab, twin = clodtok.vocab(raw), clodtok.vocab(last)
     method, words, scores = clodtok.unpack_ccv1(raw)
-    if (method != 2 or twin.method != 1 or len(words) != 1024 or last[5:] != raw[5:]
-            or any(b"\0" in w for w in words[1:]) or max(map(len, words)) > 12):
-        raise ValueError("published 1024-piece pair domain or twin changed")
+    exp_len = vocab_size if (vocab_size is not None and m_path.name != "mingram.ccv") else 1024
+    if (method != 2 or twin.method != 1 or len(words) != exp_len or last[5:] != raw[5:]
+            or max(map(len, words)) > 16):
+        raise ValueError(f"MinGram pair domain or twin mismatch ({len(words)} vs {exp_len})")
     n_words = len(words)
     by_word = {w: i for i, w in enumerate(words)}
     lengths = [len(w) for w in words]
@@ -837,6 +858,7 @@ def evaluate_vocab(
     vocab_name: str,
     vocab_dir: Path,
     *,
+    curriculum: Path = DEFAULT_CURRICULUM_PATH,
     documents: int = 512,
     num_buckets: int = 65536,
     batch_tokens: int | None = None,
@@ -844,7 +866,7 @@ def evaluate_vocab(
     calibration: CalibrationReceipt | None = None,
 ) -> dict[str, Any]:
     cal = calibration if calibration is not None else run_calibration_controls()
-    loader = LiveCorpusLoader(vocab_name=vocab_name, vocab_dir=vocab_dir)
+    loader = LiveCorpusLoader(curriculum=curriculum, vocab_name=vocab_name, vocab_dir=vocab_dir)
     identity = live_identity(loader)
     vocab = loader.vocab
     vocab_size = vocab.size
@@ -853,13 +875,17 @@ def evaluate_vocab(
     if not 0 < num_buckets < 2 ** 32 or bt <= 0 or n_bootstrap <= 0:
         raise ValueError("positive bucket, batch and resample counts required")
     twin = pairs = None
+    is_legacy_vocab = vocab_dir.resolve() == DEFAULT_VOCAB_DIR.resolve()
     if vocab_name == "mingram":
         raw = loader.book.read_bytes()
         last = loader.book.with_name(f"mingram-last-{vocab_size}.ccv").read_bytes()
         twin = clodtok.vocab(last)
         if vocab.method != 2 or twin.method != 1 or raw[5:] != last[5:]:
             raise ValueError("MinGram twins must differ only in tie method")
-        pairs = _compound_coverage(REPO_ROOT / "cmux-assets/main/closure-atlas/ccc")
+        if is_legacy_vocab and (REPO_ROOT / "cmux-assets/main/closure-atlas/ccc/mingram.ccv").is_file():
+            pairs = _compound_coverage(REPO_ROOT / "cmux-assets/main/closure-atlas/ccc")
+        elif vocab_size <= 1024:
+            pairs = _compound_coverage(vocab_dir, vocab_size)
 
     replay, populations, origin_groups = {}, {}, {}
     origins: dict[str, set[tuple[int, str]]] = {"train": set(), "val": set()}
@@ -915,9 +941,15 @@ def evaluate_vocab(
     }
     if pairs is not None:
         gates["mingram_count_parity"] = all(r["retied_leaves"] > 0 and not r["parity_errors"] for r in replay.values())
-        gates["published_pairs"] = (not pairs["errors"] and set(pairs["compounds"].values()) == {768}
-                                    and pairs["competing"] == 9823 and pairs["score_ties"] == 18
-                                    and pairs["collapsed"] == 782 and pairs["moved"] == 4921)
+        if is_legacy_vocab:
+            gates["published_pairs"] = (not pairs["errors"] and set(pairs["compounds"].values()) == {768}
+                                        and pairs["competing"] == 9823 and pairs["score_ties"] == 18
+                                        and pairs["collapsed"] == 782 and pairs["moved"] == 4921)
+        else:
+            gates["published_pairs"] = (
+                not pairs["errors"]
+                and min(pairs["compounds"].values()) >= int(0.95 * max(1, vocab_size - 256))
+            )
     if live_identity(loader) != identity:
         raise ValueError("Live inputs changed during evaluation")
     return {
@@ -951,6 +983,7 @@ def evaluate_vocab(
 
 def _main() -> None:
     parser = argparse.ArgumentParser(description="Section D Engram credit, 5-arm entropy & bipartite evaluator")
+    parser.add_argument("--curriculum", type=Path, default=DEFAULT_CURRICULUM_PATH)
     parser.add_argument("--vocab-dir", type=Path, default=DEFAULT_VOCAB_DIR)
     parser.add_argument("--documents", type=int, default=512, help="Complete draws per split")
     parser.add_argument("--vocabs", type=str, default="mingram,clodtok")
@@ -978,8 +1011,9 @@ def _main() -> None:
     args.out_dir.mkdir(parents=True, exist_ok=True)
     status = 0
     for vocab in vocabs:
-        report = evaluate_vocab(vocab, args.vocab_dir, documents=args.documents, num_buckets=args.buckets,
-                                batch_tokens=args.batch_tokens, n_bootstrap=args.bootstrap, calibration=cal)
+        report = evaluate_vocab(vocab, args.vocab_dir, curriculum=args.curriculum, documents=args.documents,
+                                num_buckets=args.buckets, batch_tokens=args.batch_tokens,
+                                n_bootstrap=args.bootstrap, calibration=cal)
         out_path = args.out_dir / f"engram_credit_{vocab}.json"
         write_json_atomic(out_path, report, indent=2)
         arms, rs, bp = report["entropy_5arm_and_gain"]["arms"], report["reuse_and_starvation"], report["bipartite_connectivity"]

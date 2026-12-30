@@ -635,8 +635,9 @@ def _closure_trailing_text_cut(wire: bytes, fallback_frac: float) -> int:
         last_e = forest.enclosures[children[-1]]
         if forest.wire[last_e.meta_lo:last_e.meta_lo + 4] == b"TEXT":
             return last_e.wire_lo
-        first_e = forest.enclosures[children[0]]
-        return first_e.wire_hi
+        target_b = len(wire) * max(0.05, min(0.95, float(fallback_frac)))
+        best_c = min(children[:-1], key=lambda ci: abs(forest.enclosures[ci].wire_hi - target_b))
+        return forest.enclosures[best_c].wire_hi
     return max(1, int(len(wire) * fallback_frac))
 
 
@@ -697,12 +698,37 @@ def sample_source_document(cfg, src, split, counter, is_chat, modality, state_ca
         case _:
             rec = source_record(cfg, src, counter, state_cache, split)
     raw = rec.read_bytes()
+    orig_raw_bytes = rec.raw_bytes or len(raw)
+    if raw[:4] == b"CCA3":
+        wire, det_mod = mux_reencode_octets(raw, rec.name)
+        alias_mod = {"page_ocr": "image", "computer_use": "motion", "swf_mux": "motion"}.get(det_mod, det_mod)
+        non_chat_mods = [m for m in src.modalities if m != "chat"] or list(src.modalities)
+        mod_out = (
+            modality if (modality is not None and modality != "chat")
+            else (alias_mod if alias_mod in non_chat_mods else non_chat_mods[0])
+        )
+        cut_b = _closure_trailing_text_cut(wire, cfg.coarse_stage_fraction) if is_chat else 0
+        return SampledDocument(rec.parent_id, src.src_id, src.name, mod_out, wire, orig_raw_bytes, is_chat, cut_b)
     wire, det_mod = mux_reencode_octets(raw, rec.name, release_fraction=cfg.coarse_stage_fraction if is_chat else -1.0)
-    if is_chat and det_mod == "text" and raw[:4] != b"CCA3":
-        cut = max(1, len(raw) // 3)
-        return _chat_bytes(src, rec.parent_id, raw[:cut], raw[cut:])
+    if det_mod == "text":
+        txt_win = _slice_text_window(raw.decode("utf-8", errors="replace"), counter + 2, cfg.max_doc_bytes)
+        win_b = txt_win.encode("utf-8", errors="replace") or b"\n"
+        if is_chat:
+            if choose(counter + 3, 4) == 0:
+                p_b = b"User: Continue the next Homestuck story command and pesterlog.\nAssistant: "
+                r_b = win_b[:max(64, cfg.max_doc_bytes // 2)]
+                return _chat_bytes(src, rec.parent_id, p_b, r_b)
+            nl = win_b.find(b"\n\n")
+            if 4 <= nl <= min(256, len(win_b) - 16):
+                hdr_s = win_b[:nl].decode("utf-8", errors="replace").lstrip("# ").strip()
+                p_b = f"User: Write the Homestuck page for command '{hdr_s}'.\nAssistant: ".encode("utf-8", errors="replace")
+                r_b = win_b[nl + 2:].strip() or win_b[nl + 2:]
+                return _chat_bytes(src, rec.parent_id, p_b, r_b)
+            cut = min(max(1, len(win_b) // 3), max(1, len(win_b) - 1))
+            return _chat_bytes(src, rec.parent_id, win_b[:cut], win_b[cut:] or b"\n")
+        return SampledDocument(rec.parent_id, src.src_id, src.name, "text", tokenize(win_b, kind_tag=FOURCC_TEXT), len(win_b), False, 0)
     cut_b = _closure_trailing_text_cut(wire, cfg.coarse_stage_fraction) if is_chat else 0
-    return SampledDocument(rec.parent_id, src.src_id, src.name, modality or (det_mod if det_mod in src.modalities else src.modalities[0]), wire, len(raw), is_chat, cut_b)
+    return SampledDocument(rec.parent_id, src.src_id, src.name, modality or (det_mod if det_mod in src.modalities else src.modalities[0]), wire, orig_raw_bytes, is_chat, cut_b)
 
 
 class LiveCorpusLoader:

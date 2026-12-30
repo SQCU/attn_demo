@@ -100,7 +100,7 @@ def _sync_and_build_node(
 
     # 1. Ensure remote directories exist and write exact MLX ring hostfile.
     prep_cmd = (
-        f"mkdir -p {rdir}/.native_lib && "
+        f"mkdir -p {rdir}/.native_lib {rdir}/build && "
         f"cat > {shlex.quote(hostfile_path)} <<'EOF_MLX_HOSTS'\n"
         f"{ring_hostfile_json}\n"
         f"EOF_MLX_HOSTS"
@@ -125,16 +125,20 @@ def _sync_and_build_node(
     ]
     _run_checked(rsync_repo, capture=True)
 
-    # 3. Only deploy the selected book. Each worker reads the original collections in place.
+    # 3. Only deploy the selected book + pre-compiled arm64 AIR emitter (`emit_fused`).
     _run_checked(["rsync", "-azR", str(book), f"{node.host}:{remote_dir}/"], cwd=snapshot, capture=True)
+    local_emit = REPO_ROOT / ".venv/lib/.tile_build/emit_fused"
+    if not local_emit.is_file():
+        _run_checked(["sh", str(REPO_ROOT / "src/data/build_tile_device.sh"), str(local_emit.parent)], capture=True)
+    _run_checked(["rsync", "-az", str(local_emit), f"{node.host}:{remote_dir}/build/emit_fused"], capture=True)
 
-    # 4. Build fused OCaml AIR 2.8 `.metallib` on the remote M5 Ultra.
+    # 4. Emit fused AIR 2.8 `.metallib` on the remote M5 Ultra (works with or without remote ocamlopt).
     build_script = (
         f"set -euo pipefail; "
         f"cd {rdir}; "
         f"export PY={rpy}; "
-        f"sh src/data/build_tile_device.sh .native_lib/.tile_build; "
-        f"CCCTOK_METALLIB={rdir}/.native_lib/.tile_build/ccctok_fused.metallib PYTHONPATH={rdir} $PY -c "
+        f"chmod +x build/emit_fused && ./build/emit_fused build/ccctok_fused.metallib; "
+        f"CCCTOK_METALLIB={rdir}/build/ccctok_fused.metallib PYTHONPATH={rdir} $PY -c "
         f'\'from src.data.header import ccctok, clodtok; import mlx.core as mx; print(mx.default_device()); '
         f'raise SystemExit(0 if mx.default_device() == mx.gpu and mx.distributed.is_available("{backend}") else 1)\''
     )
@@ -204,6 +208,7 @@ def launch_all_ranks(
             remote_out = f"{remote_dir}/reports/speedrun_m5ultra/{run_name}"
             remote_cmd = (
                 f"cd {rdir} && "
+                f"CCCTOK_METALLIB={rdir}/build/ccctok_fused.metallib "
                 f"PYTHONPATH={rdir}/.native_lib:{rdir} "
                 f"MLX_RANK={node.rank} "
                 f"MLX_HOSTFILE={shlex.quote(hostfile_path)} "
@@ -281,6 +286,8 @@ def launch_jaccl_ring(
         str(jaccl_hostfile.resolve()),
         "--cwd",
         rdir,
+        "--env",
+        f"CCCTOK_METALLIB={rdir}/build/ccctok_fused.metallib",
         "--env",
         f"PYTHONPATH={rdir}/.native_lib:{rdir}",
         "--env",

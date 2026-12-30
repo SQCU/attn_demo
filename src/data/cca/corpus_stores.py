@@ -69,6 +69,8 @@ class ParquetSource(NamedTuple):
     octet_column: str = "octets"
     name_column: str = "name"
     mime_column: str = "mime"
+    parent_column: str = "parent_id"
+    raw_bytes_column: str = "raw_bytes"
     limit: int = 0
     src_id: int = -1
     weight: float = 1.0
@@ -131,6 +133,7 @@ class OctetRecord(NamedTuple):
     byte_length: int
     backing: FileSlice | bytes
     parent_id: str = ""
+    raw_bytes: int = 0
 
     def read_bytes(self) -> bytes:
         match self.backing:
@@ -382,14 +385,17 @@ def _source_rows(src, specs, base, state):
         case FolderSource():
             yield from _folder_rows(src, base)
         case ParquetSource():
-            cols = (src.name_column, src.mime_column, src.octet_column)
+            cols = (src.name_column, src.mime_column, src.octet_column, src.parent_column, src.raw_bytes_column)
             for path in (resolve_store_path(base, p) for p in src.paths):
                 if path.exists():
                     for i, row in enumerate(_parquet_rows(path, cols, src.octet_column)):
                         name = row.get(src.name_column, f"r{i}".encode()).decode(errors="replace")
                         mime = row.get(src.mime_column, b"").decode(errors="replace")
+                        parent = row[src.parent_column].decode(errors="replace") if src.parent_column in row else name
                         span, length = row[src.octet_column]
-                        yield name, f"parquet://{path}#{i}", _mime(name, mime), length, span, name
+                        rb = row.get(src.raw_bytes_column, b"")
+                        raw_sz = struct.unpack("<Q", rb)[0] if len(rb) == 8 else (int(rb.decode()) if rb.isdigit() else length)
+                        yield name, f"parquet://{path}#{i}", _mime(name, mime), length, span, parent, raw_sz
         case MemoryDBSource():
             inputs = (rec for name in src.ingest_sources for rec in source_records(specs, base, name, state))
             yield from _sql_rows(src, inputs)

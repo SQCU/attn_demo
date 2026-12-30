@@ -1,0 +1,173 @@
+title = "Pure Homestuck Full-Archive Multimodal Curriculum (2048 Vocab, CCA3 + CU01 + PGIM_4x4 OCR)"
+
+[curriculum]
+name = "homestuck_multimodal_2048_v1"
+seed = 20261230
+webtext_weight = 0.5
+multimodal_weight = 0.5
+holdout_mod = 10
+max_doc_bytes = 12288
+min_doc_bytes = 64
+media_image_size = 128
+media_audio_sr = 16000
+media_audio_samples = 65536
+media_image_quant_shift = 2
+media_motion_quant_shift = 1
+media_motion_deadzone = 2
+media_audio_quant_shift = 1
+media_audio_deadzone = 1
+require_nonempty_media = true
+
+[vocab]
+vocab_size = 2048
+max_piece_len = 12
+overshoot = 1.35
+em_iters = 3
+floor = 1e-30
+
+[chat_curriculum]
+webtext_chat_weight = 0.5
+multimodal_beam_weight = 0.5
+coarse_stage_fraction = 0.5
+
+# ============================================================================
+# Webtext / Dialogue Arm (50.0% — 8,128 mspa pages + XML/SWFT dialogue scripts)
+# ============================================================================
+
+[[sources]]
+src_id = 0
+name = "hs_mspa_markup"
+arm = "webtext"
+kind = "parquet"
+weight = 0.35
+modalities = ["text", "chat"]
+paths = [
+  "/Users/mdot/datasets/homestuck-multimodal-20261230/mspa_markup_000.parquet",
+  "/Users/mdot/datasets/homestuck-multimodal-20261230/mspa_markup_001.parquet",
+  "/Users/mdot/datasets/homestuck-multimodal-20261230/mspa_markup_002.parquet",
+  "/Users/mdot/datasets/homestuck-multimodal-20261230/mspa_markup_003.parquet",
+  "/Users/mdot/datasets/homestuck-multimodal-20261230/mspa_markup_004.parquet",
+  "/Users/mdot/datasets/homestuck-multimodal-20261230/mspa_markup_005.parquet",
+  "/Users/mdot/datasets/homestuck-multimodal-20261230/mspa_markup_006.parquet",
+  "/Users/mdot/datasets/homestuck-multimodal-20261230/mspa_markup_007.parquet",
+]
+
+[[sources]]
+src_id = 1
+name = "hs_scripts_dialogue"
+arm = "webtext"
+kind = "parquet"
+weight = 0.15
+modalities = ["text", "chat"]
+paths = [
+  "/Users/mdot/datasets/homestuck-multimodal-20261230/scripts_dialogue_000.parquet",
+  "/Users/mdot/datasets/homestuck-multimodal-20261230/scripts_dialogue_001.parquet",
+  "/Users/mdot/datasets/homestuck-multimodal-20261230/scripts_dialogue_002.parquet",
+  "/Users/mdot/datasets/homestuck-multimodal-20261230/scripts_dialogue_003.parquet",
+]
+
+# ============================================================================
+# Multimodal OCR + CU01 Rollouts + Visual/Audio Chirplet Arm (50.0%)
+# ============================================================================
+
+[[sources]]
+src_id = 2
+name = "hs_page_ocr"
+arm = "multimodal"
+kind = "parquet"
+weight = 0.15
+modalities = ["image"]
+paths = [
+  "/Users/mdot/datasets/homestuck-multimodal-20261230/page_ocr_000.parquet",
+  "/Users/mdot/datasets/homestuck-multimodal-20261230/page_ocr_001.parquet",
+  "/Users/mdot/datasets/homestuck-multimodal-20261230/page_ocr_002.parquet",
+  "/Users/mdot/datasets/homestuck-multimodal-20261230/page_ocr_003.parquet",
+  "/Users/mdot/datasets/homestuck-multimodal-20261230/page_ocr_004.parquet",
+  "/Users/mdot/datasets/homestuck-multimodal-20261230/page_ocr_005.parquet",
+  "/Users/mdot/datasets/homestuck-multimodal-20261230/page_ocr_006.parquet",
+  "/Users/mdot/datasets/homestuck-multimodal-20261230/page_ocr_007.parquet",
+  "/Users/mdot/datasets/homestuck-multimodal-20261230/page_ocr_008.parquet",
+  "/Users/mdot/datasets/homestuck-multimodal-20261230/page_ocr_009.parquet",
+  "/Users/mdot/datasets/homestuck-multimodal-20261230/page_ocr_010.parquet",
+  "/Users/mdot/datasets/homestuck-multimodal-20261230/page_ocr_011.parquet",
+  "/Users/mdot/datasets/homestuck-multimodal-20261230/page_ocr_012.parquet",
+  "/Users/mdot/datasets/homestuck-multimodal-20261230/page_ocr_013.parquet",
+  "/Users/mdot/datasets/homestuck-multimodal-20261230/page_ocr_014.parquet",
+  "/Users/mdot/datasets/homestuck-multimodal-20261230/page_ocr_015.parquet",
+]
+
+[[sources]]
+src_id = 3
+name = "hs_cu01_rollouts"
+arm = "multimodal"
+kind = "parquet"
+weight = 0.10
+modalities = ["motion"]
+paths = [
+  "/Users/mdot/datasets/homestuck-multimodal-20261230/cu01_rollouts_000.parquet",
+  "/Users/mdot/datasets/homestuck-multimodal-20261230/cu01_rollouts_001.parquet",
+  "/Users/mdot/datasets/homestuck-multimodal-20261230/cu01_rollouts_002.parquet",
+  "/Users/mdot/datasets/homestuck-multimodal-20261230/cu01_rollouts_003.parquet",
+  "/Users/mdot/datasets/homestuck-multimodal-20261230/cu01_rollouts_004.parquet",
+  "/Users/mdot/datasets/homestuck-multimodal-20261230/cu01_rollouts_005.parquet",
+]
+
+[[sources]]
+src_id = 4
+name = "hs_still_panels"
+arm = "multimodal"
+kind = "parquet"
+weight = 0.08
+modalities = ["image"]
+paths = [
+  "/Users/mdot/datasets/homestuck-multimodal-20261230/still_panels_000.parquet",
+  "/Users/mdot/datasets/homestuck-multimodal-20261230/still_panels_001.parquet",
+  "/Users/mdot/datasets/homestuck-multimodal-20261230/still_panels_002.parquet",
+  "/Users/mdot/datasets/homestuck-multimodal-20261230/still_panels_003.parquet",
+  "/Users/mdot/datasets/homestuck-multimodal-20261230/still_panels_004.parquet",
+  "/Users/mdot/datasets/homestuck-multimodal-20261230/still_panels_005.parquet",
+  "/Users/mdot/datasets/homestuck-multimodal-20261230/still_panels_006.parquet",
+  "/Users/mdot/datasets/homestuck-multimodal-20261230/still_panels_007.parquet",
+]
+
+[[sources]]
+src_id = 5
+name = "hs_motion_panels_swfs"
+arm = "multimodal"
+kind = "parquet"
+weight = 0.07
+modalities = ["motion"]
+paths = [
+  "/Users/mdot/datasets/homestuck-multimodal-20261230/motion_panels_swfs_000.parquet",
+  "/Users/mdot/datasets/homestuck-multimodal-20261230/motion_panels_swfs_001.parquet",
+  "/Users/mdot/datasets/homestuck-multimodal-20261230/motion_panels_swfs_002.parquet",
+  "/Users/mdot/datasets/homestuck-multimodal-20261230/motion_panels_swfs_003.parquet",
+  "/Users/mdot/datasets/homestuck-multimodal-20261230/motion_panels_swfs_004.parquet",
+  "/Users/mdot/datasets/homestuck-multimodal-20261230/motion_panels_swfs_005.parquet",
+  "/Users/mdot/datasets/homestuck-multimodal-20261230/motion_panels_swfs_006.parquet",
+  "/Users/mdot/datasets/homestuck-multimodal-20261230/motion_panels_swfs_007.parquet",
+  "/Users/mdot/datasets/homestuck-multimodal-20261230/motion_panels_swfs_008.parquet",
+  "/Users/mdot/datasets/homestuck-multimodal-20261230/motion_panels_swfs_009.parquet",
+]
+
+[[sources]]
+src_id = 6
+name = "hs_audio_opus"
+arm = "multimodal"
+kind = "parquet"
+weight = 0.10
+modalities = ["audio"]
+paths = [
+  "/Users/mdot/datasets/homestuck-multimodal-20261230/audio_opus_000.parquet",
+  "/Users/mdot/datasets/homestuck-multimodal-20261230/audio_opus_001.parquet",
+  "/Users/mdot/datasets/homestuck-multimodal-20261230/audio_opus_002.parquet",
+  "/Users/mdot/datasets/homestuck-multimodal-20261230/audio_opus_003.parquet",
+  "/Users/mdot/datasets/homestuck-multimodal-20261230/audio_opus_004.parquet",
+  "/Users/mdot/datasets/homestuck-multimodal-20261230/audio_opus_005.parquet",
+  "/Users/mdot/datasets/homestuck-multimodal-20261230/audio_opus_006.parquet",
+  "/Users/mdot/datasets/homestuck-multimodal-20261230/audio_opus_007.parquet",
+  "/Users/mdot/datasets/homestuck-multimodal-20261230/audio_opus_008.parquet",
+  "/Users/mdot/datasets/homestuck-multimodal-20261230/audio_opus_009.parquet",
+  "/Users/mdot/datasets/homestuck-multimodal-20261230/audio_opus_010.parquet",
+  "/Users/mdot/datasets/homestuck-multimodal-20261230/audio_opus_011.parquet",
+]

@@ -397,7 +397,7 @@ def fit_joint(groups, weights=None, config: VocabTrainConfig = _DEFAULT_TRAIN_CO
         if not raw_g or not sp_l:
             continue
         g_chunks.append((gw, raw_g, sp_l))
-        seed_b = raw_g[:min(len(raw_g), 524_288)]; scale = gw / max(1, len(seed_b))
+        seed_b = raw_g[:min(len(raw_g), 1_572_864)]; scale = gw / max(1, len(seed_b))
         t_u8 = torch.frombuffer(bytearray(seed_b), dtype=torch.uint8); n_sb = int(t_u8.numel())
         if n_sb < 2:
             continue
@@ -436,7 +436,8 @@ def fit_joint(groups, weights=None, config: VocabTrainConfig = _DEFAULT_TRAIN_CO
     tot_mass = sum(cand_scores.values()) + 256.0
     scores = [math.log(max(floor, 1.0 / tot_mass))] * 256 + [math.log(max(floor, sc / tot_mass)) for _, sc in ranked]
     eng = default_engine()
-    for _ in range(max(1, em_iters)):
+    n_em = max(1, em_iters)
+    for em_i in range(n_em):
         vt = pack_ccv1_tables(pack_ccv1(2 if method == 1 else int(method), tuple(pieces), tuple(scores)))
         acc = torch.zeros(len(pieces), dtype=torch.float64)
         for gw, raw_g, sp_l in g_chunks:
@@ -445,7 +446,11 @@ def fit_joint(groups, weights=None, config: VocabTrainConfig = _DEFAULT_TRAIN_CO
             acc += bf * (gw / max(1.0, float(bf.sum().item())))
         acc[:256] = acc[:256].clamp_min(1e-9)
         if len(pieces) > vocab_size:
-            top_i = sorted(torch.topk(acc[256:] * torch.tensor([len(w) - 1 for w in pieces[256:]], dtype=torch.float64), min(n_comp_target, len(pieces) - 256)).indices.tolist())
+            rem_steps = max(1, (n_em - 1) - em_i)
+            cur_excess = len(pieces) - vocab_size
+            target_comp = n_comp_target if rem_steps <= 1 else (n_comp_target + (cur_excess // 2))
+            gain = acc[256:] * torch.tensor([len(w) - 1 for w in pieces[256:]], dtype=torch.float64)
+            top_i = sorted(torch.topk(gain, min(target_comp, len(pieces) - 256)).indices.tolist())
             pieces = pieces[:256] + [pieces[256 + i] for i in top_i]
             acc = torch.cat((acc[:256], acc[256 + torch.tensor(top_i, dtype=torch.int64)]))
         z = float(acc.sum().item()); scores = [math.log(max(floor, float(v) / z)) for v in acc.tolist()]
