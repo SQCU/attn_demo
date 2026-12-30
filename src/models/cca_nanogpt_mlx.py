@@ -19,8 +19,13 @@ Implements:
 """
 from __future__ import annotations
 
+import json
 import math
+import os
 from pathlib import Path
+import socket
+import threading
+import time
 from typing import Any, Callable, NamedTuple
 
 import mlx.core as mx
@@ -134,14 +139,128 @@ class RolloutSample(NamedTuple):
 # Strict Multi-GPU Distributed Guard & Collectives
 # ---------------------------------------------------------------------------
 
+_TB5_TUNNEL_SOCKETS: list[socket.socket] = []
+
+
+def start_tb5_ipv6_ring_tunnel(cluster_cfg: dict[str, Any]) -> None:
+    """Bridge MLX IPv4 loopback ring sockets over unprivileged 80Gbps Thunderbolt 5 IPv6 link-local cables."""
+    ring_spec = cluster_cfg.get("tb5_ipv6_ring")
+    if not ring_spec or "MLX_RANK" not in os.environ:
+        return
+    my_rank = int(os.environ["MLX_RANK"])
+    world_size = int(cluster_cfg["expected_world_size"])
+    conns = max(1, int(cluster_cfg.get("connections_per_ip", 2)))
+    local_base = int(cluster_cfg.get("tb5_local_base_port", 34100))
+    tb5_base = int(cluster_cfg.get("tb5_wire_base_port", 35100))
+    entry = next((e for e in ring_spec if int(e["rank"]) == my_rank), None)
+    if entry is None:
+        raise ValueError(f"Missing tb5_ipv6_ring entry for rank {my_rank}")
+
+    def _tune(sock: socket.socket) -> None:
+        sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+        for opt in (socket.SO_SNDBUF, socket.SO_RCVBUF):
+            try:
+                sock.setsockopt(socket.SOL_SOCKET, opt, 4_194_304)
+            except OSError:
+                pass
+
+    def _pump(src: socket.socket, dst: socket.socket) -> None:
+        mv = memoryview(bytearray(1_048_576))
+        try:
+            while True:
+                n = src.recv_into(mv)
+                if not n:
+                    break
+                dst.sendall(mv[:n])
+        except OSError:
+            pass
+        finally:
+            try:
+                dst.shutdown(socket.SHUT_WR)
+            except OSError:
+                pass
+
+    def _bridge(a: socket.socket, b: socket.socket) -> None:
+        _tune(a); _tune(b)
+        threading.Thread(target=_pump, args=(a, b), daemon=True).start()
+        threading.Thread(target=_pump, args=(b, a), daemon=True).start()
+
+    for peer_s, link in entry["peers"].items():
+        peer = int(peer_s)
+        for c in range(conns):
+            tb_in_port = tb5_base + 100 * my_rank + 16 * peer + c
+            mlx_my_port = local_base + 16 * my_rank + c
+            ai_in = socket.getaddrinfo(str(link["local_addr"]), tb_in_port, socket.AF_INET6, socket.SOCK_STREAM)[0]
+            s_in = socket.socket(ai_in[0], ai_in[1], ai_in[2])
+            s_in.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            _tune(s_in); s_in.bind(ai_in[4]); s_in.listen(8)
+            _TB5_TUNNEL_SOCKETS.append(s_in)
+
+            def _accept_tb(srv: socket.socket = s_in, dst_port: int = mlx_my_port) -> None:
+                while True:
+                    try:
+                        tb_c, _ = srv.accept()
+                    except OSError:
+                        return
+                    deadline = time.perf_counter() + 30.0
+                    while True:
+                        try:
+                            loc_c = socket.create_connection(("127.0.0.1", dst_port), timeout=5.0)
+                            _bridge(tb_c, loc_c); break
+                        except OSError:
+                            if time.perf_counter() >= deadline:
+                                tb_c.close(); break
+                            time.sleep(0.01)
+
+            threading.Thread(target=_accept_tb, daemon=True).start()
+
+            mlx_peer_port = local_base + 16 * peer + c
+            tb_peer_port = tb5_base + 100 * peer + 16 * my_rank + c
+            peer_addr = str(link["peer_addr"])
+            s_out = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            s_out.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            _tune(s_out); s_out.bind(("127.0.0.1", mlx_peer_port)); s_out.listen(8)
+            _TB5_TUNNEL_SOCKETS.append(s_out)
+
+            def _accept_loc(srv: socket.socket = s_out, p_addr: str = peer_addr, p_port: int = tb_peer_port) -> None:
+                ai_out = socket.getaddrinfo(p_addr, p_port, socket.AF_INET6, socket.SOCK_STREAM)[0]
+                while True:
+                    try:
+                        loc_c, _ = srv.accept()
+                    except OSError:
+                        return
+                    deadline = time.perf_counter() + 30.0
+                    while True:
+                        tb_c = socket.socket(ai_out[0], ai_out[1], ai_out[2])
+                        _tune(tb_c)
+                        try:
+                            tb_c.settimeout(5.0); tb_c.connect(ai_out[4]); tb_c.settimeout(None)
+                            _bridge(loc_c, tb_c); break
+                        except OSError:
+                            tb_c.close()
+                            if time.perf_counter() >= deadline:
+                                loc_c.close(); break
+                            time.sleep(0.02)
+
+            threading.Thread(target=_accept_loc, daemon=True).start()
+
+    loop_hosts = [[f"127.0.0.1:{local_base + 16 * r + c}" for c in range(conns)] for r in range(world_size)]
+    hf_local = Path(f"/tmp/mlx_tb5_loopback_r{my_rank}.json")
+    hf_local.write_text(json.dumps(loop_hosts), encoding="utf-8")
+    os.environ["MLX_HOSTFILE"] = str(hf_local)
+
+
 def init_distributed_gpu(
     backend: str = "ring",
     expected_world_size: int | None = None,
+    cluster_cfg: dict[str, Any] | None = None,
 ) -> DistributedContext:
     """Initialize MLX distributed backend with hard multi-GPU Metal 4 assertions.
 
     Never silently falls back to `world_size == 1` or CPU.
     """
+    if cluster_cfg is not None and backend == "ring":
+        start_tb5_ipv6_ring_tunnel(cluster_cfg)
     dev = mx.default_device()
     if dev != mx.gpu:
         raise RuntimeError(

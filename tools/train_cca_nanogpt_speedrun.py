@@ -438,7 +438,7 @@ def _sync_gradients(grads, dist_ctx: DistributedContext, scale: float):
     flat = mutils.tree_flatten(scaled)
     inv_n = 1.0 / float(dist_ctx.world_size)
     out_flat: list[tuple[str, mx.array]] = []
-    chunk_bytes = 4 * 1024 ** 2
+    chunk_bytes = 16 * 1024 ** 2
     i, n = 0, len(flat)
     with mx.stream(mx.cpu):
         while i < n:
@@ -759,7 +759,8 @@ def main() -> None:
 
     cluster_cfg = cfg["cluster"]
     dist_ctx = init_distributed_gpu(backend=str(cluster_cfg.get("distributed_backend", "ring")),
-                                    expected_world_size=cluster_cfg.get("expected_world_size"))
+                                    expected_world_size=cluster_cfg.get("expected_world_size"),
+                                    cluster_cfg=cluster_cfg)
     seed = int(cfg.get("seed", 1337))
     mx.random.seed(seed)
 

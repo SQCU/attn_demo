@@ -9,7 +9,9 @@
     "remote_dir": "/Users/mdot/attn_demo_speedrun",
     "hostfile_path": "/tmp/mlx_m5ultra_hosts.json",
     "ring_base_port": 32323,
-    "connections_per_ip": 4,
+    "connections_per_ip": 2,
+    "tb5_local_base_port": 34200,
+    "tb5_wire_base_port": 35500,
     "gpu_cores_per_rank": 64,
     "gpu_bf16_tflops_per_rank": 100.0,
     "nodes": [
@@ -17,6 +19,36 @@
       {"rank": 1, "host": "mdots-Mac-Studio-ts", "ip": "10.0.0.124"},
       {"rank": 2, "host": "mdots-Mac-Studio-3-ts", "ip": "10.0.0.14"},
       {"rank": 3, "host": "mdots-Mac-Studio-2-ts", "ip": "10.0.0.81"}
+    ],
+    "tb5_ipv6_ring": [
+      {
+        "rank": 0,
+        "peers": {
+          "1": {"local_addr": "fe80::342f:98ff:fe23:5244%en13", "peer_addr": "fe80::342e:67ff:fefc:8304%en13"},
+          "3": {"local_addr": "fe80::342f:98ff:fe23:5250%en5", "peer_addr": "fe80::344e:85ff:fe33:ccd4%en5"}
+        }
+      },
+      {
+        "rank": 1,
+        "peers": {
+          "0": {"local_addr": "fe80::342e:67ff:fefc:8304%en13", "peer_addr": "fe80::342f:98ff:fe23:5244%en13"},
+          "2": {"local_addr": "fe80::342e:67ff:fefc:8310%en5", "peer_addr": "fe80::3403:69ff:fe86:8ad0%en5"}
+        }
+      },
+      {
+        "rank": 2,
+        "peers": {
+          "1": {"local_addr": "fe80::3403:69ff:fe86:8ad0%en5", "peer_addr": "fe80::342e:67ff:fefc:8310%en5"},
+          "3": {"local_addr": "fe80::3403:69ff:fe86:8ac4%en13", "peer_addr": "fe80::344e:85ff:fe33:ccc4%en13"}
+        }
+      },
+      {
+        "rank": 3,
+        "peers": {
+          "2": {"local_addr": "fe80::344e:85ff:fe33:ccc4%en13", "peer_addr": "fe80::3403:69ff:fe86:8ac4%en13"},
+          "0": {"local_addr": "fe80::344e:85ff:fe33:ccd4%en6", "peer_addr": "fe80::342f:98ff:fe23:5250%en6"}
+        }
+      }
     ]
   },
   "data": {
@@ -66,26 +98,26 @@
     "grad_clip": 1.0
   },
   "pretrain": {
-    "steps": 160,
+    "steps": 240,
     "micro_batch_size": 4,
     "seq_len": 1024,
     "grad_accum_steps": 8,
     "log_interval": 10,
-    "eval_interval": 40,
-    "val_max_docs": 256
+    "eval_interval": 60,
+    "val_max_docs": 384
   },
   "nanochat_sft": {
-    "steps": 50,
+    "steps": 80,
     "micro_batch_size": 4,
     "seq_len": 1024,
     "grad_accum_steps": 4,
     "lr_scale": 0.25,
     "log_interval": 10,
-    "eval_interval": 25,
+    "eval_interval": 40,
     "val_max_docs": 256
   },
   "bricken_rlaif": {
-    "steps": 20,
+    "steps": 25,
     "groups_per_rank_per_step": 2,
     "n_beams": 2,
     "k_per_beam": 2,
