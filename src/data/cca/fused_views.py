@@ -626,28 +626,29 @@ class AppleTileEngine:
         return slab[_OFF_IDS:_OFF_IDS + tot * 2].view(torch.uint16).clone(), slab[_OFF_SCOPES:_OFF_SCOPES + tot * 2].view(torch.uint16).clone(), ib, dt
 
     def encode_wires_batch(self, wires: list[bytes], vocab: VocabTables, release_bytes: list[int] | None = None) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, float]:
-        cap = 8_000_000 if vocab.max_len > 16 else 24_000_000
-        if len(wires) <= 8192 and sum(map(len, wires)) <= cap:
-            return self._encode_wires_chunk(wires, vocab, release_bytes)
+        cap = 1_800_000 if vocab.method in (3, 4) else (8_000_000 if vocab.max_len > 16 else 24_000_000)
+        if len(wires) <= 8192 and sum(map(len, wires)) <= cap: return self._encode_wires_chunk(wires, vocab, release_bytes)
         ids_l, sc_l, ib_l, dt_s, toff, i, n = [], [], [], 0.0, 0, 0, len(wires)
         while i < n:
             j, cb = i, 0
-            while j < n and (j - i) < 8192 and (cb == 0 or cb + len(wires[j]) <= cap):
-                cb += len(wires[j]); j += 1
-            rb = release_bytes[i:j] if release_bytes is not None else None
-            c_ids, c_sc, c_ib, dt = self._encode_wires_chunk(wires[i:j], vocab, rb)
-            if toff and c_ib.numel():
-                c_ib[:, 0] += toff
+            while j < n and (j - i) < 8192 and (cb == 0 or cb + len(wires[j]) <= cap): cb += len(wires[j]); j += 1
+            c_ids, c_sc, c_ib, dt = self._encode_wires_chunk(wires[i:j], vocab, release_bytes[i:j] if release_bytes is not None else None)
+            if toff and c_ib.numel(): c_ib[:, 0] += toff
             toff += int(c_ids.numel()); dt_s += dt; ids_l.append(c_ids); sc_l.append(c_sc); ib_l.append(c_ib); i = j
         return torch.cat(ids_l), torch.cat(sc_l), torch.cat(ib_l), dt_s
 
     def prepare_marked_wire_spans(self, wires: list[bytes], atom_vt: VocabTables) -> tuple[bytes, list[tuple[int, int, int, int]]]:
+        raw_parts, sp_all, w_off, i, n, cap = [], [], 0, 0, len(wires), (1_500_000 if atom_vt.method in (3, 4) else 8_000_000)
         with self._lock:
-            self.encode_wires_batch(wires, atom_vt); slab = self.arena.slab_u8
-            sm_o, w_o, sp_o = (_M_SMETA + 0x80000, _OFF_WIRE + 0x04000000, _OFF_SPANS + 0x01000000) if atom_vt.method in (3, 4) else (_M_SMETA, _OFF_WIRE, _OFF_SPANS)
-            hdr = slab[sm_o:sm_o + 16].view(torch.int32); w_tot, n_sp = int(hdr[0].item()), int(hdr[1].item())
-            if w_tot == 0 or n_sp == 0: return b"", []
-            return tensor_bytes(slab[w_o:w_o + w_tot]), [(r[0], r[1], r[2], 0) for r in slab[sp_o:sp_o + n_sp * 16].view(torch.int32).reshape(n_sp, 4).tolist() if r[1] > 0]
+            slab, (sm_o, w_o, sp_o) = self.arena.slab_u8, ((_M_SMETA + 0x80000, _OFF_WIRE + 0x04000000, _OFF_SPANS + 0x01000000) if atom_vt.method in (3, 4) else (_M_SMETA, _OFF_WIRE, _OFF_SPANS))
+            while i < n:
+                j, cb = i, 0
+                while j < n and (j - i) < 4096 and (cb == 0 or cb + len(wires[j]) <= cap): cb += len(wires[j]); j += 1
+                self._encode_wires_chunk(wires[i:j], atom_vt, count_only=True); i = j
+                w_tot, n_sp = slab[sm_o:sm_o + 8].view(torch.int32).tolist()
+                if w_tot > 0 and n_sp > 0:
+                    raw_parts.append(tensor_bytes(slab[w_o:w_o + w_tot])); sp_all.extend((r[0] + w_off, r[1], r[2], 0) for r in slab[sp_o:sp_o + n_sp * 16].view(torch.int32).reshape(n_sp, 4).tolist() if r[1] > 0); w_off += w_tot
+        return b"".join(raw_parts), sp_all
 
 _ENGINE: AppleTileEngine | None = None
 _VOCAB_CACHE: dict[int, VocabTables] = {}

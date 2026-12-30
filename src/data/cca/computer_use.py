@@ -309,7 +309,7 @@ def cu01_rollout_closure(
         nf = int(frames_u8.shape[0])
         f_meta = struct.pack("<HHH", tw0, th0, nf) + b"".join(struct.pack("<H", min(65535, i)) for i in frame_ep_idx)
         use_chirp = bool(cfg.motion_chirplet) and nf > 1
-        aw = min(max(1, int(cfg.arrival_window)), 32 if use_chirp else 64)
+        aw = min(max(1, int(cfg.arrival_window)), 32) if use_chirp else 1
         fps_hz = max(1, round(fps_q8 / 256.0))
         band_h = 2048
         for y0 in range(0, pad_h, band_h):

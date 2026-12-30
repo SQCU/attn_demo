@@ -11,8 +11,10 @@ and saves retained visual inspection sheets and JSON metrics.
 """
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 import json
 from pathlib import Path
+import resource
 import sys
 import tempfile
 import time
@@ -171,8 +173,9 @@ def main() -> None:
     n_swf_with_text = 0
     total_static_lines = total_edit_lines = total_avm_lines = total_btn_targets = 0
     all_swf_text_blobs: list[bytes] = []
-    for sp in swf_files:
-        info = extract_swf_text_and_buttons(sp.read_bytes())
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        swf_infos = list(pool.map(lambda p: extract_swf_text_and_buttons(p.read_bytes()), swf_files))
+    for info in swf_infos:
         if info is None:
             continue
         total_static_lines += len(info.static_texts)
@@ -299,12 +302,12 @@ def main() -> None:
     rollout_speaker_counts = _count_speakers(rollout_text_blobs)
     full_interactive_speaker_counts = _count_speakers(mspa_markup + rollout_text_blobs + game_xml_blobs + swf_text_blobs)
 
-    # Subsample 256 mspa pages (stride across all acts) vs 256 mspa pages + interactive rollouts + SWF/walkaround dialogue
+    # Subsample 256 mspa pages (stride across all acts) vs 256 mspa pages + interactive dialogue + CU01 rollouts
     stride = max(1, len(mspa_markup) // 256)
     mspa_sample_wires = [ccctok.tokenize(b, kind_tag=int.from_bytes(b"TEXT", "little")) for b in mspa_markup[::stride][:256]]
-    interactive_extra_wires = [
-        *rollout_wires,
-        *[ccctok.tokenize(b, kind_tag=int.from_bytes(b"TEXT", "little")) for b in (rollout_text_blobs + game_xml_blobs[:48] + swf_text_blobs[:64])],
+    interactive_text_wires = [
+        ccctok.tokenize(b, kind_tag=int.from_bytes(b"TEXT", "little"))
+        for b in (rollout_text_blobs + game_xml_blobs[:48] + swf_text_blobs[:64])
     ]
 
     v_cfg = clodtok.VocabTrainConfig(vocab_size=768, max_piece_len=16, overshoot=1.5, em_iters=2, min_pair_freq=3)
@@ -313,8 +316,14 @@ def main() -> None:
     name_probes = {nm: ccctok.tokenize(f"{nm}: {nm.title()} ".encode("utf-8"), kind_tag=int.from_bytes(b"TEXT", "little")) for nm in DANCESTORS_AND_HIDDEN}
 
     for method_id, m_label in ((2, "mingram_768"), (3, "clodtok_768")):
+        t_fit0 = time.perf_counter()
         art_blind = clodtok.fit_joint([mspa_sample_wires], [1.0], config=v_cfg, method=method_id, name=f"{m_label}_mspa_only")
-        art_ego = clodtok.fit_joint([mspa_sample_wires, interactive_extra_wires], [0.5, 0.5], config=v_cfg, method=method_id, name=f"{m_label}_with_rollouts")
+        art_ego = clodtok.fit_joint(
+            [mspa_sample_wires, interactive_text_wires, rollout_wires[:4]],
+            [0.45, 0.45, 0.10],
+            config=v_cfg, method=method_id, name=f"{m_label}_with_rollouts",
+        )
+        fit_dt = round(time.perf_counter() - t_fit0, 3)
         vb_blind = clodtok.vocab(art_blind.ccv1_bytes)
         vb_ego = clodtok.vocab(art_ego.ccv1_bytes)
 
@@ -333,8 +342,9 @@ def main() -> None:
             "dancestor_name_tokens_with_rollouts": name_toks_ego,
             "dancestor_name_total_mspa_only": sum(name_toks_blind.values()),
             "dancestor_name_total_with_rollouts": sum(name_toks_ego.values()),
+            "fit_elapsed_s": fit_dt,
         }
-        print(f"[3/4] {m_label}: quirk tokens {sum(quirk_toks_blind.values())} -> {sum(quirk_toks_ego.values())} "
+        print(f"[3/4] {m_label} ({fit_dt}s): quirk tokens {sum(quirk_toks_blind.values())} -> {sum(quirk_toks_ego.values())} "
               f"(-{fit_comparison[m_label]['quirk_token_reduction_pct']}%), "
               f"dancestor names {sum(name_toks_blind.values())} -> {sum(name_toks_ego.values())}")
 
@@ -429,6 +439,7 @@ modalities = ["computer_use", "chat"]
     report = {
         "schema": "cca_interactive_rollout_mingram_ocr_eval_v1",
         "elapsed_total_s": round(time.perf_counter() - t_start, 3),
+        "max_rss_mb": round(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / (1024 * 1024), 1),
         "swf_471_static_text_and_button_audit": swf_audit,
         "speaker_occurrence_audit": {
             "mspa_json_only": mspa_speaker_counts,

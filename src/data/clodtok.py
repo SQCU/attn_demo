@@ -396,26 +396,36 @@ def fit_joint(groups, weights=None, config: VocabTrainConfig = _DEFAULT_TRAIN_CO
         raw_g, sp_l = eng.prepare_marked_wire_spans(list(g_docs), vt_tmp)
         if not raw_g or not sp_l:
             continue
-        g_chunks.append((gw, raw_g, sp_l)); scale = gw / max(1, len(raw_g))
-        t_u8 = torch.frombuffer(bytearray(raw_g), dtype=torch.uint8)
-        for ln in range(2, min(max_l + 1, len(raw_g) + 1)):
-            wins = t_u8.unfold(0, ln, 1)
+        g_chunks.append((gw, raw_g, sp_l))
+        seed_b = raw_g[:min(len(raw_g), 524_288)]; scale = gw / max(1, len(seed_b))
+        t_u8 = torch.frombuffer(bytearray(seed_b), dtype=torch.uint8); n_sb = int(t_u8.numel())
+        if n_sb < 2:
+            continue
+        ps_mid = torch.zeros(n_sb + 1, dtype=torch.int32); ps_f6 = torch.zeros(n_sb + 1, dtype=torch.int32)
+        if method in (3, 4):
+            ps_mid[1:] = torch.cumsum(((t_u8 == 0xF5) | (t_u8 == 0xF7) | (t_u8 == 0xF8)).to(torch.int32), dim=0)
+            ps_f6[1:] = torch.cumsum((t_u8 == 0xF6).to(torch.int32), dim=0)
+        h_roll = splitmix64_tensor(t_u8.to(torch.int64))
+        for ln in range(2, min(max_l + 1, n_sb + 1)):
+            m_pos = n_sb - ln + 1
+            h_roll = splitmix64_tensor(h_roll[:m_pos] ^ t_u8[ln - 1:].to(torch.int64))
             if method in (3, 4) and ln > 2:
-                mid = wins[:, 1:-1]
-                wins = wins[~((mid == 0xF5) | (mid == 0xF7) | (mid == 0xF8)).any(dim=1) & ~(wins[:, :-1] == 0xF6).any(dim=1)]
-            if wins.numel() == 0:
-                continue
-            h = torch.zeros(wins.shape[0], dtype=torch.int64)
-            for col in range(ln):
-                h = splitmix64_tensor(h ^ wins[:, col].to(torch.int64))
-            uh, inv, cnts = torch.unique(h, return_inverse=True, return_counts=True)
+                ok_idx = (((ps_mid[ln - 1:n_sb] - ps_mid[1:m_pos + 1]) == 0) & ((ps_f6[ln - 1:n_sb] - ps_f6[:m_pos]) == 0)).nonzero(as_tuple=True)[0]
+                if ok_idx.numel() == 0:
+                    continue
+                h_cur = h_roll[ok_idx]
+            else:
+                ok_idx = None; h_cur = h_roll
+            uh, inv, cnts = torch.unique(h_cur, return_inverse=True, return_counts=True)
             keep = cnts >= max(1, min_pair_freq)
             if not bool(keep.any()):
                 continue
             first_pos = torch.zeros(uh.numel(), dtype=torch.int64); rev_pos = torch.arange(inv.numel() - 1, -1, -1, dtype=torch.int64)
             first_pos.scatter_(0, inv[rev_pos], rev_pos)
             for ki in keep.nonzero(as_tuple=True)[0].tolist():
-                w_b = bytes(wins[int(first_pos[ki].item())].tolist())
+                fp_i = int(first_pos[ki].item())
+                s0 = int(ok_idx[fp_i].item()) if ok_idx is not None else fp_i
+                w_b = seed_b[s0:s0 + ln]
                 if 0xF9 in w_b and w_b[-1] == 0xF9 and w_b.count(0xF9) % 2 == 1:
                     continue
                 cand_scores[w_b] = cand_scores.get(w_b, 0.0) + int(cnts[ki].item()) * (len(w_b) - 1) * scale
@@ -430,9 +440,13 @@ def fit_joint(groups, weights=None, config: VocabTrainConfig = _DEFAULT_TRAIN_CO
         vt = pack_ccv1_tables(pack_ccv1(2 if method == 1 else int(method), tuple(pieces), tuple(scores)))
         acc = torch.zeros(len(pieces), dtype=torch.float64)
         for gw, raw_g, sp_l in g_chunks:
-            ids_t, _, _ = eng.encode_spans_viterbi(torch.frombuffer(bytearray(raw_g), dtype=torch.uint8), torch.tensor(sp_l, dtype=torch.int32), torch.zeros(len(raw_g), dtype=torch.uint16), vt, rounds=1)
-            bc = torch.bincount(ids_t.view(torch.int16).to(torch.int64) & 0xFFFF, minlength=len(pieces)).to(torch.float64)
-            acc += bc * (gw / max(1.0, float(bc.sum().item())))
+            bc = torch.zeros(len(pieces), dtype=torch.int64)
+            for s0 in range(0, len(sp_l), 500_000):
+                sub = sp_l[s0:s0 + 500_000]; lo_b = sub[0][0]; hi_b = max(r[0] + r[1] for r in sub)
+                sh_sp = [(r[0] - lo_b, r[1], r[2], 0) for r in sub] if lo_b else sub
+                ids_t, _, _ = eng.encode_spans_viterbi(torch.frombuffer(bytearray(raw_g[lo_b:hi_b]), dtype=torch.uint8), torch.tensor(sh_sp, dtype=torch.int32), None, vt, rounds=1, count_only=True)
+                bc += torch.bincount(ids_t.view(torch.int16).to(torch.int64) & 0xFFFF, minlength=len(pieces))[:len(pieces)]
+            bf = bc.to(torch.float64); acc += bf * (gw / max(1.0, float(bf.sum().item())))
         acc[:256] = acc[:256].clamp_min(1e-9)
         if len(pieces) > vocab_size:
             top_i = sorted(torch.topk(acc[256:] * torch.tensor([len(w) - 1 for w in pieces[256:]], dtype=torch.float64), min(n_comp_target, len(pieces) - 256)).indices.tolist())
