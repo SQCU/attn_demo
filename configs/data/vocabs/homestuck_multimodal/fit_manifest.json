@@ -1,6 +1,6 @@
 {
  "curriculum": "configs/data/homestuck_multimodal_curriculum_768.toml",
- "elapsed_s": 74.8,
+ "elapsed_s": 76.937,
  "train_groups": [
   {
    "source": "hs_mspa_markup",
@@ -52,7 +52,7 @@
    "method": 3,
    "max_piece_len": 12,
    "sha256": "25ea8356b4492708dad5e7c13b44e92024520b4881863d1653ff26a274259e55",
-   "fit_sec": 12.639,
+   "fit_sec": 12.489,
    "dancestor_probe_tokens": 827,
    "dancestor_bytes_per_token": 0.9468
   },
@@ -62,7 +62,7 @@
    "method": 2,
    "max_piece_len": 12,
    "sha256": "480064224be0300493915061392f431becaebc554dfd69a2da2b94a3b3ff3ca9",
-   "fit_sec": 15.105,
+   "fit_sec": 15.048,
    "dancestor_probe_tokens": 774,
    "dancestor_bytes_per_token": 1.0116
   },
@@ -80,7 +80,7 @@
    "method": 3,
    "max_piece_len": 12,
    "sha256": "33acf663dd5a9fcebf82004b40f89ca4166f07d393b4107a563cc557d43f1452",
-   "fit_sec": 13.375,
+   "fit_sec": 13.412,
    "dancestor_probe_tokens": 696,
    "dancestor_bytes_per_token": 1.125
   },
@@ -89,8 +89,8 @@
    "vocab_size": 2048,
    "method": 2,
    "max_piece_len": 12,
-   "sha256": "432942e52601efb0580e6a0b136daccb6fa7f508be93959fadb0ce5d3266f123",
-   "fit_sec": 23.982,
+   "sha256": "0f23dac7c24854ecca3d241dea7669cc0f0cc9c44b91e832116620111ec711ca",
+   "fit_sec": 26.382,
    "dancestor_probe_tokens": 639,
    "dancestor_bytes_per_token": 1.2254
   },
@@ -99,7 +99,7 @@
    "vocab_size": 2048,
    "method": 1,
    "max_piece_len": 12,
-   "sha256": "70e482ae86224bd93c8794a0a6e4985384de48d723f25446f3ce701e00c2d2da",
+   "sha256": "a4d8ab1a7ab3c90f1c5a6defc164296baa2512b0c065e13a743ff22c822e0a8e",
    "exact_tail_parity": true
   }
  }
