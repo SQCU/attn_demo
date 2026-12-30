@@ -9,13 +9,13 @@
  "total_cu01_closures_persisted": 174,
  "parquet_shards_written": 6,
  "parquet_store_dir": "/Users/mdot/datasets/homestuck-cu01-rollouts-20261230",
- "parquet_total_bytes": 72651555,
+ "parquet_total_bytes": 72654198,
  "parquet_loader_verified_records": 174,
  "probe_first_record_decoded_epochs": 337,
  "probe_first_record_audio_samples": 1937344,
- "total_cu01_wire_bytes": 147394099,
+ "total_cu01_wire_bytes": 147399693,
  "closures_with_synchronized_aud0": 113,
- "total_surfaced_dialogue_utf8_bytes": 421956,
+ "total_surfaced_dialogue_utf8_bytes": 422052,
  "distinct_speakers_detected": 47,
  "speakers_sample": [
   "ARADIA",
@@ -69,10 +69,10 @@
  "swfs_advancing_timeline_frames": 149,
  "total_virtual_ticks": 79255,
  "total_virtual_duration_s": 2944.79,
- "swf_sweep_wall_s": 28.76,
- "total_wall_s": 54.26,
- "effective_realtime_speedup_x": 54.28,
- "peak_python_rss_mb": 1525.83,
+ "swf_sweep_wall_s": 28.65,
+ "total_wall_s": 54.18,
+ "effective_realtime_speedup_x": 54.36,
+ "peak_python_rss_mb": 1456.61,
  "openbound_summaries": [
   {
    "source_id": "05260",
@@ -92,8 +92,8 @@
     "PORRIM",
     "ROSE"
    ],
-   "wire_bytes": 7351672,
-   "wall_s": 3.465
+   "wire_bytes": 7357266,
+   "wall_s": 3.484
   },
   {
    "source_id": "05305",
@@ -111,7 +111,7 @@
     "TEREZI"
    ],
    "wire_bytes": 1770952,
-   "wall_s": 4.84
+   "wall_s": 4.851
   },
   {
    "source_id": "05395",
@@ -131,7 +131,7 @@
     "RUFIOH"
    ],
    "wire_bytes": 3527795,
-   "wall_s": 4.08
+   "wall_s": 4.038
   }
  ],
  "key_swf_highlights": [
