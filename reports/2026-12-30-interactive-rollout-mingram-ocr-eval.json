@@ -1,7 +1,7 @@
 {
   "schema": "cca_interactive_rollout_mingram_ocr_eval_v2",
-  "elapsed_total_s": 137.082,
-  "max_rss_mb": 6528.7,
+  "elapsed_total_s": 146.521,
+  "max_rss_mb": 11301.2,
   "swf_471_static_text_and_button_audit": {
     "total_swfs_scanned": 471,
     "swfs_with_decoded_text": 140,
@@ -10,17 +10,17 @@
     "avm_dialogue_strings": 3400,
     "placed_button_targets": 7573,
     "decoded_utf8_bytes": 390171,
-    "scan_elapsed_s": 16.096
+    "scan_elapsed_s": 15.994
   },
   "visual_grounding_summary": {
     "total_rollouts": 10,
     "total_image_epochs": 278,
-    "total_text_present_epochs": 226,
-    "total_text_absent_epochs": 52,
+    "total_text_present_epochs": 225,
+    "total_text_absent_epochs": 53,
     "total_unbacked_text_epochs": 0,
     "total_hallucinated_on_blank_epochs": 0,
     "total_missed_visible_text_epochs": 0,
-    "mean_visual_text_agreement": 0.852959
+    "mean_visual_text_agreement": 0.852097
   },
   "speaker_occurrence_audit": {
     "mspa_json_only": {
@@ -81,13 +81,13 @@
       "captured_stage_frames": 60,
       "virtual_ticks": 1377,
       "virtual_realtime_s": 45.9,
-      "wall_elapsed_s": 3.481,
-      "speedup_vs_realtime": 13.19,
+      "wall_elapsed_s": 3.427,
+      "speedup_vs_realtime": 13.39,
       "raw_stage_bytes": 52650000,
-      "cu01_wire_bytes": 5709697,
+      "cu01_wire_bytes": 5707448,
       "compression_vs_raw_stage": 9.22,
-      "clodtok_768_tokens": 3668361,
-      "prompt_visual_action_tokens": 3665131,
+      "clodtok_768_tokens": 3666698,
+      "prompt_visual_action_tokens": 3663485,
       "id_roundtrip_exact": true,
       "actions_decoded_exact": true,
       "kinematics_chirplet_shape": [
@@ -110,7 +110,7 @@
         "MEENAH",
         "ROSE"
       ],
-      "surfaced_text_bytes": 4382,
+      "surfaced_text_bytes": 4351,
       "visual_grounding": {
         "total_epochs": 228,
         "image_epochs": 60,
@@ -119,7 +119,7 @@
         "unbacked_text_epochs": 0,
         "hallucinated_on_blank_epochs": 0,
         "missed_visible_text_epochs": 0,
-        "mean_visual_text_agreement": 0.581824
+        "mean_visual_text_agreement": 0.579149
       },
       "saved": true,
       "figure": "figures/interactive_rollouts/sburb_05260_rollout.png",
@@ -137,8 +137,8 @@
       "captured_stage_frames": 62,
       "virtual_ticks": 1436,
       "virtual_realtime_s": 47.87,
-      "wall_elapsed_s": 4.986,
-      "speedup_vs_realtime": 9.6,
+      "wall_elapsed_s": 4.983,
+      "speedup_vs_realtime": 9.61,
       "raw_stage_bytes": 54405000,
       "cu01_wire_bytes": 2188737,
       "compression_vs_raw_stage": 24.86,
@@ -197,8 +197,8 @@
       "captured_stage_frames": 65,
       "virtual_ticks": 1425,
       "virtual_realtime_s": 47.5,
-      "wall_elapsed_s": 3.963,
-      "speedup_vs_realtime": 11.99,
+      "wall_elapsed_s": 3.975,
+      "speedup_vs_realtime": 11.95,
       "raw_stage_bytes": 57037500,
       "cu01_wire_bytes": 3388012,
       "compression_vs_raw_stage": 16.84,
@@ -237,7 +237,7 @@
         "unbacked_text_epochs": 0,
         "hallucinated_on_blank_epochs": 0,
         "missed_visible_text_epochs": 0,
-        "mean_visual_text_agreement": 0.650536
+        "mean_visual_text_agreement": 0.646988
       },
       "saved": true,
       "figure": "figures/interactive_rollouts/sburb_05395_rollout.png",
@@ -255,8 +255,8 @@
       "captured_stage_frames": 13,
       "virtual_ticks": 1247,
       "virtual_realtime_s": 41.57,
-      "wall_elapsed_s": 2.05,
-      "speedup_vs_realtime": 20.28,
+      "wall_elapsed_s": 2.048,
+      "speedup_vs_realtime": 20.3,
       "raw_stage_bytes": 11407500,
       "cu01_wire_bytes": 1621217,
       "compression_vs_raw_stage": 7.04,
@@ -298,8 +298,8 @@
       "captured_stage_frames": 13,
       "virtual_ticks": 1247,
       "virtual_realtime_s": 41.57,
-      "wall_elapsed_s": 2.129,
-      "speedup_vs_realtime": 19.52,
+      "wall_elapsed_s": 2.139,
+      "speedup_vs_realtime": 19.43,
       "raw_stage_bytes": 11407500,
       "cu01_wire_bytes": 2850624,
       "compression_vs_raw_stage": 4.0,
@@ -341,8 +341,8 @@
       "captured_stage_frames": 13,
       "virtual_ticks": 1247,
       "virtual_realtime_s": 41.57,
-      "wall_elapsed_s": 2.217,
-      "speedup_vs_realtime": 18.75,
+      "wall_elapsed_s": 2.209,
+      "speedup_vs_realtime": 18.82,
       "raw_stage_bytes": 11407500,
       "cu01_wire_bytes": 1716787,
       "compression_vs_raw_stage": 6.64,
@@ -384,15 +384,15 @@
       "entry": "storyfiles/hs2/05424/05424.swf",
       "epochs": 20,
       "captured_stage_frames": 13,
-      "virtual_ticks": 1594,
-      "virtual_realtime_s": 63.76,
-      "wall_elapsed_s": 2.559,
-      "speedup_vs_realtime": 24.92,
+      "virtual_ticks": 953,
+      "virtual_realtime_s": 38.12,
+      "wall_elapsed_s": 1.981,
+      "speedup_vs_realtime": 19.24,
       "raw_stage_bytes": 11407500,
-      "cu01_wire_bytes": 1660719,
-      "compression_vs_raw_stage": 6.87,
-      "clodtok_768_tokens": 1054643,
-      "prompt_visual_action_tokens": 1054160,
+      "cu01_wire_bytes": 1511919,
+      "compression_vs_raw_stage": 7.55,
+      "clodtok_768_tokens": 965165,
+      "prompt_visual_action_tokens": 964707,
       "id_roundtrip_exact": true,
       "actions_decoded_exact": true,
       "kinematics_chirplet_shape": [
@@ -401,10 +401,10 @@
       ],
       "half_prefix_frames_recovered": 13,
       "timeline_progress": [
-        "frames:0..811/5167"
+        "frames:0..839/5167"
       ],
       "speakers_seen": [],
-      "surfaced_text_bytes": 610,
+      "surfaced_text_bytes": 632,
       "visual_grounding": {
         "total_epochs": 20,
         "image_epochs": 13,
@@ -413,12 +413,15 @@
         "unbacked_text_epochs": 0,
         "hallucinated_on_blank_epochs": 0,
         "missed_visible_text_epochs": 0,
-        "mean_visual_text_agreement": 0.978708
+        "mean_visual_text_agreement": 0.979814
       },
       "saved": true,
       "figure": "figures/interactive_rollouts/swf_05424_rollout.png",
       "ocr_samples": [
-        "H-ET YOu serket loclan gini"
+        "HEY YOUE serket lookin gurl",
+        "wanna join my enny",
+        "Oh, Isee. It's the Peies wanna\u00dfe. Soyou're the one ralsing this army. That's hilarious.",
+        "Sorry, I can't join your dums ermy. I'm Busy pursuing a much more"
       ]
     },
     {
@@ -427,15 +430,15 @@
       "entry": "storyfiles/hs2/04817/04817.swf",
       "epochs": 20,
       "captured_stage_frames": 13,
-      "virtual_ticks": 1422,
-      "virtual_realtime_s": 56.88,
-      "wall_elapsed_s": 1.518,
-      "speedup_vs_realtime": 37.47,
+      "virtual_ticks": 2585,
+      "virtual_realtime_s": 103.4,
+      "wall_elapsed_s": 1.645,
+      "speedup_vs_realtime": 62.86,
       "raw_stage_bytes": 11407500,
-      "cu01_wire_bytes": 779310,
-      "compression_vs_raw_stage": 14.64,
-      "clodtok_768_tokens": 444792,
-      "prompt_visual_action_tokens": 444636,
+      "cu01_wire_bytes": 1007766,
+      "compression_vs_raw_stage": 11.32,
+      "clodtok_768_tokens": 551291,
+      "prompt_visual_action_tokens": 551167,
       "id_roundtrip_exact": true,
       "actions_decoded_exact": true,
       "kinematics_chirplet_shape": [
@@ -444,15 +447,15 @@
       ],
       "half_prefix_frames_recovered": 13,
       "timeline_progress": [
-        "frames:0..1498/6382"
+        "frames:0..2438/6382"
       ],
       "speakers_seen": [],
-      "surfaced_text_bytes": 130,
+      "surfaced_text_bytes": 175,
       "visual_grounding": {
         "total_epochs": 20,
         "image_epochs": 13,
-        "text_present_epochs": 3,
-        "text_absent_epochs": 10,
+        "text_present_epochs": 2,
+        "text_absent_epochs": 11,
         "unbacked_text_epochs": 0,
         "hallucinated_on_blank_epochs": 0,
         "missed_visible_text_epochs": 0,
@@ -461,9 +464,7 @@
       "saved": true,
       "figure": "figures/interactive_rollouts/swf_04817_rollout.png",
       "ocr_samples": [
-        "LAMD OF CrIFTS AnD HeLT",
-        "LA12D OF CRIPTS A1D HeLIUM",
-        "LA1D oF CRIPTS A1D HeLruyyn"
+        "Wherever your house is now, it's sinking in a hurry. Better act fast"
       ]
     },
     {
@@ -474,12 +475,12 @@
       "captured_stage_frames": 13,
       "virtual_ticks": 146,
       "virtual_realtime_s": 5.84,
-      "wall_elapsed_s": 1.295,
-      "speedup_vs_realtime": 4.51,
+      "wall_elapsed_s": 1.305,
+      "speedup_vs_realtime": 4.48,
       "raw_stage_bytes": 11407500,
-      "cu01_wire_bytes": 469459,
+      "cu01_wire_bytes": 469432,
       "compression_vs_raw_stage": 24.3,
-      "clodtok_768_tokens": 303005,
+      "clodtok_768_tokens": 302979,
       "prompt_visual_action_tokens": 302406,
       "id_roundtrip_exact": true,
       "actions_decoded_exact": true,
@@ -492,16 +493,16 @@
         "frames:0..12/4066"
       ],
       "speakers_seen": [],
-      "surfaced_text_bytes": 569,
+      "surfaced_text_bytes": 542,
       "visual_grounding": {
         "total_epochs": 20,
         "image_epochs": 13,
-        "text_present_epochs": 13,
-        "text_absent_epochs": 0,
+        "text_present_epochs": 12,
+        "text_absent_epochs": 1,
         "unbacked_text_epochs": 0,
         "hallucinated_on_blank_epochs": 0,
         "missed_visible_text_epochs": 0,
-        "mean_visual_text_agreement": 0.958042
+        "mean_visual_text_agreement": 0.954545
       },
       "saved": true,
       "figure": "figures/interactive_rollouts/swf_05031_rollout.png",
@@ -518,15 +519,15 @@
       "entry": "storyfiles/hs2/01940/01940.swf",
       "epochs": 20,
       "captured_stage_frames": 13,
-      "virtual_ticks": 1422,
-      "virtual_realtime_s": 56.88,
-      "wall_elapsed_s": 2.4,
-      "speedup_vs_realtime": 23.7,
+      "virtual_ticks": 4480,
+      "virtual_realtime_s": 179.2,
+      "wall_elapsed_s": 3.209,
+      "speedup_vs_realtime": 55.84,
       "raw_stage_bytes": 11407500,
-      "cu01_wire_bytes": 4253240,
-      "compression_vs_raw_stage": 2.68,
-      "clodtok_768_tokens": 2842017,
-      "prompt_visual_action_tokens": 0,
+      "cu01_wire_bytes": 12325800,
+      "compression_vs_raw_stage": 0.93,
+      "clodtok_768_tokens": 8402832,
+      "prompt_visual_action_tokens": 8402750,
       "id_roundtrip_exact": true,
       "actions_decoded_exact": true,
       "kinematics_chirplet_shape": [
@@ -535,15 +536,15 @@
       ],
       "half_prefix_frames_recovered": 13,
       "timeline_progress": [
-        "frames:0..1498/7299"
+        "frames:0..4482/7299"
       ],
       "speakers_seen": [],
-      "surfaced_text_bytes": 0,
+      "surfaced_text_bytes": 58,
       "visual_grounding": {
         "total_epochs": 20,
         "image_epochs": 13,
-        "text_present_epochs": 0,
-        "text_absent_epochs": 13,
+        "text_present_epochs": 1,
+        "text_absent_epochs": 12,
         "unbacked_text_epochs": 0,
         "hallucinated_on_blank_epochs": 0,
         "missed_visible_text_epochs": 0,
@@ -551,7 +552,9 @@
       },
       "saved": true,
       "figure": "figures/interactive_rollouts/swf_01940_rollout.png",
-      "ocr_samples": []
+      "ocr_samples": [
+        "CIMOI EOW WME EWE EOM MNE OWE WMV"
+      ]
     }
   ],
   "vocabulary_bias_comparison": {
@@ -621,7 +624,7 @@
       },
       "dancestor_name_total_mspa_only": 288,
       "dancestor_name_total_with_rollouts": 333,
-      "fit_elapsed_s": 17.11
+      "fit_elapsed_s": 17.527
     },
     "clodtok_768": {
       "quirk_probe_tokens_mspa_only": {
@@ -689,7 +692,7 @@
       },
       "dancestor_name_total_mspa_only": 303,
       "dancestor_name_total_with_rollouts": 296,
-      "fit_elapsed_s": 10.176
+      "fit_elapsed_s": 10.555
     }
   },
   "live_multimodal_curriculum_and_engrams": {
@@ -706,9 +709,9 @@
     ],
     "exact_id_roundtrips": "24/24",
     "chat_visual_prefix_cuts_valid": "12/12",
-    "engram_24head_positions": 16218645,
-    "engram_active_enclosure_positions": 16218645,
-    "engram_active_mixed_positions": 16218645,
+    "engram_24head_positions": 21990795,
+    "engram_active_enclosure_positions": 21990795,
+    "engram_active_mixed_positions": 21990795,
     "packed_window_valid_tokens": 0,
     "deep_mild_ocr_page_config": {
       "body_font_path": "/System/Library/Fonts/Supplemental/Verdana Bold.ttf",
