@@ -98,7 +98,7 @@ def _render_ocr_page_batch(args_tup: tuple[str, str, list[tuple[str, int, int]]]
         for ord_i, (pid, lo, hi) in enumerate(items):
             pslice = os.pread(fd, hi - lo, lo)
             story_one = literal_json_loads(b"{" + pslice + b"}")
-            order = "visual_first" if (int(pid) & 1) == 0 else "markup_first"
+            order = "visual_first" if (sum(pid.encode("utf-8")) & 1) == 0 else "markup_first"
             wire, _, rendered = encode_homestuck_page_wire(
                 pid, story_one, pack_root=pack_root, cfg=DEEP_MILD_OCR_PAGE_CONFIG, order=order,
             )
@@ -220,6 +220,8 @@ def main() -> None:
 
     t0 = time.perf_counter()
     args.out_dir.mkdir(parents=True, exist_ok=True)
+    for old_pq in args.out_dir.glob("*.parquet"):
+        old_pq.unlink()
     stats: dict[str, dict[str, object]] = {}
 
     # 1. hs_mspa_markup (All 8,128 mspa.json pages)
