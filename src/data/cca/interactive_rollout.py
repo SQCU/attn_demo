@@ -54,7 +54,7 @@ DEFAULT_RUFFLE_WEB_DIR = Path(
 )
 OPENBOUND_ENTRIES: tuple[str, ...] = (
     "storyfiles/hs2/05260/05260.html",
-    "storyfiles/hs2/05308/05308.html",
+    "storyfiles/hs2/05305/05305.html",
     "storyfiles/hs2/05395/05395.html",
 )
 
@@ -450,18 +450,63 @@ def rollout_sburb_walkaround(
     cw, ch = int(capture_wh[0]), int(capture_wh[1])
 
     traverse_js = f"""
-    (() => {{
+    (async () => {{
       const maxDialogs = {int(max_dialogs)}, maxBoxes = {int(max_dialog_boxes)};
       const cw = {cw}, ch = {ch};
       const epochs = [];
       const roomsVisited = new Set();
       let vTicks = 0;
+      const clearLoops = () => {{
+        if (Sburb.updateLoop) {{ clearInterval(Sburb.updateLoop); Sburb.updateLoop = null; }}
+        if (Sburb.drawLoop) {{ clearInterval(Sburb.drawLoop); Sburb.drawLoop = null; }}
+      }};
       const stepN = (n) => {{
+        clearLoops();
         for (let i = 0; i < n; i++) {{
           Sburb.Stage.fade = 0; Sburb.fading = false;
           window.__sburbUpdate(); vTicks++;
         }}
       }};
+
+      // Follow changeRoomRemote / teleportRemote portals across all reachable rooms
+      const loadedXmls = new Set();
+      const collectRemotePortals = (act, out) => {{
+        for (let cur = act; cur; cur = cur.followUp) {{
+          const cmd = (cur.command || "").trim();
+          if ((cmd === "changeRoomRemote" || cmd === "teleportRemote") && cur.info) {{
+            const parts = String(cur.info).split(",").map(s => s.trim());
+            if (parts.length >= 2) out.push({{xml: parts[0], room: parts[1]}});
+          }}
+        }}
+      }};
+      for (let wave = 0; wave < 10; wave++) {{
+        const portals = [];
+        for (const rm of Object.values(Sburb.rooms || {{}})) {{
+          for (const tr of (rm.triggers || [])) {{ if (tr.action) collectRemotePortals(tr.action, portals); }}
+          for (const sp of Object.values(rm.sprites || {{}})) {{
+            for (const act of (sp.actions || [])) collectRemotePortals(act, portals);
+          }}
+        }}
+        let added = 0;
+        for (const p of portals) {{
+          if (loadedXmls.has(p.xml) || (Sburb.rooms && Sburb.rooms[p.room])) continue;
+          loadedXmls.add(p.xml);
+          try {{
+            Sburb.performAction(new Sburb.Action("loadStateFile", p.xml + ",true"));
+            for (let w = 0; w < 120 && !(Sburb.rooms && Sburb.rooms[p.room]); w++) {{
+              await new Promise(r => setTimeout(r, 15));
+              if (window.__sburbUpdate) window.__sburbUpdate();
+            }}
+            for (let w = 0; w < 60 && Sburb.assets && Sburb.assets.areAssetsLoaded && !Sburb.assets.areAssetsLoaded(); w++) {{
+              await new Promise(r => setTimeout(r, 10));
+            }}
+            clearLoops();
+            if (Sburb.rooms && Sburb.rooms[p.room]) added++;
+          }} catch (e) {{}}
+        }}
+        if (!added) break;
+      }}
+
       stepN(10); window.__sburbDraw();
       epochs.push({{
         kind: "boot", dt_ms: Math.round(10 * 1000 / {fps}),
@@ -498,7 +543,7 @@ def rollout_sburb_walkaround(
           const hashes = (Sburb.dialoger.hashes && Sburb.dialoger.hashes.lines) ? Sburb.dialoger.hashes.lines.join(" ") : "";
           const actor = Sburb.dialoger.actor || "";
           const txt = ((actor ? "[" + actor + "] " : "") + lines.join(" ") + (hashes ? " " + hashes : "")).trim();
-          const shouldGrab = (captured < 2) || (epochs.length % 3 === 0);
+          const shouldGrab = (captured < 1) || (epochs.length % 6 === 0);
           let png = "";
           if (shouldGrab) {{
             window.__sburbDraw();
