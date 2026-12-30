@@ -1,0 +1,129 @@
+{
+  "host": "Ms-Mac-mini",
+  "elapsed_s": 29.265,
+  "all_haar_exact": true,
+  "all_viterbi_exact": true,
+  "haar_is_top_cases": [
+    {
+      "case": "tall_strip_650x5000",
+      "s_rank": 2,
+      "shape": [
+        1,
+        5000,
+        650,
+        3
+      ],
+      "fits_top_haar_sram": true,
+      "wire_bytes": 20624277,
+      "strict_valid": true,
+      "max_abs_err": 0,
+      "mae": 0.0,
+      "encode_ms": 77.04
+    },
+    {
+      "case": "tall_strip_960x4096",
+      "s_rank": 2,
+      "shape": [
+        1,
+        4096,
+        960,
+        3
+      ],
+      "fits_top_haar_sram": true,
+      "wire_bytes": 24953845,
+      "strict_valid": true,
+      "max_abs_err": 0,
+      "mae": 0.0,
+      "encode_ms": 44.22
+    },
+    {
+      "case": "square_2048x2048",
+      "s_rank": 2,
+      "shape": [
+        1,
+        2048,
+        2048,
+        3
+      ],
+      "fits_top_haar_sram": true,
+      "wire_bytes": 26616970,
+      "strict_valid": true,
+      "max_abs_err": 0,
+      "mae": 0.0,
+      "encode_ms": 44.6
+    },
+    {
+      "case": "line_1d_2097152x2",
+      "s_rank": 1,
+      "shape": [
+        1,
+        2097152,
+        2
+      ],
+      "fits_top_haar_sram": true,
+      "wire_bytes": 8541942,
+      "strict_valid": true,
+      "max_abs_err": 0,
+      "mae": 0.0,
+      "encode_ms": 36.52
+    },
+    {
+      "case": "oversized_3072x3072_downscale",
+      "orig_hw": [
+        3072,
+        3072
+      ],
+      "downscaled_hw": [
+        2219,
+        2219
+      ],
+      "fits_top_haar_sram": true,
+      "wire_bytes": 28516600,
+      "strict_valid": true,
+      "max_abs_err_vs_downscaled": 0
+    }
+  ],
+  "viterbi_chunking_cases": [
+    {
+      "case": "spans_1250k_clodtok-768",
+      "spans": 1250000,
+      "wire_bytes": 5000000,
+      "tokens": 4542684,
+      "scopes_len": 4542684,
+      "exact_roundtrip": true,
+      "elapsed_ms": 67.91
+    },
+    {
+      "case": "spans_1250k_mingram-last-768",
+      "spans": 1250000,
+      "wire_bytes": 5000000,
+      "tokens": 3719512,
+      "scopes_len": 3719512,
+      "exact_roundtrip": true,
+      "elapsed_ms": 41.03
+    },
+    {
+      "case": "single_span_18MB_clodtok-768",
+      "spans": 1,
+      "wire_bytes": 18000000,
+      "tokens": 15709091,
+      "exact_roundtrip": true,
+      "elapsed_ms": 6.48
+    },
+    {
+      "case": "single_span_18MB_mingram-last-768",
+      "spans": 1,
+      "wire_bytes": 18000000,
+      "tokens": 13090918,
+      "exact_roundtrip": true,
+      "elapsed_ms": 8145.69
+    },
+    {
+      "case": "fit_joint_gt_1M_marked_spans",
+      "docs": 140,
+      "vocab_size": 384,
+      "max_piece_len": 16,
+      "fit_ms": 655.8
+    }
+  ]
+}
