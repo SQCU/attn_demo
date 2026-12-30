@@ -713,6 +713,7 @@ def rollout_sburb_walkaround(
           if (a.currentSrc) return String(a.currentSrc);
           if (a.src) return String(a.src);
           if (a.children && a.children.length > 0 && a.children[0].src) return String(a.children[0].src);
+          if (a.originalVals && a.originalVals.length > 0) return String(a.originalVals[0]);
           if (a.srcs && a.srcs.length > 0) return String(a.srcs[0]);
         }} catch (e) {{}}
         return "";

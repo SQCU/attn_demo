@@ -9,13 +9,13 @@
  "total_cu01_closures_persisted": 174,
  "parquet_shards_written": 6,
  "parquet_store_dir": "/Users/mdot/datasets/homestuck-cu01-rollouts-20261230",
- "parquet_total_bytes": 69472006,
+ "parquet_total_bytes": 72651555,
  "parquet_loader_verified_records": 174,
  "probe_first_record_decoded_epochs": 337,
- "probe_first_record_audio_samples": 0,
- "total_cu01_wire_bytes": 141208210,
- "closures_with_synchronized_aud0": 112,
- "total_surfaced_dialogue_utf8_bytes": 405231,
+ "probe_first_record_audio_samples": 1937344,
+ "total_cu01_wire_bytes": 147394099,
+ "closures_with_synchronized_aud0": 113,
+ "total_surfaced_dialogue_utf8_bytes": 421956,
  "distinct_speakers_detected": 47,
  "speakers_sample": [
   "ARADIA",
@@ -67,18 +67,18 @@
   "WARNING"
  ],
  "swfs_advancing_timeline_frames": 149,
- "total_virtual_ticks": 77640,
- "total_virtual_duration_s": 2890.19,
- "swf_sweep_wall_s": 29.45,
- "total_wall_s": 49.17,
- "effective_realtime_speedup_x": 58.78,
- "peak_python_rss_mb": 1444.39,
+ "total_virtual_ticks": 79255,
+ "total_virtual_duration_s": 2944.79,
+ "swf_sweep_wall_s": 28.76,
+ "total_wall_s": 54.26,
+ "effective_realtime_speedup_x": 54.28,
+ "peak_python_rss_mb": 1525.83,
  "openbound_summaries": [
   {
    "source_id": "05260",
    "rooms_visited": 4,
    "epochs": 337,
-   "audio_sec": 0.0,
+   "audio_sec": 80.13,
    "speakers": [
     "ARADIA",
     "ARANEA",
@@ -92,8 +92,8 @@
     "PORRIM",
     "ROSE"
    ],
-   "wire_bytes": 2975669,
-   "wall_s": 2.849
+   "wire_bytes": 7351672,
+   "wall_s": 3.465
   },
   {
    "source_id": "05305",
@@ -111,22 +111,27 @@
     "TEREZI"
    ],
    "wire_bytes": 1770952,
-   "wall_s": 4.81
+   "wall_s": 4.84
   },
   {
    "source_id": "05395",
-   "rooms_visited": 1,
-   "epochs": 126,
+   "rooms_visited": 6,
+   "epochs": 363,
    "audio_sec": 0.0,
    "speakers": [
+    "ARANEA",
     "DAMARA",
+    "DAVE",
     "HORUSS",
+    "KANAYA",
     "LATULA",
     "MEENAH",
+    "PORRIM",
+    "ROSE",
     "RUFIOH"
    ],
-   "wire_bytes": 1717909,
-   "wall_s": 1.017
+   "wire_bytes": 3527795,
+   "wall_s": 4.08
   }
  ],
  "key_swf_highlights": [
