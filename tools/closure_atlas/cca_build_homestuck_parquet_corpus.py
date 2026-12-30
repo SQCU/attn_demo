@@ -48,9 +48,9 @@ from src.data.header import (
     DEEP_MILD_OCR_PAGE_CONFIG,
     DeclaredClosure,
     FieldRoot,
-    SPEC_U8,
     beam,
     beam_page_spatial_band,
+    ccctok,
     decode_closure,
     decode_cu01_rollout_closure,
     detokenize,
@@ -112,7 +112,7 @@ def beam_closure_wire_budget(wire: bytes, max_wire_bytes: int = 12288) -> bytes:
     for ci in children:
         ec = encs[ci]
         tag = wire[ec.meta_lo:ec.meta_lo + 4] if ec.meta_hi - ec.meta_lo >= 4 else b""
-        if (ec.val_spec & 0x1F) == SPEC_U8:
+        if (ec.val_spec & 0x1F) == ccctok.SPEC_U8:
             (keyf_kids if tag == b"KEYF" else byte_kids).append(ci)
         else:
             field_kids.append(ci)
