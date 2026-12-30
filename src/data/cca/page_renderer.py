@@ -618,9 +618,9 @@ def tesseract_ocr_rgb_tensor(
 ) -> tuple[str, tuple[str, ...], float]:
     """Run Tesseract 5.5 LSTM OCR (with dictionary hallucination disabled) on a [1,H,W,3] or [H,W,3] tensor."""
     t0 = time.perf_counter()
-    img_t = rgb_u8[0] if rgb_u8.ndim == 4 else rgb_u8
-    if img_t.numel() == 0:
+    if rgb_u8.numel() == 0:
         return "", (), 0.0
+    img_t = rgb_u8[0] if rgb_u8.ndim == 4 else rgb_u8
     h, w = int(img_t.shape[0]), int(img_t.shape[1])
     x0, x1 = (max(0, x_span[0]), min(w, x_span[1])) if x_span is not None else (0, w)
     spans = y_spans if y_spans is not None else ((0, h),)

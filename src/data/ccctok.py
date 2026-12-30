@@ -280,13 +280,23 @@ def _append_byte_root(out: bytearray, br: ByteRoot, *, inh_spec: int, as_bare_ro
     out.append(0)
 
 
+def _partition_closure_byte_roots(closure: DeclaredClosure) -> tuple[list[ByteRoot], list[ByteRoot]]:
+    pre, post = [], []
+    for r in closure.roots:
+        if isinstance(r, ByteRoot):
+            needs_field = any(0 <= q < len(closure.roots) and isinstance(closure.roots[q], FieldRoot) for q in r.requires)
+            (post if needs_field else pre).append(r)
+    return pre, post
+
+
 def build_closure_prologue(closure: DeclaredClosure, *, raw_gif: bool = False) -> tuple[bytes, int, bool, int]:
     """Serialize ONLY the CCA3 outer declaration + stage-0 prerequisite ByteRoots (single byte-format owner)."""
-    byte_roots = [r for r in closure.roots if isinstance(r, ByteRoot)]
+    pre_byte_roots, post_byte_roots = _partition_closure_byte_roots(closure)
+    n_all_byte_roots = len(pre_byte_roots) + len(post_byte_roots)
     field_roots = [r for r in closure.roots if isinstance(r, FieldRoot)]
     kind4 = (bytes(closure.kind4)[:4] if closure.kind4 else b"BYTE").ljust(4, b" ")
     dmeta = bytes(closure.meta)
-    hdr = bytearray(_CCLS_HDR.pack(CCLS_MAGIC, kind4, len(byte_roots), len(field_roots), len(dmeta)))
+    hdr = bytearray(_CCLS_HDR.pack(CCLS_MAGIC, kind4, n_all_byte_roots, len(field_roots), len(dmeta)))
     hdr.extend(dmeta)
     f_metas = bytearray()
     for fr in field_roots:
@@ -311,13 +321,13 @@ def build_closure_prologue(closure: DeclaredClosure, *, raw_gif: bool = False) -
     gif_off = (6 + len(vh) + 16 + len(dmeta)) if (raw_gif and field_roots) else -1
     out.extend(vh); out.extend(hdr)
     has_text, cut_after_prereq = False, 0
-    for idx_b, br in enumerate(byte_roots):
+    for idx_b, br in enumerate(pre_byte_roots):
         if bytes(br.tag4)[:4] in (b"TEXT", b"CHAT"):
             has_text = True
         if idx_b > 0 and br.requires and cut_after_prereq == 0:
             cut_after_prereq = len(out)
         _append_byte_root(out, br, inh_spec=SPEC_S8, as_bare_root=False)
-    if cut_after_prereq == 0 and byte_roots and field_roots:
+    if cut_after_prereq == 0 and pre_byte_roots and field_roots:
         cut_after_prereq = len(out)
     return bytes(out), gif_off, has_text, cut_after_prereq
 
@@ -337,7 +347,16 @@ def encode_closure(closure: DeclaredClosure) -> tuple[bytes, int]:
         cut = bcut if bcut > 0 else (max(1, int(len(wire) * float(closure.release_fraction))) if float(closure.release_fraction) >= 0.0 else 0)
         return wire, cut
     from .cca.fused_views import encode_closures_fused
-    return encode_closures_fused([closure])[0]
+    _, post_byte_roots = _partition_closure_byte_roots(closure)
+    wire, cut = encode_closures_fused([closure])[0]
+    if not post_byte_roots:
+        return wire, cut
+    body = bytearray(wire[:-2] if wire.endswith(b"\x00\x00") else wire)
+    post_cut = len(body)
+    for br in post_byte_roots:
+        _append_byte_root(body, br, inh_spec=SPEC_S8, as_bare_root=False)
+    body.extend(b"\x00\x00")
+    return bytes(body), (cut if cut > 0 else post_cut)
 
 
 def bare_byte_header(byte_len: int, kind_tag: int) -> tuple[bytes, bytes]:

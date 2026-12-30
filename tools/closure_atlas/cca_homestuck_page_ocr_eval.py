@@ -48,12 +48,14 @@ PREFIX_FRACTIONS: tuple[float, ...] = (0.12, 0.25, 0.40, 0.55, 0.70, 1.00)
 
 
 def _psnr_db(target_u8: torch.Tensor, recon_u8: torch.Tensor) -> float:
+    if recon_u8.shape != target_u8.shape or recon_u8.numel() == 0:
+        return 0.0
     mse = float((target_u8.to(torch.float64) - recon_u8.to(torch.float64)).pow(2).mean().item())
     return float("inf") if mse == 0.0 else round(10.0 * math.log10((255.0 * 255.0) / mse), 2)
 
 
 def _save_strip(target_u8: torch.Tensor, cuts: list[tuple[str, torch.Tensor]], out_path: Path) -> None:
-    imgs = [("target", target_u8[0]), *[(lbl, t[0]) for lbl, t in cuts]]
+    imgs = [("target", target_u8[0]), *[(lbl, t[0]) for lbl, t in cuts if t.numel() > 0]]
     h = max(int(t.shape[0]) for _, t in imgs)
     w_each = int(imgs[0][1].shape[1])
     gap = 12
