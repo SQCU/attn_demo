@@ -294,7 +294,7 @@ class AppleTileEngine:
         self.ane_model = self.ane_client = self.ane_inner = self.ane_fw_opts = self.ane_isse = self._ane_sync_req = 0
         ane_desc, ane_mdl, ane_req, ane_cli = (self._objc.objc_getClass(n) for n in (b"_ANEInMemoryModelDescriptor", b"_ANEInMemoryModel", b"_ANERequest", b"_ANEClient"))
         if not (self._ane_lib and ane_desc and ane_mdl and ane_req and self.arena.ane_in_obj): return
-        mil = (f'program(1.3)\n[buildInfo = dict<string, string>({{"coremlc-component-MIL", "3510.2.1"}, {"coremlc-version", "3505.4.1"}})]\n{{\n  func main<ios18>(tensor<fp16, [1, 16, 1, {cols}]> x) {{\n'
+        mil = ('program(1.3)\n[buildInfo = dict<string, string>({{"coremlc-component-MIL", "3510.2.1"}, {"coremlc-version", "3505.4.1"}})]\n{\n' + f'  func main<ios18>(tensor<fp16, [1, 16, 1, {cols}]> x) {{\n'
                '    string pt = const()[name=string("pt"), val=string("valid")];\n    tensor<int32, [2]> st = const()[name=string("st"), val=tensor<int32, [2]>([1, 1])];\n'
                '    tensor<int32, [4]> pd = const()[name=string("pd"), val=tensor<int32, [4]>([0, 0, 0, 0])];\n    tensor<int32, [2]> dl = const()[name=string("dl"), val=tensor<int32, [2]>([1, 1])];\n'
                '    int32 gr = const()[name=string("gr"), val=int32(1)];\n    tensor<fp16, [16, 16, 1, 1]> w = const()[name=string("w"), val=tensor<fp16, [16, 16, 1, 1]>(BLOBFILE(path=string("@model_path/weights/p.bin"), offset=uint64(64)))];\n'
