@@ -467,7 +467,7 @@ def fit_joint(groups, weights=None, config: VocabTrainConfig = _DEFAULT_TRAIN_CO
             acc = torch.cat((acc[:256], acc[256 + torch.tensor(top_i, dtype=torch.int64)]))
         acc[256:] = raw_acc[256:].clamp_min(1e-8)
         z = float(acc.sum().item()); scores = [q_dyad(math.log(max(floor, float(v) / z))) for v in acc.tolist()]
-    for _ in range(8):
+    for _ in range(20):
         dead = (raw_acc[256:] <= 0).nonzero(as_tuple=True)[0].tolist()
         if not dead or next_cand >= len(ranked_all):
             break

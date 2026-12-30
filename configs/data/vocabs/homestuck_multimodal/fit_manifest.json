@@ -1,6 +1,6 @@
 {
  "curriculum": "configs/data/homestuck_multimodal_curriculum_768.toml",
- "elapsed_s": 67.476,
+ "elapsed_s": 74.8,
  "train_groups": [
   {
    "source": "hs_mspa_markup",
@@ -52,7 +52,7 @@
    "method": 3,
    "max_piece_len": 12,
    "sha256": "25ea8356b4492708dad5e7c13b44e92024520b4881863d1653ff26a274259e55",
-   "fit_sec": 12.51,
+   "fit_sec": 12.639,
    "dancestor_probe_tokens": 827,
    "dancestor_bytes_per_token": 0.9468
   },
@@ -61,17 +61,17 @@
    "vocab_size": 768,
    "method": 2,
    "max_piece_len": 12,
-   "sha256": "78bcab1ac7014719aa08be5db66f2f934b76169dffa75bb4afc2e95037029cc6",
-   "fit_sec": 14.396,
-   "dancestor_probe_tokens": 776,
-   "dancestor_bytes_per_token": 1.009
+   "sha256": "480064224be0300493915061392f431becaebc554dfd69a2da2b94a3b3ff3ca9",
+   "fit_sec": 15.105,
+   "dancestor_probe_tokens": 774,
+   "dancestor_bytes_per_token": 1.0116
   },
   "mingram-last-768": {
    "file": "mingram-last-768.ccv",
    "vocab_size": 768,
    "method": 1,
    "max_piece_len": 12,
-   "sha256": "e5506d0a41f622df744a381f94634ff7078f6b2d507aa9969afb1df1257a2f25",
+   "sha256": "dd2c85a066f69cb5729605527395691fa7b2b9cdddf4b5c16f40e98b79301280",
    "exact_tail_parity": true
   },
   "clodtok-2048": {
@@ -79,8 +79,8 @@
    "vocab_size": 2048,
    "method": 3,
    "max_piece_len": 12,
-   "sha256": "c2b11d3abae4af18089bdc968ce4ca07c7a41c10137f4641a5d80afe1b4181a7",
-   "fit_sec": 13.216,
+   "sha256": "33acf663dd5a9fcebf82004b40f89ca4166f07d393b4107a563cc557d43f1452",
+   "fit_sec": 13.375,
    "dancestor_probe_tokens": 696,
    "dancestor_bytes_per_token": 1.125
   },
@@ -89,8 +89,8 @@
    "vocab_size": 2048,
    "method": 2,
    "max_piece_len": 12,
-   "sha256": "9072e50495f78c04f6781aafd2ebd8090cdd2d8e551d5ce609fdcce9805eb4ce",
-   "fit_sec": 17.49,
+   "sha256": "432942e52601efb0580e6a0b136daccb6fa7f508be93959fadb0ce5d3266f123",
+   "fit_sec": 23.982,
    "dancestor_probe_tokens": 639,
    "dancestor_bytes_per_token": 1.2254
   },
@@ -99,7 +99,7 @@
    "vocab_size": 2048,
    "method": 1,
    "max_piece_len": 12,
-   "sha256": "3501de30d0493f77deb0c9fd49d2de5d927f750073f2e19ab08c6916bdd036e8",
+   "sha256": "70e482ae86224bd93c8794a0a6e4985384de48d723f25446f3ce701e00c2d2da",
    "exact_tail_parity": true
   }
  }
