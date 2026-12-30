@@ -49,12 +49,16 @@ _MODULE_EXPORTS: dict[str, tuple[str, ...]] = {
     ),
     ".cca.page_renderer": (
         "FOURCC_PAGE", "FOURCC_PGIM", "THEMES",
+        "DEFAULT_VISION_LANGUAGES",
         "MILD_OCR_PAGE_CONFIG", "DEEP_MILD_OCR_PAGE_CONFIG",
-        "PageTheme", "PageRenderConfig", "RenderedHomestuckPage", "OcrMetrics",
+        "PageTheme", "PageRenderConfig", "RenderedHomestuckPage",
+        "OcrMetrics", "Utf8ByteProfile", "Utf8QuirkOcrMetrics",
+        "segment_unicode_graphemes", "profile_utf8_stream",
         "render_homestuck_page", "homestuck_page_closure",
         "beam_page_spatial_band", "encode_homestuck_page_wire",
         "decode_homestuck_page_closure", "vision_ocr_rgb_tensor",
         "tesseract_ocr_rgb_tensor", "ocr_edit_metrics",
+        "utf8_quirk_ocr_metrics",
     ),
     ".cca.computer_use": (
         "FOURCC_CU01", "FOURCC_HID0", "FOURCC_KIN0", "FOURCC_STG0",

@@ -17,8 +17,9 @@ import subprocess
 import tempfile
 import time
 from typing import NamedTuple
+import unicodedata
 
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw
 import torch
 
 from ..ccctok import (
@@ -164,6 +165,127 @@ class OcrMetrics(NamedTuple):
     ocr_ms: float
 
 
+DEFAULT_VISION_LANGUAGES: tuple[str, ...] = (
+    "en-US", "ja-JP", "ru-RU", "fr-FR", "de-DE", "es-ES", "zh-Hans", "ko-KR",
+)
+
+
+class Utf8ByteProfile(NamedTuple):
+    utf8_bytes: int
+    codepoints: int
+    grapheme_clusters: int
+    ascii_1byte_bytes: int
+    utf8_2byte_bytes: int
+    utf8_3byte_bytes: int
+    utf8_4byte_bytes: int
+    utf8_2byte_share: float
+    utf8_3byte_share: float
+    multibyte_utf8_share: float
+    clusters_1cp: int
+    clusters_2cp: int
+    clusters_3plus_cp: int
+    multi_cp_cluster_bytes: int
+    multi_cp_cluster_byte_share: float
+    quirk_nonalpha_share: float
+
+
+class Utf8QuirkOcrMetrics(NamedTuple):
+    byte_edits: int
+    byte_total: int
+    ber: float
+    codepoint_edits: int
+    codepoint_total: int
+    cer: float
+    nfkc_edits: int
+    nfkc_total: int
+    nfkc_cer: float
+    grapheme_edits: int
+    grapheme_total: int
+    gcer: float
+    word_edits: int
+    word_total: int
+    wer: float
+    ascii_1b_recall: float
+    utf8_2b_total: int
+    utf8_2b_recall: float
+    utf8_3b_total: int
+    utf8_3b_recall: float
+    cluster_2cp_total: int
+    cluster_2cp_exact_recall: float
+    cluster_2cp_base_recall: float
+    cluster_3plus_cp_total: int
+    cluster_3plus_cp_exact_recall: float
+    cluster_3plus_cp_base_recall: float
+    quirk_symbol_digit_total: int
+    quirk_symbol_digit_recall: float
+    exact_chars: bool
+    ocr_ms: float
+
+
+def segment_unicode_graphemes(text: str) -> list[str]:
+    """Group base codepoints with trailing combining marks / ZWJ / variation selectors."""
+    clusters: list[str] = []
+    for ch in text:
+        o = ord(ch)
+        is_ext = (
+            unicodedata.combining(ch) > 0
+            or unicodedata.category(ch) in ("Mn", "Mc", "Me")
+            or o in (0x200D, 0xFE0E, 0xFE0F)
+        )
+        if is_ext and clusters and clusters[-1] not in ("\n", "\r", " ", "\t"):
+            clusters[-1] += ch
+        else:
+            clusters.append(ch)
+    return clusters
+
+
+def profile_utf8_stream(text: str) -> Utf8ByteProfile:
+    """Measure exact 1/2/3/4-byte UTF-8 shares and 1/2/3+-codepoint grapheme cluster shares."""
+    raw_b = text.encode("utf-8")
+    n_b = len(raw_b)
+    b1 = b2 = b3 = b4 = 0
+    non_alpha = 0
+    non_space = 0
+    for ch in text:
+        o = ord(ch)
+        if o < 0x80:
+            b1 += 1
+        elif o < 0x800:
+            b2 += 2
+        elif o < 0x10000:
+            b3 += 3
+        else:
+            b4 += 4
+        if not ch.isspace():
+            non_space += 1
+            if not ch.isalpha():
+                non_alpha += 1
+    clusters = segment_unicode_graphemes(text)
+    c1 = sum(1 for c in clusters if len(c) == 1)
+    c2 = sum(1 for c in clusters if len(c) == 2)
+    c3p = sum(1 for c in clusters if len(c) >= 3)
+    mcp_b = sum(len(c.encode("utf-8")) for c in clusters if len(c) >= 2)
+    denom = float(max(1, n_b))
+    return Utf8ByteProfile(
+        utf8_bytes=n_b,
+        codepoints=len(text),
+        grapheme_clusters=len(clusters),
+        ascii_1byte_bytes=b1,
+        utf8_2byte_bytes=b2,
+        utf8_3byte_bytes=b3,
+        utf8_4byte_bytes=b4,
+        utf8_2byte_share=round(b2 / denom, 8),
+        utf8_3byte_share=round(b3 / denom, 8),
+        multibyte_utf8_share=round((b2 + b3 + b4) / denom, 8),
+        clusters_1cp=c1,
+        clusters_2cp=c2,
+        clusters_3plus_cp=c3p,
+        multi_cp_cluster_bytes=mcp_b,
+        multi_cp_cluster_byte_share=round(mcp_b / denom, 8),
+        quirk_nonalpha_share=round(non_alpha / float(max(1, non_space)), 8),
+    )
+
+
 def _parse_css_color(style_attr: str, fallback: tuple[int, int, int]) -> tuple[int, int, int]:
     m = _COLOR_RE.search(style_attr)
     if m:
@@ -236,7 +358,7 @@ def _classify_page_content(content: str) -> tuple[str, str, str]:
 
 def _wrap_styled_paragraphs(
     tokens: list[StyledToken],
-    font: ImageFont.FreeTypeFont,
+    font_ref: int,
     max_width: int,
 ) -> list[list[tuple[str, tuple[int, int, int]]]]:
     paragraphs: list[list[tuple[str, tuple[int, int, int]]]] = [[]]
@@ -246,7 +368,7 @@ def _wrap_styled_paragraphs(
         elif tok.text:
             paragraphs[-1].append((tok.text, tok.rgb))
     visual_lines: list[list[tuple[str, tuple[int, int, int]]]] = []
-    space_w = float(font.getlength(" "))
+    space_w = _ct_text_width(font_ref, " ")
     for para in paragraphs:
         if not para:
             continue
@@ -272,21 +394,21 @@ def _wrap_styled_paragraphs(
                 if cur_line:
                     pending_space = (" ", w_rgb)
                 continue
-            ww = float(font.getlength(w_txt))
+            ww = _ct_text_width(font_ref, w_txt)
             need = (space_w if pending_space else 0.0) + ww
             if cur_line and cur_w + need > max_width:
                 visual_lines.append(cur_line)
                 cur_line, cur_w, pending_space = [], 0.0, None
             if ww > max_width and not cur_line:
                 chunk = ""
-                for ch in w_txt:
-                    if chunk and float(font.getlength(chunk + ch)) > max_width:
+                for cl in segment_unicode_graphemes(w_txt):
+                    if chunk and _ct_text_width(font_ref, chunk + cl) > max_width:
                         visual_lines.append([(chunk, w_rgb)])
-                        chunk = ch
+                        chunk = cl
                     else:
-                        chunk += ch
+                        chunk += cl
                 if chunk:
-                    cur_line, cur_w = [(chunk, w_rgb)], float(font.getlength(chunk))
+                    cur_line, cur_w = [(chunk, w_rgb)], _ct_text_width(font_ref, chunk)
                 continue
             if pending_space is not None:
                 cur_line.append(pending_space)
@@ -299,7 +421,7 @@ def _wrap_styled_paragraphs(
     return visual_lines
 
 
-def _wrap_plain_line(text: str, font: ImageFont.FreeTypeFont, max_width: int) -> list[str]:
+def _wrap_plain_line(text: str, font_ref: int, max_width: int) -> list[str]:
     clean = " ".join(text.split())
     if not clean:
         return []
@@ -307,11 +429,20 @@ def _wrap_plain_line(text: str, font: ImageFont.FreeTypeFont, max_width: int) ->
     cur = ""
     for word in clean.split(" "):
         cand = f"{cur} {word}".strip() if cur else word
-        if cur and float(font.getlength(cand)) > max_width:
+        if cur and _ct_text_width(font_ref, cand) > max_width:
             out.append(cur)
             cur = word
         else:
             cur = cand
+        if _ct_text_width(font_ref, cur) > max_width:
+            chunk = ""
+            for cl in segment_unicode_graphemes(cur):
+                if chunk and _ct_text_width(font_ref, chunk + cl) > max_width:
+                    out.append(chunk)
+                    chunk = cl
+                else:
+                    chunk += cl
+            cur = chunk
     if cur:
         out.append(cur)
     return out
@@ -344,13 +475,13 @@ def render_homestuck_page(
     pack_root: Path | None = None,
     cfg: PageRenderConfig = PageRenderConfig(),
 ) -> RenderedHomestuckPage:
-    """Typeset a complete Homestuck mspa.json page record into a canonical [1, H, W, 3] RGB field."""
+    """Typeset a complete Homestuck mspa.json page record via CoreText Unicode cascade shaping."""
     rec = mspa_story[page_id]
     theme = THEMES.get(str(rec.get("theme") or "mspa"), THEMES["mspa"])
-    f_title = ImageFont.truetype(cfg.header_font_path, cfg.title_px)
-    f_body = ImageFont.truetype(cfg.body_font_path, cfg.body_px)
-    f_btn = ImageFont.truetype(cfg.body_font_path, cfg.button_px)
-    f_cmd = ImageFont.truetype(cfg.body_font_path, 26)
+    f_title, asc_title = _get_ct_font(cfg.header_font_path, float(cfg.title_px))
+    f_body, asc_body = _get_ct_font(cfg.body_font_path, float(cfg.body_px))
+    f_btn, asc_btn = _get_ct_font(cfg.body_font_path, float(cfg.button_px))
+    f_cmd, asc_cmd = _get_ct_font(cfg.body_font_path, 26.0)
 
     fw, cw = theme.frame_width, theme.content_width
     frame_x0 = (fw - cw) // 2
@@ -412,10 +543,12 @@ def render_homestuck_page(
     draw.rectangle([16, 8, fw - 17, total_h - 9], fill=theme.frame_rgb)
     draw.rectangle([frame_x0, 14, frame_x0 + cw - 1, total_h - 15], fill=theme.content_rgb)
 
+    text_runs: list[tuple[int, float, float, str, tuple[int, int, int]]] = []
     expected: list[str] = []
     cy = title_y0
     for tl in title_lines:
-        draw.text((frame_x0 + (cw - float(f_title.getlength(tl))) * 0.5, cy), tl, fill=theme.font_header_rgb, font=f_title)
+        tw = _ct_text_width(f_title, tl)
+        text_runs.append((f_title, frame_x0 + (cw - tw) * 0.5, cy + asc_title, tl, theme.font_header_rgb))
         expected.append(tl)
         cy += title_lh
 
@@ -428,7 +561,8 @@ def render_homestuck_page(
         draw.rectangle([box_x0, log_box_y0, box_x0 + box_w - 1, log_box_y1 - 1], fill=box_bg, outline=b_col, width=bw_px)
         by = log_box_y0 + 22
         if btn_label:
-            draw.text((box_x0 + (box_w - float(f_btn.getlength(btn_label))) * 0.5, by), btn_label, fill=base_fg, font=f_btn)
+            bw_btn = _ct_text_width(f_btn, btn_label)
+            text_runs.append((f_btn, box_x0 + (box_w - bw_btn) * 0.5, by + asc_btn, btn_label, base_fg))
             expected.append(btn_label)
             by += cfg.button_px + 22
         bg_lum = _luminance(box_bg)
@@ -439,31 +573,31 @@ def render_homestuck_page(
             cx = float(box_x0 + pad_x)
             for s, rgb in segs:
                 fg = (255, 255, 255) if (cfg.reveal_hidden_spans and low_c and abs(_luminance(rgb) - _luminance(theme.highlight_bg_rgb)) < 48.0) else rgb
-                draw.text((cx, by), s, fill=fg, font=f_body)
-                cx += float(f_body.getlength(s))
+                text_runs.append((f_body, cx, by + asc_body, s, fg))
+                cx += _ct_text_width(f_body, s)
             expected.append("".join(s for s, _ in segs))
             by += body_lh
     elif body_visual_lines:
         by, bg_lum = log_box_y0 + 14, _luminance(theme.content_rgb)
         for segs in body_visual_lines:
-            lw = sum(float(f_body.getlength(s)) for s, _ in segs)
+            lw = sum(_ct_text_width(f_body, s) for s, _ in segs)
             low_c = any(abs(_luminance(rgb) - bg_lum) < 48.0 for s, rgb in segs if s.strip())
             if cfg.reveal_hidden_spans and low_c:
                 draw.rectangle([box_x0 + 6, by - 4, box_x0 + box_w - 7, by + cfg.body_px + 5], fill=theme.highlight_bg_rgb)
             cx = float(box_x0 + (box_w - lw) * 0.5)
             for s, rgb in segs:
-                draw.text((cx, by), s, fill=rgb, font=f_body)
-                cx += float(f_body.getlength(s))
+                text_runs.append((f_body, cx, by + asc_body, s, rgb))
+                cx += _ct_text_width(f_body, s)
             expected.append("".join(s for s, _ in segs))
             by += body_lh
 
     cy = cmd_y0
     for cl in cmd_lines:
-        draw.text((box_x0 + pad_x, cy), cl, fill=theme.link_rgb, font=f_cmd)
+        text_runs.append((f_cmd, float(box_x0 + pad_x), cy + asc_cmd, cl, theme.link_rgb))
         expected.append(cl)
         cy += cmd_lh
 
-    rgb_t = torch.frombuffer(bytearray(canvas.tobytes()), dtype=torch.uint8).view(1, total_h, fw, 3)
+    rgb_t = _ct_composite_text_runs(canvas, text_runs)
     raw_markup = (f"{title_raw}\n{content_raw}\n" + "\n".join(cmd_lines)).encode("utf-8")
     return RenderedHomestuckPage(
         page_id=page_id,
@@ -660,6 +794,8 @@ class _CGRect(ctypes.Structure):
 
 
 _VISION_BINDINGS: tuple | None = None
+_CT_FONT_CACHE: dict[tuple[str, float], tuple[int, float]] = {}
+_SUPPORTED_VISION_LANGS: frozenset[str] | None = None
 
 
 def _get_vision_bindings() -> tuple:
@@ -669,6 +805,7 @@ def _get_vision_bindings() -> tuple:
     objc = ctypes.CDLL("/usr/lib/libobjc.A.dylib")
     cg = ctypes.CDLL("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics")
     cf = ctypes.CDLL("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation")
+    ct = ctypes.CDLL("/System/Library/Frameworks/CoreText.framework/CoreText")
     ctypes.CDLL("/System/Library/Frameworks/Foundation.framework/Foundation")
     ctypes.CDLL("/System/Library/Frameworks/Vision.framework/Vision")
     objc.objc_getClass.argtypes = [ctypes.c_char_p]
@@ -676,6 +813,15 @@ def _get_vision_bindings() -> tuple:
     objc.sel_registerName.argtypes = [ctypes.c_char_p]
     objc.sel_registerName.restype = ctypes.c_void_p
     cg.CGColorSpaceCreateDeviceRGB.restype = ctypes.c_void_p
+    cg.CGBitmapContextCreate.argtypes = [
+        ctypes.c_void_p, ctypes.c_size_t, ctypes.c_size_t, ctypes.c_size_t,
+        ctypes.c_size_t, ctypes.c_void_p, ctypes.c_uint32,
+    ]
+    cg.CGBitmapContextCreate.restype = ctypes.c_void_p
+    cg.CGContextSetTextPosition.argtypes = [ctypes.c_void_p, ctypes.c_double, ctypes.c_double]
+    cg.CGColorCreateGenericRGB.argtypes = [ctypes.c_double, ctypes.c_double, ctypes.c_double, ctypes.c_double]
+    cg.CGColorCreateGenericRGB.restype = ctypes.c_void_p
+    cg.CGContextRelease.argtypes = [ctypes.c_void_p]
     cg.CGDataProviderCreateWithData.restype = ctypes.c_void_p
     cg.CGDataProviderCreateWithData.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_size_t, ctypes.c_void_p]
     cg.CGImageCreate.restype = ctypes.c_void_p
@@ -684,19 +830,176 @@ def _get_vision_bindings() -> tuple:
     cg.CGDataProviderRelease.argtypes = [ctypes.c_void_p]
     cg.CGColorSpaceRelease.argtypes = [ctypes.c_void_p]
     cf.CFRelease.argtypes = [ctypes.c_void_p]
-    _VISION_BINDINGS = (objc, cg, cf)
+    ct.CTFontManagerCreateFontDescriptorsFromURL.argtypes = [ctypes.c_void_p]
+    ct.CTFontManagerCreateFontDescriptorsFromURL.restype = ctypes.c_void_p
+    ct.CTFontCreateWithFontDescriptor.argtypes = [ctypes.c_void_p, ctypes.c_double, ctypes.c_void_p]
+    ct.CTFontCreateWithFontDescriptor.restype = ctypes.c_void_p
+    ct.CTFontCreateWithName.argtypes = [ctypes.c_void_p, ctypes.c_double, ctypes.c_void_p]
+    ct.CTFontCreateWithName.restype = ctypes.c_void_p
+    ct.CTFontGetAscent.argtypes = [ctypes.c_void_p]
+    ct.CTFontGetAscent.restype = ctypes.c_double
+    ct.CTLineCreateWithAttributedString.argtypes = [ctypes.c_void_p]
+    ct.CTLineCreateWithAttributedString.restype = ctypes.c_void_p
+    ct.CTLineGetTypographicBounds.argtypes = [
+        ctypes.c_void_p, ctypes.POINTER(ctypes.c_double),
+        ctypes.POINTER(ctypes.c_double), ctypes.POINTER(ctypes.c_double),
+    ]
+    ct.CTLineGetTypographicBounds.restype = ctypes.c_double
+    ct.CTLineDraw.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+    ct.CTLineDraw.restype = None
+    k_font = ctypes.c_void_p.in_dll(ct, "kCTFontAttributeName").value
+    k_fg = ctypes.c_void_p.in_dll(ct, "kCTForegroundColorAttributeName").value
+    _VISION_BINDINGS = (objc, cg, cf, ct, k_font, k_fg)
     return _VISION_BINDINGS
 
 
-def _vision_ocr_tile_u8(bw_u8: torch.Tensor) -> list[str]:
+def _objc_msg(objc, restype, obj, sel_b: bytes, argtypes: tuple = (), *args):
+    fn = ctypes.CFUNCTYPE(restype, ctypes.c_void_p, ctypes.c_void_p, *argtypes)(("objc_msgSend", objc))
+    return fn(obj, objc.sel_registerName(sel_b), *args)
+
+
+def _ns_string(objc, text: str) -> int:
+    return _objc_msg(
+        objc, ctypes.c_void_p, objc.objc_getClass(b"NSString"),
+        b"stringWithUTF8String:", (ctypes.c_char_p,), text.encode("utf-8"),
+    )
+
+
+def _get_ct_font(font_path: str, size_px: float) -> tuple[int, float]:
+    key = (font_path, float(size_px))
+    if key in _CT_FONT_CACHE:
+        return _CT_FONT_CACHE[key]
+    objc, _, _, ct, _, _ = _get_vision_bindings()
+    font_ref = 0
+    if font_path and Path(font_path).is_file():
+        url = _objc_msg(objc, ctypes.c_void_p, objc.objc_getClass(b"NSURL"), b"fileURLWithPath:", (ctypes.c_void_p,), _ns_string(objc, font_path))
+        arr = ct.CTFontManagerCreateFontDescriptorsFromURL(url) if url else 0
+        if arr and _objc_msg(objc, ctypes.c_ulong, arr, b"count") > 0:
+            desc = _objc_msg(objc, ctypes.c_void_p, arr, b"objectAtIndex:", (ctypes.c_ulong,), 0)
+            font_ref = ct.CTFontCreateWithFontDescriptor(desc, float(size_px), None)
+    if not font_ref:
+        font_ref = ct.CTFontCreateWithName(_ns_string(objc, "Verdana-Bold"), float(size_px), None)
+    asc = float(ct.CTFontGetAscent(font_ref))
+    _CT_FONT_CACHE[key] = (font_ref, asc)
+    return font_ref, asc
+
+
+def _ct_text_width(font_ref: int, text: str) -> float:
+    if not text:
+        return 0.0
+    objc, _, cf, ct, k_font, _ = _get_vision_bindings()
+    pool = _objc_msg(objc, ctypes.c_void_p, _objc_msg(objc, ctypes.c_void_p, objc.objc_getClass(b"NSAutoreleasePool"), b"alloc"), b"init")
+    try:
+        attrs = _objc_msg(objc, ctypes.c_void_p, objc.objc_getClass(b"NSMutableDictionary"), b"dictionary")
+        _objc_msg(objc, None, attrs, b"setObject:forKey:", (ctypes.c_void_p, ctypes.c_void_p), font_ref, k_font)
+        astr = _objc_msg(
+            objc, ctypes.c_void_p, _objc_msg(objc, ctypes.c_void_p, objc.objc_getClass(b"NSAttributedString"), b"alloc"),
+            b"initWithString:attributes:", (ctypes.c_void_p, ctypes.c_void_p), _ns_string(objc, text), attrs,
+        )
+        ct_line = ct.CTLineCreateWithAttributedString(astr)
+        w = float(ct.CTLineGetTypographicBounds(ct_line, None, None, None))
+        cf.CFRelease(ct_line)
+        _objc_msg(objc, None, astr, b"release")
+        return w
+    finally:
+        _objc_msg(objc, None, pool, b"drain")
+
+
+def _ct_composite_text_runs(
+    canvas_rgb: Image.Image,
+    runs: list[tuple[int, float, float, str, tuple[int, int, int]]],
+) -> torch.Tensor:
+    """Draw styled CoreText lines (full Unicode fallback + combining stacks) onto a PIL RGB canvas."""
+    w, h = canvas_rgb.size
+    rgba_im = canvas_rgb.convert("RGBA")
+    raw_ba = bytearray(rgba_im.tobytes())
+    if not runs:
+        t0 = torch.frombuffer(raw_ba, dtype=torch.uint8).view(1, h, w, 4)
+        return t0[:, :, :, :3].contiguous()
+    objc, cg, cf, ct, k_font, k_fg = _get_vision_bindings()
+    buf_t = ctypes.c_ubyte * len(raw_ba)
+    c_buf = buf_t.from_buffer(raw_ba)
+    pool = _objc_msg(objc, ctypes.c_void_p, _objc_msg(objc, ctypes.c_void_p, objc.objc_getClass(b"NSAutoreleasePool"), b"alloc"), b"init")
+    cs = cg.CGColorSpaceCreateDeviceRGB()
+    ctx = cg.CGBitmapContextCreate(c_buf, w, h, 8, w * 4, cs, 1 | (4 << 12))
+    color_cache: dict[tuple[int, int, int], int] = {}
+    try:
+        for font_ref, x_px, baseline_top_y, text, rgb in runs:
+            if not text:
+                continue
+            cg_col = color_cache.get(rgb)
+            if cg_col is None:
+                cg_col = cg.CGColorCreateGenericRGB(rgb[0] / 255.0, rgb[1] / 255.0, rgb[2] / 255.0, 1.0)
+                color_cache[rgb] = cg_col
+            attrs = _objc_msg(objc, ctypes.c_void_p, objc.objc_getClass(b"NSMutableDictionary"), b"dictionary")
+            _objc_msg(objc, None, attrs, b"setObject:forKey:", (ctypes.c_void_p, ctypes.c_void_p), font_ref, k_font)
+            _objc_msg(objc, None, attrs, b"setObject:forKey:", (ctypes.c_void_p, ctypes.c_void_p), cg_col, k_fg)
+            astr = _objc_msg(
+                objc, ctypes.c_void_p, _objc_msg(objc, ctypes.c_void_p, objc.objc_getClass(b"NSAttributedString"), b"alloc"),
+                b"initWithString:attributes:", (ctypes.c_void_p, ctypes.c_void_p), _ns_string(objc, text), attrs,
+            )
+            ct_line = ct.CTLineCreateWithAttributedString(astr)
+            cg.CGContextSetTextPosition(ctx, float(x_px), float(h) - float(baseline_top_y))
+            ct.CTLineDraw(ct_line, ctx)
+            cf.CFRelease(ct_line)
+            _objc_msg(objc, None, astr, b"release")
+    finally:
+        for cg_col in color_cache.values():
+            cf.CFRelease(cg_col)
+        cg.CGContextRelease(ctx)
+        cg.CGColorSpaceRelease(cs)
+        _objc_msg(objc, None, pool, b"drain")
+    rgba_t = torch.frombuffer(raw_ba, dtype=torch.uint8).view(1, h, w, 4)
+    return rgba_t[:, :, :, :3].clone()
+
+
+def _is_cjk_or_fullwidth(ch: str) -> bool:
+    o = ord(ch)
+    return (0x2E80 <= o <= 0x9FFF) or (0xF900 <= o <= 0xFAFF) or (0xFF01 <= o <= 0xFF60)
+
+
+def _join_vision_row_segments(segs: list[tuple[float, str]]) -> str:
+    ordered = [s.strip() for _, s in sorted(segs, key=lambda p: p[0]) if s.strip()]
+    if not ordered:
+        return ""
+    acc = ordered[0]
+    for nxt in ordered[1:]:
+        if acc and nxt and _is_cjk_or_fullwidth(acc[-1]) and _is_cjk_or_fullwidth(nxt[0]):
+            acc += nxt
+        else:
+            acc += " " + nxt
+    return " ".join(acc.split())
+
+
+def _supported_vision_languages(objc) -> frozenset[str]:
+    global _SUPPORTED_VISION_LANGS
+    if _SUPPORTED_VISION_LANGS is not None:
+        return _SUPPORTED_VISION_LANGS
+    req = _objc_msg(objc, ctypes.c_void_p, _objc_msg(objc, ctypes.c_void_p, objc.objc_getClass(b"VNRecognizeTextRequest"), b"alloc"), b"init")
+    err = ctypes.c_void_p(0)
+    arr = _objc_msg(objc, ctypes.c_void_p, req, b"supportedRecognitionLanguagesAndReturnError:", (ctypes.POINTER(ctypes.c_void_p),), ctypes.byref(err))
+    cnt = _objc_msg(objc, ctypes.c_ulong, arr, b"count") if arr else 0
+    langs: set[str] = set()
+    for i in range(cnt):
+        u8 = _objc_msg(objc, ctypes.c_char_p, _objc_msg(objc, ctypes.c_void_p, arr, b"objectAtIndex:", (ctypes.c_ulong,), i), b"UTF8String")
+        if u8:
+            langs.add(ctypes.string_at(u8).decode("utf-8", errors="replace"))
+    _objc_msg(objc, None, req, b"release")
+    _SUPPORTED_VISION_LANGS = frozenset(langs) if langs else frozenset({"en-US"})
+    return _SUPPORTED_VISION_LANGS
+
+
+def _vision_ocr_tile_u8(
+    bw_u8: torch.Tensor,
+    *,
+    languages: tuple[str, ...] = DEFAULT_VISION_LANGUAGES,
+    auto_detect_language: bool = True,
+) -> list[str]:
     h, w = int(bw_u8.shape[0]), int(bw_u8.shape[1])
     if h == 0 or w == 0:
         return []
-    objc, cg, _ = _get_vision_bindings()
-
-    def msg(restype, obj, sel_b: bytes, argtypes: tuple = (), *args):
-        fn = ctypes.CFUNCTYPE(restype, ctypes.c_void_p, ctypes.c_void_p, *argtypes)(("objc_msgSend", objc))
-        return fn(obj, objc.sel_registerName(sel_b), *args)
+    objc, cg, _, _, _, _ = _get_vision_bindings()
+    msg = lambda restype, obj, sel_b, argtypes=(), *args: _objc_msg(objc, restype, obj, sel_b, argtypes, *args)
 
     rgba = torch.stack((bw_u8, bw_u8, bw_u8, torch.full_like(bw_u8, 255)), dim=-1).contiguous()
     raw = ctypes.create_string_buffer(bytes(rgba.view(-1).tolist()))
@@ -706,13 +1009,17 @@ def _vision_ocr_tile_u8(bw_u8: torch.Tensor) -> list[str]:
     cg_img = cg.CGImageCreate(w, h, 8, 32, w * 4, cs, 1 | (4 << 12), prov, None, False, 0)
     lines_out: list[str] = []
     try:
+        supported = _supported_vision_languages(objc)
+        chosen = [lg for lg in languages if lg in supported] or ["en-US"]
         req = msg(ctypes.c_void_p, msg(ctypes.c_void_p, objc.objc_getClass(b"VNRecognizeTextRequest"), b"alloc"), b"init")
         msg(None, req, b"autorelease")
         msg(None, req, b"setRecognitionLevel:", (ctypes.c_long,), 0)
         msg(None, req, b"setUsesLanguageCorrection:", (ctypes.c_bool,), False)
-        msg(None, req, b"setAutomaticallyDetectsLanguage:", (ctypes.c_bool,), False)
-        en_s = msg(ctypes.c_void_p, objc.objc_getClass(b"NSString"), b"stringWithUTF8String:", (ctypes.c_char_p,), b"en-US")
-        msg(None, req, b"setRecognitionLanguages:", (ctypes.c_void_p,), msg(ctypes.c_void_p, objc.objc_getClass(b"NSArray"), b"arrayWithObject:", (ctypes.c_void_p,), en_s))
+        msg(None, req, b"setAutomaticallyDetectsLanguage:", (ctypes.c_bool,), bool(auto_detect_language))
+        lang_arr = msg(ctypes.c_void_p, objc.objc_getClass(b"NSMutableArray"), b"array")
+        for lg in chosen:
+            msg(None, lang_arr, b"addObject:", (ctypes.c_void_p,), _ns_string(objc, lg))
+        msg(None, req, b"setRecognitionLanguages:", (ctypes.c_void_p,), lang_arr)
         msg(None, req, b"setMinimumTextHeight:", (ctypes.c_float,), 0.002)
         ns_dict = msg(ctypes.c_void_p, objc.objc_getClass(b"NSDictionary"), b"dictionary")
         hdl = msg(ctypes.c_void_p, msg(ctypes.c_void_p, objc.objc_getClass(b"VNImageRequestHandler"), b"alloc"), b"initWithCGImage:options:", (ctypes.c_void_p, ctypes.c_void_p), cg_img, ns_dict)
@@ -744,8 +1051,7 @@ def _vision_ocr_tile_u8(bw_u8: torch.Tensor) -> list[str]:
                 else:
                     rows.append([y_px, h_px, [(x_px, s)]])
             for _, _, segs in rows:
-                joined = " ".join(seg_s for _, seg_s in sorted(segs, key=lambda p: p[0]))
-                clean = " ".join(joined.split())
+                clean = _join_vision_row_segments(segs)
                 if clean:
                     lines_out.append(clean)
     finally:
@@ -788,6 +1094,8 @@ def vision_ocr_rgb_tensor(
     y_spans: tuple[tuple[int, int], ...] | None = None,
     x_span: tuple[int, int] | None = None,
     raw_luma: bool = False,
+    languages: tuple[str, ...] = DEFAULT_VISION_LANGUAGES,
+    auto_detect_language: bool = True,
 ) -> tuple[str, tuple[str, ...], float]:
     """In-process Apple Vision (VNRecognizeTextRequest on ANE/GPU) over gutter-normalized or raw-luma tiles."""
     t0 = time.perf_counter()
@@ -804,7 +1112,7 @@ def vision_ocr_rgb_tensor(
         return "", (), 0.0
     all_lines: list[str] = []
     for tile in (_split_ink_tiles(bw, max_tile_h=960) if not raw_luma else (bw,)):
-        all_lines.extend(_vision_ocr_tile_u8(tile))
+        all_lines.extend(_vision_ocr_tile_u8(tile, languages=languages, auto_detect_language=auto_detect_language))
     tup = tuple(all_lines)
     return "\n".join(tup), tup, (time.perf_counter() - t0) * 1000.0
 
@@ -876,5 +1184,162 @@ def ocr_edit_metrics(
         exact_lines=(exp_norm_lines == rec_norm_lines),
         recognized_text="\n".join(rec_norm_lines),
         expected_text="\n".join(exp_norm_lines),
+        ocr_ms=round(ocr_ms, 2),
+    )
+
+
+def _strip_combining_base(cluster: str) -> str:
+    nfd = unicodedata.normalize("NFD", cluster)
+    base = "".join(ch for ch in nfd if unicodedata.combining(ch) == 0 and unicodedata.category(ch) not in ("Mn", "Mc", "Me"))
+    return base or cluster[:1]
+
+
+def _align_pairs(a: list[str], b: list[str]) -> list[tuple[str, str | None]]:
+    """Optimal Levenshtein alignment returning (expected_token, matched_recognized_token_or_None) per a[i]."""
+    n, m = len(a), len(b)
+    if n == 0:
+        return []
+    if m == 0:
+        return [(tok, None) for tok in a]
+    # Compact op table: 0=match/sub, 1=del(a), 2=ins(b)
+    ops = [bytearray(m + 1) for _ in range(n + 1)]
+    for j in range(1, m + 1):
+        ops[0][j] = 2
+    prev = list(range(m + 1))
+    cur = [0] * (m + 1)
+    for i in range(1, n + 1):
+        cur[0] = i
+        ops[i][0] = 1
+        ai = a[i - 1]
+        ai_base = _strip_combining_base(ai)
+        row_op = ops[i]
+        for j in range(1, m + 1):
+            bj = b[j - 1]
+            # Prefer aligning clusters that share the same base letter on substitution ties
+            sub_cost = 0 if ai == bj else (1 if ai_base == _strip_combining_base(bj) else 1)
+            v_sub = prev[j - 1] + (0 if ai == bj else 1)
+            v_del = prev[j] + 1
+            v_ins = cur[j - 1] + 1
+            best = v_sub
+            op = 0
+            if v_del < best or (v_del == best and ai != bj and ai_base != _strip_combining_base(bj)):
+                best, op = v_del, 1
+            if v_ins < best:
+                best, op = v_ins, 2
+            cur[j] = best
+            row_op[j] = op
+        prev, cur = cur, prev
+    aligned: list[tuple[str, str | None]] = [("", None)] * n
+    i, j = n, m
+    while i > 0 or j > 0:
+        op = ops[i][j] if i >= 0 and j >= 0 else (1 if i > 0 else 2)
+        if i > 0 and j > 0 and op == 0:
+            aligned[i - 1] = (a[i - 1], b[j - 1])
+            i -= 1
+            j -= 1
+        elif i > 0 and (j == 0 or op == 1):
+            aligned[i - 1] = (a[i - 1], None)
+            i -= 1
+        else:
+            j -= 1
+    return aligned
+
+
+def utf8_quirk_ocr_metrics(
+    expected_lines: tuple[str, ...],
+    recognized_lines: tuple[str, ...],
+    ocr_ms: float = 0.0,
+) -> Utf8QuirkOcrMetrics:
+    """End-to-end UTF-8 byte, codepoint, NFKC, grapheme-cluster, and stratified 2B/3B/2CP/3CP quirk OCR metrics."""
+    exp_norm = " ".join(" ".join(ln.split()) for ln in expected_lines if ln.strip())
+    rec_norm = " ".join(" ".join(ln.split()) for ln in recognized_lines if ln.strip())
+
+    exp_bytes = list(exp_norm.encode("utf-8"))
+    rec_bytes = list(rec_norm.encode("utf-8"))
+    b_ed = _levenshtein_seq(exp_bytes, rec_bytes)
+
+    cp_ed = _levenshtein_seq(exp_norm, rec_norm)
+    exp_nfkc = " ".join(unicodedata.normalize("NFKC", exp_norm).split())
+    rec_nfkc = " ".join(unicodedata.normalize("NFKC", rec_norm).split())
+    nfkc_ed = _levenshtein_seq(exp_nfkc, rec_nfkc)
+
+    exp_cl = segment_unicode_graphemes(exp_norm)
+    rec_cl = segment_unicode_graphemes(rec_norm)
+    g_ed = _levenshtein_seq(exp_cl, rec_cl)
+
+    exp_w, rec_w = exp_norm.split(), rec_norm.split()
+    w_ed = _levenshtein_seq(exp_w, rec_w)
+
+    # Codepoint-level stratified recall for 1-byte ASCII, 2-byte UTF-8, 3-byte UTF-8, and non-alpha quirk chars
+    cp_pairs = _align_pairs(list(exp_norm), list(rec_norm))
+    a1_tot = a1_hit = b2_tot = b2_hit = b3_tot = b3_hit = qk_tot = qk_hit = 0
+    for ech, rch in cp_pairs:
+        o = ord(ech)
+        matched = (rch == ech) or (
+            rch is not None and unicodedata.normalize("NFKC", rch) == unicodedata.normalize("NFKC", ech)
+        )
+        if o < 0x80:
+            if not ech.isspace():
+                a1_tot += 1
+                a1_hit += int(matched)
+        elif o < 0x800:
+            b2_tot += 1
+            b2_hit += int(rch == ech)
+        else:
+            b3_tot += 1
+            b3_hit += int(matched)
+        if not ech.isspace() and not ech.isalpha():
+            qk_tot += 1
+            qk_hit += int(matched)
+
+    # Grapheme-cluster stratified recall for 2-codepoint and 3+-codepoint clusters
+    cl_pairs = _align_pairs(exp_cl, rec_cl)
+    c2_tot = c2_exact = c2_base = c3_tot = c3_exact = c3_base = 0
+    for ecl, rcl in cl_pairs:
+        if len(ecl) == 2:
+            c2_tot += 1
+            if rcl is not None:
+                if rcl == ecl or unicodedata.normalize("NFC", rcl) == unicodedata.normalize("NFC", ecl):
+                    c2_exact += 1
+                if _strip_combining_base(rcl).lower() == _strip_combining_base(ecl).lower():
+                    c2_base += 1
+        elif len(ecl) >= 3:
+            c3_tot += 1
+            if rcl is not None:
+                if rcl == ecl or unicodedata.normalize("NFC", rcl) == unicodedata.normalize("NFC", ecl):
+                    c3_exact += 1
+                if _strip_combining_base(rcl).lower() == _strip_combining_base(ecl).lower():
+                    c3_base += 1
+
+    return Utf8QuirkOcrMetrics(
+        byte_edits=b_ed,
+        byte_total=len(exp_bytes),
+        ber=round(b_ed / float(max(1, len(exp_bytes))), 6),
+        codepoint_edits=cp_ed,
+        codepoint_total=len(exp_norm),
+        cer=round(cp_ed / float(max(1, len(exp_norm))), 6),
+        nfkc_edits=nfkc_ed,
+        nfkc_total=len(exp_nfkc),
+        nfkc_cer=round(nfkc_ed / float(max(1, len(exp_nfkc))), 6),
+        grapheme_edits=g_ed,
+        grapheme_total=len(exp_cl),
+        gcer=round(g_ed / float(max(1, len(exp_cl))), 6),
+        word_edits=w_ed,
+        word_total=len(exp_w),
+        wer=round(w_ed / float(max(1, len(exp_w))), 6),
+        ascii_1b_recall=round(a1_hit / float(max(1, a1_tot)), 6) if a1_tot else 1.0,
+        utf8_2b_total=b2_tot,
+        utf8_2b_recall=round(b2_hit / float(max(1, b2_tot)), 6) if b2_tot else 1.0,
+        utf8_3b_total=b3_tot,
+        utf8_3b_recall=round(b3_hit / float(max(1, b3_tot)), 6) if b3_tot else 1.0,
+        cluster_2cp_total=c2_tot,
+        cluster_2cp_exact_recall=round(c2_exact / float(max(1, c2_tot)), 6) if c2_tot else 1.0,
+        cluster_2cp_base_recall=round(c2_base / float(max(1, c2_tot)), 6) if c2_tot else 1.0,
+        cluster_3plus_cp_total=c3_tot,
+        cluster_3plus_cp_exact_recall=round(c3_exact / float(max(1, c3_tot)), 6) if c3_tot else 1.0,
+        cluster_3plus_cp_base_recall=round(c3_base / float(max(1, c3_tot)), 6) if c3_tot else 1.0,
+        quirk_symbol_digit_total=qk_tot,
+        quirk_symbol_digit_recall=round(qk_hit / float(max(1, qk_tot)), 6) if qk_tot else 1.0,
+        exact_chars=(cp_ed == 0),
         ocr_ms=round(ocr_ms, 2),
     )
