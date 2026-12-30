@@ -811,18 +811,23 @@ def _compound_coverage(directory: Path, vocab_size: int | None = None) -> dict[s
         fb_t = torch.frombuffer(flat_buf, dtype=torch.uint8)
         sp_t = torch.tensor(flat_spans, dtype=torch.int32)
         with eng._lock:
-            got_ids, _, got_ib = eng.encode_spans_viterbi(fb_t, sp_t, None, vocab, rounds=1, count_only=True)
-            ret_ids, _, ret_ib = eng.encode_spans_viterbi(fb_t, sp_t, None, twin, rounds=1, count_only=True)
+            got_ids, _, _ = eng.encode_spans_viterbi(fb_t, sp_t, None, vocab, rounds=1, count_only=True)
+            ret_ids, _, _ = eng.encode_spans_viterbi(fb_t, sp_t, None, twin, rounds=1, count_only=True)
         got_l = (got_ids.view(torch.int16).to(torch.int64) & 0xFFFF).tolist()
         ret_l = (ret_ids.view(torch.int16).to(torch.int64) & 0xFFFF).tolist()
-        gib_l, rib_l = got_ib.tolist(), ret_ib.tolist()
+        gc = rc = 0
         for p_idx, (i, j, best, trailing) in enumerate(pair_meta):
-            g0, gn = gib_l[p_idx][0], gib_l[p_idx][1]
-            t0, tn = rib_l[p_idx][0], rib_l[p_idx][1]
-            got = tuple(got_l[g0:g0 + gn])
-            retie = tuple(ret_l[t0:t0 + tn])
+            x_len = lengths[i] + lengths[j]
+            g0, gb = gc, 0
+            while gb < x_len and gc < len(got_l):
+                gb += lengths[got_l[gc]]; gc += 1
+            r0_c, rb = rc, 0
+            while rb < x_len and rc < len(ret_l):
+                rb += lengths[ret_l[rc]]; rc += 1
+            got = tuple(got_l[g0:gc])
+            retie = tuple(ret_l[r0_c:rc])
             compounds["flat"].update(k for k in got if k >= 256)
-            if got != best or retie != trailing:
+            if gb != x_len or rb != x_len or got != best or retie != trailing:
                 errors["flat"] += 1
                 examples.setdefault("flat", [i, j, best, got, trailing, retie])
         for route, w_list in (("one_section", wires_1), ("two_stages", wires_2)):
