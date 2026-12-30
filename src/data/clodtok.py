@@ -426,7 +426,7 @@ def fit_joint(groups, weights=None, config: VocabTrainConfig = _DEFAULT_TRAIN_CO
                 fp_i = int(first_pos[ki].item())
                 s0 = int(ok_idx[fp_i].item()) if ok_idx is not None else fp_i
                 w_b = seed_b[s0:s0 + ln]
-                if 0xF9 in w_b and w_b[-1] == 0xF9 and w_b.count(0xF9) % 2 == 1:
+                if w_b.startswith(b"CCA3") or (0xF9 in w_b and w_b[-1] == 0xF9 and w_b.count(0xF9) % 2 == 1):
                     continue
                 cand_scores[w_b] = cand_scores.get(w_b, 0.0) + int(cnts[ki].item()) * (len(w_b) - 1) * scale
     n_comp_target = max(0, vocab_size - 256)

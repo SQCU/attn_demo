@@ -56,24 +56,21 @@ def main() -> None:
     by_src_docs: dict[str, list[bytes]] = {s: [] for s in loader.source_names}
     for samp in loader.iter_documents(split="train", is_chat=False, raw=True, stop=768):
         by_src_docs[samp.source].append(samp.wire)
-    for samp in loader.iter_documents(split="train", is_chat=True, raw=True, stop=256):
-        by_src_docs[samp.source].append(samp.wire)
     groups: list[list[bytes]] = []
     weights: list[float] = []
     group_meta: list[dict[str, object]] = []
 
     src_weights_pre = loader.weights[False]
     for s_idx, src_name in enumerate(loader.source_names):
-        src = loader.sources[src_name]
         w_docs: list[bytes] = list(by_src_docs[src_name])
         tot_b = sum(len(w) for w in w_docs)
-        for k in range(int(args.docs_per_source)):
-            if tot_b >= int(args.max_bytes_per_group):
-                break
-            is_c = (k % 3 == 2) and ("chat" in src.modalities or src.arm == "multimodal")
-            samp = loader.sample(s_idx * 100_000 + k, split="train", is_chat=is_c, source=src_name)
-            w_docs.append(samp.wire)
-            tot_b += len(samp.wire)
+        if len(w_docs) < 64:
+            for k in range(64 - len(w_docs)):
+                if tot_b >= int(args.max_bytes_per_group):
+                    break
+                samp = loader.sample(s_idx * 100_000 + k, split="train", is_chat=False, source=src_name)
+                w_docs.append(samp.wire)
+                tot_b += len(samp.wire)
         groups.append(w_docs)
         gw = float(src_weights_pre.get(src_name, 1.0 / len(loader.source_names)))
         weights.append(gw)

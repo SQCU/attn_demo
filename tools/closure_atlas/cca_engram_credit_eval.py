@@ -131,7 +131,7 @@ def _lexsort_3(a: torch.Tensor, b: torch.Tensor, c: torch.Tensor) -> torch.Tenso
 
 
 def _searchsorted_eq(sorted_keys: torch.Tensor, queries: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
-    idx = torch.searchsorted(sorted_keys, queries)
+    idx = torch.searchsorted(sorted_keys, queries.contiguous())
     in_bounds = idx < sorted_keys.numel()
     safe = idx.clamp_max(max(0, sorted_keys.numel() - 1))
     matched = in_bounds & (sorted_keys[safe] == queries) if sorted_keys.numel() else torch.zeros_like(queries, dtype=torch.bool)
@@ -842,7 +842,7 @@ def _compound_coverage(directory: Path, vocab_size: int | None = None) -> dict[s
                 sub_flat = w_flat[i0:i0 + in_cnt]
                 restored = ccctok.detokenize( b"".join(words[tid] for tid in sub_flat) )
                 sections = (words[i] + words[j],) if route == "one_section" else (words[i], words[j])
-                expected = best if i and j and len(sections) == 1 else tuple(k for k in (i, j) if k)
+                expected = best if lengths[i] and lengths[j] and len(sections) == 1 else tuple(k for k in (i, j) if lengths[k])
                 actual: list[int] = []
                 cursor = 0
                 for sp in forest.spans:

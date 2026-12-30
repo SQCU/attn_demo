@@ -136,7 +136,7 @@ def pack_ccv1_tables(ccv1_bytes: bytes) -> VocabTables:
     bits_t, id_lens = torch.frombuffer(raw_bits, dtype=torch.int64).clone(), torch.frombuffer(id_l, dtype=torch.int32).clone()
     exps = ((bits_t >> 52) & 0x7FF).clamp_min(1); shifts = (int(exps.max().item()) - exps).clamp(0, 63)
     mant = (bits_t & ((1 << 52) - 1)) | ((((bits_t >> 52) & 0x7FF) != 0).to(torch.int64) << 52)
-    weights = torch.where(shifts >= 63, torch.zeros_like(mant), (mant << 9) >> shifts)
+    weights = torch.where(shifts >= 63, torch.zeros_like(mant), (mant << 3) >> shifts)
     s_t = torch.where(bits_t < 0, -weights, weights); step64 = 1 << 48
     id_offs = torch.zeros(count + 1, dtype=torch.int32); id_offs[1:] = torch.cumsum(id_lens, dim=0)
     match_words = [w[::-1] for w in raw_words] if method == 1 else raw_words
@@ -150,7 +150,7 @@ def pack_ccv1_tables(ccv1_bytes: bytes) -> VocabTables:
         if owners.numel():
             b_idx = torch.arange(owners.numel(), dtype=torch.int64) + torch.repeat_interleave(c_offs - (torch.cumsum(c_lens, dim=0) - c_lens), c_lens)
             atom_sum.scatter_add_(0, owners, s_t[all_b[b_idx].to(torch.int64)])
-        deltas[256:] = step64 - ((s_t[256:] - atom_sum) >> (33 if method == 2 else 30))
+        deltas[256:] = step64 - ((s_t[256:] - atom_sum) >> (27 if method == 2 else 24))
     n_comp = count - 256
     if n_comp > 0 and method > 0:
         c_offs = id_offs[256:count].to(torch.int64); c_lens = id_lens[256:count].to(torch.int64)
