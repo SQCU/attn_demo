@@ -849,8 +849,8 @@ class MuxReencodeConfig(NamedTuple):
     audio_window: int = 32
     audio_arrival_windows: int = 256
     audio_chirp_rate_idx: int = 1
-    audio_quant_shift: int = 2
-    audio_deadzone: int = 2
+    audio_quant_shift: int = 5
+    audio_deadzone: int = 3
     motion_fps: int = 12
     motion_max_dim: int = 320
     motion_arrival_window: int = 16
@@ -1451,9 +1451,11 @@ def mux_reencode_octets(
         gw, gh = struct.unpack_from("<HH", raw, 6)
         if 0 < gw and 0 < gh and ((gw + 31) >> 5) * ((gh + 31) >> 5) <= 6912 and len(raw) <= 8_000_000:
             from .fused_views import tokenize_gif_field_fused
-            res = tokenize_gif_field_fused(raw, arrival_window=cfg.motion_arrival_window, release_fraction=release_fraction, chirplet=True, chirp_rate_idx=cfg.motion_chirp_rate_idx)
+            is_anim = raw.find(b",", raw.find(b",", 13) + 1) >= 0
+            qs, dz = (cfg.motion_quant_shift, cfg.motion_deadzone) if is_anim else (cfg.image_quant_shift, 0)
+            res = tokenize_gif_field_fused(raw, arrival_window=cfg.motion_arrival_window, release_fraction=release_fraction, chirplet=is_anim, chirp_rate_idx=cfg.motion_chirp_rate_idx, quant_shift=qs, deadzone=dz)
             w = res[0] if isinstance(res, tuple) else res
-            return w, "motion"
+            return w, ("motion" if is_anim else "image")
     if kind == "raster":
         sp = decode_nd_media_field(raw, ext, cfg)
         if sp is not None:
@@ -1497,7 +1499,7 @@ def retokenize_muxed_slice_stream(
         if not gif_q:
             return
         with eng._lock:
-            rv, rm, fv, fm = eng.pin_gif_corpus(gif_q, arrival_window=aw or cfg.motion_arrival_window, chirplet=True, chirp_rate_idx=cfg.motion_chirp_rate_idx)
+            rv, rm, fv, fm = eng.pin_gif_corpus(gif_q, arrival_window=aw or cfg.motion_arrival_window, chirplet=True, chirp_rate_idx=cfg.motion_chirp_rate_idx, quant_shift=cfg.motion_quant_shift, deadzone=cfg.motion_deadzone)
             res = eng.encode_field_batch(rv, rm, fv, fm, vocab=vt, want_ids=True, rounds=1, any_gif=True)
             wire_b += int(res.ccc_wire.numel()); tok_n += int(res.ids_u16.numel())
         gif_q.clear(); gif_b = 0

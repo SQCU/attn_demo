@@ -402,9 +402,9 @@ class AppleTileEngine:
         self.arena.slab_u8[_OFF_VMETA:_OFF_VMETA + meta_i32.numel() * 4].view(torch.int32).copy_(meta_i32)
         self.arena.slab_u8[_OFF_VPOOL:_OFF_VPOOL + vocab.match_bytes.numel()].copy_(vocab.match_bytes)
 
-    def pin_gif_corpus(self, gif_blobs: list[bytes], arrival_window: int = 16, release_fraction: float = -1.0, *, chirplet: bool = True, chirp_rate_idx: int = 1) -> tuple[View, int, View, int]:
+    def pin_gif_corpus(self, gif_blobs: list[bytes], arrival_window: int = 16, release_fraction: float = -1.0, *, chirplet: bool = True, chirp_rate_idx: int = 1, quant_shift: int = 0, deadzone: int = 0) -> tuple[View, int, View, int]:
         joined, s_count, mcap = b"".join(gif_blobs), len(gif_blobs), max(1, min(32 if chirplet else 64, int(arrival_window)))
-        flg = ((1 << 16) if chirplet else 0) | ((int(chirp_rate_idx) & 7) << 17)
+        flg = ((int(quant_shift) & 7) << 1) | ((max(0, int(deadzone)) & 0xFFF) << 4) | ((1 << 16) if chirplet else 0) | ((int(chirp_rate_idx) & 7) << 17)
         rel_q8 = max(1, min(255, round(float(release_fraction) * 256))) if float(release_fraction) >= 0.0 else 0
         n_raw = len(joined)
         if n_raw:
@@ -628,18 +628,18 @@ def encode_cc01_field_fused(frames: torch.Tensor, *, s_rank: int = 2, time_base:
         res = eng.encode_field_batch(sv, sm, fv, fm, vocab=None, want_ids=False, rounds=1, any_gif=False)
         return tensor_bytes(res.ccc_wire), (int(res.prompt_cuts[0].item()) if res.prompt_cuts.numel() else 0), int(res.spans.shape[0]) > 5 + 3 * int((int(frames.shape[0]) + max(1, int(arrival_window)) - 1) // max(1, int(arrival_window)))
 
-def tokenize_gif_field_fused(data: bytes, *, cuts: bool = False, arrival_window: int = 16, release_fraction: float = -1.0, chirplet: bool = True, chirp_rate_idx: int = 1):
+def tokenize_gif_field_fused(data: bytes, *, cuts: bool = False, arrival_window: int = 16, release_fraction: float = -1.0, chirplet: bool = True, chirp_rate_idx: int = 1, quant_shift: int = 0, deadzone: int = 0):
     eng = default_engine()
     with eng._lock:
-        rv, rm, fv, fm = eng.pin_gif_corpus([bytes(data)], arrival_window=arrival_window, release_fraction=release_fraction, chirplet=chirplet, chirp_rate_idx=chirp_rate_idx)
+        rv, rm, fv, fm = eng.pin_gif_corpus([bytes(data)], arrival_window=arrival_window, release_fraction=release_fraction, chirplet=chirplet, chirp_rate_idx=chirp_rate_idx, quant_shift=quant_shift, deadzone=deadzone)
         res = eng.encode_field_batch(rv, rm, fv, fm, vocab=None, want_ids=False, rounds=1, any_gif=True)
         wire, cut = tensor_bytes(res.ccc_wire), int(res.prompt_cuts[0].item())
     return (wire, cut) if float(release_fraction) >= 0.0 else ((wire, [(0, len(wire))]) if cuts else wire)
 
-def tokenize_gif_ids_fused(data: bytes, vocab_or_bytes: VocabTables | bytes, *, cuts: bool = False, arrival_window: int = 16, chirplet: bool = True, chirp_rate_idx: int = 1):
+def tokenize_gif_ids_fused(data: bytes, vocab_or_bytes: VocabTables | bytes, *, cuts: bool = False, arrival_window: int = 16, chirplet: bool = True, chirp_rate_idx: int = 1, quant_shift: int = 0, deadzone: int = 0):
     eng, vt = default_engine(), get_vocab_tables(vocab_or_bytes)
     with eng._lock:
-        rv, rm, fv, fm = eng.pin_gif_corpus([bytes(data)], arrival_window=arrival_window, chirplet=chirplet, chirp_rate_idx=chirp_rate_idx)
+        rv, rm, fv, fm = eng.pin_gif_corpus([bytes(data)], arrival_window=arrival_window, chirplet=chirplet, chirp_rate_idx=chirp_rate_idx, quant_shift=quant_shift, deadzone=deadzone)
         res = eng.encode_field_batch(rv, rm, fv, fm, vocab=vt, want_ids=True, rounds=1, any_gif=True)
         ids_b, sc_b, nt = tensor_bytes(res.ids_u16), tensor_bytes(res.scopes_u16), res.ids_u16.numel()
     return (ids_b, sc_b, [(0, nt)]) if cuts else (ids_b, sc_b)
