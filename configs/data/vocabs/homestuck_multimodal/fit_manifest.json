@@ -1,47 +1,47 @@
 {
  "curriculum": "configs/data/homestuck_multimodal_curriculum_768.toml",
- "elapsed_s": 33.656,
+ "elapsed_s": 67.476,
  "train_groups": [
   {
    "source": "hs_mspa_markup",
-   "docs": 320,
-   "wire_bytes": 255068,
+   "docs": 728,
+   "wire_bytes": 632998,
    "weight": 0.35
   },
   {
    "source": "hs_scripts_dialogue",
-   "docs": 320,
-   "wire_bytes": 2404907,
+   "docs": 399,
+   "wire_bytes": 3156180,
    "weight": 0.15
   },
   {
    "source": "hs_page_ocr",
-   "docs": 44,
-   "wire_bytes": 2640748,
+   "docs": 284,
+   "wire_bytes": 3156491,
    "weight": 0.15
   },
   {
    "source": "hs_cu01_rollouts",
-   "docs": 7,
-   "wire_bytes": 3189142,
+   "docs": 221,
+   "wire_bytes": 3155899,
    "weight": 0.1
   },
   {
    "source": "hs_still_panels",
-   "docs": 108,
-   "wire_bytes": 2638998,
+   "docs": 402,
+   "wire_bytes": 3151022,
    "weight": 0.08
   },
   {
    "source": "hs_motion_panels_swfs",
-   "docs": 4,
-   "wire_bytes": 8277049,
+   "docs": 267,
+   "wire_bytes": 3156554,
    "weight": 0.07
   },
   {
    "source": "hs_audio_opus",
-   "docs": 8,
-   "wire_bytes": 2652880,
+   "docs": 308,
+   "wire_bytes": 3151443,
    "weight": 0.1
   }
  ],
@@ -51,27 +51,27 @@
    "vocab_size": 768,
    "method": 3,
    "max_piece_len": 12,
-   "sha256": "b2601b612a028de0e4a1f848bff30d4f705e6d09f614d9f0e20caac5d3389e66",
-   "fit_sec": 6.249,
-   "dancestor_probe_tokens": 967,
-   "dancestor_bytes_per_token": 0.8097
+   "sha256": "25ea8356b4492708dad5e7c13b44e92024520b4881863d1653ff26a274259e55",
+   "fit_sec": 12.51,
+   "dancestor_probe_tokens": 827,
+   "dancestor_bytes_per_token": 0.9468
   },
   "mingram-768": {
    "file": "mingram-768.ccv",
    "vocab_size": 768,
    "method": 2,
    "max_piece_len": 12,
-   "sha256": "2249de147dcb3c8b6a6b1b67391a33563317932bfca72519e7d40da51002046c",
-   "fit_sec": 5.368,
-   "dancestor_probe_tokens": 867,
-   "dancestor_bytes_per_token": 0.9031
+   "sha256": "78bcab1ac7014719aa08be5db66f2f934b76169dffa75bb4afc2e95037029cc6",
+   "fit_sec": 14.396,
+   "dancestor_probe_tokens": 776,
+   "dancestor_bytes_per_token": 1.009
   },
   "mingram-last-768": {
    "file": "mingram-last-768.ccv",
    "vocab_size": 768,
    "method": 1,
    "max_piece_len": 12,
-   "sha256": "443ff6acddb783b7a5442a6168d93b6b8bdd886504d526aba55964696146785f",
+   "sha256": "e5506d0a41f622df744a381f94634ff7078f6b2d507aa9969afb1df1257a2f25",
    "exact_tail_parity": true
   },
   "clodtok-2048": {
@@ -79,27 +79,27 @@
    "vocab_size": 2048,
    "method": 3,
    "max_piece_len": 12,
-   "sha256": "f9f3adb0905fe719aba55a354be82e10ba0a4b4be187f3dda7d0fe136c54e615",
-   "fit_sec": 5.928,
-   "dancestor_probe_tokens": 779,
-   "dancestor_bytes_per_token": 1.0051
+   "sha256": "c2b11d3abae4af18089bdc968ce4ca07c7a41c10137f4641a5d80afe1b4181a7",
+   "fit_sec": 13.216,
+   "dancestor_probe_tokens": 696,
+   "dancestor_bytes_per_token": 1.125
   },
   "mingram-2048": {
    "file": "mingram-2048.ccv",
    "vocab_size": 2048,
    "method": 2,
    "max_piece_len": 12,
-   "sha256": "d3d46309e60ae22a5b50e5ed50d8f1cd34ea30d81f3cf4ba80e2013cd624c539",
-   "fit_sec": 5.592,
-   "dancestor_probe_tokens": 757,
-   "dancestor_bytes_per_token": 1.0343
+   "sha256": "9072e50495f78c04f6781aafd2ebd8090cdd2d8e551d5ce609fdcce9805eb4ce",
+   "fit_sec": 17.49,
+   "dancestor_probe_tokens": 639,
+   "dancestor_bytes_per_token": 1.2254
   },
   "mingram-last-2048": {
    "file": "mingram-last-2048.ccv",
    "vocab_size": 2048,
    "method": 1,
    "max_piece_len": 12,
-   "sha256": "3ff3eaba13f8743a3b98798c7be8b73a641f77a94589ce9869b54e5291060dc9",
+   "sha256": "3501de30d0493f77deb0c9fd49d2de5d927f750073f2e19ab08c6916bdd036e8",
    "exact_tail_parity": true
   }
  }

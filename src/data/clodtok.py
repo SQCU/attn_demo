@@ -432,31 +432,55 @@ def fit_joint(groups, weights=None, config: VocabTrainConfig = _DEFAULT_TRAIN_CO
     n_comp_target = max(0, vocab_size - 256)
     seed_mult = max(4.0, overshoot)
     seed_cap = min(16384 - 256, max(n_comp_target, int(math.ceil(n_comp_target * seed_mult))))
-    ranked = sorted(cand_scores.items(), key=lambda kv: (-kv[1], kv[0]))[:seed_cap]
+    ranked_all = sorted(cand_scores.items(), key=lambda kv: (-kv[1], kv[0]))
+    ranked = ranked_all[:seed_cap]
+    tried = {w for w, _ in ranked}
+    next_cand = seed_cap
     pieces = list(_ATOMS) + [w for w, _ in ranked]
     tot_mass = sum(cand_scores.values()) + 256.0
     q_dyad = lambda v: round(max(-30.0, v) * 65536.0) / 65536.0
     scores = [q_dyad(math.log(max(floor, 1.0 / tot_mass)))] * 256 + [q_dyad(math.log(max(floor, sc / tot_mass))) for _, sc in ranked]
     eng = default_engine()
-    n_em = max(2, em_iters)
-    for em_i in range(n_em + 1):
-        vt = pack_ccv1_tables(pack_ccv1(2 if method == 1 else int(method), tuple(pieces), tuple(scores)))
-        acc = torch.zeros(len(pieces), dtype=torch.float64)
+
+    def _recount(p_list: list[bytes], s_list: list[float]) -> torch.Tensor:
+        vt = pack_ccv1_tables(pack_ccv1(2 if method == 1 else int(method), tuple(p_list), tuple(s_list)))
+        ac = torch.zeros(len(p_list), dtype=torch.float64)
         for gw, raw_g, sp_l in g_chunks:
             ids_t, _, _ = eng.encode_spans_viterbi(torch.frombuffer(bytearray(raw_g), dtype=torch.uint8), torch.tensor(sp_l, dtype=torch.int32), None, vt, rounds=1, count_only=True)
-            bf = torch.bincount(ids_t.view(torch.int16).to(torch.int64) & 0xFFFF, minlength=len(pieces))[:len(pieces)].to(torch.float64)
-            acc += bf * (gw / max(1.0, float(bf.sum().item())))
-        acc[:256] = acc[:256].clamp_min(1e-7)
+            bf = torch.bincount(ids_t.view(torch.int16).to(torch.int64) & 0xFFFF, minlength=len(p_list))[:len(p_list)].to(torch.float64)
+            ac += bf * (gw / max(1.0, float(bf.sum().item())))
+        return ac
+
+    n_em = max(2, em_iters)
+    for em_i in range(n_em + 1):
+        raw_acc = _recount(pieces, scores)
+        acc = raw_acc.clone(); acc[:256] = acc[:256].clamp_min(1e-7)
         if em_i < n_em and len(pieces) > vocab_size:
             rem_steps = max(1, (n_em - 1) - em_i)
             cur_excess = len(pieces) - vocab_size
             target_comp = n_comp_target if rem_steps <= 1 else (n_comp_target + (cur_excess // 2))
             lens_m1 = torch.tensor([len(w) - 1 for w in pieces[256:]], dtype=torch.float64)
-            gain = torch.where(acc[256:] > 0, acc[256:] * lens_m1, torch.full_like(acc[256:], -1.0))
+            gain = torch.where(raw_acc[256:] > 0, raw_acc[256:] * lens_m1, torch.full_like(raw_acc[256:], -1.0))
             top_i = sorted(torch.topk(gain, min(target_comp, len(pieces) - 256)).indices.tolist())
             pieces = pieces[:256] + [pieces[256 + i] for i in top_i]
+            raw_acc = torch.cat((raw_acc[:256], raw_acc[256 + torch.tensor(top_i, dtype=torch.int64)]))
             acc = torch.cat((acc[:256], acc[256 + torch.tensor(top_i, dtype=torch.int64)]))
-        acc[256:] = acc[256:].clamp_min(1e-8)
+        acc[256:] = raw_acc[256:].clamp_min(1e-8)
+        z = float(acc.sum().item()); scores = [q_dyad(math.log(max(floor, float(v) / z))) for v in acc.tolist()]
+    for _ in range(8):
+        dead = (raw_acc[256:] <= 0).nonzero(as_tuple=True)[0].tolist()
+        if not dead or next_cand >= len(ranked_all):
+            break
+        for d_off in dead:
+            while next_cand < len(ranked_all) and ranked_all[next_cand][0] in tried:
+                next_cand += 1
+            if next_cand >= len(ranked_all):
+                break
+            w_new, sc_new = ranked_all[next_cand]; next_cand += 1; tried.add(w_new)
+            pieces[256 + d_off] = w_new
+            scores[256 + d_off] = q_dyad(math.log(max(floor, sc_new / tot_mass)))
+        raw_acc = _recount(pieces, scores)
+        acc = raw_acc.clone(); acc[:256] = acc[:256].clamp_min(1e-7); acc[256:] = raw_acc[256:].clamp_min(1e-8)
         z = float(acc.sum().item()); scores = [q_dyad(math.log(max(floor, float(v) / z))) for v in acc.tolist()]
     tp, ts = tuple(pieces), tuple(scores); ccv1_b = pack_ccv1(int(method), tp, ts)
     tag = name or f"{ {0:'raw',1:'mingram-last',2:'mingram',3:'clodtok',4:'clodtok-caps'}[int(method)] }-{len(tp)}"
