@@ -19,11 +19,14 @@ Implements:
 """
 from __future__ import annotations
 
+import atexit
 import json
 import math
 import os
 from pathlib import Path
 import socket
+import subprocess
+import sys
 import threading
 import time
 from typing import Any, Callable, NamedTuple
@@ -139,22 +142,16 @@ class RolloutSample(NamedTuple):
 # Strict Multi-GPU Distributed Guard & Collectives
 # ---------------------------------------------------------------------------
 
-_TB5_TUNNEL_SOCKETS: list[socket.socket] = []
+_TB5_TUNNEL_PROC: subprocess.Popen[str] | None = None
 
 
-def start_tb5_ipv6_ring_tunnel(cluster_cfg: dict[str, Any]) -> None:
-    """Bridge MLX IPv4 loopback ring sockets over unprivileged 80Gbps Thunderbolt 5 IPv6 link-local cables."""
-    ring_spec = cluster_cfg.get("tb5_ipv6_ring")
-    if not ring_spec or "MLX_RANK" not in os.environ:
-        return
-    my_rank = int(os.environ["MLX_RANK"])
-    world_size = int(cluster_cfg["expected_world_size"])
-    conns = max(1, int(cluster_cfg.get("connections_per_ip", 2)))
-    local_base = int(cluster_cfg.get("tb5_local_base_port", 34100))
-    tb5_base = int(cluster_cfg.get("tb5_wire_base_port", 35100))
-    entry = next((e for e in ring_spec if int(e["rank"]) == my_rank), None)
-    if entry is None:
-        raise ValueError(f"Missing tb5_ipv6_ring entry for rank {my_rank}")
+def _run_tb5_tunnel_child(spec_json: str) -> None:
+    cfg = json.loads(spec_json)
+    my_rank = int(cfg["my_rank"])
+    conns = int(cfg["conns"])
+    local_base = int(cfg["local_base"])
+    tb5_base = int(cfg["tb5_base"])
+    peers: dict[str, dict[str, str]] = cfg["peers"]
 
     def _tune(sock: socket.socket) -> None:
         sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
@@ -185,7 +182,7 @@ def start_tb5_ipv6_ring_tunnel(cluster_cfg: dict[str, Any]) -> None:
         threading.Thread(target=_pump, args=(a, b), daemon=True).start()
         threading.Thread(target=_pump, args=(b, a), daemon=True).start()
 
-    for peer_s, link in entry["peers"].items():
+    for peer_s, link in peers.items():
         peer = int(peer_s)
         for c in range(conns):
             tb_in_port = tb5_base + 100 * my_rank + 16 * peer + c
@@ -194,7 +191,6 @@ def start_tb5_ipv6_ring_tunnel(cluster_cfg: dict[str, Any]) -> None:
             s_in = socket.socket(ai_in[0], ai_in[1], ai_in[2])
             s_in.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
             _tune(s_in); s_in.bind(ai_in[4]); s_in.listen(8)
-            _TB5_TUNNEL_SOCKETS.append(s_in)
 
             def _accept_tb(srv: socket.socket = s_in, dst_port: int = mlx_my_port) -> None:
                 while True:
@@ -210,7 +206,7 @@ def start_tb5_ipv6_ring_tunnel(cluster_cfg: dict[str, Any]) -> None:
                         except OSError:
                             if time.perf_counter() >= deadline:
                                 tb_c.close(); break
-                            time.sleep(0.01)
+                            time.sleep(0.005)
 
             threading.Thread(target=_accept_tb, daemon=True).start()
 
@@ -220,7 +216,6 @@ def start_tb5_ipv6_ring_tunnel(cluster_cfg: dict[str, Any]) -> None:
             s_out = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
             s_out.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
             _tune(s_out); s_out.bind(("127.0.0.1", mlx_peer_port)); s_out.listen(8)
-            _TB5_TUNNEL_SOCKETS.append(s_out)
 
             def _accept_loc(srv: socket.socket = s_out, p_addr: str = peer_addr, p_port: int = tb_peer_port) -> None:
                 ai_out = socket.getaddrinfo(p_addr, p_port, socket.AF_INET6, socket.SOCK_STREAM)[0]
@@ -240,10 +235,46 @@ def start_tb5_ipv6_ring_tunnel(cluster_cfg: dict[str, Any]) -> None:
                             tb_c.close()
                             if time.perf_counter() >= deadline:
                                 loc_c.close(); break
-                            time.sleep(0.02)
+                            time.sleep(0.01)
 
             threading.Thread(target=_accept_loc, daemon=True).start()
 
+    sys.stdout.write("READY\n")
+    sys.stdout.flush()
+    sys.stdin.read()
+    os._exit(0)
+
+
+def start_tb5_ipv6_ring_tunnel(cluster_cfg: dict[str, Any]) -> None:
+    """Spawn independent-GIL Thunderbolt 5 IPv6 ring sidecar process before C++ mx.distributed.init."""
+    global _TB5_TUNNEL_PROC
+    ring_spec = cluster_cfg.get("tb5_ipv6_ring")
+    if not ring_spec or "MLX_RANK" not in os.environ:
+        return
+    my_rank = int(os.environ["MLX_RANK"])
+    world_size = int(cluster_cfg["expected_world_size"])
+    conns = max(1, int(cluster_cfg.get("connections_per_ip", 2)))
+    local_base = int(cluster_cfg.get("tb5_local_base_port", 34100))
+    tb5_base = int(cluster_cfg.get("tb5_wire_base_port", 35100))
+    entry = next((e for e in ring_spec if int(e["rank"]) == my_rank), None)
+    if entry is None:
+        raise ValueError(f"Missing tb5_ipv6_ring entry for rank {my_rank}")
+    spec_s = json.dumps({
+        "my_rank": my_rank, "conns": conns, "local_base": local_base,
+        "tb5_base": tb5_base, "peers": entry["peers"],
+    })
+    cmd = [
+        sys.executable, "-u", "-c",
+        "import sys; from src.models.cca_nanogpt_mlx import _run_tb5_tunnel_child; _run_tb5_tunnel_child(sys.argv[1])",
+        spec_s,
+    ]
+    proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+    line = proc.stdout.readline().strip() if proc.stdout is not None else ""
+    if line != "READY":
+        proc.kill()
+        raise RuntimeError(f"TB5 IPv6 ring tunnel failed to start on rank {my_rank}: {line!r}")
+    _TB5_TUNNEL_PROC = proc
+    atexit.register(lambda: proc.kill() if proc.poll() is None else None)
     loop_hosts = [[f"127.0.0.1:{local_base + 16 * r + c}" for c in range(conns)] for r in range(world_size)]
     hf_local = Path(f"/tmp/mlx_tb5_loopback_r{my_rank}.json")
     hf_local.write_text(json.dumps(loop_hosts), encoding="utf-8")
