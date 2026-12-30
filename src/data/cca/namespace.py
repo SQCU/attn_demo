@@ -253,7 +253,7 @@ class BeamNamespace:
             return bytes(memoryview(ts.contiguous()))
         if rm[:4] == b"CC01":
             fv = read_cc01_field(fb)
-            return bytes(memoryview(fv.frames.contiguous()))
+            return bytes(memoryview(fv.frames_bgra.contiguous()))
         return wb
 
     def read(self, raw_path: str) -> OctetResponse:
