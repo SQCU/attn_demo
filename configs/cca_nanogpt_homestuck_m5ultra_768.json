@@ -132,7 +132,7 @@
     "struct_weight": 0.5,
     "kl_beta": 0.02,
     "lr_scale": 0.1,
-    "ratio_tol": 0.02,
+    "ratio_tol": 0.05,
     "log_interval": 5
   },
   "rollout_eval": {
