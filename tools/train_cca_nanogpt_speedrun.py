@@ -248,7 +248,8 @@ def evaluate_split_bpb(
 
     counts = sum_toks + sum_corr + sum_bytes
     local = sum_nll + [v & 65535 for v in counts] + [v >> 16 for v in counts]
-    reduced = mx.distributed.all_sum(mx.array(local, dtype=mx.float32), group=dist_ctx.group).tolist()
+    cstream = mx.cpu if dist_ctx.backend == "ring" else None
+    reduced = mx.distributed.all_sum(mx.array(local, dtype=mx.float32), group=dist_ctx.group, stream=cstream).tolist()
     g_nll = reduced[:n_sources]
     totals = [int(lo) + (int(hi) << 16) for lo, hi in zip(reduced[n_sources:4 * n_sources], reduced[4 * n_sources:], strict=True)]
     g_tok, g_cor, g_byt = totals[:n_sources], totals[n_sources:2 * n_sources], totals[2 * n_sources:]
@@ -258,7 +259,7 @@ def evaluate_split_bpb(
     per_source: dict[str, dict[str, Any]] = {}
     group_totals: dict[str, list[float]] = {"webtext": [0.0] * 4, "multimodal_media": [0.0] * 4}
     tot_nll = tot_tok = tot_cor = tot_byt = 0.0
-    observed = mx.distributed.all_sum(mx.array(seen, dtype=mx.float32), group=dist_ctx.group).tolist()
+    observed = mx.distributed.all_sum(mx.array(seen, dtype=mx.float32), group=dist_ctx.group, stream=cstream).tolist()
     for sid, info in enumerate(sources.values()):
         nll_s, tok_s, cor_s, byt_s = g_nll[sid], g_tok[sid], g_cor[sid], g_byt[sid]
         tot_nll += nll_s; tot_tok += tok_s; tot_cor += cor_s; tot_byt += byt_s
@@ -377,7 +378,8 @@ def evaluate_unconstrained_rollouts(
                 "outer_head_hex": dec.outer_bytes[:32].hex(),
             })
 
-    red = mx.distributed.all_sum(mx.array(local_acc, dtype=mx.float32), group=dist_ctx.group)
+    cstream = mx.cpu if dist_ctx.backend == "ring" else None
+    red = mx.distributed.all_sum(mx.array(local_acc, dtype=mx.float32), group=dist_ctx.group, stream=cstream)
     mx.eval(red)
     vals = red.tolist()
 
@@ -427,8 +429,11 @@ def _accumulate(total, grads):
 
 
 def _sync_gradients(grads, dist_ctx: DistributedContext, scale: float):
-    avg = nn.average_gradients(mutils.tree_map(lambda g: (g * scale).astype(mx.bfloat16), grads),
-                               group=dist_ctx.group, all_reduce_size=32 * 1024 ** 2)
+    scaled = mutils.tree_map(lambda g: (g * scale).astype(mx.bfloat16), grads)
+    mx.eval(scaled)
+    cstream = mx.cpu if dist_ctx.backend == "ring" else None
+    avg = nn.average_gradients(scaled, group=dist_ctx.group, all_reduce_size=8 * 1024 ** 2,
+                               communication_stream=cstream)
     mx.eval(avg)
     return avg
 
@@ -502,8 +507,11 @@ def run_supervised_stage(
             del grads
 
         t_ar0 = time.perf_counter()
+        cstream = mx.cpu if dist_ctx.backend == "ring" else None
+        s_vec = mx.stack([loss_sum, mx.array(float(local_targets)), mx.array(local_raw_bytes)])
+        mx.eval(s_vec)
         nll_sum, targets, raw_bytes = mx.distributed.all_sum(
-            mx.stack([loss_sum, mx.array(float(local_targets)), mx.array(local_raw_bytes)]), group=dist_ctx.group
+            s_vec, group=dist_ctx.group, stream=cstream
         ).tolist()
         cum_raw_bytes += raw_bytes
         if not targets:
@@ -658,9 +666,13 @@ def run_bricken_beam_rlaif_stage(
             mx.eval(max_err, accum)
             del grads
         t_ar0 = time.perf_counter()
+        cstream = mx.cpu if dist_ctx.backend == "ring" else None
+        r_vec = mx.concatenate([mx.array(totals, dtype=mx.float32), mx.where(mx.arange(dist_ctx.world_size) == dist_ctx.rank, max_err, 0.0)])
+        mx.eval(r_vec)
         reduced = mx.distributed.all_sum(
-            mx.concatenate([mx.array(totals, dtype=mx.float32), mx.where(mx.arange(dist_ctx.world_size) == dist_ctx.rank, max_err, 0.0)]),
+            r_vec,
             group=dist_ctx.group,
+            stream=cstream,
         ).tolist()
         g_ratio_err = max(reduced[7:])
         worst_ratio_err = max(worst_ratio_err, g_ratio_err)
@@ -728,8 +740,10 @@ def main() -> None:
     cca_vocab = loader.vocab
     provenance, digest = loader.provenance(), loader.input_digest()
     if dist_ctx.world_size > 1:
+        cstream = mx.cpu if dist_ctx.backend == "ring" else None
         local = mx.where(mx.arange(dist_ctx.world_size)[:, None] == dist_ctx.rank, mx.array(list(digest), dtype=mx.float32), 0.0)
-        hashes = mx.distributed.all_sum(local, group=dist_ctx.group)
+        mx.eval(local)
+        hashes = mx.distributed.all_sum(local, group=dist_ctx.group, stream=cstream)
         if not mx.all(hashes == hashes[:1]).item():
             raise ValueError("Ranks selected different live inputs")
     if args.metadata_sha256 and digest.hex() != args.metadata_sha256:

@@ -9,7 +9,7 @@
     "remote_dir": "/Users/mdot/attn_demo_speedrun",
     "hostfile_path": "/tmp/mlx_m5ultra_hosts.json",
     "ring_base_port": 32323,
-    "connections_per_ip": 2,
+    "connections_per_ip": 4,
     "gpu_cores_per_rank": 64,
     "gpu_bf16_tflops_per_rank": 100.0,
     "nodes": [
@@ -66,26 +66,26 @@
     "grad_clip": 1.0
   },
   "pretrain": {
-    "steps": 300,
+    "steps": 160,
     "micro_batch_size": 4,
     "seq_len": 1024,
     "grad_accum_steps": 8,
     "log_interval": 10,
-    "eval_interval": 50,
-    "val_max_docs": 512
+    "eval_interval": 40,
+    "val_max_docs": 256
   },
   "nanochat_sft": {
-    "steps": 90,
+    "steps": 50,
     "micro_batch_size": 4,
     "seq_len": 1024,
     "grad_accum_steps": 4,
     "lr_scale": 0.25,
     "log_interval": 10,
-    "eval_interval": 30,
-    "val_max_docs": 384
+    "eval_interval": 25,
+    "val_max_docs": 256
   },
   "bricken_rlaif": {
-    "steps": 30,
+    "steps": 20,
     "groups_per_rank_per_step": 2,
     "n_beams": 2,
     "k_per_beam": 2,

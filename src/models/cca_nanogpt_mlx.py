@@ -169,18 +169,23 @@ def init_distributed_gpu(
 
 def broadcast_model_from_rank0(model: nn.Module, dist_ctx: DistributedContext) -> None:
     """Broadcast all parameters from rank 0 so every rank starts bit-identical."""
+    cstream = mx.cpu if dist_ctx.backend == "ring" else None
+    mx.eval(model.parameters())
     flat = mutils.tree_flatten(model.parameters())
     synced: list[tuple[str, mx.array]] = []
     for name, param in flat:
         src = param if dist_ctx.rank == 0 else mx.zeros_like(param)
-        bcast = mx.distributed.all_sum(src, group=dist_ctx.group).astype(param.dtype)
+        mx.eval(src)
+        bcast = mx.distributed.all_sum(src, group=dist_ctx.group, stream=cstream).astype(param.dtype)
+        mx.eval(bcast)
         synced.append((name, bcast))
     model.update(mutils.tree_unflatten(synced))
     mx.eval(model.parameters())
 
 
 def barrier(dist_ctx: DistributedContext) -> None:
-    token = mx.distributed.all_sum(mx.array(1, dtype=mx.int32), group=dist_ctx.group)
+    cstream = mx.cpu if dist_ctx.backend == "ring" else None
+    token = mx.distributed.all_sum(mx.array(1, dtype=mx.int32), group=dist_ctx.group, stream=cstream)
     mx.eval(token)
 
 
