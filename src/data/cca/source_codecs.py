@@ -34,6 +34,7 @@ from src.artifact_publication import bytes_sha256, canonical_json_dumps
 from src.literal_json import literal_json_loads
 
 from ..header import ccctok, clodtok
+from ..audio_opus_donor import transcode_opus_perceptual_reference_pcm
 from ..ccctok import encode_cc01_field, synthesize_ola_chirplet_stream, window_ola_analysis
 from ..source_sampling import SPLITMIX64_GAMMA, mix_uint64_scalar
 
@@ -848,8 +849,8 @@ class MuxReencodeConfig(NamedTuple):
     audio_window: int = 32
     audio_arrival_windows: int = 256
     audio_chirp_rate_idx: int = 1
-    audio_quant_shift: int = 1
-    audio_deadzone: int = 1
+    audio_quant_shift: int = 2
+    audio_deadzone: int = 2
     motion_fps: int = 12
     motion_max_dim: int = 320
     motion_arrival_window: int = 16
@@ -934,65 +935,39 @@ def opus_reference_transcode_pcm(
     *, max_duration_s: float = 0.0, seek_s: float = 0.0,
 ) -> tuple[torch.Tensor, int] | None:
     """Transcode audio through perceptual libopus (>95% compression reference) and decode to reference int16 PCM."""
-    sr, nch, br = max(8000, int(cfg.audio_sample_rate)), max(1, min(2, int(cfg.audio_channels))), max(6000, int(cfg.audio_opus_bitrate_bps))
-    in_arg = str(raw_or_path) if isinstance(raw_or_path, Path) else "pipe:0"
-    payload = None if isinstance(raw_or_path, Path) else bytes(raw_or_path)
-    if payload is not None and not payload:
-        return None
-    pre = [cfg.ffmpeg_bin, "-nostdin", "-loglevel", "error", "-threads", "1"]
-    if seek_s > 0.0:
-        pre.extend(["-ss", f"{seek_s:.3f}"])
-    dur_args = ["-t", f"{max_duration_s:.3f}"] if max_duration_s > 0.0 else []
-    fmt_in = ["-f", ext] if (payload is not None and ext in ("mp3", "wav", "ogg", "flac", "aac")) else []
-    enc = subprocess.run(
-        [*pre, *fmt_in, "-i", in_arg, *dur_args, "-vn", "-sn", "-ac", str(nch), "-ar", str(sr),
-         "-c:a", "libopus", "-b:a", str(br), "-vbr", "on", "-compression_level", "5",
-         "-frame_duration", "20", "-application", "audio", "-f", "ogg", "pipe:1"],
-        input=payload, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=120, check=False,
+    return transcode_opus_perceptual_reference_pcm(
+        raw_or_path,
+        executable=cfg.ffmpeg_bin,
+        sample_rate=cfg.audio_sample_rate,
+        channel_count=cfg.audio_channels,
+        bitrate_bps=cfg.audio_opus_bitrate_bps,
+        ext=ext,
+        seek_s=seek_s,
+        max_duration_s=max_duration_s,
     )
-    if enc.returncode != 0 or not enc.stdout:
-        if fmt_in:
-            enc = subprocess.run(
-                [*pre, "-i", in_arg, *dur_args, "-vn", "-sn", "-ac", str(nch), "-ar", str(sr),
-                 "-c:a", "libopus", "-b:a", str(br), "-vbr", "on", "-compression_level", "5",
-                 "-frame_duration", "20", "-application", "audio", "-f", "ogg", "pipe:1"],
-                input=payload, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=120, check=False,
-            )
-        if enc.returncode != 0 or not enc.stdout:
-            return None
-    opus_b = enc.stdout
-    dec = subprocess.run(
-        [cfg.ffmpeg_bin, "-nostdin", "-loglevel", "error", "-threads", "1", "-c:a", "libopus", "-f", "ogg",
-         "-i", "pipe:0", "-vn", "-sn", "-ac", str(nch), "-ar", str(sr), "-f", "s16le", "pipe:1"],
-        input=opus_b, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=120, check=False,
-    )
-    usable = (len(dec.stdout) // (2 * nch)) * (2 * nch)
-    if dec.returncode != 0 or usable == 0:
-        return None
-    pcm = torch.frombuffer(bytearray(dec.stdout[:usable]), dtype=torch.int16).reshape(-1, nch)
-    return pcm, len(opus_b)
 
 
 def pcm_to_chirplet_field_specs(
     pcm: torch.Tensor, cfg: MuxReencodeConfig = DEFAULT_MUX_REENCODE_CONFIG, *, release_fraction: float = -1.0,
-) -> tuple[list, list[int]]:
+) -> tuple[list, list[int], int]:
     from .fused_views import FieldSpec
     x = pcm.to(torch.int16)
     if x.ndim == 1:
         x = x.unsqueeze(-1)
     n_tot, m_win = int(x.shape[0]), max(4, min(32, int(cfg.audio_window) & ~1))
-    seg_cap = 524_288
+    b_win = max(1, int(cfg.audio_arrival_windows))
+    seg_cap = min(524_288, 512 * b_win * max(1, m_win >> 1))
     specs, seg_lens = [], []
     for s0 in range(0, max(1, n_tot), seg_cap):
         chunk = x[s0:min(n_tot, s0 + seg_cap)]
-        field, n_orig = window_ola_analysis(chunk, window=m_win, arrival_windows=cfg.audio_arrival_windows)
+        field, n_orig = window_ola_analysis(chunk, window=m_win, arrival_windows=b_win)
         specs.append(FieldSpec(
             field, 1, (1, max(1, min(65535, int(cfg.audio_sample_rate)))), m_win,
             int(cfg.audio_quant_shift), int(cfg.audio_deadzone), False, float(release_fraction),
             True, int(cfg.audio_chirp_rate_idx), True,
         ))
         seg_lens.append(n_orig)
-    return specs, seg_lens
+    return specs, seg_lens, seg_cap
 
 
 def _encode_specs_wires(specs: list, eng=None) -> list[bytes]:
@@ -1029,11 +1004,11 @@ def encode_audio_chirplet_wire(
         return None
     pcm, opus_len = tr
     n_samp, n_ch = int(pcm.shape[0]), int(pcm.shape[1])
-    specs, _ = pcm_to_chirplet_field_specs(pcm, cfg, release_fraction=release_fraction)
+    specs, _, seg_cap = pcm_to_chirplet_field_specs(pcm, cfg, release_fraction=release_fraction)
     wires = _encode_specs_wires(specs, eng=eng)
     if len(wires) == 1:
         return wires[0], opus_len, n_samp
-    meta = struct.pack("<IIHH", n_samp, int(cfg.audio_sample_rate), n_ch, max(4, min(32, int(cfg.audio_window) & ~1)))
+    meta = struct.pack("<IIIHH", n_samp, seg_cap, int(cfg.audio_sample_rate), n_ch, max(4, min(32, int(cfg.audio_window) & ~1)))
     return _cca3_compound(b"AUD1", meta, wires), opus_len, n_samp
 
 
@@ -1049,14 +1024,18 @@ def restore_audio_chirplet_wire(
     if rm[:4] == b"CC01":
         return synthesize_ola_chirplet_stream(forest, orig_samples=orig_samples, window=window)
     if rm[:4] == b"AUD1" and len(rm) >= 16:
-        n_tot, _, n_ch, m_win = struct.unpack_from("<IIHH", rm, 4)
+        if len(rm) >= 20:
+            n_tot, seg_cap, _, n_ch, m_win = struct.unpack_from("<IIIHH", rm, 4)
+        else:
+            n_tot, _, n_ch, m_win = struct.unpack_from("<IIHH", rm, 4)
+            seg_cap = 524_288
         want = orig_samples or n_tot
         parts = []
-        for idx, e in enumerate(encs):
+        for e in encs:
             if e.parent == 0 and forest.wire[e.meta_lo:e.meta_lo + 4] == b"CC01":
                 sub_w = ccctok.CCA3_MAGIC + forest.wire[e.wire_lo:e.wire_hi] + (b"\x00" if e.complete else b"")
                 rem = max(0, want - sum(int(p.shape[0]) for p in parts)) if want else 0
-                seg_n = min(524_288, rem) if want else 0
+                seg_n = min(seg_cap, rem) if want else 0
                 parts.append(synthesize_ola_chirplet_stream(sub_w, orig_samples=seg_n, window=m_win))
         if not parts:
             return torch.zeros((max(0, want), max(1, n_ch)), dtype=torch.int16)
@@ -1107,7 +1086,7 @@ def decode_nd_media_field(raw: bytes, ext: str, cfg: MuxReencodeConfig = DEFAULT
         tr = opus_reference_transcode_pcm(raw, ext, cfg)
         if tr is None:
             return None
-        specs, _ = pcm_to_chirplet_field_specs(tr[0], cfg)
+        specs, _, _ = pcm_to_chirplet_field_specs(tr[0], cfg)
         return specs[0] if len(specs) == 1 else None
     return None
 
@@ -1170,8 +1149,8 @@ def encode_video_mux_wire(
                 if aud_pcm is not None and a_pos < int(aud_pcm.shape[0]):
                     take = int(aud_pcm.shape[0]) - a_pos if nf < c_frames else min(int(aud_pcm.shape[0]) - a_pos, samp_per_chunk)
                     if take > 0:
-                        afield, _ = window_ola_analysis(aud_pcm[a_pos:a_pos + take], window=m_win, arrival_windows=cfg.audio_arrival_windows)
-                        a_sp = FieldSpec(afield, 1, (1, sr), m_win, int(cfg.audio_quant_shift), int(cfg.audio_deadzone), False, float(release_fraction), True, int(cfg.audio_chirp_rate_idx), True)
+                        a_sps, _, _ = pcm_to_chirplet_field_specs(aud_pcm[a_pos:a_pos + take], cfg, release_fraction=release_fraction)
+                        a_sp = a_sps if a_sps else None
                         a_pos += take
                 intervals.append((v_sp, a_sp)); tot_frames += nf
                 if nf < c_frames:
@@ -1184,19 +1163,19 @@ def encode_video_mux_wire(
             return None
         tail_specs: list = []
         if aud_pcm is not None and a_pos < int(aud_pcm.shape[0]):
-            tail_specs, _ = pcm_to_chirplet_field_specs(aud_pcm[a_pos:], cfg, release_fraction=release_fraction)
+            tail_specs, _, _ = pcm_to_chirplet_field_specs(aud_pcm[a_pos:], cfg, release_fraction=release_fraction)
         all_specs: list = []
         for v_sp, a_sp in intervals:
             all_specs.append(v_sp)
             if a_sp is not None:
-                all_specs.append(a_sp)
+                all_specs.extend(a_sp)
         all_specs.extend(tail_specs)
         enc_wires = _encode_specs_wires(all_specs, eng=eng)
         wi, interval_wires = 0, []
         for idx_i, (_, a_sp) in enumerate(intervals):
             kids = [enc_wires[wi]]; wi += 1
             if a_sp is not None:
-                kids.append(enc_wires[wi]); wi += 1
+                kids.extend(enc_wires[wi:wi + len(a_sp)]); wi += len(a_sp)
             interval_wires.append(_cca3_compound(b"INTV", struct.pack("<I", idx_i), kids))
         for tw in enc_wires[wi:]:
             interval_wires.append(tw)
@@ -1345,24 +1324,24 @@ def demux_reencode_swf_wire(
     elif stream_pcm:
         aud_blobs.append((0xFFFF, _pcm_to_wav_bytes(bytes(stream_pcm), stream_sr, stream_ch, stream_bits), "wav")); stream_pcm.clear(); n_sounds += 1
     all_specs = [sp for _, sp in img_jobs]
-    aud_ranges: list[tuple[int, int, int, int]] = []
+    aud_ranges: list[tuple[int, int, int, int, int]] = []
     opus_bytes = 0
     for sid, ab, aext in aud_blobs:
         tr = opus_reference_transcode_pcm(ab, aext, cfg)
         if tr is not None:
             pcm, ob = tr; opus_bytes += ob
-            sps, _ = pcm_to_chirplet_field_specs(pcm, cfg)
-            i0 = len(all_specs); all_specs.extend(sps); aud_ranges.append((sid, i0, len(all_specs), int(pcm.shape[0])))
+            sps, _, seg_cap = pcm_to_chirplet_field_specs(pcm, cfg)
+            i0 = len(all_specs); all_specs.extend(sps); aud_ranges.append((sid, i0, len(all_specs), int(pcm.shape[0]), seg_cap))
     aud_blobs.clear()
     enc_wires = _encode_specs_wires(all_specs, eng=eng) if all_specs else []
     children: list[bytes] = []
     for k, (_, _) in enumerate(img_jobs):
         children.append(enc_wires[k])
-    for sid, i0, i1, nsamp in aud_ranges:
+    for sid, i0, i1, nsamp, seg_cap in aud_ranges:
         if i1 - i0 == 1:
             children.append(enc_wires[i0])
         elif i1 > i0:
-            children.append(_cca3_compound(b"AUD1", struct.pack("<IIHH", nsamp, int(cfg.audio_sample_rate), int(cfg.audio_channels), int(cfg.audio_window)), enc_wires[i0:i1]))
+            children.append(_cca3_compound(b"AUD1", struct.pack("<IIIHH", nsamp, seg_cap, int(cfg.audio_sample_rate), int(cfg.audio_channels), int(cfg.audio_window)), enc_wires[i0:i1]))
     if avm1_buf:
         children.append(ccctok.tokenize(bytes(avm1_buf), kind_tag=fourcc("AVM1"))); avm1_buf.clear()
     if avm2_buf:
@@ -1565,7 +1544,7 @@ def retokenize_muxed_slice_stream(
             kind_j, fut = pending_jobs.pop(0)
             out_j = fut.result()
             if kind_j == "audio" and out_j is not None:
-                sps, ob = out_j; opus_b += ob; n_audio += 1
+                sps, ob, nsamp, seg_cap = out_j; opus_b += ob; n_audio += 1
                 if len(sps) == 1:
                     ns = int(sps[0].frames.numel())
                     if nd_q and (nd_s + ns > 10_000_000 or len(nd_q) >= 32):
@@ -1573,7 +1552,7 @@ def retokenize_muxed_slice_stream(
                     nd_q.append(sps[0]); nd_s += ns
                 else:
                     wires = _encode_specs_wires(sps, eng=eng)
-                    push_wire(_cca3_compound(b"AUD1", struct.pack("<IIHH", 0, int(cfg.audio_sample_rate), int(cfg.audio_channels), int(cfg.audio_window)), wires))
+                    push_wire(_cca3_compound(b"AUD1", struct.pack("<IIIHH", nsamp, seg_cap, int(cfg.audio_sample_rate), int(cfg.audio_channels), int(cfg.audio_window)), wires))
             elif kind_j == "raster" and out_j is not None:
                 ns = int(out_j.frames.numel()); n_raster += 1
                 if nd_q and (nd_s + ns > 10_000_000 or len(nd_q) >= 32):
@@ -1591,8 +1570,8 @@ def retokenize_muxed_slice_stream(
         if tr is None:
             raw_b = src_in.read_bytes() if isinstance(src_in, Path) else src_in
             return ccctok.tokenize(raw_b, kind_tag=t_byt)
-        sps, _ = pcm_to_chirplet_field_specs(tr[0], cfg)
-        return sps, tr[1]
+        sps, _, seg_cap = pcm_to_chirplet_field_specs(tr[0], cfg)
+        return sps, tr[1], int(tr[0].shape[0]), seg_cap
 
     def _job_raster(raw_r: bytes, ext_r: str):
         sp = decode_nd_media_field(raw_r, ext_r, cfg)
@@ -1992,8 +1971,14 @@ def extract_media_clip(cfg, src, *, n_frames=8, height=54, width=96, aud_frames=
     except (OSError, subprocess.SubprocessError):
         pass
     try:
-        if (pcm := _pcm(cfg, path, seek_s, aud_frames * aud_samples, stereo=True)) is not None:
-            audio = pcm.to(torch.float64).reshape(aud_frames, aud_samples, 2)
+        need = aud_frames * aud_samples
+        tr = transcode_opus_perceptual_reference_pcm(
+            Path(path), executable=cfg.binaries.ffmpeg, sample_rate=cfg.media_audio_sr,
+            channel_count=2, bitrate_bps=32000, seek_s=seek_s,
+            max_duration_s=max(0.5, need / float(cfg.media_audio_sr) + 0.2),
+        )
+        if tr is not None and int(tr[0].shape[0]) >= need:
+            audio = (tr[0][:need].to(torch.float64) / 32768.0).reshape(aud_frames, aud_samples, 2)
     except (OSError, subprocess.SubprocessError):
         pass
     return motion, audio
@@ -2162,9 +2147,6 @@ def _sample_live_archive(cfg, src: IndexedCorpusSource, split: str, counter: int
         wire = clodtok.detokenize_ids(ids_b, ccv_p.read_bytes()).wire
         return SampledDocument(parent_id, src.src_id, src.name, mod, wire, src_b, is_chat, cut_b if is_chat else 0)
     raw = (adir / loc).read_bytes()
-    if loc.endswith(".pk01"):
-        wire = _read_pk01_wire(raw)
-        return SampledDocument(parent_id, src.src_id, src.name, mod, wire, len(raw), is_chat, max(1, len(wire) // 3) if is_chat else 0)
     if extra is not None:
         sbin, sp_first, sp_cnt, mode_s = extra
         if sp_cnt > 0 and sbin.is_file():
@@ -2178,37 +2160,10 @@ def _sample_live_archive(cfg, src: IndexedCorpusSource, split: str, counter: int
             return SampledDocument(parent_id, src.src_id, src.name, mod, wire, len(raw), is_chat, max(1, len(wire) // 3) if is_chat else 0)
         if mode_s == "text":
             return _chat_bytes(src, parent_id, raw[:max(1, len(raw) // 3)], raw[max(1, len(raw) // 3):]) if is_chat else SampledDocument(parent_id, src.src_id, src.name, mod, ccctok.tokenize(raw, kind_tag=FOURCC_TEXT), len(raw), False, 0)
-    return _chat_bytes(src, parent_id, raw[:max(1, len(raw) // 3)], raw[max(1, len(raw) // 3):]) if is_chat else SampledDocument(parent_id, src.src_id, src.name, mod, ccctok.tokenize(raw), len(raw), False, 0)
-
-
-def _read_pk01_wire(raw: bytes) -> bytes:
-    pos, n, spans, pay = 4, len(raw), [], bytearray(b"PK01")
-    rv = lambda p: ccctok.decode_varint_buf(raw, p)
-    nb_s, pos = rv(pos); pay.extend(raw[4:pos]); spans.append((0, len(pay), -1, fourcc("MUX ")))
-    for _ in range(max(0, nb_s)):
-        s0 = len(pay)
-        for idx_f in range(9):
-            v, p2 = rv(pos); pay.extend(raw[pos:p2]); pos = p2
-            if idx_f == 1:
-                pay.extend(raw[pos:pos + v]); pos += v
-        ext_sz = v; spans.append((s0, len(pay), 0, fourcc("STRM"))); st_id = len(spans) - 1
-        if ext_sz > 0:
-            p0 = len(pay); pay.extend(raw[pos:pos + ext_sz]); pos += ext_sz; spans.append((p0, len(pay), st_id, fourcc("INIT")))
-    while pos < n:
-        t0 = len(pay); vals = []
-        for _ in range(7):
-            v, p2 = rv(pos)
-            if v < 0:
-                return ccctok.tokenize(raw)
-            pay.extend(raw[pos:p2]); pos = p2; vals.append(v)
-        flg_p, n_sd, pkt_sz = vals[4], vals[5], vals[6]
-        spans.append((t0, len(pay), 0, fourcc("TICK"))); tk_id = len(spans) - 1
-        for _ in range(n_sd):
-            sd0 = len(pay); _, p2 = rv(pos); sd_sz, p3 = rv(p2); pay.extend(raw[pos:p3 + max(0, sd_sz)]); pos = p3 + max(0, sd_sz)
-            spans.append((sd0, len(pay), tk_id, fourcc("SIDE")))
-        pk0 = len(pay); pay.extend(raw[pos:pos + pkt_sz]); pos += pkt_sz
-        spans.append((pk0, len(pay), tk_id, fourcc("VIDK" if (flg_p & 1) else "VIDP")))
-    return ccctok.tokenize_spans(bytes(pay), spans, fourcc("SPAN"), retain_tags=True)
+    wire, det_mod = mux_reencode_octets(raw, loc, release_fraction=rf)
+    if is_chat and det_mod == "text":
+        return _chat_bytes(src, parent_id, raw[:max(1, len(raw) // 3)], raw[max(1, len(raw) // 3):])
+    return SampledDocument(parent_id, src.src_id, src.name, mod, wire, len(raw), is_chat, max(1, int(len(wire) * rf)) if (is_chat and rf > 0.0) else 0)
 
 
 def has_split(cfg, src, split, state, modality=None) -> bool:

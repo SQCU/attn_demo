@@ -18,17 +18,23 @@ from typing import NamedTuple
 REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
-_VENV_LIB = REPO_ROOT / ".venv" / "lib"
-if _VENV_LIB.is_dir() and str(_VENV_LIB) not in sys.path:
-    sys.path.insert(0, str(_VENV_LIB))
 
-import _cca_llvm
-import _cca_media
 from PIL import Image
 import torch
 
-from src.data.cca.namespace import BeamNamespace, UpstreamIRStripper
-from src.data.cca.source_codecs import FolderSource, MemoryDBSource, encode_parquet_columns
+from src.data.cca.namespace import BeamNamespace, strip_llvm_bitcode_spans
+from src.data.cca.source_codecs import (
+    DEFAULT_MUX_REENCODE_CONFIG,
+    FolderSource,
+    MemoryDBSource,
+    decode_timeseries_chirplet_wire,
+    encode_audio_chirplet_wire,
+    encode_parquet_columns,
+    encode_timeseries_chirplet_wire,
+    encode_video_mux_wire,
+    mux_reencode_octets,
+    restore_audio_chirplet_wire,
+)
 from src.data.header import (
     DEFAULT_CURRICULUM_PATH,
     FieldGeometry,
@@ -53,20 +59,41 @@ from src.data.header import (
 )
 
 DEFAULT_TOML = REPO_ROOT / "configs/data/cca_open_sources.toml"
-CLANG21 = Path("/opt/homebrew/opt/llvm@21/bin/clang")
+CLANG_CANDIDATES = (Path("/opt/homebrew/opt/llvm@21/bin/clang"), Path("/usr/bin/clang"))
 
-_STB_DRIVER_C = """
-#define STB_IMAGE_IMPLEMENTATION
-#define STBI_NO_STDIO
-#include "stb_image.h"
-
-int cca_decode_mem(const unsigned char* buf, int len) {
-    int w = 0, h = 0, c = 0;
-    unsigned char* img = stbi_load_from_memory(buf, len, &w, &h, &c, 0);
-    if (img) stbi_image_free(img);
-    return w * h;
+_TINY_IR_C = """
+int cca_mix_step(const unsigned char* buf, int len) {
+    int acc = 0;
+    for (int i = 0; i < len; ++i) acc = (acc * 131) ^ buf[i];
+    return acc;
 }
 """
+
+
+def _verify_mux_forest(label: str, wire: bytes) -> None:
+    f = detokenize(wire)
+    if not f.strict_valid or len(f.enclosures) < 2:
+        raise ValueError(f"{label}: muxed CCA3 wire not strict_valid or missing stage closures")
+    e_cnt = len(f.enclosures)
+    masks = [
+        list(close_ancestors(f, [1 if i <= 1 else 0 for i in range(e_cnt)])),
+        list(close_ancestors(f, [1 if i < max(2, e_cnt // 4) else 0 for i in range(e_cnt)])),
+        list(close_ancestors(f, [1 if i < max(2, e_cnt // 2) else 0 for i in range(e_cnt)])),
+        [1] * e_cnt,
+    ]
+    prev_c = prev_w = None
+    sizes = []
+    for c in masks:
+        w = beam(f, c)
+        fb = detokenize(w)
+        if not fb.strict_valid or (all(c) and w != wire):
+            raise ValueError(f"{label}: zero-edit mux beam failed strict_valid")
+        if prev_c is not None and prev_w is not None:
+            if beam(fb, [prev_c[i] for i, k in enumerate(c) if k]) != prev_w:
+                raise ValueError(f"{label}: Blackwell projection mismatch on muxed wire")
+        sizes.append(f"{100.0 * len(w) / len(wire):.1f}%")
+        prev_c, prev_w = c, w
+    print(f"  {label:<34} encs={e_cnt:>5}  CCA3={len(wire):>9,} B  beams(hdr/25/50/full)={'/'.join(sizes)}")
 
 
 def _as_t(x, dtype: torch.dtype | None = None) -> torch.Tensor:
@@ -199,18 +226,12 @@ class _PackedRows(NamedTuple):
 
 
 def main() -> None:
-    ap = argparse.ArgumentParser(description="Real LLVM-21 IR closure-stripper & Bricken beam eval")
+    ap = argparse.ArgumentParser(description="Muxed chirplet/Opus/Haar CCA3 closure & Bricken beam eval")
     ap.add_argument("--config", type=Path, default=DEFAULT_TOML)
     ap.add_argument("--curriculum", type=Path, default=DEFAULT_CURRICULUM_PATH)
-    stb_env = os.environ.get("STB_INCLUDE_DIR")
-    ap.add_argument("--stb-dir", type=Path, default=Path(stb_env) if stb_env else None)
     args = ap.parse_args()
-    if args.stb_dir is None or not (args.stb_dir / "stb_image.h").is_file():
-        raise FileNotFoundError(
-            "stb_image.h directory required; pass --stb-dir or set STB_INCLUDE_DIR"
-        )
 
-    print("=== Real LLVM-21 IR Closure-Stripper, Multi-Source CCA3 Void-Algebra Bridge & Causal eps-ZTC Eval ===")
+    print("=== Configured Demux / >95%-Opus & (T,R,C) Chirplet Reencoding, CCA3 Void-Algebra Bridge & Causal eps-ZTC Eval ===")
     cat = LiveCorpusLoader.from_toml(args.config)
     _verify_parquet(cat)
 
@@ -220,55 +241,63 @@ def main() -> None:
     if not stills or not pcms or not motions:
         raise ValueError(f"real inputs required: stills={len(stills)}, audio={len(pcms)}, motion={len(motions)}")
 
-    with tempfile.TemporaryDirectory(prefix="cca_ir_strip_") as td:
-        drv_c, drv_bc = Path(td) / "stb_driver.c", Path(td) / "stb_driver.bc"
-        drv_c.write_text(_STB_DRIVER_C, encoding="utf-8")
-        subprocess.run([
-            str(CLANG21), "-O0", "-Xclang", "-disable-O0-optnone", "-emit-llvm", "-c",
-            f"-I{args.stb_dir}", str(drv_c), "-o", str(drv_bc),
-        ], check=True)
-        bc_bytes = drv_bc.read_bytes()
+    clang_bin = next((p for p in CLANG_CANDIDATES if p.is_file()), None)
+    if clang_bin is not None:
+        with tempfile.TemporaryDirectory(prefix="cca_bc_strip_") as td:
+            drv_c, drv_bc = Path(td) / "mix.c", Path(td) / "mix.bc"
+            drv_c.write_text(_TINY_IR_C, encoding="utf-8")
+            subprocess.run([str(clang_bin), "-O1", "-emit-llvm", "-c", str(drv_c), "-o", str(drv_bc)], check=True)
+            bc_bytes = drv_bc.read_bytes()
+        print(f"\n[2] Pure-Python LLVM Bitstream Closure Partition & Plan-9 Mux Namespace ({len(bc_bytes):,} B .bc)")
+        _verify_dag("LLVM-Bitstream -> mix.bc", bc_bytes, strip_llvm_bitcode_spans(bc_bytes))
+    else:
+        print("\n[2] Plan-9 Mux Namespace")
 
-    stripper = UpstreamIRStripper(
-        bc_bytes, entry_sym="cca_decode_mem",
-        cursor_subs=["stbi__get8", "stbi__getn", "stbi__skip"],
-        skip_subs=["stbi__refill_buffer", "stbi__at_eof"],
-    )
-    print(f"\n[2] Upstream LLVM-21 IR ClosureStripperPass on unmodified stb_image.h "
-          f"({len(bc_bytes):,} B .bc, {len(stripper.func_names)} instrumented IR functions)")
-
-    namespace = BeamNamespace(cat, ir_stripper=stripper)
+    namespace = BeamNamespace(cat)
     path = f"/items/{stills[0].item_id}"
-    full = namespace.read(path + "/beam/full/raw")
-    namespace_ok = full.status == 200 and full.data == stills[0].read_bytes()
-    print(f"  {path}: full namespace beam exact={namespace_ok}")
+    full_w = namespace.read(path + "/beam/full/wire")
+    base_w = namespace.read(path + "/wire")
+    namespace_ok = full_w.status == 200 and full_w.data == base_w.data and detokenize(full_w.data).strict_valid
+    print(f"  {path}: full namespace CCA3 mux beam exact={namespace_ok}")
     png_raw = stills[0].read_bytes()
-    with Image.open(io.BytesIO(png_raw)) as im0:
-        if im0.format != "PNG":
-            buf = io.BytesIO()
-            im0.save(buf, format="PNG")
-            png_raw = buf.getvalue()
-        jbuf = io.BytesIO()
-        im0.convert("RGB").save(jbuf, format="JPEG", quality=85, progressive=True)
-        jpg_raw = jbuf.getvalue()
 
-    _verify_dag("LLVM-IR(stb_image) -> catalog-derived PNG", png_raw, stripper.strip_buffer(png_raw))
-    _verify_dag("LLVM-IR(stb_image) -> re-encoded JPEG", jpg_raw, stripper.strip_buffer(jpg_raw))
-    _verify_dag("LLVM-Bitstream -> stb_driver.bc", bc_bytes, list(_cca_llvm.strip_llvm_bitcode(bc_bytes)))
-
-    print("\n[3] Upstream libavformat AVIOContext Demuxer Closures (in-process RAM, zero hand parsers)")
-    rgb_buf = b"".join(
-        Image.open(io.BytesIO(r.read_bytes())).convert("RGB").resize((640, 360), Image.Resampling.BILINEAR).tobytes()
-        for r in stills[:8]
-    )
-    pcm_buf = b"".join(r.read_bytes() for r in pcms[:8])
-    n_frames = min(8, len(stills))
-    mpg_raw = _cca_media.encode_media(rgb_buf, n_frames, 360, 640, pcm_buf, 48000, 2, 6, "mpeg")
-    mp4_raw = _cca_media.encode_media(rgb_buf, n_frames, 360, 640, pcm_buf, 48000, 2, 6, "mp4")
-    mp3_raw = _cca_media.encode_media(b"", 0, 0, 0, pcm_buf, 48000, 2, 1, "mp3")
-    _verify_dag("libavformat -> muxed MPEG-2 PS", mpg_raw, list(_cca_media.demux_packet_spans(mpg_raw)))
-    _verify_dag("libavformat -> muxed MP4 H264+AAC", mp4_raw, list(_cca_media.demux_packet_spans(mp4_raw)))
-    _verify_dag("libavformat -> muxed MP3 128k", mp3_raw, list(_cca_media.demux_packet_spans(mp3_raw)))
+    print("\n[3] Configured Demux + >95%-Opus Perceptual Reference + (T,R,C) Chirplet/Haar Remux Closures")
+    w_png, _ = mux_reencode_octets(png_raw, stills[0].name)
+    _verify_mux_forest("2D Haar CC01 -> catalog PNG", w_png)
+    pcm_f32 = torch.frombuffer(bytearray(pcms[0].read_bytes()), dtype=torch.float32)
+    pcm_i16 = (pcm_f32.clamp(-1.0, 1.0) * 32767.0).to(torch.int16)
+    with tempfile.TemporaryDirectory(prefix="cca_mux_") as td:
+        wav_p = Path(td) / "clip.wav"
+        mp4_p = Path(td) / "clip.mp4"
+        subprocess.run(
+            ["ffmpeg", "-nostdin", "-loglevel", "error", "-f", "s16le", "-ar", "24000", "-ac", "1",
+             "-i", "pipe:0", str(wav_p)],
+            input=bytes(memoryview(pcm_i16)), check=True,
+        )
+        aud_res = encode_audio_chirplet_wire(wav_p, "wav", DEFAULT_MUX_REENCODE_CONFIG)
+        if aud_res is None:
+            raise RuntimeError("encode_audio_chirplet_wire failed")
+        w_aud, opus_len, n_samp = aud_res
+        rec_aud = restore_audio_chirplet_wire(w_aud, orig_samples=n_samp)
+        if int(rec_aud.shape[0]) != n_samp:
+            raise ValueError(f"audio chirplet length mismatch {rec_aud.shape[0]} != {n_samp}")
+        _verify_mux_forest(f"Opus({opus_len}B)->Chirplet CC01 WAV", w_aud)
+        mot_b = motions[0].read_bytes()[:8 * 54 * 96 * 3]
+        subprocess.run(
+            ["ffmpeg", "-nostdin", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb24",
+             "-s", "96x54", "-r", "12", "-i", "pipe:0", "-i", str(wav_p), "-shortest",
+             "-c:v", "mpeg4", "-c:a", "aac", str(mp4_p)],
+            input=mot_b, check=True,
+        )
+        vid_res = encode_video_mux_wire(mp4_p, "mp4", DEFAULT_MUX_REENCODE_CONFIG)
+        if vid_res is None:
+            raise RuntimeError("encode_video_mux_wire failed")
+        _verify_mux_forest("Demux+Opus+(T=1,R=3) Chirplet MUX1", vid_res[0])
+    ts_csv = "\n".join(f"{math.sin(0.1 * k):.5f},{math.cos(0.1 * k):.5f}" for k in range(64)).encode()
+    w_ts = encode_timeseries_chirplet_wire(ts_csv, "csv", DEFAULT_MUX_REENCODE_CONFIG)
+    if w_ts is None or tuple(decode_timeseries_chirplet_wire(w_ts).shape) != (64, 2):
+        raise RuntimeError("timeseries chirplet TSR1 roundtrip failed")
+    _verify_mux_forest("Chirplet TSR1 -> 64x2 CSV series", w_ts)
 
     print("\n[4] One Coarse-to-Fine Causal CCA3 Bridge Across Genuine Local Multi-Source Media")
     with Image.open(io.BytesIO(png_raw)) as im_png:

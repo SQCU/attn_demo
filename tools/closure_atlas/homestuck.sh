@@ -12,22 +12,6 @@ SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)
 REPO_ROOT=$(cd "$SCRIPT_DIR/../.." && pwd)
 DEFAULT_BOOK=$REPO_ROOT/cmux-assets/main/closure-atlas/ccc/ccctok-clodtok/clodtok-768.ccv
 
-native_flags() {
-    if [ -n "${AV_PREFIX:-}" ]; then
-        av="-I$AV_PREFIX/include -L$AV_PREFIX/lib -lavformat -lavcodec -lswresample -lavutil -lz -lm -liconv"
-        if [ "$(uname)" = Darwin ]; then
-            av="$av -framework CoreFoundation -framework CoreVideo -framework CoreMedia -framework VideoToolbox -framework Security"
-        fi
-    else
-        av=$(pkg-config --cflags --libs libavformat libavcodec libavutil)
-    fi
-    if [ -n "${ZSTD_ROOT:-}" ]; then
-        zstd="-I$ZSTD_ROOT/include $ZSTD_ROOT/lib/libzstd.a"
-    else
-        zstd=$(pkg-config --cflags --libs libzstd)
-    fi
-}
-
 inline_tsv_tables() {
     template=$1
     dir=$2
@@ -153,8 +137,7 @@ cmd_report() {
 }
 
 cmd_measure() {
-    # Run on an Apple Silicon worker from the committed checkout. No downloads.
-    # The public TSV directory is the only output intended for the repository.
+    # Run on an Apple Silicon worker from the committed checkout via the fused AIR Tile-DAG.
     umask 077
     if [ "${1:-}" = "--works" ]; then
         shift
@@ -166,59 +149,12 @@ cmd_measure() {
     out=$(cd "$2" && pwd)
     cd "$REPO_ROOT"
     py=${PY:-python3}
-    native=$out/native
-    stats=$out/public
-    private=$out/private
-    index=$out/index
-    ref=$out/reference
-    books=$(dirname "$DEFAULT_BOOK")
-    mkdir -p "$native" "$stats" "$private" "$index" "$ref"
-    export PYTHONPATH="$REPO_ROOT:$native:${PYTHONPATH:-}"
-    cxx=${CXX:-clang++}
-    include=$("$py" -c 'import sysconfig;print(sysconfig.get_path("include"))')
-    bind=$("$py" -c 'import importlib.util as u,pathlib;print(pathlib.Path((u.find_spec("pybind11") or u.find_spec("torch")).origin).parent/"include")')
-    suffix=$("$py" -c 'import sysconfig;print(sysconfig.get_config_var("EXT_SUFFIX"))')
-    sh "$REPO_ROOT/src/data/build_tile_device.sh" "$native/tile"
-    build_native() {
-      tool=$1
-      shift
-      "$cxx" -std=c++20 -O3 -mcpu=native -pthread -Isrc/data "$SCRIPT_DIR/homestuck_$tool.cc" "$@" "@$native/tile/tile_device.rsp" -o "$native/$tool"
-    }
-    native_flags
-    swiftc -O "$SCRIPT_DIR/homestuck_index.swift" -o "$native/index" & pid_idx=$!
-    build_native text & pid_txt=$!
-    (
-      build_native reference -fPIC -fvisibility=hidden -bundle -undefined dynamic_lookup -I"$include" -I"$bind"
-      mv "$native/reference" "$native/_hs_reference$suffix"
-    ) & pid_ref=$!
-    build_native media $av & pid_med=$!
-    wait "$pid_idx"
-    wait "$pid_txt"
-    wait "$pid_ref"
-    wait "$pid_med"
-    "$native/index" "$pack" "$index"
-    for group in views unicode unicode-blocks unicode-locations cue markup colors entities spellings digits digit-cost; do
-      cp "$index/$group.tsv" "$stats/"
-    done
-    cp "$DEFAULT_BOOK" "$private/"
-    # Only Land's external reference implementation needs CPython. It is outside
-    # the native tokenization and held-out fitting paths.
-    for mode in vocabulary markup record reading game damara; do
-      for family in 3.0 4.7; do echo "$family $mode"; done
-    done | xargs -P 6 -n 2 "$py" -c 'import _hs_reference,sys;_hs_reference.run(sys.argv[3],sys.argv[4],sys.argv[1],sys.argv[2])' "$index" "$ref"
-    awk 'FNR==1 && NR!=1{next}{print}' "$ref"/ctok-*.tsv >"$stats/reference.tsv"
-    {
-      printf 'book\tview\tfields\tnormalized_fields\tframe_cost_per_field\tcontent_ids\n'
-      cat "$ref"/*.frame
-    } >"$stats/frames.tsv"
-    "$native/text" "$index" "$ref" "$books" "$private/text" "$stats"
-    "$native/media" "$pack" "$index" "$private/clodtok-768.ccv" "$private/media" "$stats"
-    (cmd_report --text-view "$stats")
+    sh "$REPO_ROOT/src/data/build_tile_device.sh" "$REPO_ROOT/.venv/lib/.tile_build"
+    "$py" -m src.data.cca.fused_views --mspa "$pack/archive/data/mspa.json" --pack "$pack" --ccv "$DEFAULT_BOOK" > "$out/summary.json"
 }
 
 cmd_works() {
-    # Native collection run. Paths name local data, tools and an isolated
-    # working directory. All generated payloads stay outside the repository.
+    # Headless Ruffle SWF indexing/observation + fused AIR Tile-DAG muxed tokenization.
     umask 077
     pack=$(cd "$1" && pwd -P)
     mkdir -p "$2"
@@ -231,23 +167,11 @@ cmd_works() {
         echo "The run directory already points at another archive" >&2
         exit 1
     fi
-    mkdir -p bin index stats views private/media
+    mkdir -p bin index stats
     case "$mode" in
-        all|build) sh "$REPO_ROOT/src/data/build_tile_device.sh" "$run/build/tile" ;;
+        all|build) sh "$REPO_ROOT/src/data/build_tile_device.sh" "$REPO_ROOT/.venv/lib/.tile_build" ;;
     esac
-    native_build() {
-        name=$1
-        shift
-        set -- "$@" "@$run/build/tile/tile_device.rsp"
-        "${CXX:-c++}" -std=c++20 -O3 -mcpu="${CCC_CPU:-native}" -pthread -I"$REPO_ROOT/src/data" \
-          "$SCRIPT_DIR/homestuck_$name.cc" "$@" -o "$run/bin/hs$name"
-    }
     build() {
-        cp "$DEFAULT_BOOK" "$(dirname "$DEFAULT_BOOK")/mingram-768.ccv" private/
-        for name in fields actions spectral; do cp "$SCRIPT_DIR/homestuck_works/$name.toml" private/; done
-        cp "$SCRIPT_DIR/homestuck_works/live-fields.toml" .
-        native_flags
-        native_build media $av & media_pid=$!
         ref=${RUFFLE_SRC:?Point RUFFLE_SRC at the local Ruffle checkout}
         sh "$SCRIPT_DIR/flash/ruffle.sh" --verify-pin "$ref"
         stage=$run/build/collection
@@ -260,7 +184,6 @@ cmd_works() {
         export CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-"$run/build/target"}
         cargo build --manifest-path "$stage/Cargo.toml" --release --locked --features ruffle_core --bins
         cp "$CARGO_TARGET_DIR/release/hsindex" "$CARGO_TARGET_DIR/release/hsobserve" bin/
-        wait "$media_pid"
     }
     declare_sources() {
         bin/hsindex originals index/originals
@@ -271,10 +194,7 @@ cmd_works() {
             bin/hsindex music index/music
         fi
         awk -F '\t' '$2=="swf" {print $1}' index/originals/sources.tsv > index/live.lst
-        awk -F '\t' '$2=="gif-still"||$2=="gif-animated" {print substr($1,6)}' \
-          index/originals/sources.tsv >index/fields.lst
         mkdir -p index/live
-        # These parameters define a finite observation, never a file cut.
         set -- bin/hsobserve index/live.lst "${WARM:-24}" "${STEPS:-8}" index/live
         if [ -x /usr/bin/sandbox-exec ]; then
             /usr/bin/sandbox-exec -p '(version 1)(allow default)(deny network*)' "$@"
@@ -282,71 +202,16 @@ cmd_works() {
             "$@"
         fi
     }
-    tapes() {
-        for batch in originals live flash music packets; do
-            folder=index/$batch
-            if [ "$batch" = packets ]; then folder=index/music/packets; fi
-            mkdir -p "stats/$batch"
-            bin/hsmedia . "$folder" "$DEFAULT_BOOK" private/media "stats/$batch" "$batch"
-        done
-    }
-    fields() {
-        bin/hsmotion encode "$DEFAULT_BOOK" "${ROSTER:-index/fields.lst}" index/originals/gif.tsv \
-            private/fields "${FIELD_WORKERS:-4}" direct
-    }
-    compare() {
-        bin/hsreplay private compare-media . index stats/replay.tsv
-    }
-    catalog() {
-        # Optionally include one physical copy of the original markup fields.
-        # Keep all alternatives in their existing archive for paired evaluation.
-        if [ -n "${TEXT_ARCHIVE:-}" ]; then
-            cmp "$TEXT_ARCHIVE/clodtok-768.ccv" private/clodtok-768.ccv
-            mkdir -p private/text
-            for suffix in tsv clodtok.u16 ccctok-clodtok.u16; do
-                cp "$TEXT_ARCHIVE/text/markup.$suffix" private/text/
-            done
-        fi
-        bin/hsreplay private catalog index
-    }
-    windows() {
-        bin/hsreplay private windows stats/windows.tsv "${WINDOW_PAIRS:-16384}"
-    }
-    reference() {
-        (cmd_reference_fields reference private/fields/motion.tsv)
+    tokenize_mux() {
+        (cd "$REPO_ROOT" && "${PY:-python3}" -m src.data.cca.fused_views --mspa "$pack/archive/data/mspa.json" --pack "$pack" --ccv "$DEFAULT_BOOK" > "$run/stats/mux_summary.json")
     }
     report() {
         (cmd_report "$run")
     }
-    viewer() {
-        app="$run/private/Closure Atlas.app"
-        mkdir -p "$app/Contents/MacOS"
-        cat >"$app/Contents/Info.plist" <<'PLIST'
-<?xml version="1.0" encoding="UTF-8"?>
-<plist version="1.0">
-<dict>
-<key>CFBundleExecutable</key><string>ClosureAtlas</string>
-<key>CFBundleIdentifier</key><string>local.attn-demo.closure-atlas</string>
-<key>CFBundleName</key><string>Closure Atlas</string>
-<key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleVersion</key><string>1</string>
-<key>NSHighResolutionCapable</key><true/>
-<key>NSPrincipalClass</key><string>NSApplication</string>
-</dict>
-</plist>
-PLIST
-        native_flags
-        "${CXX:-c++}" -std=c++20 -O3 -fobjc-arc -I"$REPO_ROOT/src/data" \
-            "$SCRIPT_DIR/homestuck_viewer.mm" $zstd "@$run/build/tile/tile_device.rsp" -framework AppKit -framework QuartzCore \
-            -framework CoreGraphics -o "$app/Contents/MacOS/ClosureAtlas"
-        codesign --force --sign - "$app"
-    }
     case "$mode" in
-        all) build; declare_sources; tapes; fields; compare; catalog; windows
-            if [ "$(uname)" = Darwin ]; then viewer; fi
-            report ;;
-        build|build_fields|declare_sources|tapes|fields|compare|catalog|windows|reference|viewer|report) "$mode" ;;
-        *) echo 'modes: all, build, build_fields, declare_sources, tapes, fields, compare, catalog, windows, reference, viewer, report' >&2; exit 2 ;;
+        all) build; declare_sources; tokenize_mux ;;
+        build|declare_sources|tokenize_mux|report) "$mode" ;;
+        *) echo 'modes: all, build, declare_sources, tokenize_mux, report' >&2; exit 2 ;;
     esac
 }
 

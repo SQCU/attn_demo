@@ -23,12 +23,15 @@ _TRITON_ONLY_MODULES = frozenset({
 
 _MODULE_EXPORTS: dict[str, tuple[str, ...]] = {
     ".ccctok": (
-        "CHIRP_RATES", "FieldView", "encode_cc01_field", "read_cc01_field",
+        "FieldView", "build_land_bmp", "encode_cc01_field", "read_cc01_field",
         "window_ola_analysis", "synthesize_ola_chirplet_stream",
         "tokenize", "tokenize_stages", "tokenize_bitplanes", "encode_stream",
         "tokenize_spans", "tokenize_gif_field", "read_field", "detokenize",
         "detokenize_into", "detokenize_outer_bytes", "beam", "close_ancestors",
         "transducer", "stream_writer",
+    ),
+    ".cca.namespace": (
+        "BeamNamespace", "OctetResponse", "strip_llvm_bitcode_spans",
     ),
     ".cca.source_codecs": (
         "MuxReencodeConfig", "DEFAULT_MUX_REENCODE_CONFIG",
@@ -59,6 +62,9 @@ _MODULE_EXPORTS: dict[str, tuple[str, ...]] = {
         "REPO_ROOT", "DEFAULT_CURRICULUM_PATH", "DEFAULT_VOCAB_DIR",
         "MODALITY_ORDER", "LiveCorpusLoader", "LiveDocument", "PackedBatch",
         "OctetRecord", "SampledDocument",
+    ),
+    ".audio_opus_donor": (
+        "transcode_opus_perceptual_reference_pcm",
     ),
     ".audio_chirplet": (
         "AudioChirpletSynthesisAccumulator", "PackedAudioChirpletSynthesis",
@@ -141,7 +147,13 @@ _MODULE_EXPORTS: dict[str, tuple[str, ...]] = {
         "select_compact_finite_product_task_basis_layout",
         "unrank_finite_product_rows",
     ),
-    ".finite_schedule": ("dyadic_product_schedule", "exclusive_prefix_offsets"),
+    ".finite_schedule": (
+        "CHIRP_RATES", "build_unitary_chirp_q13_table",
+        "chirplet_temporal_stage", "cola_window_frame",
+        "cola_window_synthesize", "dyadic_product_schedule",
+        "exclusive_prefix_offsets", "invert_unitary_chirp_1d",
+        "periodic_sqrt_hann", "unitary_dc_orthogonal_chirp_matrix",
+    ),
     ".frozen_epsilon_ztc_model_artifact": (
         "FrozenEpsilonZTCModelArtifactCatalog",
         "FrozenEpsilonZTCModelArtifactReference",

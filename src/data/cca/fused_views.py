@@ -1,15 +1,16 @@
 """Fused whole-slab View & Associative-Scan DAG for ccctok (CCA3/CC01) and parametric clodtok (CCV1)."""
 from __future__ import annotations
 from array import array
-import ctypes, math, os, struct, sys, tempfile, time
+import ctypes, os, struct, sys, tempfile, time
 from pathlib import Path
 from threading import RLock
 from typing import NamedTuple
 import torch
-from src.data.ccctok import CCAForest, CHIRP_RATES, SPAN_ENCLOSURE, SPAN_STREAM, detokenize as cca3_detokenize, detokenize_outer_bytes as cca3_detokenize_outer_bytes, read_cc01_field, tokenize_spans as cca3_tokenize_spans
+from src.data.ccctok import CCAForest, SPAN_ENCLOSURE, SPAN_STREAM, build_land_bmp as _build_land_bmp, detokenize as cca3_detokenize, detokenize_outer_bytes as cca3_detokenize_outer_bytes, read_cc01_field, tokenize_spans as cca3_tokenize_spans
+from src.data.finite_schedule import build_unitary_chirp_q13_table as _build_chirp_q13
+from src.data.source_sampling import mix_uint64 as splitmix64_tensor
 
 _DTYPE_MAP = {"u8": (torch.uint8, 1), "u16": (torch.uint16, 2), "i16": (torch.int16, 2), "i32": (torch.int32, 4), "i64": (torch.int64, 8), "f16": (torch.float16, 2)}
-_CASE_RANGES = ((65, 90, 32, False), (0xC0, 0xD6, 32, False), (0xD8, 0xDE, 32, False), (0x100, 0x12E, 1, True), (0x132, 0x136, 1, True), (0x139, 0x147, 1, True), (0x14A, 0x176, 1, True), (0x179, 0x17D, 1, True), (0x391, 0x3A1, 32, False), (0x3A3, 0x3AB, 32, False), (0x400, 0x40F, 80, False), (0x410, 0x42F, 32, False))
 
 Arena = NamedTuple("Arena", [("byte_size", int), ("mtl_buf", int), ("cpu_ptr", int), ("slab_u8", torch.Tensor), ("ane_in_surf", int), ("ane_out_surf", int), ("ane_in_mtl", int), ("ane_out_mtl", int), ("ane_in_obj", int), ("ane_out_obj", int)])
 Load = NamedTuple("Load", [("view", "View")])
@@ -39,28 +40,6 @@ TileView = View
 
 def tensor_bytes(t: torch.Tensor) -> bytes:
     c = t.contiguous().view(torch.uint8); return ctypes.string_at(c.data_ptr(), c.numel()) if c.numel() else b""
-
-def _build_land_bmp() -> torch.Tensor:
-    c = torch.arange(65536, dtype=torch.int64)
-    c = torch.where(((c >= 0x3400) & (c <= 0x4DBF)) | ((c >= 0x4E00) & (c <= 0x9FFF)) | ((c >= 0xF900) & (c <= 0xFAFF)) | ((c >= 0xAC00) & (c <= 0xD7A3)), -1, c)
-    role = torch.where(((c >= 65) & (c <= 90)) | ((c >= 97) & (c <= 122)) | ((c >= 0xC0) & (c <= 0xD6)) | ((c >= 0xD8) & (c <= 0xF6)) | ((c >= 0xF8) & (c <= 0x2AF)) | ((c >= 0x370) & (c <= 0x52F)) | ((c >= 0x531) & (c <= 0x587)) | ((c >= 0x5D0) & (c <= 0x5EA)) | ((c >= 0x620) & (c <= 0x64A)) | ((c >= 0x904) & (c <= 0x939)) | ((c >= 0x3041) & (c <= 0x3096)) | ((c >= 0x30A1) & (c <= 0x30FA)), 1, torch.where((c > 32) & (c < 127) & ~((c >= 48) & (c <= 57)), 2, 0))
-    c = torch.arange(65536, dtype=torch.int64)
-    dl, du = torch.zeros_like(c), torch.zeros_like(c)
-    for rlo, rhi, d, st in _CASE_RANGES:
-        ml = (c >= rlo) & (c <= rhi) & (True if not st else (((c - rlo) & 1) == 0))
-        mu = (c >= rlo + d) & (c <= rhi + d) & (True if not st else (((c - rlo - d) & 1) == 0))
-        dl = torch.where((dl == 0) & ml, d, dl); du = torch.where((du == 0) & mu, d, du)
-    lc = c + dl; inv = ((dl != 0) & (du[lc.clamp(0, 65535)] == dl) & (role[lc.clamp(0, 65535)] == 1)).to(torch.int64)
-    return (role | (inv << 2) | ((dl != 0).to(torch.int64) << 3) | (lc << 16)).to(torch.int32)
-
-def _build_chirp_q13() -> torch.Tensor:
-    tab, rates = torch.zeros((8, 32, 32, 32), dtype=torch.int32), torch.tensor(CHIRP_RATES, dtype=torch.float64).reshape(8, 1, 1)
-    for m in range(1, 33):
-        t, wt = torch.arange(m, dtype=torch.float64).reshape(1, 1, m), torch.arange(m, dtype=torch.int64)
-        q = (wt + 1) >> 1; k = torch.where((wt & 1) != 0, q, m - q).remainder(m).to(torch.float64).reshape(1, m, 1)
-        u = (t + 0.5) / float(m) - 0.5; ph, sc = 2.0 * math.pi * ((k * t) / float(m) + rates * (u * u)), 8192.0 / math.sqrt(float(m))
-        tab[:, m - 1, :m, :m] = ((torch.round(sc * torch.cos(ph)).to(torch.int64) & 0xFFFF) | ((torch.round(-sc * torch.sin(ph)).to(torch.int64) & 0xFFFF) << 16)).to(torch.int32)
-    return tab.reshape(-1)
 
 
 class VocabTables(NamedTuple):
@@ -107,10 +86,6 @@ def build_tokenizer_dag(samples_in: View, wire_io: View, ids_out: View, scopes_o
     return (Scatter(Map("best_id", (t_suf,)), keep, toff, ids_out), Scatter(Map("pre_scope_u16", (marked_w,)), keep, toff, scopes_out),
             Scatter(Map("splitmix64_24head", (Load(ids_out), Load(scopes_out))), keep, toff, engrams_out))
 
-
-def splitmix64_tensor(x: torch.Tensor) -> torch.Tensor:
-    u = (x + (-7046029254386353131)); u = (u ^ ((u >> 30) & 0x3FFFFFFFF)) * (-4658895280553007687); u = (u ^ ((u >> 27) & 0x1FFFFFFFFF)) * (-7723592293110705685)
-    return u ^ ((u >> 31) & 0x1FFFFFFFF)
 
 def engram_keys_view(ids_u16: torch.Tensor, scopes_u16: torch.Tensor, num_buckets: int = 131072) -> tuple[torch.Tensor, torch.Tensor]:
     n = ids_u16.numel()

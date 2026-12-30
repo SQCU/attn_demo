@@ -1,10 +1,8 @@
 #!/bin/sh
-# Ruffle pin verification, ActionScript record patch application, web build, and
-# macOS Flash Atlas.app installation.
+# Ruffle pin verification, ActionScript record patch application, and web build.
 #
 # Usage:
 #   ruffle.sh                                       # prepare and build web runtime in clean Ruffle checkout
-#   ruffle.sh --install <selfhosted-dist> <archive> # build and install Flash Atlas.app
 #   ruffle.sh --verify-pin <checkout>
 #   ruffle.sh --apply-record-patch <engine> <works> [git-apply-args...]
 set -eu
@@ -30,32 +28,6 @@ apply_ruffle_record_patch() {
     )
 }
 
-install_app() {
-    www=$1
-    repo=$(CDPATH='' cd "$here/../../.." && pwd)
-    app="$2/flash/Flash Atlas.app"
-    out="$app/Contents"
-    mkdir -p "$out/MacOS" "$out/Resources"
-    if [ -z "${ZSTD_ROOT:-}" ]; then ZSTD_ROOT=$(brew --prefix zstd); fi
-    clang++ -std=c++20 -O3 -pthread -fobjc-arc -I"$repo/src/data" -I"$here/.." \
-        -I"$ZSTD_ROOT/include" "$here/player.mm" "$ZSTD_ROOT/lib/libzstd.a" \
-        -framework AppKit -framework WebKit -o "$out/MacOS/FlashAtlas"
-    cat > "$out/Info.plist" <<'PLIST'
-<?xml version="1.0" encoding="UTF-8"?>
-<plist version="1.0"><dict>
-<key>CFBundleExecutable</key><string>FlashAtlas</string>
-<key>CFBundleName</key><string>Flash Atlas</string>
-<key>CFBundleIdentifier</key><string>org.attn-demo.flash-atlas</string>
-<key>CFBundlePackageType</key><string>APPL</string>
-<key>NSHighResolutionCapable</key><true/>
-</dict></plist>
-PLIST
-    find "$out/Resources" -name 'ruffle_web_bg.*.wasm' -type f -delete
-    cp "$here/index.html" "$here/stage.js" "$here/style.css" "$www/ruffle.js" \
-        "$www"/ruffle_web_bg.*.wasm "$www/LICENSE_MIT" "$www/LICENSE_APACHE" "$out/Resources/"
-    codesign -s - --force "$app"
-}
-
 build_web() {
     verify_ruffle_pin .
     apply_ruffle_record_patch . "$here/../homestuck_works" "$here/player.patch"
@@ -78,14 +50,6 @@ case "${1:-}" in
     "")
         build_web
         ;;
-    --install)
-        shift
-        if [ $# -ne 2 ]; then
-            echo "usage: $0 --install <ruffle-selfhosted-dist> <tape-root>" >&2
-            exit 2
-        fi
-        install_app "$@"
-        ;;
     --verify-pin)
         shift
         if [ $# -ne 1 ]; then
@@ -103,7 +67,7 @@ case "${1:-}" in
         apply_ruffle_record_patch "$@"
         ;;
     *)
-        echo "usage: $0 [--install <dist> <tape-root> | --verify-pin <checkout> | --apply-record-patch <engine> <works> ...]" >&2
+        echo "usage: $0 [--verify-pin <checkout> | --apply-record-patch <engine> <works> ...]" >&2
         exit 2
         ;;
 esac

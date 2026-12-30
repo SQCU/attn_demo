@@ -8,7 +8,7 @@ import torch
 from .ccctok import (
     BIT_ACCUM, BIT_EXTENT, BIT_LEAF, BIT_META, BIT_SPEC, BIT_SUPPORT, BIT_VALUES,
     CCA3_MAGIC, CCAForest, ROLE_NAMES, SPAN_ENCLOSURE, SPAN_STREAM, SPAN_VALUES,
-    _WIDTH_FROM_CODE, _sc_before, _sc_child, _sc_meta, _sc_spec,
+    _WIDTH_FROM_CODE, _sc_before, _sc_child, _sc_meta, _sc_spec, build_land_bmp,
     detokenize as cca3_detokenize, detokenize_outer_bytes as cca3_detokenize_outer_bytes,
 )
 from .cca.fused_views import (
@@ -21,7 +21,7 @@ VOCAB_METHODS = {"raw": 0, "mingram-last": 1, "mingram": 2, "clodtok": 3, "clodt
 SPELLING = "ccctok/clodtok-2"
 _CCV1_HDR, _CCV1_ENTRY = struct.Struct("<4sBI"), struct.Struct("<Id")
 _ATOMS: tuple[bytes, ...] = tuple(bytes((i,)) for i in range(256))
-_CASE_RANGES = ((65, 90, 32, False), (0xC0, 0xD6, 32, False), (0xD8, 0xDE, 32, False), (0x100, 0x12E, 1, True), (0x132, 0x136, 1, True), (0x139, 0x147, 1, True), (0x14A, 0x176, 1, True), (0x179, 0x17D, 1, True), (0x391, 0x3A1, 32, False), (0x3A3, 0x3AB, 32, False), (0x400, 0x40F, 80, False), (0x410, 0x42F, 32, False))
+_LAND_BMP_TUPLE: tuple[int, ...] | None = None
 
 IdsWithScopes = NamedTuple("IdsWithScopes", [("ids_u16", bytes), ("scopes_u16", bytes)])
 EngramKeys = NamedTuple("EngramKeys", [("serial_keys", bytes), ("enclosure_keys", bytes), ("mixed_keys", bytes), ("buckets_24head", bytes)])
@@ -35,6 +35,13 @@ class VocabTrainConfig(NamedTuple):
 
 _DEFAULT_TRAIN_CONFIG = VocabTrainConfig()
 VocabArtifact = NamedTuple("VocabArtifact", [("name", str), ("method", int), ("vocab_size", int), ("max_piece_len", int), ("ccv1_bytes", bytes), ("stats", dict)])
+
+
+def _land_table() -> tuple[int, ...]:
+    global _LAND_BMP_TUPLE
+    if _LAND_BMP_TUPLE is None:
+        _LAND_BMP_TUPLE = tuple(build_land_bmp().tolist())
+    return _LAND_BMP_TUPLE
 
 
 def _land_scalar(s: bytes | memoryview, i: int) -> tuple[int, int]:
@@ -56,21 +63,14 @@ def _land_scalar(s: bytes | memoryview, i: int) -> tuple[int, int]:
 
 
 def _land_case_delta(c: int, to_lower: bool) -> int:
-    if c < 128:
-        return 32 if (65 <= c <= 90 if to_lower else 97 <= c <= 122) else 0
-    for rlo, rhi, d, st in _CASE_RANGES:
-        lo, hi = (rlo, rhi) if to_lower else (rlo + d, rhi + d)
-        if lo <= c <= hi and (not st or ((c - lo) & 1) == 0):
-            return d
-    return 0
+    if c >= 0x10000:
+        return 0
+    inf = _land_table()[c]
+    return (((inf >> 16) & 0xFFFF) - c) if to_lower else ((inf >> 8) & 0xFF)
 
 
 def _land_kind(c: int) -> int:
-    if c < 128:
-        return 1 if ((65 <= c <= 90) or (97 <= c <= 122)) else (2 if (32 < c < 127 and not (48 <= c <= 57)) else 0)
-    if c >= 0x10000 or (0x3400 <= c <= 0x4DBF) or (0x4E00 <= c <= 0x9FFF) or (0xF900 <= c <= 0xFAFF) or (0xAC00 <= c <= 0xD7A3) or c in (0x3005, 0x3006, 0x303B, 0x303C) or (0x3031 <= c <= 0x3035):
-        return 0
-    return 1 if ((0xC0 <= c <= 0xD6) or (0xD8 <= c <= 0xF6) or (0xF8 <= c <= 0x2AF) or (0x370 <= c <= 0x52F) or (0x531 <= c <= 0x587) or (0x5D0 <= c <= 0x5EA) or (0x620 <= c <= 0x64A) or (0x904 <= c <= 0x939) or (0x3041 <= c <= 0x3096) or (0x30A1 <= c <= 0x30FA)) else 0
+    return (_land_table()[c] & 3) if c < 0x10000 else 0
 
 
 def land_mark(data, capscode: bool = True) -> bytes:

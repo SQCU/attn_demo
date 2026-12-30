@@ -64,6 +64,7 @@ from .header import (
     sum_byte_terms,
     unsigned_remainder,
 )
+from .finite_schedule import chirp_quadratures, periodic_sqrt_hann
 from .task_basis_types import exact_literal_str, namedtuple_from_exact_mapping
 
 if TYPE_CHECKING:
@@ -114,12 +115,7 @@ def audio_chirplet_window_values(
         case 1:
             return torch.ones(length, dtype=torch.float32, device=device)
         case 2:
-            return torch.hann_window(
-                length,
-                periodic=True,
-                dtype=torch.float32,
-                device=device,
-            ).sqrt()
+            return periodic_sqrt_hann(length, device=device)
         case unsupported:
             raise TypeError(
                 f"unsupported chirplet window identifier {unsupported!r}"
@@ -140,13 +136,11 @@ def audio_chirplet_demodulations(
         - 0.5 * (length - 1)
     ) / sample_rate
     phase = (
-        -2.0
-        * math.pi
-        * 0.5
+        0.5
         * chirp_rates_hz_per_second.to(torch.float32)[:, None]
         * seconds.square()[None, :]
     )
-    return torch.polar(torch.ones_like(phase), phase)
+    return torch.complex(*chirp_quadratures(phase))
 
 
 def audio_chirplet_assigned_rate_indices(

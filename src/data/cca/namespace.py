@@ -1,16 +1,8 @@
-"""Compact Plan-9 open-domain octet-stream namespace backed by TOML + LLVM-IR stripping.
-
-Zero hand-written format parsers, zero hardcoded source names, zero subprocesses.
-All closures come from real upstream compilers/demuxers:
-  - `_cca_llvm.instrument_bitcode_jit`: LLVM-21 ClosureStripperPass over compiled C IR
-  - `_cca_llvm.strip_llvm_bitcode`:     LLVM-21 BitstreamCursor over `.bc` modules
-  - `_cca_media.demux_packet_spans`:    in-process libavformat AVIOContext demuxer
-"""
+"""Plan-9 open-domain octet-stream namespace backed by configured muxing, chirplet/Haar reencoding, and LLVM bitcode closures."""
 from __future__ import annotations
 
 import argparse
-import ctypes
-import importlib
+import struct
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -22,11 +14,17 @@ if __name__ == "__main__":
     import sys
 
     root = Path(__file__).resolve().parents[3]
-    sys.path[:0] = [str(root), str(root / ".venv/lib")]
+    if str(root) not in sys.path:
+        sys.path.insert(0, str(root))
 
-from src.data.header import LiveCorpusLoader, beam, close_ancestors, detokenize, tokenize_spans
-
-_VIDK, _AUDK = 0x4B444956, 0x4B445541  # upstream libavformat video-keyframe / audio tags
+from src.data.cca.source_codecs import (
+    DEFAULT_MUX_REENCODE_CONFIG,
+    MuxReencodeConfig,
+    decode_timeseries_chirplet_wire,
+    mux_reencode_octets,
+    restore_audio_chirplet_wire,
+)
+from src.data.header import LiveCorpusLoader, beam, close_ancestors, detokenize, read_cc01_field, tokenize_spans
 
 
 class OctetResponse(NamedTuple):
@@ -35,89 +33,228 @@ class OctetResponse(NamedTuple):
     status: int = 200
 
 
-class UpstreamIRStripper:
-    """Format-blind LLVM-21 IR ClosureStripperPass runner over compiled upstream bitcode."""
+def strip_llvm_bitcode_spans(data: bytes) -> list[tuple[int, int, int, int]]:
+    """Extract hierarchical causal ByteSpan DAG directly from an LLVM Bitstream (.bc) module."""
+    n_bytes = len(data)
+    if n_bytes < 4:
+        return [(0, n_bytes, 0xFFFF, 0x20574152)] if n_bytes else []
+    off = 0
+    spans: list[tuple[int, int, int, int]] = []
+    root_par = 0xFFFF
+    if data[:4] == b"\xde\xc0\x17\x0b" and n_bytes >= 20:
+        off, _ = struct.unpack_from("<II", data, 8)
+        if 0 < off <= n_bytes - 4 and data[off:off + 4] == b"BC\xc0\xde":
+            spans.append((0, off, 0xFFFF, 0x50415257))
+            root_par = 0
+        else:
+            off = 0
+    if off + 4 > n_bytes or data[off:off + 4] != b"BC\xc0\xde":
+        return [(0, n_bytes, 0xFFFF, 0x20574152)]
+    total_bits = n_bytes * 8
+    bit_pos = (off + 4) * 8
+    cur_byte = off
 
-    def __init__(self, bc_bytes: bytes, entry_sym: str, cursor_subs: list[str], skip_subs: list[str]):
-        self._llvm = importlib.import_module("_cca_llvm")
-        self.handle = self._llvm.instrument_bitcode_jit(bc_bytes, cursor_subs, skip_subs, True)
-        self.entry_addr = self.handle.symbol(entry_sym)
-        self.func_names = tuple(self.handle.func_names)
+    def read_fixed(w: int) -> int:
+        nonlocal bit_pos
+        if w <= 0 or bit_pos + w > total_bits:
+            bit_pos = total_bits
+            return 0
+        b0 = bit_pos >> 3
+        sh = bit_pos & 7
+        nb = ((sh + w + 7) >> 3)
+        val = int.from_bytes(data[b0:min(n_bytes, b0 + nb)], "little") >> sh
+        bit_pos += w
+        return val & ((1 << w) - 1)
 
-    def strip_buffer(self, data: bytes) -> list[tuple[int, int, int, int]]:
-        """Execute JIT-instrumented upstream bitcode on `data` to yank its causal closure DAG."""
-        fn = ctypes.CFUNCTYPE(ctypes.c_int, ctypes.c_void_p, ctypes.c_int)(self.entry_addr)
-        ptr = (
-            ctypes.c_char_p(data)
-            if isinstance(data, bytes)
-            else ctypes.byref((ctypes.c_ubyte * len(data)).from_buffer_copy(data))
-        )
-        self._llvm.trace_begin(self.handle, len(data))
-        fn(ptr, len(data))
-        return list(self._llvm.trace_finish(len(data)))
+    def read_vbr(w: int) -> int:
+        if w <= 1:
+            return read_fixed(w)
+        mask, shift, acc = (1 << (w - 1)) - 1, 0, 0
+        while bit_pos < total_bits:
+            piece = read_fixed(w)
+            acc |= (piece & mask) << shift
+            if not (piece & (1 << (w - 1))):
+                return acc
+            shift += w - 1
+        return acc
 
+    def align32() -> None:
+        nonlocal bit_pos
+        bit_pos = min(total_bits, (bit_pos + 31) & ~31)
 
-def strip_via_upstream(data: bytes, mime: str, ir_stripper: UpstreamIRStripper | None = None) -> tuple[str, list[tuple[int, int, int, int]]]:
-    """Extract causal ByteSpan DAG strictly from real upstream IR / bitcode / libavformat."""
-    if len(data) >= 4 and (data[:4] == b"BC\xc0\xde" or data[:4] == b"\xde\xc0\x17\x0b"):
-        llvm_mod = importlib.import_module("_cca_llvm")
-        return "llvm-bc", list(llvm_mod.strip_llvm_bitcode(data))
-    if ir_stripper is not None and (data[:2] == b"\xff\xd8" or data[:8] == b"\x89PNG\r\n\x1a\n"):
-        return ("jpeg" if data[:2] == b"\xff\xd8" else "png"), ir_stripper.strip_buffer(data)
-    if mime.startswith(("video/", "audio/")) and not mime.startswith(("video/x-raw", "audio/x-raw")):
-        med = importlib.import_module("_cca_media")
-        return mime.split("/", 1)[1], list(med.demux_packet_spans(data))
-    return "raw", ([(0, len(data), 0xFFFFFFFF, 0x20574152)] if data else [])
+    def read_abbrev_op():
+        if read_fixed(1):
+            return ("lit", read_vbr(8))
+        enc = read_fixed(3)
+        if enc in (1, 2):
+            return ("fix" if enc == 1 else "vbr", read_vbr(5))
+        if enc == 3:
+            return ("arr", None)
+        if enc == 4:
+            return ("ch6", 0)
+        return ("blb", 0)
+
+    def skip_op(op) -> None:
+        nonlocal bit_pos
+        kind, arg = op
+        if kind == "fix":
+            bit_pos = min(total_bits, bit_pos + int(arg))
+        elif kind == "vbr":
+            read_vbr(int(arg))
+        elif kind == "ch6":
+            bit_pos = min(total_bits, bit_pos + 6)
+        elif kind == "arr":
+            cnt = read_vbr(6)
+            for _ in range(cnt):
+                skip_op(arg)
+        elif kind == "blb":
+            cnt = read_vbr(6)
+            align32()
+            bit_pos = min(total_bits, bit_pos + ((cnt + 3) & ~3) * 8)
+
+    def emit_to(b_end: int, par: int, tag: int) -> int:
+        nonlocal cur_byte
+        b_end = min(n_bytes, max(cur_byte, b_end))
+        if b_end > cur_byte:
+            idx = len(spans)
+            spans.append((cur_byte, b_end, par, tag))
+            cur_byte = b_end
+            return idx
+        return par
+
+    blockinfo: dict[int, list[tuple]] = {}
+    stack: list[tuple[int, int, int, list[tuple], int]] = []
+    abbrev_len, cur_par, cur_bid, cur_end = 2, root_par, -1, total_bits
+    abbrevs: list[tuple] = []
+    binfo_target = -1
+
+    while bit_pos < total_bits:
+        if bit_pos >= cur_end and stack:
+            bit_pos = cur_end
+            emit_to(bit_pos >> 3, cur_par, 0x4B4C4245)
+            abbrev_len, cur_par, cur_bid, abbrevs, cur_end = stack.pop()
+            continue
+        code = read_fixed(abbrev_len)
+        if code == 0:  # END_BLOCK
+            align32()
+            if stack:
+                if bit_pos < cur_end:
+                    bit_pos = cur_end
+                emit_to(bit_pos >> 3, cur_par, 0x4B4C4245)
+                abbrev_len, cur_par, cur_bid, abbrevs, cur_end = stack.pop()
+            else:
+                emit_to(bit_pos >> 3, cur_par, 0x444E4542)
+                break
+        elif code == 1:  # ENTER_SUBBLOCK
+            bid = read_vbr(8)
+            new_al = read_vbr(4)
+            align32()
+            bwords = read_fixed(32)
+            sub_end = min(total_bits, bit_pos + bwords * 32)
+            tag = 0x304B4C42 + ((bid & 0xFF) << 24)
+            hdr_idx = emit_to(bit_pos >> 3, cur_par, tag)
+            stack.append((abbrev_len, cur_par, cur_bid, abbrevs, cur_end))
+            abbrev_len, cur_par, cur_bid, cur_end = new_al, hdr_idx, bid, sub_end
+            abbrevs = list(blockinfo.get(bid, ()))
+            if bid == 0:
+                binfo_target = -1
+        elif code == 2:  # DEFINE_ABBREV
+            n_ops = read_vbr(5)
+            raw_ops = [read_abbrev_op() for _ in range(n_ops)]
+            parsed_ops = []
+            k = 0
+            while k < len(raw_ops):
+                if raw_ops[k][0] == "arr" and k + 1 < len(raw_ops):
+                    parsed_ops.append(("arr", raw_ops[k + 1]))
+                    k += 2
+                else:
+                    parsed_ops.append(raw_ops[k])
+                    k += 1
+            ab_t = tuple(parsed_ops)
+            if cur_bid == 0 and binfo_target >= 0:
+                blockinfo.setdefault(binfo_target, []).append(ab_t)
+            else:
+                abbrevs.append(ab_t)
+        elif code == 3:  # UNABBREV_RECORD
+            rcode = read_vbr(6)
+            n_ops = read_vbr(6)
+            vals = [read_vbr(6) for _ in range(n_ops)]
+            if cur_bid == 0 and rcode == 1 and vals:
+                binfo_target = vals[0]
+            if cur_bid in (8, 12, 17, 15) and ((bit_pos >> 3) - cur_byte) >= 64:
+                emit_to(bit_pos >> 3, cur_par, 0x43455255)
+        else:
+            a_idx = code - 4
+            if 0 <= a_idx < len(abbrevs):
+                for op in abbrevs[a_idx]:
+                    skip_op(op)
+                if cur_bid in (8, 12, 17, 15) and ((bit_pos >> 3) - cur_byte) >= 64:
+                    emit_to(bit_pos >> 3, cur_par, 0x41434552)
+            elif stack:
+                bit_pos = cur_end
+            else:
+                break
+    if cur_byte < n_bytes:
+        spans.append((cur_byte, n_bytes, cur_par if cur_par != 0xFFFF else root_par, 0x4C494154))
+    return spans
 
 
 class BeamNamespace:
-    """Plan-9 open-domain octet namespace (`ns.read(path)`) over live corpus records."""
+    """Plan-9 open-domain octet namespace (`ns.read(path)`) over configured muxed CCA3 closures."""
 
-    def __init__(self, loader: LiveCorpusLoader, ir_stripper: UpstreamIRStripper | None = None):
+    def __init__(self, loader: LiveCorpusLoader, mux_config: MuxReencodeConfig = DEFAULT_MUX_REENCODE_CONFIG):
         self.loader = loader
-        self.ir_stripper = ir_stripper
-        self._cache: dict[str, tuple[str, bytes, list[tuple[int, int, int, int]], bytes, object]] = {}
+        self.mux_config = mux_config
+        self._cache: dict[str, tuple[str, bytes, bytes, object]] = {}
 
     @classmethod
-    def from_toml(cls, path: str | Path, ir_stripper: UpstreamIRStripper | None = None) -> "BeamNamespace":
-        return cls(LiveCorpusLoader.from_toml(path, vocab_dir=None), ir_stripper=ir_stripper)
+    def from_toml(cls, path: str | Path, mux_config: MuxReencodeConfig = DEFAULT_MUX_REENCODE_CONFIG) -> "BeamNamespace":
+        return cls(LiveCorpusLoader.from_toml(path, vocab_dir=None), mux_config=mux_config)
 
     def _load(self, rec):
         iid = rec.item_id
         if iid not in self._cache:
             raw = rec.read_bytes()
-            fmt, spans = strip_via_upstream(raw, rec.mime, self.ir_stripper)
-            wire = tokenize_spans(raw, spans)
-            self._cache[iid] = (fmt, raw, spans, wire, detokenize(wire))
+            if len(raw) >= 4 and raw[:4] in (b"BC\xc0\xde", b"\xde\xc0\x17\x0b"):
+                spans = strip_llvm_bitcode_spans(raw)
+                wire = tokenize_spans(raw, spans)
+                fmt = "llvm-bc"
+            else:
+                wire, fmt = mux_reencode_octets(raw, rec.name, self.mux_config)
+            self._cache[iid] = (fmt, raw, wire, detokenize(wire))
         return self._cache[iid]
 
     @staticmethod
-    def _span_mask(spans, selected):
-        # A muxed packet can depend on an earlier, already closed source span.
-        # Close those edges before mapping span i to native enclosure i + 1.
-        mask = [1, *selected]
-        for i in range(len(spans) - 1, -1, -1):
-            parent = spans[i][2]
-            if mask[i + 1] and 0 <= parent < i:
-                mask[parent + 1] = 1
-        return mask
-
-    def _beams(self, fmt: str, spans: list[tuple[int, int, int, int]]) -> dict[str, tuple[str, list[int]]]:
-        n = len(spans)
-        if n <= 1:
-            return {"full": ("full lossless", self._span_mask(spans, [1] * n))}
-        out: dict[str, tuple[str, list[int]]] = {
-            "header_only": ("root/header closure only", [1 if i == 0 else 0 for i in range(n)]),
+    def _beams(forest) -> dict[str, tuple[str, list[int]]]:
+        n_enc = len(forest.enclosures)
+        if n_enc <= 1:
+            return {"full": ("full closure", [1] * max(1, n_enc))}
+        raw_masks = {
+            "header_only": ("root/coarsest closure only", [1 if i <= 1 else 0 for i in range(n_enc)]),
+            "prefix_25": ("first 25% causal closures", [1 if i < max(2, (n_enc + 3) // 4) else 0 for i in range(n_enc)]),
+            "prefix_50": ("first 50% causal closures", [1 if i < max(2, (n_enc + 1) // 2) else 0 for i in range(n_enc)]),
+            "full": ("full closure", [1] * n_enc),
         }
-        if any(s[3] == _VIDK for s in spans):
-            out["keyframes_only"] = ("keyframes only (inter-frames ZTC=0)", [1 if s[3] == _VIDK else 0 for s in spans])
-        if any(s[3] == _AUDK for s in spans):
-            out["audio_only"] = ("audio packets only (video ZTC=0)", [1 if s[3] == _AUDK else 0 for s in spans])
-        out["prefix_25"] = ("first 25% causal closures", [1 if i < max(1, n // 4) else 0 for i in range(n)])
-        out["prefix_50"] = ("first 50% causal closures", [1 if i < max(1, n // 2) else 0 for i in range(n)])
-        out["full"] = ("full lossless", [1] * n)
-        # CCA3 enclosure zero is the container. Public span IDs stay zero-based.
-        return {name: (label, self._span_mask(spans, mask)) for name, (label, mask) in out.items()}
+        return {name: (lbl, list(close_ancestors(forest, m))) for name, (lbl, m) in raw_masks.items()}
+
+    @staticmethod
+    def _decode_beam_payload(fmt: str, wb: bytes, raw_len: int) -> bytes:
+        fb = detokenize(wb)
+        if fmt in ("llvm-bc", "text", "binary"):
+            return fb.restore_bytes(0, limit=raw_len)
+        if not fb.enclosures:
+            return b""
+        rm = fb.wire[fb.enclosures[0].meta_lo:fb.enclosures[0].meta_hi]
+        if rm[:4] in (b"AUD1",) or (rm[:4] == b"CC01" and fmt == "audio"):
+            pcm = restore_audio_chirplet_wire(wb)
+            return bytes(memoryview(pcm.contiguous()))
+        if rm[:4] == b"TSR1":
+            ts = decode_timeseries_chirplet_wire(wb)
+            return bytes(memoryview(ts.contiguous()))
+        if rm[:4] == b"CC01":
+            fv = read_cc01_field(fb)
+            return bytes(memoryview(fv.frames.contiguous()))
+        return wb
 
     def read(self, raw_path: str) -> OctetResponse:
         parsed = urllib.parse.urlsplit(raw_path)
@@ -139,28 +276,33 @@ class BeamNamespace:
             return OctetResponse(b"not found\n", "text/plain", 404)
         if parts[2:] == ["raw"]:
             return OctetResponse(rec.read_bytes(), rec.mime)
-        fmt, raw, spans, wire, forest = self._load(rec)
+        fmt, raw, wire, forest = self._load(rec)
+        n_enc = len(forest.enclosures)
         if parts[2:4] == ["beam", "custom"]:
             ks = {int(x) for x in qs.get("keep", [""])[0].split(",") if x.strip().isdigit()}
-            beams = {"custom": ("custom", self._span_mask(spans, (i in ks for i in range(len(spans)))))}
+            m = [1 if (i == 0 or (i - 1) in ks) else 0 for i in range(n_enc)]
+            beams = {"custom": ("custom", list(close_ancestors(forest, m)))}
         else:
-            beams = self._beams(fmt, spans)
+            beams = self._beams(forest)
         match parts[2:]:
             case ["info.json"]:
                 bmeta = []
                 for name, (lbl, mask) in beams.items():
-                    c = list(close_ancestors(forest, mask))
-                    wb = beam(forest, c)
-                    bmeta.append({"name": name, "label": lbl, "kept": sum(c[1:]), "total": len(spans),
+                    wb = beam(forest, mask)
+                    bmeta.append({"name": name, "label": lbl, "kept": max(0, sum(mask) - 1), "total": max(0, n_enc - 1),
                                   "wire_bytes": len(wb), "pct": round(100.0 * len(wb) / len(wire), 2) if wire else 0.0})
                 return OctetResponse(canonical_json_dumps({"item_id": iid, "name": rec.name, "format": fmt,
                                                            "raw_bytes": len(raw), "wire_bytes": len(wire),
-                                                           "spans": len(spans), "beams": bmeta}).encode(), "application/json")
-            case ["wire"]: return OctetResponse(wire, "application/octet-stream")
+                                                           "closures": max(0, n_enc - 1), "beams": bmeta}).encode(), "application/json")
+            case ["wire"]:
+                return OctetResponse(wire, "application/octet-stream")
             case ["beam", policy, target] if policy in beams and target in ("raw", "wire"):
                 wb = beam(forest, beams[policy][1])
-                return OctetResponse(wb if target == "wire" else detokenize(wb).restore_bytes(0, limit=len(raw)),
-                                     "application/octet-stream" if target == "wire" else rec.mime)
+                if target == "wire":
+                    return OctetResponse(wb, "application/octet-stream")
+                out_b = self._decode_beam_payload(fmt, wb, len(raw))
+                out_mime = rec.mime if fmt in ("llvm-bc", "text", "binary") else "application/octet-stream"
+                return OctetResponse(out_b, out_mime)
         return OctetResponse(b"not found\n", "text/plain", 404)
 
 
@@ -173,7 +315,7 @@ aside{border-right:1px solid #253042;padding:12px;overflow:auto}main{padding:16p
 fetch('/catalog.json').then(r=>r.json()).then(c=>{t.textContent=c.title;c.items.forEach(it=>{
   const bt=document.createElement('button');bt.textContent=`${it.name} (${it.source})`;
   bt.onclick=async()=>{const info=await(await fetch(`/items/${encodeURIComponent(it.item_id)}/info.json`)).json();
-    h.textContent=`${info.name} · ${info.format} · ${info.spans} closures · ${info.wire_bytes.toLocaleString()} B`;b.innerHTML='';
+    h.textContent=`${info.name} · ${info.format} · ${info.closures} closures · ${info.wire_bytes.toLocaleString()} B`;b.innerHTML='';
     info.beams.forEach(bm=>{const bb=document.createElement('button');bb.textContent=`${bm.label} (${bm.pct}%)`;
       bb.onclick=()=>p.textContent=JSON.stringify(bm,null,2);b.appendChild(bb);});
     p.textContent=JSON.stringify(info,null,2);};l.appendChild(bt);});});

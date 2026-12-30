@@ -10,6 +10,134 @@ import torch
 INVERSE_SQRT2 = 2.0 ** -0.5
 TAU = 2.0 * math.pi
 CHIRP_RATE_Q16_DENOMINATOR = 1 << 16
+CHIRP_RATES: tuple[float, ...] = (0.0, 1.0, -1.0, 3.0, -3.0, 6.0, -6.0, 12.0)
+
+
+def chirplet_temporal_stage(wt: int) -> int:
+    """Return dyadic frequency octave stage for signed frequency ordinal `wt`."""
+    return 0 if wt <= 0 else ((int(wt) + 1) >> 1).bit_length()
+
+
+def periodic_sqrt_hann(
+    length: int,
+    *,
+    dtype: torch.dtype = torch.float32,
+    device: torch.device | str | None = None,
+) -> torch.Tensor:
+    """Exact periodic sqrt-Hann COLA tight-frame window `sin(pi * (n + 1/2) / M)`."""
+    n = torch.arange(int(length), dtype=dtype, device=device)
+    return torch.sin((math.pi / float(max(1, int(length)))) * (n + 0.5))
+
+
+def cola_window_frame(
+    samples_i16: torch.Tensor,
+    *,
+    window: int = 32,
+    arrival_windows: int = 64,
+) -> tuple[torch.Tensor, int]:
+    """50%-overlapped periodic sqrt-Hann COLA framing -> `[N_arr * M, B_windows, C]` int16 field."""
+    x = samples_i16.to(torch.int16)
+    if x.ndim == 1:
+        x = x.unsqueeze(-1)
+    n_orig, c_ch = int(x.shape[0]), int(x.shape[1])
+    m = max(4, min(32, int(window) & ~1))
+    hop = m >> 1
+    if n_orig == 0:
+        return torch.zeros((m, 1, max(1, c_ch)), dtype=torch.int16), 0
+    pad_l = hop
+    rem = (n_orig + pad_l) % hop
+    pad_r = hop + ((hop - rem) % hop)
+    xp = torch.nn.functional.pad(x.to(torch.float32).transpose(0, 1), (pad_l, pad_r)).transpose(0, 1)
+    wins = xp.unfold(0, m, hop)
+    w_tot = int(wins.shape[0])
+    b_win = max(1, min(int(arrival_windows), w_tot))
+    n_arr = (w_tot + b_win - 1) // b_win
+    if n_arr * b_win > w_tot:
+        wins = torch.nn.functional.pad(wins, (0, 0, 0, 0, 0, n_arr * b_win - w_tot))
+    framed = (wins * periodic_sqrt_hann(m, device=wins.device).reshape(1, 1, m)).round().clamp(-32768, 32767).to(torch.int16)
+    return framed.reshape(n_arr, b_win, c_ch, m).permute(0, 3, 1, 2).contiguous().reshape(n_arr * m, b_win, c_ch), n_orig
+
+
+def cola_window_synthesize(
+    frames: torch.Tensor,
+    *,
+    orig_samples: int = 0,
+    window: int = 32,
+) -> torch.Tensor:
+    """Invert `[N_arr * M, B_windows, C]` COLA frames back to continuous `[N, C]` int16 samples."""
+    if frames.numel() == 0:
+        return torch.zeros((max(0, orig_samples), 1), dtype=torch.int16)
+    m = max(4, min(32, int(window) & ~1))
+    hop = m >> 1
+    tot_t, b_win, c_ch = int(frames.shape[0]), int(frames.shape[1]), int(frames.shape[2])
+    n_arr = tot_t // m
+    if n_arr == 0:
+        return torch.zeros((max(0, orig_samples), c_ch), dtype=torch.int16)
+    wins = frames[:n_arr * m].to(torch.float32).reshape(n_arr, m, b_win, c_ch).permute(0, 2, 1, 3).reshape(n_arr * b_win, m, c_ch)
+    weighted = wins * periodic_sqrt_hann(m, device=wins.device).reshape(1, m, 1)
+    n_wins = int(weighted.shape[0])
+    out_len = (n_wins - 1) * hop + m
+    out = torch.zeros((out_len, c_ch), dtype=torch.float32, device=wins.device)
+    even = weighted[0::2]
+    out[:even.shape[0] * m].add_(even.reshape(-1, c_ch))
+    if n_wins > 1:
+        odd = weighted[1::2]
+        out[hop:hop + odd.shape[0] * m].add_(odd.reshape(-1, c_ch))
+    trimmed = out[hop:hop + orig_samples] if orig_samples > 0 else out[hop:max(hop, out_len - hop)]
+    return trimmed.round().clamp(-32768, 32767).to(torch.int16)
+
+
+@lru_cache(maxsize=256)
+def unitary_dc_orthogonal_chirp_matrix(m: int, rate_cycles: float) -> torch.Tensor:
+    """Construct `[m, m]` complex128 unitary chirplet matrix with pure DC row 0 and zero-sum AC rows `1..m-1`."""
+    m = int(m)
+    if m <= 1:
+        return torch.ones((1, 1), dtype=torch.complex128)
+    t = torch.arange(m, dtype=torch.float64).unsqueeze(0)
+    u = (t + 0.5) / float(m) - 0.5
+    wt = torch.arange(m, dtype=torch.int64)
+    q = (wt + 1) >> 1
+    k = torch.where((wt & 1) != 0, q, m - q).remainder(m).to(torch.float64).unsqueeze(1)
+    ph = TAU * ((k * t) / float(m) + float(rate_cycles) * (u * u))
+    cand = torch.polar(torch.full_like(ph, 1.0 / math.sqrt(float(m))), -ph)
+    cand[0] = torch.complex(torch.full((m,), 1.0 / math.sqrt(float(m)), dtype=torch.float64), torch.zeros(m, dtype=torch.float64))
+    if float(rate_cycles) == 0.0:
+        return cand
+    q_mat, r_mat = torch.linalg.qr(cand.conj().T, mode="reduced")
+    diag = torch.diagonal(r_mat)
+    fix = torch.where(diag.abs() > 1e-12, diag / diag.abs(), torch.ones_like(diag))
+    return (q_mat * fix.unsqueeze(0)).conj().T.contiguous()
+
+
+@lru_cache(maxsize=2)
+def build_unitary_chirp_q13_table() -> torch.Tensor:
+    """Build `(8 * 32 * 32 * 32,)` packed `(cos_q13 | (sin_q13 << 16))` int32 table with exact zero-sum AC rows."""
+    tab = torch.zeros((len(CHIRP_RATES), 32, 32, 32), dtype=torch.int32)
+    for r_idx, rate in enumerate(CHIRP_RATES):
+        for m in range(1, 33):
+            umat = unitary_dc_orthogonal_chirp_matrix(m, rate)
+            cq = torch.round(8192.0 * umat.real).to(torch.int64)
+            sq = torch.round(8192.0 * umat.imag).to(torch.int64)
+            sq[0].zero_()
+            if m > 1:
+                mid = m >> 1
+                cq[1:, mid] -= cq[1:].sum(dim=1)
+                sq[1:, mid] -= sq[1:].sum(dim=1)
+            tab[r_idx, m - 1, :m, :m] = ((cq & 0xFFFF) | ((sq & 0xFFFF) << 16)).to(torch.int32)
+    return tab.reshape(-1)
+
+
+def invert_unitary_chirp_1d(w: torch.Tensor, r_idx: int, s_rank: int) -> torch.Tensor:
+    """Exact real unitary dual `U_re^T * re + U_im^T * im` of the Q13 chirplet forward projection."""
+    m = int(w.shape[0])
+    scale = 0.5 if int(s_rank) == 2 else 16.0
+    re = w[..., 0::2].to(torch.float32) * scale
+    im = w[..., 1::2].to(torch.float32) * scale
+    umat = unitary_dc_orthogonal_chirp_matrix(m, CHIRP_RATES[int(r_idx) & 7])
+    u_re = umat.real.to(dtype=torch.float32, device=re.device)
+    u_im = umat.imag.to(dtype=torch.float32, device=re.device)
+    rec = torch.tensordot(u_re.T, re, dims=([1], [0])) + torch.tensordot(u_im.T, im, dims=([1], [0]))
+    return rec.round().to(torch.int32)
 
 _with_triton = find_spec("triton") is not None
 if _with_triton:

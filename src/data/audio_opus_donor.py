@@ -1363,6 +1363,62 @@ def build_audio_opus_donor_population(
     )
 
 
+def transcode_opus_perceptual_reference_pcm(
+    raw_or_path: bytes | Path,
+    *,
+    executable: str = "ffmpeg",
+    sample_rate: int = 24000,
+    channel_count: int = 1,
+    bitrate_bps: int = 24000,
+    ext: str = "",
+    seek_s: float = 0.0,
+    max_duration_s: float = 0.0,
+) -> tuple[torch.Tensor, int] | None:
+    """Transcode audio through perceptual libopus (>95% compression reference) and decode to reference int16 PCM."""
+
+    sr = max(8000, int(sample_rate))
+    nch = max(1, min(2, int(channel_count)))
+    br = max(6000, int(bitrate_bps))
+    in_arg = str(raw_or_path) if isinstance(raw_or_path, Path) else "pipe:0"
+    payload = None if isinstance(raw_or_path, Path) else bytes(raw_or_path)
+    if payload is not None and not payload:
+        return None
+    pre = [executable, "-nostdin", "-loglevel", "error", "-threads", "1"]
+    if seek_s > 0.0:
+        pre.extend(["-ss", f"{seek_s:.3f}"])
+    dur_args = ["-t", f"{max_duration_s:.3f}"] if max_duration_s > 0.0 else []
+    fmt_in = ["-f", ext] if (payload is not None and ext in ("mp3", "wav", "ogg", "flac", "aac")) else []
+    enc_tail = [
+        "-i", in_arg, *dur_args, "-vn", "-sn", "-ac", str(nch), "-ar", str(sr),
+        "-c:a", "libopus", "-b:a", str(br), "-vbr", "on", "-compression_level", "5",
+        "-frame_duration", "20", "-application", "audio", "-f", "ogg", "pipe:1",
+    ]
+    enc = subprocess.run(
+        [*pre, *fmt_in, *enc_tail],
+        input=payload, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=120, check=False,
+    )
+    if (enc.returncode != 0 or not enc.stdout) and fmt_in:
+        enc = subprocess.run(
+            [*pre, *enc_tail],
+            input=payload, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=120, check=False,
+        )
+    if enc.returncode != 0 or not enc.stdout:
+        return None
+    opus_b = enc.stdout
+    dec = subprocess.run(
+        [
+            executable, "-nostdin", "-loglevel", "error", "-threads", "1", "-c:a", "libopus", "-f", "ogg",
+            "-i", "pipe:0", "-vn", "-sn", "-ac", str(nch), "-ar", str(sr), "-f", "s16le", "pipe:1",
+        ],
+        input=opus_b, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=120, check=False,
+    )
+    usable = (len(dec.stdout) // (2 * nch)) * (2 * nch)
+    if dec.returncode != 0 or usable == 0:
+        return None
+    pcm = torch.frombuffer(bytearray(dec.stdout[:usable]), dtype=torch.int16).reshape(-1, nch)
+    return pcm, len(opus_b)
+
+
 __all__ = [
     "AUDIO_OPUS_DONOR_MANIFEST_FORMAT",
     "AudioOpusDonorBuildConfig",
@@ -1389,4 +1445,5 @@ __all__ = [
     "open_audio_opus_donor_population",
     "select_audio_opus_donor_tiles",
     "select_audio_opus_source_schedule",
+    "transcode_opus_perceptual_reference_pcm",
 ]

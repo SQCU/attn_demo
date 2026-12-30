@@ -1,10 +1,19 @@
 """ccctok — causal closure collapsing tokenizer (single value-blind CCA3 wire implementation, zero C/C++)."""
 from __future__ import annotations
 from array import array
-import math
+from functools import lru_cache
 import struct
 from typing import NamedTuple
 import torch
+
+from .finite_schedule import (
+    CHIRP_RATES,
+    chirplet_temporal_stage,
+    cola_window_frame as window_ola_analysis,
+    cola_window_synthesize,
+    invert_unitary_chirp_1d as _chirp1d_inv,
+)
+from .source_sampling import mix_uint64_scalar as splitmix64_u64
 
 CCA3_MAGIC = b"CCA3"
 BIT_EXTENT, BIT_SPEC, BIT_META, BIT_SUPPORT, BIT_VALUES, BIT_LEAF, BIT_ACCUM = 0x01, 0x02, 0x04, 0x08, 0x10, 0x20, 0x40
@@ -17,13 +26,23 @@ _UINT64_MASK = (1 << 64) - 1
 
 CCASpan = NamedTuple("CCASpan", [("parent", int), ("owner", int), ("kind", int), ("spec", int), ("mark", int), ("wire_lo", int), ("wire_hi", int), ("scope_u16", int)])
 CCAEnclosure = NamedTuple("CCAEnclosure", [("parent", int), ("span_idx", int), ("mark", int), ("val_spec", int), ("extent", int), ("wire_lo", int), ("wire_hi", int), ("meta_lo", int), ("meta_hi", int), ("sup_lo", int), ("sup_hi", int), ("val_lo", int), ("val_hi", int), ("occ_count", int), ("complete", bool), ("intact", bool)])
+_CASE_RANGES = ((65, 90, 32, False), (0xC0, 0xD6, 32, False), (0xD8, 0xDE, 32, False), (0x100, 0x12E, 1, True), (0x132, 0x136, 1, True), (0x139, 0x147, 1, True), (0x14A, 0x176, 1, True), (0x179, 0x17D, 1, True), (0x391, 0x3A1, 32, False), (0x3A3, 0x3AB, 32, False), (0x400, 0x40F, 80, False), (0x410, 0x42F, 32, False))
 
 
-def splitmix64_u64(x: int) -> int:
-    u = (x + 0x9E3779B97F4A7C15) & _UINT64_MASK
-    u = ((u ^ (u >> 30)) * 0xBF58476D1CE4E5B9) & _UINT64_MASK
-    u = ((u ^ (u >> 27)) * 0x94D049BB133111EB) & _UINT64_MASK
-    return (u ^ (u >> 31)) & _UINT64_MASK
+@lru_cache(maxsize=1)
+def build_land_bmp() -> torch.Tensor:
+    """Single canonical 65536-entry UTF-8 Land role & case-folding lookup table shared across CPU & GPU."""
+    c = torch.arange(65536, dtype=torch.int64)
+    c = torch.where(((c >= 0x3400) & (c <= 0x4DBF)) | ((c >= 0x4E00) & (c <= 0x9FFF)) | ((c >= 0xF900) & (c <= 0xFAFF)) | ((c >= 0xAC00) & (c <= 0xD7A3)) | (c == 0x3005) | (c == 0x3006) | (c == 0x303B) | (c == 0x303C) | ((c >= 0x3031) & (c <= 0x3035)), -1, c)
+    role = torch.where(((c >= 65) & (c <= 90)) | ((c >= 97) & (c <= 122)) | ((c >= 0xC0) & (c <= 0xD6)) | ((c >= 0xD8) & (c <= 0xF6)) | ((c >= 0xF8) & (c <= 0x2AF)) | ((c >= 0x370) & (c <= 0x52F)) | ((c >= 0x531) & (c <= 0x587)) | ((c >= 0x5D0) & (c <= 0x5EA)) | ((c >= 0x620) & (c <= 0x64A)) | ((c >= 0x904) & (c <= 0x939)) | ((c >= 0x3041) & (c <= 0x3096)) | ((c >= 0x30A1) & (c <= 0x30FA)), 1, torch.where((c > 32) & (c < 127) & ~((c >= 48) & (c <= 57)), 2, 0))
+    c = torch.arange(65536, dtype=torch.int64)
+    dl, du = torch.zeros_like(c), torch.zeros_like(c)
+    for rlo, rhi, d, st in _CASE_RANGES:
+        ml = (c >= rlo) & (c <= rhi) & (True if not st else (((c - rlo) & 1) == 0))
+        mu = (c >= rlo + d) & (c <= rhi + d) & (True if not st else (((c - rlo - d) & 1) == 0))
+        dl = torch.where((dl == 0) & ml, d, dl); du = torch.where((du == 0) & mu, d, du)
+    lc = c + dl; inv = ((dl != 0) & (du[lc.clamp(0, 65535)] == dl) & (role[lc.clamp(0, 65535)] == 1)).to(torch.int64)
+    return (role | (inv << 2) | ((dl != 0).to(torch.int64) << 3) | ((du & 0xFF) << 8) | (lc << 16)).to(torch.int32)
 
 
 def _sc_before(h: int, phase: int, spec: int, depth: int) -> int:
@@ -559,7 +578,6 @@ def ycocg_inverse_view(ycocga: torch.Tensor) -> torch.Tensor:
 CC01_TAG = b"CC01"
 FOURCC_CC01 = int.from_bytes(CC01_TAG, "little")
 _CC01_HDR = struct.Struct("<4sBBBBHH")
-CHIRP_RATES: tuple[float, ...] = (0.0, 1.0, -1.0, 3.0, -3.0, 6.0, -6.0, 12.0)
 
 
 class FieldView(NamedTuple):
@@ -580,7 +598,7 @@ def _dt_of(m: int, dt: int, wt: int, is_chirp: bool = False) -> int:
     if wt == 0:
         return 0
     if is_chirp:
-        return ((wt + 1) >> 1).bit_length()
+        return chirplet_temporal_stage(wt)
     l = 1
     while l < dt and wt >= _step_n(m, dt - l):
         l += 1
@@ -599,80 +617,12 @@ def _haar1d_inv(w: torch.Tensor, dt: int) -> torch.Tensor:
     return cur
 
 
-def _chirp1d_inv(w: torch.Tensor, r_idx: int, s_rank: int) -> torch.Tensor:
-    m = int(w.shape[0])
-    scale = 0.5 if s_rank == 2 else 16.0
-    re = w[..., 0::2].to(torch.float32) * scale
-    im = w[..., 1::2].to(torch.float32) * scale
-    z = torch.zeros_like(re, dtype=torch.complex64)
-    for wt in range(m):
-        q = (wt + 1) >> 1
-        z[(q if (wt & 1) else (m - q)) % m] = torch.complex(re[wt], im[wt])
-    u = ((torch.arange(m, dtype=torch.float32) + 0.5) / float(m) - 0.5).reshape((m,) + (1,) * (re.ndim - 1))
-    phase = 2.0 * math.pi * CHIRP_RATES[r_idx & 7] * (u * u)
-    rec = (torch.fft.ifft(z, dim=0, norm="ortho") * torch.complex(torch.cos(phase), torch.sin(phase))).real
-    return rec.round().to(torch.int32)
-
-
-def _sqrt_hann_window(window: int) -> torch.Tensor:
-    return torch.sin(math.pi * (torch.arange(window, dtype=torch.float32) + 0.5) / float(window))
-
-
-def window_ola_analysis(
-    samples_i16: torch.Tensor, *, window: int = 32, arrival_windows: int = 64,
-) -> tuple[torch.Tensor, int]:
-    """50%-overlapped periodic sqrt-Hann COLA framing -> [N_arr * M, B_windows, C] int16 field."""
-    x = samples_i16.to(torch.int16)
-    if x.ndim == 1:
-        x = x.unsqueeze(-1)
-    n_orig, c_ch = int(x.shape[0]), int(x.shape[1])
-    m = max(4, min(32, int(window) & ~1))
-    hop = m >> 1
-    if n_orig == 0:
-        return torch.zeros((m, 1, max(1, c_ch)), dtype=torch.int16), 0
-    pad_l = hop
-    rem = (n_orig + pad_l) % hop
-    pad_r = hop + ((hop - rem) % hop)
-    xp = torch.nn.functional.pad(x.to(torch.float32).transpose(0, 1), (pad_l, pad_r)).transpose(0, 1)
-    wins = xp.unfold(0, m, hop)  # [n_wins, C, M]
-    w_tot = int(wins.shape[0])
-    b_win = max(1, min(int(arrival_windows), w_tot))
-    n_arr = (w_tot + b_win - 1) // b_win
-    if n_arr * b_win > w_tot:
-        wins = torch.nn.functional.pad(wins, (0, 0, 0, 0, 0, n_arr * b_win - w_tot))
-    w_fn = _sqrt_hann_window(m).reshape(1, 1, m)
-    framed = (wins * w_fn).round().clamp(-32768, 32767).to(torch.int16)  # [N_arr * B, C, M]
-    field = framed.reshape(n_arr, b_win, c_ch, m).permute(0, 3, 1, 2).contiguous().reshape(n_arr * m, b_win, c_ch)
-    return field, n_orig
-
-
 def synthesize_ola_chirplet_stream(
     wire_or_field, *, orig_samples: int = 0, window: int = 32, through: int = (1 << 64) - 1,
 ) -> torch.Tensor:
     """Invert a (T=1, R=1) COLA chirplet CC01 stream back to click-free continuous [N, C] int16 waveform."""
     fv = wire_or_field if isinstance(wire_or_field, FieldView) else read_cc01_field(wire_or_field, through=through)
-    fr = fv.frames_bgra
-    if fr.numel() == 0:
-        return torch.zeros((max(0, orig_samples), 1), dtype=torch.int16)
-    m = max(4, min(32, int(window) & ~1))
-    hop = m >> 1
-    tot_t, b_win, c_ch = int(fr.shape[0]), int(fr.shape[1]), int(fr.shape[2])
-    n_arr = tot_t // m
-    if n_arr == 0:
-        return torch.zeros((max(0, orig_samples), c_ch), dtype=torch.int16)
-    wins = fr[:n_arr * m].to(torch.float32).reshape(n_arr, m, b_win, c_ch).permute(0, 2, 1, 3).reshape(n_arr * b_win, m, c_ch)
-    w_fn = _sqrt_hann_window(m).reshape(1, m, 1)
-    weighted = wins * w_fn
-    n_wins = int(weighted.shape[0])
-    out_len = (n_wins - 1) * hop + m
-    out = torch.zeros((out_len, c_ch), dtype=torch.float32)
-    even = weighted[0::2]
-    out[:even.shape[0] * m].add_(even.reshape(-1, c_ch))
-    if n_wins > 1:
-        odd = weighted[1::2]
-        out[hop:hop + odd.shape[0] * m].add_(odd.reshape(-1, c_ch))
-    trimmed = out[hop:hop + orig_samples] if orig_samples > 0 else out[hop:max(hop, out_len - hop)]
-    return trimmed.round().clamp(-32768, 32767).to(torch.int16)
+    return cola_window_synthesize(fv.frames_bgra, orig_samples=orig_samples, window=window)
 
 
 def encode_cc01_field(
