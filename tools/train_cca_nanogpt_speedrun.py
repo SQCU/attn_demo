@@ -162,16 +162,16 @@ def decode_cca3_rollout(
     intact_cnt = 0
     max_ratio = 0.0
     useful_sparse = False
-    values = forest.values
     for i in gen_values:
         enc = enclosures[i]
-        occupied = enc.data_hi - enc.data_lo
+        occupied = int(enc.occ_count)
         if not (enc.complete and enc.intact and occupied > 0):
             continue
         intact_cnt += 1
-        if i not in gen_support or occupied >= enc.extent or not any(values[enc.data_lo:enc.data_hi]):
+        _, vals = forest.restore_enclosure_sparse(i)
+        if i not in gen_support or occupied >= enc.extent or not any(vals):
             continue
-        ratio = enc.extent / (enc.wire_hi - enc.wire_lo)
+        ratio = enc.extent / max(1, enc.wire_hi - enc.wire_lo)
         max_ratio = max(max_ratio, ratio)
         useful_sparse |= useful_ratio_threshold < ratio <= 64.0
 
@@ -216,10 +216,10 @@ def evaluate_split_bpb(
             scored = doc.raw_bytes
             if doc.modality == "chat":
                 forest = clodtok.detokenize_ids(doc.ids_u16, loader.vocab)
-                prompt, response = (e for e in forest.enclosures if e.parent == 0)
-                if not forest.strict_valid or prompt.extent + response.extent != scored:
+                kids = [e for e in forest.enclosures if e.parent == 0]
+                if not forest.strict_valid or len(kids) != 2 or kids[0].extent + kids[1].extent != scored:
                     raise ValueError(f"Invalid CHAT response at ordinal {doc.ordinal}")
-                scored = response.extent
+                scored = kids[1].extent
             sum_bytes[sidx] += scored
             for lo in range(0, len(ids) - 1, seq_len):
                 take = min(seq_len, len(ids) - 1 - lo)

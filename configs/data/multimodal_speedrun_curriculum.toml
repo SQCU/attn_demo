@@ -12,14 +12,11 @@ min_doc_bytes = 256
 media_image_size = 64
 media_audio_sr = 16000
 media_audio_samples = 4096
-media_image_haar_levels = 3
-media_audio_haar_levels = 5
 media_image_quant_shift = 2
 media_motion_quant_shift = 1
 media_motion_deadzone = 2
 media_audio_quant_shift = 5
 media_audio_deadzone = 1
-image_bitplane_prob = 0.25
 # Exclude identical empty media targets shared across otherwise disjoint episodes.
 require_nonempty_media = true
 

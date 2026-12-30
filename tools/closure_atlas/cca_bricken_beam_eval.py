@@ -26,11 +26,8 @@ from src.data.cca.fused_views import tensor_bytes
 from src.data.cca.namespace import BeamNamespace, strip_llvm_bitcode_spans
 from src.data.cca.source_codecs import (
     DEFAULT_MUX_REENCODE_CONFIG,
-    FolderSource,
-    MemoryDBSource,
     decode_timeseries_chirplet_wire,
     encode_audio_chirplet_wire,
-    encode_parquet_columns,
     encode_timeseries_chirplet_wire,
     encode_video_mux_wire,
     mux_reencode_octets,
@@ -41,7 +38,9 @@ from src.data.header import (
     DeclaredClosure,
     FieldGeometry,
     FieldRoot,
+    FolderSource,
     LiveCorpusLoader,
+    MemoryDBSource,
     RMS_MODE_CAUSAL_WINDOW,
     apply_epsilon_ztc,
     beam,
@@ -54,6 +53,7 @@ from src.data.header import (
     dyadic_analyze_hierarchy,
     dyadic_synthesize_hierarchy,
     encode_closure,
+    encode_parquet_columns,
     tokenize_spans,
     verify_blackwell_nesting_rows,
 )

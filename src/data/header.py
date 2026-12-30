@@ -62,8 +62,12 @@ _MODULE_EXPORTS: dict[str, tuple[str, ...]] = {
     ),
     ".cca.live_corpus_loader": (
         "REPO_ROOT", "DEFAULT_CURRICULUM_PATH", "DEFAULT_VOCAB_DIR",
-        "MODALITY_ORDER", "LiveCorpusLoader", "LiveDocument", "PackedBatch",
+        "MODALITY_ORDER", "FolderSource", "ParquetSource", "MemoryDBSource",
+        "IndexedCorpusSource", "CorpusConfig", "encode_parquet_columns",
+        "LiveCorpusLoader", "LiveDocument", "PackedBatch",
         "OctetRecord", "SampledDocument",
+        "retokenize_homestuck_mspa", "retokenize_slice_stream",
+        "retokenize_zip_stream", "retokenize_asset_pack",
     ),
     ".audio_opus_donor": (
         "transcode_opus_perceptual_reference_pcm",

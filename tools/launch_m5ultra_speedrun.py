@@ -5,7 +5,7 @@ Workflow:
      honoring AGENTS.md ("COMMIT EVERYTHING" before remote execution).
   2. Rsyncs the committed repository and selected CCV1 dictionary in parallel
      to all 4 Apple M5 Ultra Mac Studios (`~/attn_demo_speedrun/`), and compiles the native
-     C++20 `_enclosure` extension on each node via `/usr/bin/clang++`.
+     fused AIR 2.8 `.metallib` (`ccctok_fused.metallib`) on each node.
   3. Launches the configured JACCL RDMA ring or TCP ring and streams rank 0.
   4. Mirrors rank 0 artifacts throughout execution and collects a final copy on exit.
 """
@@ -94,7 +94,7 @@ def _sync_and_build_node(
     backend: str,
     snapshot: Path,
 ) -> str:
-    """Sync committed repo + dictionary, write MLX hostfile, and build native `_enclosure` on one M5 Ultra."""
+    """Sync committed repo + dictionary, write MLX hostfile, and build `ccctok_fused.metallib` on one M5 Ultra."""
     rdir = shlex.quote(remote_dir)
     rpy = shlex.quote(remote_python)
 
@@ -128,18 +128,18 @@ def _sync_and_build_node(
     # 3. Only deploy the selected book. Each worker reads the original collections in place.
     _run_checked(["rsync", "-azR", str(book), f"{node.host}:{remote_dir}/"], cwd=snapshot, capture=True)
 
-    # 4. Compile native C++20 `_enclosure` extension on the remote M5 Ultra with /usr/bin/clang++.
+    # 4. Build fused OCaml AIR 2.8 `.metallib` on the remote M5 Ultra.
     build_script = (
         f"set -euo pipefail; "
         f"cd {rdir}; "
         f"export PY={rpy}; "
-        f"sh tools/build_enclosure.sh --core .native_lib; "
+        f"sh src/data/build_tile_device.sh .native_lib/.tile_build; "
         f"CCCTOK_METALLIB={rdir}/.native_lib/.tile_build/ccctok_fused.metallib PYTHONPATH={rdir} $PY -c "
         f'\'from src.data.header import ccctok, clodtok; import mlx.core as mx; print(mx.default_device()); '
         f'raise SystemExit(0 if mx.default_device() == mx.gpu and mx.distributed.is_available("{backend}") else 1)\''
     )
     verify = _run_checked(_ssh_base(node.host) + [build_script], capture=True)
-    return f"rank {node.rank} ({node.host}): synced + built _enclosure ({verify.stdout.strip()})"
+    return f"rank {node.rank} ({node.host}): synced + built ccctok_fused.metallib ({verify.stdout.strip()})"
 
 
 def _stream_pipe(pipe: Any, prefix: str, live: bool, sink: list[str]) -> None:
@@ -368,7 +368,7 @@ def main() -> None:
     ap.add_argument("--pretrain-steps", type=int, default=None)
     ap.add_argument("--sft-steps", type=int, default=None)
     ap.add_argument("--rlaif-steps", type=int, default=None)
-    ap.add_argument("--sync-only", action="store_true", help="Only sync repo and dictionary and build _enclosure")
+    ap.add_argument("--sync-only", action="store_true", help="Only sync repo and dictionary and build ccctok_fused.metallib")
     ap.add_argument("--collect-only", action="store_true", help="Only rsync rank-0 outputs locally")
     ap.add_argument("--verbose-ranks", action="store_true", help="Stream stdout from all 4 ranks")
     args = ap.parse_args()
@@ -430,8 +430,8 @@ def main() -> None:
     ring_hosts = build_ring_hostfile(nodes, base_port=ring_base_port, connections_per_ip=conns_per_ip)
     ring_json = json.dumps(ring_hosts, indent=2)
 
-    # Step 2: Parallel sync + native C++20 `_enclosure` build across all 4 M5 Ultras.
-    print(f"[launcher] Syncing repo + dictionary ({vocab_name}) and building _enclosure on {len(nodes)} M5 Ultras...", flush=True)
+    # Step 2: Parallel sync + fused `.metallib` build across all 4 M5 Ultras.
+    print(f"[launcher] Syncing repo + dictionary ({vocab_name}) and building ccctok_fused.metallib on {len(nodes)} M5 Ultras...", flush=True)
     # Export exactly the checked revision once, excluding ignored files and
     # concurrent worktree changes from every rank's source tree.
     with tempfile.TemporaryDirectory() as staging, ThreadPoolExecutor(max_workers=len(nodes)) as pool:

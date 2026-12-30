@@ -641,6 +641,13 @@ class AppleTileEngine:
             toff += int(c_ids.numel()); dt_s += dt; ids_l.append(c_ids); sc_l.append(c_sc); ib_l.append(c_ib); i = j
         return torch.cat(ids_l), torch.cat(sc_l), torch.cat(ib_l), dt_s
 
+    def prepare_marked_wire_spans(self, wires: list[bytes], atom_vt: VocabTables) -> tuple[bytes, list[tuple[int, int, int, int]]]:
+        with self._lock:
+            self.encode_wires_batch(wires, atom_vt); slab = self.arena.slab_u8
+            sm_o, w_o, sp_o = (_M_SMETA + 0x80000, _OFF_WIRE + 0x04000000, _OFF_SPANS + 0x01000000) if atom_vt.method in (3, 4) else (_M_SMETA, _OFF_WIRE, _OFF_SPANS)
+            hdr = slab[sm_o:sm_o + 16].view(torch.int32); w_tot, n_sp = int(hdr[0].item()), int(hdr[1].item())
+            if w_tot == 0 or n_sp == 0: return b"", []
+            return tensor_bytes(slab[w_o:w_o + w_tot]), [tuple(r) for r in slab[sp_o:sp_o + n_sp * 16].view(torch.int32).reshape(n_sp, 4).tolist() if r[1] > 0]
 
 _ENGINE: AppleTileEngine | None = None
 _VOCAB_CACHE: dict[int, VocabTables] = {}
@@ -782,10 +789,10 @@ def stream_large_slice_viterbi(eng: AppleTileEngine, vt: VocabTables, fd: int, s
 
 def __getattr__(name: str):
     if name in ("retokenize_homestuck_mspa", "retokenize_slice_stream", "retokenize_zip_stream", "retokenize_asset_pack"):
-        from src.data.cca import source_codecs
-        return getattr(source_codecs, name)
+        from src.data.cca import corpus_stores
+        return getattr(corpus_stores, name)
     raise AttributeError(name)
 
 if __name__ == "__main__":
-    from src.data.cca.source_codecs import run_retokenize_cli
+    from src.data.cca.corpus_stores import run_retokenize_cli
     run_retokenize_cli(sys.argv[1:])

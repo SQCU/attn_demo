@@ -761,7 +761,7 @@ def synthesize_ola_chirplet_stream(
 def encode_cc01_field(
     frames: torch.Tensor, *, s_rank: int = 2, time_base: tuple[int, int] = (1, 100),
     arrival_window: int = 16, quant_shift: int = 0, deadzone: int = 0,
-    ycocg: bool = False, progressive_bitplanes: bool = True, release_fraction: float | None = None,
+    ycocg: bool = False, release_fraction: float | None = None,
     chirplet: bool = True, chirp_rate_idx: int = 1, windowed_ola: bool = False,
 ) -> tuple[bytes, int, bool]:
     rf = -1.0 if release_fraction is None else float(release_fraction)
@@ -812,13 +812,173 @@ def beam(forest: CCAForest, keep_mask) -> bytes:
     return bytes(out)
 
 
-class _Transducer:
-    def __init__(self) -> None:
-        self._buf = bytearray()
+class CCA3StreamCursor:
+    """Single incremental CCA3 byte/scope state machine shared by ccctok and clodtok transducers."""
+
+    def __init__(self, on_text_values=None) -> None:
+        self._on_text_values = on_text_values
+        self.reset()
+
+    def reset(self) -> None:
+        self.wire = bytearray()
+        self._stack = [[0, 1, 0, 0xFF, 0, False, 0, 0, 0]]
+        self._ph, self._rem, self._vsh, self._vval = 0, 4, 0, 0
+        self._kh = self._ksp = self._dp1 = self._bmark = self._ext = self._vspec = self._occ = 0
+        self._hext = self._hspec = False; self._mlo = self._mhi = 0
+        self._plv = self._prem = self._pw = self._pnxt = self._pbs = 0
+
+    @property
+    def current_scope_u16(self) -> int:
+        if self._ph == 0:
+            return _sc_before(0, 1, 0, 1)
+        if self._ph == 9:
+            return self._rem
+        if self._ph == 2:
+            h0, dp0, sp0 = self._stack[-1][:3]
+            return _sc_before(h0, 2, sp0, dp0)
+        return _sc_before(self._kh, self._ph, self._ksp, self._dp1)
+
+    def _lift(self, sc: int) -> None:
+        self._ph, self._rem = 9, sc
+
+    def _enter_after_meta(self) -> None:
+        bm = self._bmark
+        if bm & BIT_SUPPORT:
+            if not self._hext or self._ext <= 0:
+                self._lift(self.current_scope_u16); return
+            if self._ext == 1 and (bm & BIT_VALUES):
+                self._occ = 1; self._enter_values(); return
+            if self._ext <= 64:
+                self._ph, self._plv, self._prem, self._pw, self._pbs = 7, 0, (self._ext + 7) >> 3, 0, 0; return
+            hp, cap = 1, 64
+            while cap < self._ext:
+                cap <<= 6; hp += 1
+            self._ph, self._plv, self._prem, self._pw, self._pnxt, self._pbs = 7, hp, 8, 0, 0, 0; return
+        self._occ = self._stack[-1][6]; self._enter_values()
+
+    def _enter_values(self) -> None:
+        if self._bmark & BIT_VALUES:
+            if not self._hspec:
+                self._lift(_sc_before(self._kh, 8, self._ksp, self._dp1)); return
+            vb = (self._occ * _WIDTH_FROM_CODE[self._vspec & 7] + 7) >> 3
+            if vb > 0:
+                self._ph, self._rem = 8, vb
+                if (self._on_text_values is not None and ((self._vspec & 7) == 4) and not (self._vspec & 0x28)
+                        and (self._mhi - self._mlo >= 4) and (self.wire[self._mlo:self._mlo + 4] in (b"TEXT", b"CHAT"))):
+                    self._on_text_values(vb)
+                return
+        self._finish_enc()
+
+    def _finish_enc(self) -> None:
+        bm = self._bmark
+        if not (bm & BIT_LEAF):
+            inh_occ = 0 if ((bm & BIT_SUPPORT) and self._occ == 0) else (self._occ if (bm & BIT_SUPPORT) else self._stack[-1][6])
+            self._stack.append([self._kh, self._dp1, self._ksp, self._vspec if self._hspec else self._stack[-1][3], self._ext, self._hext, inh_occ, self._mlo, self._mhi])
+        self._ph = 2
+
+    def feed_until_hook(self, chunk: bytes | memoryview, stop_check=None) -> int:
+        i, n = 0, len(chunk)
+        while i < n:
+            if stop_check is not None and stop_check():
+                return i
+            ph = self._ph
+            if ph == 8:
+                tk = min(self._rem, n - i); self.wire.extend(chunk[i:i + tk]); i += tk; self._rem -= tk
+                if self._rem == 0:
+                    self._finish_enc()
+                continue
+            if ph == 6:
+                tk = min(self._rem, n - i); self.wire.extend(chunk[i:i + tk]); i += tk; self._rem -= tk
+                if self._rem == 0:
+                    self._mhi = len(self.wire); self._kh = _sc_meta(self._kh, self.wire[self._mlo:self._mhi]); self._enter_after_meta()
+                continue
+            if ph == 9:
+                self.wire.extend(chunk[i:]); return n
+            b = chunk[i]; i += 1; self.wire.append(b)
+            if ph == 0:
+                if b != CCA3_MAGIC[4 - self._rem]:
+                    self._lift(0); continue
+                self._rem -= 1
+                if self._rem == 0:
+                    self._ph = 2
+            elif ph == 2:
+                h0, dp0, sp0, inh_sp, inh_ext, inh_hext, _, inh_mlo, inh_mhi = self._stack[-1]
+                sc_b = _sc_before(h0, 2, sp0, dp0)
+                if b == 0:
+                    if len(self._stack) == 1:
+                        self._lift(_sc_before(0, 0, 0, 1))
+                    else:
+                        self._stack.pop()
+                elif b & 0x80:
+                    self._lift(sc_b)
+                else:
+                    self._bmark, self._dp1 = b, dp0 + 1; self._kh, self._ksp = _sc_child(h0, b, dp0 + 1), sp0
+                    self._ext, self._hext = inh_ext, inh_hext; self._vspec, self._hspec = (inh_sp if inh_sp != 0xFF else 0), (inh_sp != 0xFF)
+                    self._mlo, self._mhi = inh_mlo, inh_mhi
+                    if b & BIT_EXTENT:
+                        self._ph, self._vsh, self._vval = 3, 0, 0
+                    elif b & BIT_SPEC:
+                        self._ph = 4
+                    elif b & BIT_META:
+                        self._ph, self._vsh, self._vval = 5, 0, 0
+                    else:
+                        self._enter_after_meta()
+            elif ph in (3, 5):
+                if self._vsh > 63 or (self._vsh == 63 and b > 1) or (b < 0x80 and b == 0 and self._vsh > 0):
+                    self._lift(self.current_scope_u16); continue
+                self._vval |= (b & 0x7F) << self._vsh
+                if b < 0x80:
+                    if ph == 3:
+                        self._ext, self._hext = self._vval, True
+                        if self._bmark & BIT_SPEC:
+                            self._ph = 4
+                        elif self._bmark & BIT_META:
+                            self._ph, self._vsh, self._vval = 5, 0, 0
+                        else:
+                            self._enter_after_meta()
+                    else:
+                        self._mlo = len(self.wire)
+                        if self._vval == 0:
+                            self._mhi = self._mlo; self._enter_after_meta()
+                        else:
+                            self._ph, self._rem = 6, self._vval
+                else:
+                    self._vsh += 7
+            elif ph == 4:
+                if b & 0xC0:
+                    self._lift(self.current_scope_u16); continue
+                self._vspec, self._hspec = b, True; self._kh = _sc_spec(self._kh, b); self._ksp = b
+                if self._bmark & BIT_META:
+                    self._ph, self._vsh, self._vval = 5, 0, 0
+                else:
+                    self._enter_after_meta()
+            elif ph == 7:
+                self._pw |= b << (self._pbs * 8); self._pbs += 1; self._prem -= 1
+                if self._plv == 0:
+                    if self._prem == 0:
+                        if self._pw >> self._ext:
+                            self._lift(self.current_scope_u16); continue
+                        self._occ = self._pw.bit_count()
+                        if (self._bmark & BIT_ACCUM) and self._occ > 0:
+                            self._stack[-1][6] += self._occ
+                        self._enter_values()
+                elif self._pbs == 8:
+                    self._pnxt += self._pw.bit_count(); self._pw = self._pbs = 0
+                    if self._prem == 0:
+                        self._plv -= 1
+                        if self._plv == 0:
+                            self._occ = self._pnxt
+                            if (self._bmark & BIT_ACCUM) and self._occ > 0:
+                                self._stack[-1][6] += self._occ
+                            self._enter_values()
+                        else:
+                            self._prem, self._pnxt = self._pnxt * 8, 0
+        return n
 
     def push(self, chunk: bytes) -> CCAForest:
-        self._buf.extend(chunk); return detokenize(self._buf)
+        self.feed_until_hook(chunk)
+        return detokenize(self.wire)
 
 
-def transducer() -> _Transducer:
-    return _Transducer()
+def transducer() -> CCA3StreamCursor:
+    return CCA3StreamCursor()
