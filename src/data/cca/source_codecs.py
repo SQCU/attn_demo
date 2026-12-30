@@ -1232,7 +1232,7 @@ def _swf_lossless_bitmap(payload: bytes, tag_type: int):
 
 def _pcm_to_wav_bytes(pcm_raw: bytes, sr: int, nch: int, bits: int) -> bytes:
     ba = nch * (bits >> 3)
-    return struct.pack("<4sI4s4sIHIIHH4sI", b"RIFF", 36 + len(pcm_raw), b"WAVE", b"fmt ", 16, 1, nch, sr, sr * ba, ba, bits, b"data", len(pcm_raw)) + pcm_raw
+    return struct.pack("<4sI4s4sIHHIIHH4sI", b"RIFF", 36 + len(pcm_raw), b"WAVE", b"fmt ", 16, 1, nch, sr, sr * ba, ba, bits, b"data", len(pcm_raw)) + pcm_raw
 
 
 def demux_reencode_swf_wire(
