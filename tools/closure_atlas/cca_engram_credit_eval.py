@@ -707,15 +707,14 @@ def _replay_population(split: EvaluationSplit, vocab, twin) -> dict[str, Any]:
                     continue
                 prompt = forest.restore_bytes(children[0])
                 view: Any = ("chat", prompt)
-                w = ccctok.stream_writer()
-                w.begin_enclosure(bit_width=8, meta=b"CHAT")
-                w.write_bytes(prompt)
-                reference = w.bytes()
+                ref_w, ref_cut = ccctok.encode_closure(ccctok.DeclaredClosure(b"CHAT", b"", (ccctok.ByteRoot(b"CHAT", b"", prompt), ccctok.ByteRoot(b"CHAT", b"", b"", requires=(0,)))))
+                reference = ref_w[:ref_cut]
             else:
                 meta = wire[root.meta_lo:root.meta_hi]
-                stages = [forest.restore_enclosure_dense(i) for i in selected]
-                view = (meta, tuple(memoryview(st).cast("B").tobytes() for st in stages))
-                reference = ccctok.tokenize_stages(int.from_bytes(meta[:4], "little"), meta[4:], stages)[:-1]
+                sel_set = set(selected)
+                stages = [(wire[forest.enclosures[i].meta_lo:forest.enclosures[i].meta_hi], *forest.restore_enclosure_sparse(i)) for i in selected]
+                view = (meta, tuple((em, tuple(st), tuple(vl)) for em, st, vl in stages))
+                reference = ccctok.beam(forest, [k == 0 or k in sel_set for k in range(len(forest.enclosures))])[:-2]
             if prefix.wire != reference or tuple(clodtok.encode_to_ids_with_scopes(reference, vocab)) != ev:
                 prompt_errors += 1
                 first = next((j for j, (x, y) in enumerate(zip(prefix.wire, reference)) if x != y), min(len(prefix.wire), len(reference)))
@@ -782,15 +781,8 @@ def _compound_coverage(directory: Path) -> dict[str, Any]:
                     local_e["flat"] += 1
                     local_x.setdefault("flat", [i, j, best, got, trailing, retie])
                 for route, sections in (("one_section", (x,)), ("two_stages", (a, b))):
-                    w = ccctok.stream_writer()
-                    dense = []
-                    for sec in sections:
-                        row = bytearray(47)
-                        row[:2 * len(sec):2] = sec
-                        w.write_bytes(row)
-                        dense.append(row)
-                    w.write_close_stream()
-                    wire = w.bytes()
+                    dense = [bytes(sec) for sec in sections]
+                    wire, _ = ccctok.encode_closure(ccctok.DeclaredClosure(b"SECT", b"1", tuple(ccctok.ByteRoot(b"", b"", row) for row in dense)))
                     forest = ccctok.detokenize(wire)
                     ids = clodtok.encode_ids(forest, vocab)
                     restored = clodtok.detokenize_ids(ids, vocab)
@@ -811,9 +803,10 @@ def _compound_coverage(directory: Path) -> dict[str, Any]:
                         if sp.kind == ccctok.SPAN_VALUES_KIND:
                             actual.extend(flat[first:cursor])
                     local_c[route].update(k for k in actual if k >= 256)
+                    kids = [idx for idx, enc in enumerate(restored.enclosures) if enc.parent == 0]
                     if (tuple(actual) != expected or cursor != len(flat) or not restored.strict_valid
-                            or restored.wire != wire or len(restored.enclosures) != len(dense)
-                            or any(restored.restore_bytes(k) != row for k, row in enumerate(dense))):
+                            or restored.wire != wire or len(kids) != len(dense)
+                            or any(restored.restore_bytes(kids[k]) != row for k, row in enumerate(dense))):
                         local_e[route] += 1
                         local_x.setdefault(route, [i, j, expected, actual])
         return local_c, local_e, local_x, comp, ties, coll, moved

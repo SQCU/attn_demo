@@ -21,11 +21,10 @@ from src.data.cca.fused_views import tensor_bytes
 from src.data.cca.source_codecs import (
     DEFAULT_MUX_REENCODE_CONFIG,
     MuxReencodeConfig,
-    decode_timeseries_chirplet_wire,
+    decode_mux_reencoded_wire,
     mux_reencode_octets,
-    restore_audio_chirplet_wire,
 )
-from src.data.header import LiveCorpusLoader, beam, close_ancestors, detokenize, read_cc01_field, tokenize_spans
+from src.data.header import LiveCorpusLoader, beam, close_ancestors, detokenize, tokenize_spans
 
 
 class OctetResponse(NamedTuple):
@@ -245,13 +244,26 @@ class BeamNamespace:
             return fb.restore_bytes(0, limit=raw_len)
         if not fb.enclosures:
             return b""
-        rm = fb.wire[fb.enclosures[0].meta_lo:fb.enclosures[0].meta_hi]
-        if rm[:4] in (b"AUD1",) or (rm[:4] == b"CC01" and fmt == "audio"):
-            return tensor_bytes(restore_audio_chirplet_wire(wb))
-        if rm[:4] == b"TSR1":
-            return tensor_bytes(decode_timeseries_chirplet_wire(wb))
-        if rm[:4] == b"CC01":
-            return tensor_bytes(read_cc01_field(fb).frames_bgra)
+        dec = decode_mux_reencoded_wire(wb)
+        if isinstance(dec, (bytes, bytearray)):
+            return bytes(dec)[:raw_len]
+        if hasattr(dec, "frames_bgra"):
+            return tensor_bytes(dec.frames_bgra)
+        if isinstance(dec, dict):
+            parts = []
+            for k in ("vgph", "avm1", "avm2", "frames"):
+                v = dec.get(k)
+                if isinstance(v, (bytes, bytearray)):
+                    parts.append(bytes(v))
+                elif hasattr(v, "numel"):
+                    parts.append(tensor_bytes(v))
+            for item in dec.get("rasters", ()):
+                parts.append(tensor_bytes(item[1]))
+            for item in dec.get("sounds", ()):
+                parts.append(tensor_bytes(item[1]))
+            return b"".join(parts)
+        if hasattr(dec, "numel"):
+            return tensor_bytes(dec)
         return wb
 
     def read(self, raw_path: str) -> OctetResponse:

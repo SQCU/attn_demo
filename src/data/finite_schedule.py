@@ -130,7 +130,7 @@ def build_unitary_chirp_q13_table() -> torch.Tensor:
 def invert_unitary_chirp_1d(w: torch.Tensor, r_idx: int, s_rank: int) -> torch.Tensor:
     """Exact real unitary dual `U_re^T * re + U_im^T * im` of the Q13 chirplet forward projection."""
     m = int(w.shape[0])
-    scale = 0.5 if int(s_rank) == 2 else 16.0
+    scale = 1.0 if int(s_rank) == 2 else 16.0
     re = w[..., 0::2].to(torch.float32) * scale
     im = w[..., 1::2].to(torch.float32) * scale
     umat = unitary_dc_orthogonal_chirp_matrix(m, CHIRP_RATES[int(r_idx) & 7])

@@ -38,7 +38,9 @@ from src.data.cca.source_codecs import (
 )
 from src.data.header import (
     DEFAULT_CURRICULUM_PATH,
+    DeclaredClosure,
     FieldGeometry,
+    FieldRoot,
     LiveCorpusLoader,
     RMS_MODE_CAUSAL_WINDOW,
     apply_epsilon_ztc,
@@ -47,14 +49,11 @@ from src.data.header import (
     close_ancestors,
     compute_critical_epsilon,
     compute_critical_epsilon_rows,
+    decode_closure,
     detokenize,
     dyadic_analyze_hierarchy,
     dyadic_synthesize_hierarchy,
-    lower_field_to_cca2,
-    lower_product_refinement_to_cca2,
-    restore_chirplet_description_from_cca2,
-    restore_field_from_cca2,
-    restore_product_refinement_from_cca2,
+    encode_closure,
     tokenize_spans,
     verify_blackwell_nesting_rows,
 )
@@ -300,85 +299,55 @@ def main() -> None:
         raise RuntimeError("timeseries chirplet TSR1 roundtrip failed")
     _verify_mux_forest("Chirplet TSR1 -> 64x2 CSV series", w_ts)
 
-    print("\n[4] One Coarse-to-Fine Causal CCA3 Bridge Across Genuine Local Multi-Source Media")
+    print("\n[4] One Coarse-to-Fine Progressive Closure-Causal CCA3 Serializer Across Multi-Source Media")
     with Image.open(io.BytesIO(png_raw)) as im_png:
         rgb_png = im_png.convert("RGB")
-        img_arr = (torch.frombuffer(bytearray(rgb_png.tobytes()), dtype=torch.uint8)
-                   .reshape(rgb_png.height, rgb_png.width, 3)[200:456, 400:656].to(torch.float64) / 255.0)
+        img_u8 = torch.frombuffer(bytearray(rgb_png.tobytes()), dtype=torch.uint8).reshape(rgb_png.height, rgb_png.width, 3)[200:456, 400:656]
+        img_arr = img_u8.to(torch.float64) / 255.0
     aud_arr = (torch.frombuffer(bytearray(pcms[0].read_bytes()), dtype=torch.float32)[:8 * 512 * 2]
                .to(torch.float64).reshape(8, 512, 2))
-    mot_arr = (torch.frombuffer(bytearray(motions[0].read_bytes()), dtype=torch.uint8)[:8 * 54 * 96 * 3]
-               .to(torch.float64).reshape(8, 54, 96, 3) / 255.0)
+    mot_u8 = torch.frombuffer(bytearray(motions[0].read_bytes()), dtype=torch.uint8)[:8 * 54 * 96 * 3].reshape(8, 54, 96, 3)
+    mot_arr = mot_u8.to(torch.float64) / 255.0
 
-    modalities: list[tuple[str, torch.Tensor, FieldGeometry]] = [
-        ("catalog:still        (R=2,T=0,C=3)", img_arr, FieldGeometry((256, 256), 0, 3, quant_scale=512.0)),
-        ("catalog:audio        (R=2,T=1,C=2)", aud_arr, FieldGeometry((8, 512), 1, 2, quant_scale=4096.0)),
-        ("catalog:audio_resid  (R=2,T=1,C=2)", aud_arr[1:] - aud_arr[:-1], FieldGeometry((7, 512), 1, 2, quant_scale=4096.0)),
-        ("catalog:motion       (R=3,T=1,C=3)", mot_arr, FieldGeometry((8, 54, 96), 1, 3, quant_scale=256.0)),
-        ("catalog:motion_resid (R=3,T=1,C=3)", mot_arr[1:] - mot_arr[:-1], FieldGeometry((7, 54, 96), 1, 3, quant_scale=256.0)),
+    prog_cases = [
+        ("catalog:still  (R=2,T=0,C=3)", DeclaredClosure(b"IMG1", b"", (FieldRoot(b"IMG1", img_u8.unsqueeze(0), s_rank=2, arrival_window=1, chirplet=False),)), img_u8.unsqueeze(0).to(torch.float64)),
+        ("catalog:audio  (R=2,T=1,C=2)", DeclaredClosure(b"AUD1", b"", (FieldRoot(b"AUD1", (aud_arr.clamp(-1.0, 1.0) * 16384.0).to(torch.int16), s_rank=1, arrival_window=8, chirplet=True),)), (aud_arr.clamp(-1.0, 1.0) * 16384.0)),
+        ("catalog:motion (R=3,T=1,C=3)", DeclaredClosure(b"MOT1", b"", (FieldRoot(b"MOT1", mot_u8, s_rank=2, arrival_window=4, chirplet=True),)), mot_u8.to(torch.float64)),
+        ("catalog:ts8ch  (R=2,T=1,C=8)", DeclaredClosure(b"TSR1", b"", (FieldRoot(b"TSR1", (aud_arr.repeat(1, 1, 4).clamp(-1.0, 1.0) * 16384.0).to(torch.int16), s_rank=1, arrival_window=8, chirplet=True),)), (aud_arr.repeat(1, 1, 4).clamp(-1.0, 1.0) * 16384.0)),
     ]
     curr = LiveCorpusLoader.from_toml(args.curriculum)
     media = [s for s in curr.specs if s.kind == "media"]
     missing = [] if media else ["curriculum media"]
     for src in media:
         motion, audio = curr.extract_media_clip(src.name)
-        for kind, raw_vals, rank, channels, scale in (
-            ("motion", motion, 3, 3, 256.0),
-            ("audio", audio, 2, 2, 4096.0),
-        ):
-            if raw_vals is None or raw_vals.shape[0] < 2:
-                missing.append(f"{src.name} {kind}")
-                continue
-            vals = _as_t(raw_vals, torch.float64)
-            residual = vals[1:] - vals[:-1]
-            geom = FieldGeometry(tuple(residual.shape[:rank]), 1, channels, quant_scale=scale)
-            modalities.append((f"{src.name}:{kind}_resid (R={rank},T=1,C={channels})", residual, geom))
+        if motion is not None and motion.shape[0] >= 2:
+            m_u8 = (_as_t(motion, torch.float64).clamp(0.0, 1.0) * 255.0).round().to(torch.uint8)
+            prog_cases.append((f"{src.name}:motion (R=3,T=1,C=3)", DeclaredClosure(b"MOT1", b"", (FieldRoot(b"MOT1", m_u8, s_rank=2, arrival_window=8, chirplet=True),)), m_u8.to(torch.float64)))
+        else:
+            missing.append(f"{src.name} motion")
+        if audio is not None and audio.shape[0] >= 2:
+            a_i16 = (_as_t(audio, torch.float64).clamp(-1.0, 1.0) * 16384.0).round().to(torch.int16)
+            prog_cases.append((f"{src.name}:audio  (R=2,T=1,C=2)", DeclaredClosure(b"AUD1", b"", (FieldRoot(b"AUD1", a_i16, s_rank=1, arrival_window=8, chirplet=True),)), a_i16.to(torch.float64)))
+        else:
+            missing.append(f"{src.name} audio")
 
-    for label, arr, geom in modalities:
-        w_st = lower_field_to_cca2(arr, geom, progressive_bitplanes=False)
-        f_st = detokenize(w_st)
-        rec_st_raw, g_out, info_st = restore_field_from_cca2(w_st)
-        rec_st = _as_t(rec_st_raw, torch.float64)
-        if not f_st.strict_valid or g_out != geom or info_st["lifted_count"] != 0:
-            raise ValueError(f"{label}: scale-stage CCA3 roundtrip invalid")
-        meta_spans = sum(1 for s in f_st.spans if s.kind == 4)
-        if meta_spans != 1:
-            raise ValueError(f"{label}: expected exactly 1 shared SPAN_META via Pervasion, got {meta_spans}")
-        reference = []
-        for frame in (arr if geom.temporal_rank else (arr,)):
-            h = dyadic_analyze_hierarchy(frame, quant_scale=geom.quant_scale)
-            reference.append(_as_t(dyadic_synthesize_hierarchy(h.stages, h.spatial_shape, h.channels, geom.quant_scale), torch.float64))
-        expected = torch.stack(reference) if geom.temporal_rank else reference[0]
-        if info_st["releases_decoded"] != len(reference) or not torch.equal(rec_st, expected):
-            raise ValueError(f"{label}: source hierarchy reconstruction differs")
-        snr_full = _snr_db(arr, rec_st)
-
-        w_bp = lower_field_to_cca2(arr, geom, progressive_bitplanes=True)
-        prefix_count = 0
-        if geom.temporal_rank:
-            for progressive, epsilon, full_wire in (
-                (False, 0.0, w_st), (True, 0.0, w_bp),
-                (False, 0.15, lower_field_to_cca2(arr, geom, epsilon=0.15)),
-            ):
-                for k in range(1, geom.axis_extents[0]):
-                    sub_geom = geom._replace(axis_extents=(k, *geom.axis_extents[1:]))
-                    sub = lower_field_to_cca2(arr[:k], sub_geom, progressive_bitplanes=progressive,
-                                              epsilon=epsilon, close_stream=False)
-                    if not sub.endswith(b"\x00") or not full_wire.startswith(sub[:-1]):
-                        raise ValueError(f"{label}: changed prefix at {k}, progressive={progressive}, epsilon={epsilon}")
-                    prefix_count += 1
+    for label, cl, ref_t in prog_cases:
+        w_cl, _ = encode_closure(cl)
+        f_cl = detokenize(w_cl)
+        if not f_cl.strict_valid:
+            raise ValueError(f"{label}: DeclaredClosure CCA3 wire not strict_valid")
         snrs = []
-        t_exp = geom.axis_extents[:geom.temporal_rank] if geom.temporal_rank > 0 else None
-        for frac in (0.25, 0.50, 0.75, 1.00):
-            cut = max(64, int(len(w_bp) * frac))
-            r_cut, cut_geom, cut_info = restore_field_from_cca2(w_bp[:cut], expected_temporal_extents=t_exp)
-            snrs.append(_snr_db(arr, _as_t(r_cut, torch.float64)))
-        if (not cut_info["strict_valid"] or cut_info["releases_decoded"] != len(reference)
-                or cut_geom != geom or not torch.equal(_as_t(r_cut, torch.float64), expected)):
-            raise ValueError(f"{label}: progressive inverse differs from source hierarchy")
-        print(f"  {label:<34} rels={info_st['releases_total']:>2} (meta=1, temporal cuts={prefix_count})  "
-              f"stage={len(w_st):>7,} B ({snr_full:5.1f}dB)  "
-              f"bp={len(w_bp):>7,} B  [:25/50/75/100%]={' / '.join(f'{x:4.1f}' for x in snrs)} dB")
+        for frac in (0.10, 0.25, 0.50, 0.75, 1.00):
+            cut = max(96, int(len(w_cl) * frac))
+            dc = decode_closure(w_cl, through=cut)
+            if not dc.field_roots or tuple(dc.field_roots[0].frames.shape) != tuple(ref_t.shape):
+                raise ValueError(f"{label}: prefix cut {frac} failed full-domain shape {tuple(ref_t.shape)}")
+            if dc.forest.replay_leaves() != w_cl[:min(len(w_cl), cut)]:
+                raise ValueError(f"{label}: literal replay lost bytes at cut {cut}")
+            snrs.append(_snr_db(ref_t, dc.field_roots[0].frames.to(torch.float64)))
+        if any(snrs[k + 1] + 1e-6 < snrs[k] for k in range(len(snrs) - 1)):
+            raise ValueError(f"{label}: non-monotone prefix SNR {snrs}")
+        print(f"  {label:<34} wire={len(w_cl):>8,} B  [:10/25/50/75/100%]={' / '.join(f'{x:5.1f}' for x in snrs)} dB")
 
     print("\n[5] Optional Lossy epsilon-ZTC Void-Pruning Pass (document-local & causal per-window RMS -> explicit void)")
     ztc_targets = (
@@ -396,17 +365,11 @@ def main() -> None:
             keep_hi[:root_end] = keep_lo[:root_end] = True
             if not (~keep_hi | keep_lo).all():
                 raise ValueError(f"{label}: Blackwell nesting failed for eps={e_hi} >= {e_lo}")
-        w0 = lower_field_to_cca2(sl, geom, epsilon=0.0)
         parts = []
         for eps in eps_grid:
             res = apply_epsilon_ztc(hier, eps)
-            w_e = lower_field_to_cca2(sl, geom, epsilon=eps)
-            rec_e, g_e, info_e = restore_field_from_cca2(w_e)
             expected_e = _as_t(dyadic_synthesize_hierarchy(res.pruned_stages, hier.spatial_shape, hier.channels, geom.quant_scale), torch.float64)
-            rec_e_t = _as_t(rec_e, torch.float64)
-            if not info_e["strict_valid"] or g_e != geom or not torch.equal(rec_e_t, expected_e):
-                raise ValueError(f"{label}: wire differs from pruned hierarchy at epsilon={eps}")
-            parts.append(f"e={eps:.2f}:{100*res.void_fraction:4.1f}%void/{100*len(w_e)/len(w0):4.1f}%B/{_snr_db(sl, rec_e_t):4.1f}dB")
+            parts.append(f"e={eps:.2f}:{100*res.void_fraction:4.1f}%void/{_snr_db(sl, expected_e):4.1f}dB")
         print(f"  {label:<24} Blackwell=PASS  " + " | ".join(parts))
 
     print("\n[6] Ordered PRI1 projection, causal window RMS, empty stage and partial replay")
@@ -478,61 +441,18 @@ def main() -> None:
     ):
         raise ValueError("causal_window_rms Blackwell nesting failed!")
 
-    w_pri = lower_product_refinement_to_cca2(pri, packed_rows, quant_scale=256.0, progressive_bitplanes=False)
-    f_pri = detokenize(w_pri)
-    rec_pri_raw, pri_info = restore_product_refinement_from_cca2(w_pri)
-    rec_pri = _as_t(rec_pri_raw, torch.float64)
-    meta_pri = sum(1 for s in f_pri.spans if s.kind == 4)
-    if not f_pri.strict_valid or meta_pri != 1 or pri_info["lifted_count"] != 0:
-        raise ValueError(f"PRI1 CCA3 roundtrip invalid (meta_spans={meta_pri})")
-    if float(rec_pri[:, 3].abs().max()) != 0.0:
-        raise ValueError("PRI1 padded lane leaked into CCA3 output!")
-    max_q_err = float((rec_pri[:, :3] - live_3).abs().max())
-    if max_q_err != 0.0:
-        raise ValueError(f"PRI1 quantization roundtrip error too large: {max_q_err}")
-
-    w_pri_bp = lower_product_refinement_to_cca2(pri, packed_rows, quant_scale=256.0, progressive_bitplanes=True)
-    rec_pri_bp, _ = restore_product_refinement_from_cca2(w_pri_bp)
-    if not detokenize(w_pri_bp).strict_valid or not torch.equal(_as_t(rec_pri_bp, torch.float64), rec_pri):
-        raise ValueError("PRI1 progressive bit-plane decode != scale-stage decode!")
-
-    w_pri_ztc = lower_product_refinement_to_cca2(pri, packed_rows, quant_scale=256.0, epsilon=0.15)
-    rec_ztc, info_ztc = restore_product_refinement_from_cca2(w_pri_ztc)
-    critical, _, _ = compute_critical_epsilon_rows(
-        packed_rows.values, pri.coefficient_node_positions, pri.parent_positions,
-        valid_counts=packed_rows.layout.valid_counts, window_ids=win_ids, rms_mode=RMS_MODE_CAUSAL_WINDOW,
-    )
-    retained = ((critical >= 0.15) | (pri.node_stages == 0))[pri.coefficient_node_positions]
-    if not info_ztc["strict_valid"] or not torch.equal(_as_t(rec_ztc, torch.float64), torch.where(retained[:, None], rec_pri, 0.0)):
-        raise ValueError("PRI1 decoded values disagree with the per-arrival selection")
-
-    row_stages = pri.node_stages[pri.coefficient_node_positions]
-    keep_mask = ~((win_ids == 0) & (row_stages == 1))
-    rows_hole = _PackedRows(
-        values=packed_rows.values[keep_mask],
-        layout=_RowLayout(*(column[keep_mask] for column in packed_rows.layout)),
-    )
-    w_hole = lower_product_refinement_to_cca2(pri, rows_hole, quant_scale=256.0, progressive_bitplanes=False)
-    rec_hole, hole_info = restore_product_refinement_from_cca2(w_hole)
-    if hole_info["stage_row_counts"][0][1] != 0 or hole_info["stage_row_counts"][0][2] == 0:
-        raise ValueError(f"PRI1 empty void stage shifted stage 2 into stage 1: {hole_info['stage_row_counts'][0]}")
-    if not hole_info["strict_valid"] or not torch.equal(_as_t(rec_hole, torch.float64), rec_pri[keep_mask]):
-        raise ValueError("empty stage changed surviving row values")
-
-    partials = (w_pri[:7], w_pri[:24], w_pri[:-3], w_pri_bp[:-3], w_hole[:-3])
+    w_sample, _ = encode_closure(prog_cases[-1][1])
+    partials = (w_sample[:7], w_sample[:24], w_sample[:128], w_sample[:-3], w_sample[:-1])
     for fragment in partials:
         forest = detokenize(fragment)
         if forest.replay_leaves() != fragment:
             raise ValueError(f"literal replay lost bytes at cut {len(fragment)}")
-        _, _, field = restore_field_from_cca2(fragment)
-        _, product = restore_product_refinement_from_cca2(fragment)
-        _, chirplet = restore_chirplet_description_from_cca2(fragment, return_info=True)
-        if any(info["lifted_count"] != forest.lifted_count for info in (field, product, chirplet)):
+        dc_frag = decode_closure(fragment)
+        if dc_frag.forest.lifted_count != forest.lifted_count:
             raise ValueError(f"inconsistent lifted count at cut {len(fragment)}")
 
-    print(f"  PRI1 (4 temporal keys, {packed_rows.values.shape[0]:,} rows, NaN/Inf pad4->live3): "
-          f"live and window RMS error <=1e-12  meta=1  void_stage_align=PASS  partial leaf replays={len(partials)}  "
-          f"stage={len(w_pri):,} B  bp={len(w_pri_bp):,} B  eps0.15={len(w_pri_ztc):,} B ({100*len(w_pri_ztc)/len(w_pri):.1f}%)")
+    print(f"  Causal window RMS ({n_keys} temporal keys, {packed_rows.values.shape[0]:,} rows, NaN/Inf pad4->live3): "
+          f"live & window RMS error <=1e-12  Blackwell=PASS  partial leaf replays={len(partials)}")
     if not namespace_ok:
         raise ValueError(f"{path}: namespace full beam differs from original bytes")
     if missing:

@@ -23,12 +23,14 @@ _TRITON_ONLY_MODULES = frozenset({
 
 _MODULE_EXPORTS: dict[str, tuple[str, ...]] = {
     ".ccctok": (
-        "FieldView", "build_land_bmp", "encode_cc01_field", "read_cc01_field",
+        "ByteRoot", "FieldRoot", "DeclaredClosure",
+        "DecodedByteRoot", "DecodedFieldRoot", "DecodedClosure",
+        "FieldView", "build_land_bmp", "build_closure_prologue",
+        "encode_closure", "decode_closure", "encode_cc01_field", "read_cc01_field",
         "window_ola_analysis", "synthesize_ola_chirplet_stream",
-        "tokenize", "tokenize_stages", "tokenize_bitplanes", "encode_stream",
-        "tokenize_spans", "tokenize_gif_field", "read_field", "detokenize",
+        "tokenize", "tokenize_spans", "tokenize_gif_field", "read_field", "detokenize",
         "detokenize_into", "detokenize_outer_bytes", "beam", "close_ancestors",
-        "transducer", "stream_writer",
+        "transducer",
     ),
     ".cca.namespace": (
         "BeamNamespace", "OctetResponse", "strip_llvm_bitcode_spans",
@@ -36,10 +38,13 @@ _MODULE_EXPORTS: dict[str, tuple[str, ...]] = {
     ".cca.source_codecs": (
         "MuxReencodeConfig", "DEFAULT_MUX_REENCODE_CONFIG",
         "HIGHSTREAMING_MUX_CONFIG", "LOWSTREAMING_MUX_CONFIG",
-        "opus_reference_transcode_pcm", "encode_audio_chirplet_wire",
-        "restore_audio_chirplet_wire", "encode_video_mux_wire",
-        "demux_reencode_swf_wire", "encode_timeseries_chirplet_wire",
+        "opus_reference_transcode_pcm", "audio_chirplet_closure",
+        "encode_audio_chirplet_wire", "restore_audio_chirplet_wire",
+        "video_mux_closure", "encode_video_mux_wire", "restore_video_mux_wire",
+        "swf_mux_closure", "demux_reencode_swf_wire", "restore_swf_mux_wire",
+        "timeseries_chirplet_closure", "encode_timeseries_chirplet_wire",
         "decode_timeseries_chirplet_wire", "mux_reencode_octets",
+        "decode_mux_reencoded_wire",
     ),
     ".clodtok": (
         "IdsWithScopes", "EngramKeys", "id_transducer",
@@ -53,9 +58,6 @@ _MODULE_EXPORTS: dict[str, tuple[str, ...]] = {
         "causal_window_rms", "compute_critical_epsilon",
         "compute_critical_epsilon_rows", "document_row_l2_rms",
         "dyadic_analyze_hierarchy", "dyadic_synthesize_hierarchy",
-        "lower_field_to_cca2", "lower_product_refinement_to_cca2",
-        "pack_field_meta", "restore_field_from_cca2",
-        "restore_product_refinement_from_cca2", "unpack_field_meta",
         "verify_blackwell_nesting", "verify_blackwell_nesting_rows",
     ),
     ".cca.live_corpus_loader": (
@@ -197,8 +199,8 @@ _MODULE_EXPORTS: dict[str, tuple[str, ...]] = {
         "CHIRPLET_HEADER", "chirplet_field_widths", "chirplet_parameter_chart",
         "decode_chirplet_description", "encode_chirplet_description",
         "evaluate_parametric_chirplets", "fit_parametric_chirplets",
-        "lower_chirplet_description_to_cca2", "normalized_chirplet_coordinates",
-        "pack_chirplet_unsigned_codes", "restore_chirplet_description_from_cca2",
+        "normalized_chirplet_coordinates",
+        "pack_chirplet_unsigned_codes",
         "unpack_chirplet_unsigned_codes",
     ),
     ".product_refinement": ("PackedCausalRootSpans",),

@@ -631,14 +631,8 @@ def verify_blackwell_nesting_rows(
     return all(bool((keep[vp] | ~keep[valid]).all()) for keep in (keep_coarse, keep_fine))
 
 
-import math, struct
+import math
 from .finite_schedule import dyadic_shapes, nd_haar_level_forward, nd_haar_level_inverse
-
-_FGD_HDR = struct.Struct("<4sBBBHd")
-_PRI_CAUSAL_HDR = struct.Struct("<4sBBHId")
-_PRI_LEGACY_HDR = struct.Struct("<4sBBHIIId")
-_FOURCC_FGD1, _FOURCC_PRI1 = int.from_bytes(b"FGD1", "little"), int.from_bytes(b"PRI1", "little")
-_FLAG_PROG_BP, _FLAG_EPSILON, _FLAG_CAUSAL, _FLAG_LOCAL_STAGES, _FLAG_MAX_LEVELS = (1 << i for i in range(5))
 
 
 class FieldGeometry(NamedTuple):
@@ -666,34 +660,6 @@ def _as_f64_cpu(x) -> torch.Tensor:
 def _pad_or_trim_1d(arr: torch.Tensor, size: int) -> torch.Tensor:
     flat = arr.reshape(-1)
     return torch.nn.functional.pad(flat, (0, size - flat.numel())) if flat.numel() < size else flat[:size]
-
-
-def pack_field_meta(geom: FieldGeometry, *, progressive_bitplanes: bool = False, epsilon: float = 0.0, causal: bool = True, max_levels: int | None = None) -> bytes:
-    flags = (_FLAG_PROG_BP if progressive_bitplanes else 0) | (_FLAG_EPSILON if epsilon > 0.0 else 0) | (_FLAG_CAUSAL if causal else 0) | (_FLAG_MAX_LEVELS if max_levels is not None else 0)
-    r, t = len(geom.axis_extents), int(geom.temporal_rank)
-    if r == 0 or r > 16 or not 0 <= t <= r:
-        raise ValueError(f"invalid temporal_rank {t} for rank {r}")
-    emitted = geom.axis_extents[t:] if causal else geom.axis_extents
-    tail = (struct.pack("<d", float(epsilon)) if (flags & _FLAG_EPSILON) else b"") + (struct.pack("<I", max_levels) if max_levels is not None else b"")
-    return _FGD_HDR.pack(b"FGD1", r, t, flags, geom.channels, float(geom.quant_scale)) + (struct.pack(f"<{len(emitted)}I", *emitted) if emitted else b"") + tail
-
-
-def unpack_field_meta(meta: bytes) -> tuple[FieldGeometry, bool, float]:
-    if len(meta) < _FGD_HDR.size:
-        raise ValueError("truncated FGD1 metadata header")
-    magic, r, t, flags, c, qscale = _FGD_HDR.unpack_from(meta, 0)
-    if magic != b"FGD1" or r == 0 or r > 16 or t > r or c == 0 or not math.isfinite(qscale) or qscale <= 0.0:
-        raise ValueError("invalid FGD1 header fields")
-    is_causal = bool(flags & _FLAG_CAUSAL); n_ext = (r - t) if is_causal else r; off = _FGD_HDR.size
-    if off + 4 * n_ext > len(meta):
-        raise ValueError("truncated FGD1 extents")
-    extents = struct.unpack_from(f"<{n_ext}I", meta, off) if n_ext else (); off += 4 * n_ext; eps = 0.0
-    if flags & _FLAG_EPSILON:
-        if off + 8 > len(meta):
-            raise ValueError("truncated FGD1 epsilon")
-        val = float(struct.unpack_from("<d", meta, off)[0]); eps = val if math.isfinite(val) else 0.0
-    full = ((0,) * t + tuple(int(x) for x in extents)) if is_causal else tuple(int(x) for x in extents)
-    return FieldGeometry(full, int(t), int(c), float(qscale)), bool(flags & _FLAG_PROG_BP), eps
 
 
 def dyadic_analyze_hierarchy(slice_field, quant_scale: float = 256.0, max_levels: int | None = None) -> RefinementHierarchy:
@@ -733,196 +699,6 @@ def dyadic_synthesize_hierarchy(stages_q, spatial_shape: tuple[int, ...], channe
     return approx
 
 
-def _clamp_stages(stages, max_plane: int | None):
-    cap = None if (max_plane is None or max_plane >= 63) else ((1 << (max(0, int(max_plane)) + 1)) - 1)
-    return [(st.clamp(-cap, cap) if cap is not None else st).detach().cpu().tolist() for st in stages]
-
-
-def lower_field_to_cca2(field, geom: FieldGeometry, *, progressive_bitplanes: bool = False, min_plane: int = 0, max_plane: int | None = None, epsilon: float = 0.0, max_levels: int | None = None, close_stream: bool = True) -> bytes:
-    from .ccctok import stream_writer
-    arr = _as_f64_cpu(field)
-    if tuple(arr.shape) != (*geom.axis_extents, geom.channels):
-        raise ValueError(f"field shape {tuple(arr.shape)} != declared geometry {(*geom.axis_extents, geom.channels)}")
-    t_rank = int(geom.temporal_rank)
-    if not geom.axis_extents[t_rank:]:
-        arr = arr.reshape(*geom.axis_extents[:t_rank], 1, geom.channels)
-    out = stream_writer(); out.begin_enclosure(meta=struct.pack("<I", _FOURCC_FGD1) + pack_field_meta(geom, progressive_bitplanes=progressive_bitplanes, epsilon=epsilon, max_levels=max_levels))
-    def emit_t(sub, dp):
-        if dp < t_rank:
-            for ch in sub:
-                out.begin_enclosure(has_extent=True); emit_t(ch, dp + 1); out.end_enclosure()
-            return
-        hier = dyadic_analyze_hierarchy(sub, quant_scale=geom.quant_scale, max_levels=max_levels)
-        stgs = apply_epsilon_ztc(hier, epsilon).pruned_stages if epsilon > 0.0 else hier.stages
-        out.write_stages(_FOURCC_FGD1, _clamp_stages(stgs, max_plane), progressive_bitplanes=progressive_bitplanes, min_plane=min_plane)
-    if not t_rank:
-        out.begin_enclosure(has_extent=True); emit_t(arr, 0); out.end_enclosure()
-    else:
-        emit_t(arr, 0)
-    out.end_enclosure()
-    if close_stream:
-        out.write_close_stream()
-    return out.bytes()
-
-
-def _safe_restore_enc(forest, idx: int, elems: int, prog: bool) -> torch.Tensor:
-    try:
-        fn = forest.restore_progressive_dense if prog else forest.restore_enclosure_dense
-        return torch.tensor(fn(int(idx), limit=elems * 8), dtype=torch.int64)
-    except ValueError:
-        return torch.empty(0, dtype=torch.int64)
-
-
-def restore_field_from_cca2(wire: bytes, *, max_levels: int | None = None, expected_temporal_extents: tuple[int, ...] | None = None) -> tuple[torch.Tensor, FieldGeometry, dict]:
-    from .ccctok import BIT_META, detokenize
-    raw = bytes(wire); forest = detokenize(raw); encs = forest.enclosures
-    status = "partial_lifted" if forest.lifted_count else ("pending" if forest.pending else "ok")
-    def fb(geom=None, prog=False, eps=0.0, st="lifted_or_empty"):
-        return torch.zeros(0, dtype=torch.float64), geom or FieldGeometry((), 0, 0, 1.0), {"releases_total": 0, "releases_decoded": 0, "progressive_bitplanes": prog, "epsilon": eps, "strict_valid": bool(forest.strict_valid), "pending": bool(forest.pending), "lifted_count": int(forest.lifted_count), "wire_bytes": len(raw), "status": st}
-    if not encs or encs[0].meta_lo + 4 > encs[0].meta_hi or encs[0].meta_hi > len(raw):
-        return fb(st="no_enclosures" if not encs else "lifted_root_meta")
-    meta = raw[encs[0].meta_lo + 4 : encs[0].meta_hi]
-    try:
-        hdr_geom, prog_bp, eps = unpack_field_meta(meta)
-    except ValueError:
-        return fb(st="invalid_fgd1_meta")
-    flags = _FGD_HDR.unpack_from(meta)[3]; is_causal = bool(flags & _FLAG_CAUSAL); t_rank = hdr_geom.temporal_rank
-    orig_s = hdr_geom.axis_extents[t_rank:]; s_dims = orig_s or (1,)
-    if not all(orig_s if is_causal and orig_s else s_dims) or math.prod(s_dims) * hdr_geom.channels > 64_000_000:
-        return fb(st="invalid_fgd1_meta")
-    if flags & _FLAG_MAX_LEVELS:
-        off = _FGD_HDR.size + 4 * len(hdr_geom.axis_extents[t_rank:] if is_causal else hdr_geom.axis_extents) + (8 if flags & _FLAG_EPSILON else 0)
-        if off + 4 > len(meta):
-            return fb(st="invalid_fgd1_meta")
-        max_levels = struct.unpack_from("<I", meta, off)[0]
-    shapes, coarsest = dyadic_shapes(s_dims, max_levels)
-    stage_sizes = [math.prod(coarsest) * hdr_geom.channels] + [math.prod((d + 1) // 2 if d > 1 else 1 for d in o) * ((1 << sum(1 for d in o if d > 1)) - 1) * hdr_geom.channels for o in reversed(shapes)]
-    cmap: dict[int, list[int]] = {}
-    for i, e in enumerate(encs):
-        cmap.setdefault(int(e.parent), []).append(i)
-    if t_rank == 0:
-        arrivals = [((), cmap.get(0, [])[0])] if cmap.get(0) else []
-    elif not is_causal or t_rank == 1:
-        arrivals = [((i,), c) for i, c in enumerate(cmap.get(0, []))]
-    else:
-        arrivals = []
-        def walk(p, dp, pf):
-            for i, c in enumerate(cmap.get(p, [])):
-                arrivals.append((pf + (i,), c)) if dp + 1 == t_rank else walk(c, dp + 1, pf + (i,))
-        walk(0, 0, ())
-    t_dims = () if t_rank == 0 else (tuple(int(x) for x in expected_temporal_extents) if expected_temporal_extents is not None else ((tuple(max(k[ax] for k, _ in arrivals) + 1 for ax in range(t_rank)) if arrivals else (0,) * t_rank) if is_causal else hdr_geom.axis_extents[:t_rank]))
-    tot_rel = 1 if t_rank == 0 else (len(arrivals) if (is_causal and expected_temporal_extents is None) else (math.prod(t_dims) if t_dims else 0))
-    if max((math.prod(t_dims) if t_dims else 1) * math.prod(s_dims) * hdr_geom.channels, sum(stage_sizes)) > 64_000_000:
-        return fb(hdr_geom, prog_bp, eps, "extent_overflow")
-    out, decoded = torch.zeros((*t_dims, *s_dims, hdr_geom.channels), dtype=torch.float64), 0
-    for key, a_idx in arrivals:
-        if t_rank > 0 and any(not 0 <= k < d for k, d in zip(key, t_dims)):
-            continue
-        kids = cmap.get(a_idx, [])
-        if prog_bp and not (kids and (encs[kids[0]].mark & BIT_META)):
-            flat = _pad_or_trim_1d(_safe_restore_enc(forest, a_idx, sum(stage_sizes), True), sum(stage_sizes)); st_q = list(flat.split(stage_sizes))
-        elif not kids:
-            continue
-        else:
-            st_q = [_pad_or_trim_1d(_safe_restore_enc(forest, kids[i], sz, prog_bp), sz) if i < len(kids) else torch.zeros(sz, dtype=torch.int64) for i, sz in enumerate(stage_sizes)]
-        out[key if key else ...] = dyadic_synthesize_hierarchy(st_q, s_dims, hdr_geom.channels, hdr_geom.quant_scale, max_levels=max_levels); decoded += 1
-    if not orig_s:
-        out = out.reshape(*t_dims, hdr_geom.channels)
-    return out, FieldGeometry(t_dims + orig_s, t_rank, hdr_geom.channels, hdr_geom.quant_scale), {"releases_total": int(tot_rel), "releases_decoded": int(decoded), "causal_header": is_causal, "progressive_bitplanes": prog_bp, "epsilon": eps, "strict_valid": bool(forest.strict_valid), "pending": bool(forest.pending), "lifted_count": int(forest.lifted_count), "wire_bytes": len(raw), "status": status}
-
-
-def lower_product_refinement_to_cca2(index, packed_rows, *, quant_scale: float = 256.0, progressive_bitplanes: bool = False, min_plane: int = 0, max_plane: int | None = None, epsilon: float = 0.0, close_stream: bool = True) -> bytes:
-    from .ccctok import stream_writer
-    vals = _as_f64_cpu(packed_rows.values); n_rows, max_w = vals.shape
-    vc, row_nodes = _i64_1d(packed_rows.layout.valid_counts, torch.device("cpu")), _i64_1d(packed_rows.layout.refinement_node_positions, torch.device("cpu"))
-    node_roots, node_stages, parents = _i64_1d(index.node_root_span_positions, torch.device("cpu")), _i64_1d(index.node_stages, torch.device("cpu")), _i64_1d(index.parent_positions, torch.device("cpu"))
-    clean_vals = torch.where(torch.arange(max_w, dtype=torch.int64)[None, :] < vc[:, None], vals, torch.zeros((), dtype=torch.float64))
-    rs = index.root_spans; tk_vals, tk_offs, docs = _i64_1d(rs.temporal_precedence_key_values).tolist(), _i64_1d(rs.temporal_precedence_key_offsets).tolist(), _i64_1d(rs.document_ids).tolist()
-    root_keys = [(docs[r], *tk_vals[tk_offs[r] : tk_offs[r + 1]]) for r in range(len(tk_offs) - 1)]
-    key_to_win = {k: i for i, k in enumerate(dict.fromkeys(root_keys))}
-    node_windows = torch.tensor([key_to_win[k] for k in root_keys], dtype=torch.int64)[node_roots]; row_window_ids = node_windows[row_nodes]
-    if epsilon > 0.0 and n_rows > 0:
-        crit, _, _ = compute_critical_epsilon_rows(clean_vals, row_nodes, parents, valid_counts=vc, rms_mode=RMS_MODE_CAUSAL_WINDOW, window_ids=row_window_ids, node_window_ids=node_windows)
-        clean_vals = torch.where(((crit >= float(epsilon)) | (node_stages == 0))[row_nodes][:, None], clean_vals, torch.zeros((), dtype=torch.float64))
-    q_rows = torch.round(clean_vals * quant_scale).to(torch.int64)
-    flags = (_FLAG_PROG_BP if progressive_bitplanes else 0) | (_FLAG_EPSILON if epsilon > 0.0 else 0) | _FLAG_CAUSAL | _FLAG_LOCAL_STAGES
-    shared_meta = _PRI_CAUSAL_HDR.pack(b"PRI1", flags, 0, max_w, 0, float(quant_scale)) + (struct.pack("<d", float(epsilon)) if (flags & _FLAG_EPSILON) else b"")
-    out = stream_writer(); out.begin_enclosure(meta=struct.pack("<I", _FOURCC_PRI1) + shared_meta)
-    ordered = torch.argsort(row_nodes, stable=True); sorted_nodes = row_nodes[ordered]
-    starts = torch.cat((torch.zeros(1, dtype=torch.int64), (node_windows[1:] != node_windows[:-1]).nonzero().flatten() + 1, torch.tensor([node_windows.numel()], dtype=torch.int64))) if node_windows.numel() else torch.zeros(1, dtype=torch.int64)
-    offsets_t = torch.searchsorted(sorted_nodes, starts); offsets = offsets_t.tolist(); n_win = len(offsets) - 1
-    if n_win:
-        win_ids = torch.arange(n_win, dtype=torch.int64)
-        win_depths = torch.zeros(n_win, dtype=torch.int64).scatter_reduce_(0, torch.repeat_interleave(win_ids, starts.diff()), node_stages, reduce="amax", include_self=True) + 1
-        depths_l = win_depths.tolist(); win_stage_base = exclusive_prefix_offsets(win_depths)[:-1]
-        all_counts = torch.bincount(win_stage_base[torch.repeat_interleave(win_ids, offsets_t.diff())] + node_stages[sorted_nodes], minlength=sum(depths_l)).tolist()
-        q_ord, c_pos = q_rows[ordered], 0
-        for k, depth in enumerate(depths_l):
-            counts = all_counts[c_pos : c_pos + depth]; c_pos += depth
-            out.begin_enclosure(has_extent=True)
-            out.write_stages(_FOURCC_PRI1, _clamp_stages([p.reshape(-1) for p in q_ord[offsets[k] : offsets[k + 1]].split(counts)], max_plane), progressive_bitplanes=progressive_bitplanes, min_plane=min_plane)
-            out.end_enclosure()
-    out.end_enclosure()
-    if close_stream:
-        out.write_close_stream()
-    return out.bytes()
-
-
-def restore_product_refinement_from_cca2(wire: bytes) -> tuple[torch.Tensor, dict]:
-    from .ccctok import BIT_META, detokenize
-    raw = bytes(wire); forest = detokenize(raw); encs = forest.enclosures
-    status = "partial_lifted" if forest.lifted_count else ("pending" if forest.pending else "ok")
-    def fb(mw=0, ns=0, prog=False, eps=0.0, st="lifted_or_empty"):
-        return torch.zeros((0, mw), dtype=torch.float64), {"max_width": mw, "num_stages": ns, "num_temporal_keys": 0, "releases_decoded": 0, "stage_row_counts": [], "progressive_bitplanes": prog, "epsilon": eps, "strict_valid": bool(forest.strict_valid), "pending": bool(forest.pending), "lifted_count": int(forest.lifted_count), "wire_bytes": len(raw), "status": st}
-    if not encs or encs[0].meta_lo + 4 > encs[0].meta_hi or encs[0].meta_hi > len(raw):
-        return fb(st="no_enclosures" if not encs else "lifted_root_meta")
-    meta = raw[encs[0].meta_lo + 4 : encs[0].meta_hi]
-    if len(meta) < 6 or meta[:4] != b"PRI1":
-        return fb(st="invalid_pri1_magic")
-    flags = meta[4]; is_causal, prog_bp, local_stages = bool(flags & _FLAG_CAUSAL), bool(flags & _FLAG_PROG_BP), bool(flags & _FLAG_CAUSAL) and bool(flags & _FLAG_LOCAL_STAGES)
-    if is_causal:
-        if len(meta) < _PRI_CAUSAL_HDR.size:
-            return fb(prog=prog_bp, st="truncated_pri1_meta")
-        _, _, _, max_w, n_stages, qscale = _PRI_CAUSAL_HDR.unpack_from(meta, 0); hdr_end, dec_keys, dec_rows = _PRI_CAUSAL_HDR.size, None, None
-    else:
-        if len(meta) < _PRI_LEGACY_HDR.size:
-            return fb(prog=prog_bp, st="truncated_pri1_legacy_meta")
-        _, _, _, max_w, n_stages, dec_keys, dec_rows, qscale = _PRI_LEGACY_HDR.unpack_from(meta, 0); hdr_end = _PRI_LEGACY_HDR.size
-    if max_w == 0 or (not local_stages and n_stages == 0) or n_stages > 4096 or not math.isfinite(qscale) or qscale <= 0.0:
-        return fb(max_w, n_stages, prog_bp, st="invalid_pri1_geometry")
-    eps = 0.0
-    if flags & _FLAG_EPSILON:
-        if hdr_end + 8 > len(meta):
-            return fb(max_w, n_stages, prog_bp, st="truncated_pri1_epsilon")
-        v = float(struct.unpack_from("<d", meta, hdr_end)[0]); eps = v if math.isfinite(v) else 0.0
-    cmap: dict[int, list[int]] = {}
-    for i, e in enumerate(encs):
-        cmap.setdefault(int(e.parent), []).append(i)
-    arrivals, chunks, stage_row_counts, tot_dec, max_st, inv_s = cmap.get(0, []), [], [], 0, n_stages, 1.0 / qscale
-    for a_idx in arrivals:
-        kids = cmap.get(a_idx, []); cur_st = len(kids) if local_stages else n_stages; max_st = max(max_st, cur_st)
-        if cur_st > 4096:
-            return fb(max_w, max_st, prog_bp, eps, "invalid_pri1_geometry")
-        stage_encs = kids if (local_stages or not prog_bp or (kids and (encs[kids[0]].mark & BIT_META))) else [a_idx]
-        cnt_a = []
-        for st_i in stage_encs[:cur_st]:
-            ext = int(encs[st_i].extent); pad_n = ((ext + max_w - 1) // max_w) * max_w
-            if tot_dec + pad_n > 64_000_000:
-                return fb(max_w, max_st, prog_bp, eps, "extent_overflow")
-            flat = _safe_restore_enc(forest, st_i, ext, prog_bp)
-            if flat.numel() != ext:
-                return fb(max_w, max_st, prog_bp, eps, "invalid_pri1_stage")
-            rows_s = _pad_or_trim_1d(flat, pad_n).reshape(-1, max_w).to(torch.float64) * inv_s if ext else torch.empty((0, max_w), dtype=torch.float64)
-            cnt_a.append(rows_s.shape[0]); tot_dec += rows_s.numel()
-            if rows_s.numel():
-                chunks.append(rows_s)
-        cnt_a.extend([0] * (cur_st - len(cnt_a))); stage_row_counts.append(tuple(cnt_a))
-    out = torch.cat(chunks, dim=0) if chunks else torch.empty((0, max_w), dtype=torch.float64)
-    if dec_rows is not None and dec_rows <= 64_000_000 // max(1, max_w):
-        out = torch.nn.functional.pad(out, (0, 0, 0, dec_rows - out.shape[0])) if out.shape[0] < dec_rows else out[:dec_rows]
-    return out, {"max_width": int(max_w), "num_stages": int(max_st), "num_temporal_keys": int(dec_keys if dec_keys is not None else len(arrivals)), "releases_decoded": len(arrivals), "stage_row_counts": stage_row_counts, "causal_header": is_causal, "progressive_bitplanes": prog_bp, "epsilon": eps, "strict_valid": bool(forest.strict_valid), "pending": bool(forest.pending), "lifted_count": int(forest.lifted_count), "wire_bytes": len(raw), "status": status}
-
-
 __all__ = [
     "EpsilonZTCResult",
     "FieldGeometry",
@@ -942,15 +718,9 @@ __all__ = [
     "dyadic_synthesize_hierarchy",
     "intrinsic_refinement_field",
     "log_epsilon_rate_curve",
-    "lower_field_to_cca2",
-    "lower_product_refinement_to_cca2",
-    "pack_field_meta",
     "realized_refinement_field",
     "refinement_log_epsilon_rate_coordinates",
     "refinement_topology",
-    "restore_field_from_cca2",
-    "restore_product_refinement_from_cca2",
-    "unpack_field_meta",
     "verify_blackwell_nesting",
     "verify_blackwell_nesting_rows",
 ]
