@@ -999,7 +999,9 @@ def rollout_swf_interactive(
     if not candidates:
         for gx, gy, gl in grid_probes[:6]:
             candidates.append({"kind": "click", "x": gx, "y": gy, "label": gl})
-    is_walkaround = len(info.avm_dialogue) >= 12 or info.num_frames <= 5 or len(info.sprite_targets) >= 16
+    is_walkaround = info.num_frames <= 64 and (
+        len(info.avm_dialogue) >= 8 or info.num_frames <= 12 or len(info.sprite_targets) >= 12
+    )
     if is_walkaround:
         key_cands = [
             {"kind": "key", "key": k_nm, "label": f"key:{k_nm}"}

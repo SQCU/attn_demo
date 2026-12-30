@@ -1477,7 +1477,8 @@ def ground_stage_text_to_image(
     bw2 = bw.repeat_interleave(2, dim=0).repeat_interleave(2, dim=1).contiguous()
 
     catalog = _prepare_swf_catalog(candidate_strings)
-    has_cjk = any(0x3000 <= ord(ch) <= 0x9FFF for s in catalog for ch in s)
+    # Require actual Hiragana/Katakana/CJK ideographs (exclude U+3000..U+303F punctuation like '・')
+    has_cjk = any(0x3040 <= ord(ch) <= 0x9FFF for s in catalog for ch in s)
     langs = ("en-US", "ja-JP") if has_cjk else ("en-US",)
     raw_boxes = _vision_ocr_boxes_u8(bw2, languages=langs, auto_detect_language=has_cjk)
     if not raw_boxes:
@@ -1499,9 +1500,11 @@ def ground_stage_text_to_image(
             continue
         is_structured_num = bool(re.match(r"^\d+(?:,\d{3})+%?$", txt))
         _, cat_sim = _best_catalog_snap(txt, catalog, min_sim=0.58)
-        # 2. Single short low-confidence pixel-art texture token with no catalog match
-        if " " not in txt and not is_structured_num and cat_sim < 0.58:
-            if len(alnum) <= 2 or b.confidence < 0.50 or (len(alnum) <= 4 and b.confidence < 0.65):
+        # 2. Low-confidence pixel-art texture noise with no catalog match (single- or multi-token)
+        if not is_structured_num and cat_sim < 0.58:
+            if b.confidence < 0.48:
+                continue
+            if " " not in txt and (len(alnum) <= 2 or (len(alnum) <= 4 and b.confidence < 0.65)):
                 continue
         kept_boxes.append(b._replace(text=txt))
 
