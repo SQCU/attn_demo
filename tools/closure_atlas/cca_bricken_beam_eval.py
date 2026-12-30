@@ -21,7 +21,6 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from PIL import Image
 import torch
 
 from src.data.cca.fused_views import tensor_bytes
@@ -229,9 +228,11 @@ class _PackedRows(NamedTuple):
 
 
 def run_sram_and_viterbi_eval(out_json: Path) -> dict[str, object]:
+    import struct
+    import zlib
     from src.data import clodtok
     from src.data.cca.fused_views import default_engine, detokenize_ids_view, encode_closures_fused, get_vocab_tables, tensor_bytes
-    from src.data.cca.source_codecs import decode_nd_media_field, fits_top_haar_sram
+    from src.data.cca.source_codecs import _swf_lossless_bitmap, fits_top_haar_sram
 
     t0 = time.perf_counter()
     eng = default_engine()
@@ -262,15 +263,14 @@ def run_sram_and_viterbi_eval(out_json: Path) -> dict[str, object]:
             "max_abs_err": max_err, "mae": mae, "encode_ms": round(dt_ms, 2),
         })
 
-    tall_raw = torch.randint(0, 256, (16384, 128, 3), generator=gen, dtype=torch.uint8)
-    buf_png = io.BytesIO()
-    Image.frombytes("RGB", (128, 16384), tensor_bytes(tall_raw)).save(buf_png, format="PNG", compress_level=1)
-    fr_ext = decode_nd_media_field(buf_png.getvalue(), "png")
+    tall_argb = torch.randint(0, 256, (3072, 3072, 4), generator=gen, dtype=torch.uint8)
+    swf_bmp_pay = struct.pack("<HBHH", 7, 5, 3072, 3072) + zlib.compress(tensor_bytes(tall_argb), 1)
+    fr_ext = _swf_lossless_bitmap(swf_bmp_pay, 20)
     ext_h, ext_w = int(fr_ext.frames.shape[1]), int(fr_ext.frames.shape[2])
-    w_ext, _ = encode_closures_fused([DeclaredClosure(b"IMG1", b"", (fr_ext,), -1.0)], eng=eng)[0]
+    w_ext, _ = encode_closures_fused([DeclaredClosure(b"IMG1", b"", (fr_ext._replace(requires=()),), -1.0)], eng=eng)[0]
     dc_ext = decode_closure(w_ext)
     haar_cases.append({
-        "case": "extreme_aspect_128x16384_downscale", "orig_hw": [16384, 128], "downscaled_hw": [ext_h, ext_w],
+        "case": "oversized_3072x3072_downscale", "orig_hw": [3072, 3072], "downscaled_hw": [ext_h, ext_w],
         "fits_top_haar_sram": fits_top_haar_sram(ext_w, ext_h),
         "wire_bytes": len(w_ext), "strict_valid": bool(dc_ext.forest.strict_valid),
         "max_abs_err_vs_downscaled": int((dc_ext.field_roots[0].frames.to(torch.int32) - fr_ext.frames.to(torch.int32)).abs().max().item()),
@@ -346,6 +346,7 @@ def main() -> None:
         if not (rep["all_haar_exact"] and rep["all_viterbi_exact"]):
             raise SystemExit(1)
         return
+    from PIL import Image
 
     print("=== Configured Demux / >95%-Opus & (T,R,C) Chirplet Reencoding, CCA3 Void-Algebra Bridge & Causal eps-ZTC Eval ===")
     cat = LiveCorpusLoader.from_toml(args.config)

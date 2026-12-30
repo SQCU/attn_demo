@@ -362,12 +362,24 @@ def decode_nd_media_field(raw: bytes, ext: str, cfg: MuxReencodeConfig = DEFAULT
             except Exception:
                 img = None
         if img is None:
-            pr = subprocess.run(
-                [cfg.ffmpeg_bin, "-nostdin", "-loglevel", "error", "-threads", "1", "-i", "pipe:0",
-                 "-vframes", "1", "-vf", "scale='min(2048,iw)':'min(2048,ih)'", "-f", "image2pipe", "-vcodec", "png", "pipe:1"],
-                input=raw, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=30, check=False,
-            )
-            if pr.returncode == 0 and pr.stdout:
+            try:
+                from PIL import Image
+                im = Image.open(io.BytesIO(raw))
+                im = im.convert("RGBA" if im.mode in ("RGBA", "LA", "PA") else "RGB")
+                c_p = 4 if im.mode == "RGBA" else 3
+                img = torch.frombuffer(bytearray(im.tobytes()), dtype=torch.uint8).view(im.height, im.width, c_p).permute(2, 0, 1).clone()
+            except Exception:
+                img = None
+        if img is None:
+            try:
+                pr = subprocess.run(
+                    [cfg.ffmpeg_bin, "-nostdin", "-loglevel", "error", "-threads", "1", "-i", "pipe:0",
+                     "-vframes", "1", "-vf", "scale='min(2048,iw)':'min(2048,ih)'", "-f", "image2pipe", "-vcodec", "png", "pipe:1"],
+                    input=raw, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=30, check=False,
+                )
+            except OSError:
+                pr = None
+            if pr is not None and pr.returncode == 0 and pr.stdout:
                 try:
                     from torchvision.io import decode_image
                     t = decode_image(torch.frombuffer(bytearray(pr.stdout), dtype=torch.uint8))
