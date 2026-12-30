@@ -1,9 +1,16 @@
 {
  "out_dir": "/Users/mdot/datasets/homestuck-multimodal-20261230",
- "elapsed_s": 352.54,
- "peak_rss_mb": 9420.3,
- "total_parquet_bytes": 1517596405,
+ "elapsed_s": 37.75,
+ "peak_rss_mb": 4067.84,
+ "total_parquet_bytes": 62515982,
  "total_records": 19965,
+ "wire_budgets": {
+  "page_ocr": 14336,
+  "cu01_rollouts": 14336,
+  "still_panels": 10240,
+  "motion_panels_swfs": 12288,
+  "audio_opus": 10240
+ },
  "sources": {
   "hs_mspa_markup": {
    "records": 8128,
@@ -29,7 +36,6 @@
   },
   "hs_page_ocr": {
    "records": 8128,
-   "wire_bytes": 374216500,
    "raw_bytes": 27800353119,
    "shards": [
     "page_ocr_000.parquet",
@@ -48,11 +54,11 @@
     "page_ocr_013.parquet",
     "page_ocr_014.parquet",
     "page_ocr_015.parquet"
-   ]
+   ],
+   "wire_bytes": 91556302
   },
   "hs_cu01_rollouts": {
    "records": 174,
-   "wire_bytes": 147399693,
    "raw_bytes": 1524032190,
    "shards": [
     "cu01_rollouts_000.parquet",
@@ -61,12 +67,12 @@
     "cu01_rollouts_003.parquet",
     "cu01_rollouts_004.parquet",
     "cu01_rollouts_005.parquet"
-   ]
+   ],
+   "wire_bytes": 2487139
   },
   "hs_still_panels": {
    "records": 1536,
-   "wire_bytes": 38297117,
-   "raw_bytes": 83388108,
+   "raw_bytes": 83389880,
    "shards": [
     "still_panels_000.parquet",
     "still_panels_001.parquet",
@@ -74,11 +80,11 @@
     "still_panels_003.parquet",
     "still_panels_004.parquet",
     "still_panels_005.parquet"
-   ]
+   ],
+   "wire_bytes": 12088110
   },
   "hs_motion_panels_swfs": {
    "records": 773,
-   "wire_bytes": 2030148203,
    "raw_bytes": 2794928934,
    "shards": [
     "motion_panels_swfs_000.parquet",
@@ -88,11 +94,11 @@
     "motion_panels_swfs_004.parquet",
     "motion_panels_swfs_005.parquet",
     "motion_panels_swfs_006.parquet"
-   ]
+   ],
+   "wire_bytes": 9160167
   },
   "hs_audio_opus": {
    "records": 995,
-   "wire_bytes": 304466031,
    "raw_bytes": 122074624,
    "shards": [
     "audio_opus_000.parquet",
@@ -103,7 +109,8 @@
     "audio_opus_005.parquet",
     "audio_opus_006.parquet",
     "audio_opus_007.parquet"
-   ]
+   ],
+   "wire_bytes": 10181008
   }
  }
 }
