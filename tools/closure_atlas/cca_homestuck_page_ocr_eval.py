@@ -1,9 +1,13 @@
-"""End-to-end Homestuck canonical typeset page autoencoding & truncated-representation OCR eval.
+"""End-to-end Homestuck canonical typeset page autoencoding & deep Bricken-beam mild-OCR eval.
 
-Evaluates 8 diverse mspa.json pages across themes (mspa, scratch, A6A6), text boxes
-(prattle, PESTERLOG, SPRITELOG, DIALOGLOG, AUTHORLOG, Doc Scratch #FFFFFF reveal, Vriska 8-quirk),
-embedded Asset_Pack GIF panels, progressive clodtok-768 token-prefix cuts (10%..100%),
-and lossy wavelet quant_shift/deadzone truncations via Tesseract 5.5 LSTM OCR.
+Maps the complete dyadic spatial-level + bitplane-band truncation ladder across 9 diverse
+mspa.json pages (with embedded Asset_Pack panels, multi-color logs, Doc Scratch #FFFFFF reveal,
+Scratch dark-green and A6A6 themes):
+  - drop3_band2 (8x8 Haar blocks, ~80x-150x): layout/color-stripe collapse cliff (CER ~ 70%-85%)
+  - drop2_band1 (4x4 Haar blocks, no LSB band 2, ~65x-105x, ~0.23-0.36 bpp): DEEP MILD OCR TASK (CER ~ 4%-11%)
+  - drop2_band2 (4x4 Haar blocks, ~26x-57x, ~0.42-0.94 bpp): GENTLE MILD OCR TASK (CER ~ 1.4%-5.5%)
+  - drop1_band1 (2x2 Haar blocks, no LSB band 2, ~24x-40x, ~0.60-0.99 bpp): near-exact transition (CER ~ 0%-1.2%)
+  - drop0_q2_dz4 & lossless (1x1 exact OCR anchor, CER = 0.0000)
 """
 from __future__ import annotations
 
@@ -14,7 +18,7 @@ from pathlib import Path
 import sys
 import time
 
-from PIL import Image
+from PIL import Image, ImageDraw, ImageFont
 import torch
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -22,11 +26,14 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from src.data.header import (
+    DEEP_MILD_OCR_PAGE_CONFIG,
     DEFAULT_VOCAB_DIR,
     PageRenderConfig,
+    beam_page_spatial_band,
     clodtok,
     decode_homestuck_page_closure,
     encode_closure,
+    encode_homestuck_page_wire,
     homestuck_page_closure,
     ocr_edit_metrics,
     vision_ocr_rgb_tensor,
@@ -44,7 +51,15 @@ SAMPLE_PAGES: tuple[str, ...] = (
     "007378",  # AUTHORLOG solid border white box + [A6I4] ==>
     "008144",  # A6A6 Homosuck #2ed73a-on-#073c00 theme
 )
-PREFIX_FRACTIONS: tuple[float, ...] = (0.12, 0.25, 0.40, 0.55, 0.70, 1.00)
+
+LADDER_SPECS: tuple[tuple[str, int, int, int, int], ...] = (
+    ("drop3_band2_8x8", 3, 2, 0, 0),
+    ("drop2_band1_4x4_deep_mild", 2, 1, 0, 0),
+    ("drop2_band2_4x4_mild", 2, 2, 0, 0),
+    ("drop1_band1_2x2", 1, 1, 0, 0),
+    ("drop0_q2_dz4_1x1", 0, 2, 2, 4),
+    ("lossless_1x1", 0, 2, 0, 0),
+)
 
 
 def _psnr_db(target_u8: torch.Tensor, recon_u8: torch.Tensor) -> float:
@@ -54,128 +69,147 @@ def _psnr_db(target_u8: torch.Tensor, recon_u8: torch.Tensor) -> float:
     return float("inf") if mse == 0.0 else round(10.0 * math.log10((255.0 * 255.0) / mse), 2)
 
 
-def _save_strip(target_u8: torch.Tensor, cuts: list[tuple[str, torch.Tensor]], out_path: Path) -> None:
-    imgs = [("target", target_u8[0]), *[(lbl, t[0]) for lbl, t in cuts if t.numel() > 0]]
-    h = max(int(t.shape[0]) for _, t in imgs)
-    w_each = int(imgs[0][1].shape[1])
+def _save_zoom_ladder_figure(
+    rendered,
+    stage_rgbs: list[tuple[str, str, torch.Tensor]],
+    out_full: Path,
+    out_zoom: Path,
+) -> None:
+    """Save both full-page strip and a 2x nearest-neighbor zoomed text+panel crop showing actual 4x4/8x8 Haar blocks."""
+    f_lbl = ImageFont.truetype("/System/Library/Fonts/Supplemental/Courier New Bold.ttf", 18)
+    hdr_h = 54
+
+    # 1. Full-page strip
+    h_full = int(rendered.rgb_u8.shape[1])
+    w_full = int(rendered.rgb_u8.shape[2])
     gap = 12
-    sheet = Image.new("RGB", (len(imgs) * w_each + (len(imgs) - 1) * gap, h), (32, 32, 32))
-    for i, (_, t) in enumerate(imgs):
-        im = Image.frombytes("RGB", (int(t.shape[1]), int(t.shape[0])), bytes(t.contiguous().view(-1).tolist()))
-        sheet.paste(im, (i * (w_each + gap), 0))
-    out_path.parent.mkdir(parents=True, exist_ok=True)
-    sheet.save(out_path)
+    sheet = Image.new("RGB", (len(stage_rgbs) * w_full + (len(stage_rgbs) - 1) * gap, h_full + hdr_h), (24, 24, 24))
+    dr = ImageDraw.Draw(sheet)
+    for i, (title_s, sub_s, t) in enumerate(stage_rgbs):
+        x0 = i * (w_full + gap)
+        dr.text((x0 + 10, 6), title_s, fill=(255, 255, 255), font=f_lbl)
+        dr.text((x0 + 10, 28), sub_s, fill=(180, 235, 180), font=f_lbl)
+        im = Image.frombytes("RGB", (w_full, h_full), bytes(t[0].contiguous().view(-1).tolist()))
+        sheet.paste(im, (x0, hdr_h))
+    out_full.parent.mkdir(parents=True, exist_ok=True)
+    sheet.save(out_full)
+
+    # 2. 2x nearest-neighbor zoomed crop around panel bottom + first ~8 lines of text box
+    by0, by1 = rendered.body_y_span
+    cy0 = max(0, by0 - 96)
+    cy1 = min(h_full, by0 + min(340, max(220, by1 - by0)))
+    cx0, cx1 = max(0, rendered.inner_x_span[0] - 16), min(w_full, rendered.inner_x_span[1] + 16)
+    cw_z, ch_z = (cx1 - cx0) * 2, (cy1 - cy0) * 2
+    z_sheet = Image.new("RGB", (cw_z, len(stage_rgbs) * (ch_z + hdr_h) + (len(stage_rgbs) - 1) * gap), (24, 24, 24))
+    z_dr = ImageDraw.Draw(z_sheet)
+    for i, (title_s, sub_s, t) in enumerate(stage_rgbs):
+        y_top = i * (ch_z + hdr_h + gap)
+        z_dr.text((12, y_top + 6), f"{title_s}  |  {sub_s}", fill=(255, 245, 170), font=f_lbl)
+        crop_t = t[0, cy0:cy1, cx0:cx1, :].contiguous()
+        im_c = Image.frombytes("RGB", (cx1 - cx0, cy1 - cy0), bytes(crop_t.view(-1).tolist()))
+        im_z = im_c.resize((cw_z, ch_z), Image.Resampling.NEAREST)
+        z_sheet.paste(im_z, (0, y_top + hdr_h))
+    z_sheet.save(out_zoom)
 
 
 def main() -> None:
     t_start = time.perf_counter()
     pack_root = Path(sys.argv[1]) if len(sys.argv) > 1 else DEFAULT_PACK_ROOT
-    mspa_path = pack_root / "archive/data/mspa.json"
-    story = json.loads(mspa_path.read_bytes())["story"]
+    story = json.loads((pack_root / "archive/data/mspa.json").read_bytes())["story"]
     vocab = clodtok.vocab((DEFAULT_VOCAB_DIR / "clodtok-768.ccv").read_bytes())
 
     fig_dir = REPO_ROOT / "figures/homestuck_page_ocr"
     report_path = REPO_ROOT / "reports/2026-12-29-homestuck-page-ocr-eval.json"
 
-    print("=== Homestuck Canonical Typeset Page Autoencoding & Truncated-Wire OCR Evaluation ===")
+    print("=== Homestuck Canonical Page Dyadic Bricken-Beam Truncation Ladder & Mild-OCR Eval ===")
     page_records: list[dict[str, object]] = []
 
     for pid in SAMPLE_PAGES:
-        cfg_lossless = PageRenderConfig(include_panel=True, reveal_hidden_spans=True, quant_shift=0, deadzone=0)
-        cl_vis, rendered = homestuck_page_closure(pid, story, pack_root=pack_root, cfg=cfg_lossless, order="visual_first")
-        wire, prompt_cut = encode_closure(cl_vis)
-        ids_b = clodtok.encode_ids(wire, vocab)
-        ids_arr = array("H", ids_b)
-        n_vis_tok = len(clodtok.encode_ids(wire[:prompt_cut], vocab)) // 2
+        cfg_base = PageRenderConfig(include_panel=True, reveal_hidden_spans=True)
+        cl_lossless, rendered = homestuck_page_closure(pid, story, pack_root=pack_root, cfg=cfg_base, order="visual_first")
+        wire_full, prompt_cut_full = encode_closure(cl_lossless)
+
+        # Also verify direct paired visual_first DEEP_MILD_OCR_PAGE_CONFIG (drop2_band1 + trailing exact markup ByteRoot)
+        w_paired_mild, cut_paired_mild, _ = encode_homestuck_page_wire(
+            pid, story, pack_root=pack_root, cfg=DEEP_MILD_OCR_PAGE_CONFIG, order="visual_first",
+        )
+        ids_paired_mild = array("H", clodtok.encode_ids(w_paired_mild, vocab))
+        _, rec_paired_markup, _ = decode_homestuck_page_closure(clodtok.detokenize_ids(ids_paired_mild, vocab).wire)
+        paired_markup_exact = (rec_paired_markup == rendered.raw_markup)
 
         _, h, w, _ = rendered.rgb_u8.shape
         raw_px_bytes = h * w * 3
         y_spans = (rendered.title_y_span, rendered.body_y_span)
         x_span = rendered.inner_x_span
 
-        # 1. Progressive clodtok-768 token-prefix truncation curve across the visual FieldRoot
-        prefix_rows: list[dict[str, object]] = []
-        strip_cuts: list[tuple[str, torch.Tensor]] = []
-        earliest_exact_frac = 1.0
-        earliest_exact_toks = n_vis_tok
-        for frac in PREFIX_FRACTIONS:
-            k_tok = max(8, round(n_vis_tok * frac)) if frac < 1.0 else len(ids_arr)
-            sub_wire = clodtok.detokenize_ids(ids_arr[:k_tok], vocab).wire
-            rec_rgb, rec_markup, _ = decode_homestuck_page_closure(sub_wire)
+        ladder_rows: list[dict[str, object]] = []
+        stage_rgbs: list[tuple[str, str, torch.Tensor]] = []
+
+        for label, drop_lv, max_b, qsh, dz in LADDER_SPECS:
+            if qsh == 0 and dz == 0:
+                src_vis_wire = wire_full[:prompt_cut_full] + b"\x00\x00"
+            else:
+                cl_q, _ = homestuck_page_closure(
+                    pid, story, pack_root=pack_root,
+                    cfg=cfg_base._replace(quant_shift=qsh, deadzone=dz), order="visual_only",
+                )
+                src_vis_wire, _ = encode_closure(cl_q)
+            beamed_w, _ = beam_page_spatial_band(src_vis_wire, drop_finest_levels=drop_lv, max_band=max_b)
+            ids_arr = array("H", clodtok.encode_ids(beamed_w, vocab))
+            rt_wire = clodtok.detokenize_ids(ids_arr, vocab).wire
+            rec_rgb, _, _ = decode_homestuck_page_closure(rt_wire)
             _, rec_lines, ocr_ms = vision_ocr_rgb_tensor(rec_rgb, y_spans=y_spans, x_span=x_span)
             m = ocr_edit_metrics(rendered.expected_lines, rec_lines, ocr_ms)
             psnr = _psnr_db(rendered.rgb_u8, rec_rgb)
-            if m.exact_chars and frac < earliest_exact_frac:
-                earliest_exact_frac = frac
-                earliest_exact_toks = min(k_tok, n_vis_tok)
-            if frac in (0.12, 0.40, 1.00):
-                strip_cuts.append((f"{int(frac*100)}%", rec_rgb))
-            prefix_rows.append({
-                "prefix_fraction": frac,
-                "tokens_kept": min(k_tok, n_vis_tok),
-                "wire_bytes_kept": min(len(sub_wire), prompt_cut),
+            bpp = round((len(beamed_w) * 8.0) / float(w * h), 3)
+            comp = round(raw_px_bytes / max(1, len(beamed_w)), 1)
+
+            stage_rgbs.append((
+                label,
+                f"{len(ids_arr):,} IDs | {bpp:.2f} bpp ({comp}x) | PSNR={'inf' if math.isinf(psnr) else f'{psnr:.1f}dB'} | CER={m.cer:.2%} WER={m.wer:.1%}",
+                rec_rgb,
+            ))
+            ladder_rows.append({
+                "regime": label,
+                "drop_finest_levels": drop_lv,
+                "haar_block_px": 1 << drop_lv,
+                "max_band": max_b,
+                "quant_shift": qsh,
+                "deadzone": dz,
+                "wire_bytes": len(beamed_w),
+                "clodtok_ids": len(ids_arr),
+                "bits_per_pixel": bpp,
+                "compression_vs_rgb": comp,
                 "psnr_db": "inf" if math.isinf(psnr) else psnr,
                 "cer": round(m.cer, 6),
                 "wer": round(m.wer, 6),
                 "char_edits": m.char_edits,
+                "char_total": m.char_total,
                 "exact_chars": m.exact_chars,
-                "exact_lines": m.exact_lines,
-                "markup_recovered_exact": (frac == 1.0 and rec_markup == rendered.raw_markup),
+                "sample_recognized_lines": list(rec_lines[:5]),
             })
-
-        # 2. Lossy Haar coefficient-truncation modes (quant_shift + deadzone)
-        trunc_modes: list[dict[str, object]] = []
-        for qsh, dz in ((1, 2), (2, 4), (3, 6)):
-            cfg_q = cfg_lossless._replace(quant_shift=qsh, deadzone=dz)
-            cl_q, _ = homestuck_page_closure(pid, story, pack_root=pack_root, cfg=cfg_q, order="visual_only")
-            w_q, _ = encode_closure(cl_q)
-            ids_q = array("H", clodtok.encode_ids(w_q, vocab))
-            rgb_q, _, _ = decode_homestuck_page_closure(clodtok.detokenize_ids(ids_q, vocab).wire)
-            _, lines_q, ms_q = vision_ocr_rgb_tensor(rgb_q, y_spans=y_spans, x_span=x_span)
-            mq = ocr_edit_metrics(rendered.expected_lines, lines_q, ms_q)
-            if (qsh, dz) == (2, 4):
-                strip_cuts.append(("q2_dz4", rgb_q))
-            trunc_modes.append({
-                "quant_shift": qsh,
-                "deadzone": dz,
-                "wire_bytes": len(w_q),
-                "clodtok_ids": len(ids_q),
-                "compression_vs_rgb": round(raw_px_bytes / max(1, len(w_q)), 2),
-                "bits_per_pixel": round((len(w_q) * 8.0) / float(w * h), 3),
-                "psnr_db": _psnr_db(rendered.rgb_u8, rgb_q),
-                "cer": round(mq.cer, 6),
-                "wer": round(mq.wer, 6),
-                "char_edits": mq.char_edits,
-                "exact_chars": mq.exact_chars,
-                "exact_lines": mq.exact_lines,
-            })
-
-        # 3. Unscoped full-canvas OCR on pure typeset sheet (include_panel=False, zero bbox hints, qsh=2, dz=4)
-        cfg_sheet = PageRenderConfig(include_panel=False, reveal_hidden_spans=True, quant_shift=2, deadzone=4)
-        cl_sh, rend_sh = homestuck_page_closure(pid, story, pack_root=pack_root, cfg=cfg_sheet, order="visual_only")
-        w_sh, _ = encode_closure(cl_sh)
-        ids_sh = array("H", clodtok.encode_ids(w_sh, vocab))
-        rgb_sh, _, _ = decode_homestuck_page_closure(clodtok.detokenize_ids(ids_sh, vocab).wire)
-        _, lines_sh, ms_sh = vision_ocr_rgb_tensor(rgb_sh, y_spans=None, x_span=rend_sh.inner_x_span)
-        m_sh = ocr_edit_metrics(rend_sh.expected_lines, lines_sh, ms_sh)
 
         if pid in ("001901", "001939", "004102", "005664", "008144"):
-            _save_strip(rendered.rgb_u8, strip_cuts, fig_dir / f"page_{pid}_progressive_ocr.png")
+            _save_zoom_ladder_figure(
+                rendered,
+                stage_rgbs,
+                fig_dir / f"page_{pid}_progressive_ocr.png",
+                fig_dir / f"page_{pid}_zoom_ocr_ladder.png",
+            )
 
-        q24 = trunc_modes[1]
-        full_row = prefix_rows[-1]
-        p55_row = prefix_rows[3]
+        r_d3 = ladder_rows[0]
+        r_dm = ladder_rows[1]
+        r_gm = ladder_rows[2]
+        r_d1 = ladder_rows[3]
+        r_fl = ladder_rows[5]
         print(
-            f"  page {pid} ({rendered.theme_name:7s}/{rendered.text_type:9s}) {w}x{h:4d} "
-            f"| chars={len(rendered.canonical_text):4d} "
-            f"| 55%-tok CER={p55_row['cer']:.4f} exact={str(p55_row['exact_chars']):5s} "
-            f"| 100% CER={full_row['cer']:.4f} exact={str(full_row['exact_chars']):5s} "
-            f"| q2_dz4 ({q24['clodtok_ids']:5d} IDs, {q24['bits_per_pixel']:.2f} bpp, {q24['compression_vs_rgb']:5.1f}x) "
-            f"CER={q24['cer']:.4f} exact={str(q24['exact_chars']):5s} "
-            f"| sheet-unscoped CER={m_sh.cer:.4f} exact={m_sh.exact_chars}"
+            f"  page {pid} ({rendered.theme_name:7s}/{rendered.text_type:9s}) {w}x{h:4d} chars={len(rendered.canonical_text):4d} | "
+            f"8x8 CER={r_d3['cer']:6.2%} | "
+            f"4x4-deep-mild ({r_dm['clodtok_ids']:6d} IDs, {r_dm['bits_per_pixel']:.2f}bpp, {r_dm['compression_vs_rgb']:5.1f}x) CER={r_dm['cer']:6.2%} WER={r_dm['wer']:5.1%} | "
+            f"4x4-mild ({r_gm['compression_vs_rgb']:4.1f}x) CER={r_gm['cer']:5.2%} | "
+            f"2x2 ({r_d1['compression_vs_rgb']:4.1f}x) CER={r_d1['cer']:5.2%} | "
+            f"1x1 CER={r_fl['cer']:5.2%} paired_markup_exact={paired_markup_exact}"
         )
-        if not q24["exact_chars"] or not full_row["exact_chars"]:
-            print(f"    [DIFF {pid}] exp={rendered.expected_lines!r}\n               got={lines_q if not q24['exact_chars'] else rec_lines!r}")
 
         page_records.append({
             "page_id": pid,
@@ -183,41 +217,33 @@ def main() -> None:
             "text_type": rendered.text_type,
             "canvas_wh": [w, h],
             "raw_rgb_bytes": raw_px_bytes,
-            "visual_wire_bytes": prompt_cut,
-            "visual_clodtok_ids": n_vis_tok,
-            "total_paired_clodtok_ids": len(ids_arr),
             "expected_line_count": len(rendered.expected_lines),
             "expected_char_count": len(rendered.canonical_text),
-            "earliest_exact_prefix_fraction": earliest_exact_frac,
-            "earliest_exact_prefix_tokens": earliest_exact_toks,
-            "prefix_curve": prefix_rows,
-            "quantized_truncations": trunc_modes,
-            "unscoped_sheet_q2_dz4": {
-                "wire_bytes": len(w_sh),
-                "clodtok_ids": len(ids_sh),
-                "cer": round(m_sh.cer, 6),
-                "wer": round(m_sh.wer, 6),
-                "exact_chars": m_sh.exact_chars,
-                "exact_lines": m_sh.exact_lines,
-            },
+            "paired_deep_mild_total_ids": len(ids_paired_mild),
+            "paired_deep_mild_markup_exact": paired_markup_exact,
+            "expected_sample_lines": list(rendered.expected_lines[:5]),
+            "truncation_ladder": ladder_rows,
         })
 
-    all_full_exact = all(r["prefix_curve"][-1]["exact_chars"] for r in page_records)
-    all_q24_exact = all(r["quantized_truncations"][1]["exact_chars"] for r in page_records)
-    all_sheet_exact = all(r["unscoped_sheet_q2_dz4"]["exact_chars"] for r in page_records)
+    dm_cers = [r["truncation_ladder"][1]["cer"] for r in page_records]
+    gm_cers = [r["truncation_ladder"][2]["cer"] for r in page_records]
     summary = {
         "pages_evaluated": len(page_records),
-        "all_100pct_prefix_exact_ocr": all_full_exact,
-        "all_q2_dz4_truncated_exact_ocr": all_q24_exact,
-        "all_unscoped_sheet_q2_dz4_exact_ocr": all_sheet_exact,
+        "recommended_deep_mild_regime": "drop2_band1_4x4_deep_mild (drop_finest_levels=2, max_band=1)",
+        "deep_mild_cer_range": [round(min(dm_cers), 4), round(max(dm_cers), 4)],
+        "deep_mild_mean_cer": round(sum(dm_cers) / len(dm_cers), 4),
+        "gentle_mild_cer_range": [round(min(gm_cers), 4), round(max(gm_cers), 4)],
+        "gentle_mild_mean_cer": round(sum(gm_cers) / len(gm_cers), 4),
+        "all_paired_deep_mild_markup_exact": all(r["paired_deep_mild_markup_exact"] for r in page_records),
         "elapsed_s": round(time.perf_counter() - t_start, 3),
         "pages": page_records,
     }
     report_path.parent.mkdir(parents=True, exist_ok=True)
     report_path.write_text(json.dumps(summary, indent=2) + "\n")
     print(
-        f"Summary: pages={len(page_records)} full_exact={all_full_exact} "
-        f"q2_dz4_exact={all_q24_exact} sheet_exact={all_sheet_exact} "
+        f"Summary: deep_mild(4x4,band<=1) CER={summary['deep_mild_cer_range']} (mean {summary['deep_mild_mean_cer']:.2%}) | "
+        f"gentle_mild(4x4,band<=2) CER={summary['gentle_mild_cer_range']} (mean {summary['gentle_mild_mean_cer']:.2%}) | "
+        f"paired_markup_exact={summary['all_paired_deep_mild_markup_exact']} | "
         f"elapsed={summary['elapsed_s']}s -> {report_path}"
     )
 

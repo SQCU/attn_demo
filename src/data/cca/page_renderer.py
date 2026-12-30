@@ -26,7 +26,10 @@ from ..ccctok import (
     DecodedClosure,
     DeclaredClosure,
     FieldRoot,
+    SPEC_S8,
+    beam,
     decode_closure,
+    detokenize,
     encode_closure,
 )
 from .source_codecs import decode_homestuck_markup, encode_homestuck_markup
@@ -104,21 +107,27 @@ def _default_header_font() -> str:
 
 class PageRenderConfig(NamedTuple):
     body_font_path: str = _default_body_font()
-    header_font_path: str = _default_header_font()
+    header_font_path: str = _default_body_font()
     title_px: int = 30
     body_px: int = 24
     button_px: int = 22
-    cmd_px: int = 30
+    cmd_px: int = 28
     line_gap_px: int = 12
     include_panel: bool = True
     reveal_hidden_spans: bool = True
     log_open: bool = True
     quant_shift: int = 0
     deadzone: int = 0
+    drop_finest_levels: int = 0
+    max_band: int = 2
     ycocg: bool = True
     markup_mode: str = "label"
     max_root_height: int = 2048
     tesseract_bin: str = "/opt/homebrew/bin/tesseract"
+
+
+MILD_OCR_PAGE_CONFIG = PageRenderConfig(drop_finest_levels=2, max_band=2)
+DEEP_MILD_OCR_PAGE_CONFIG = PageRenderConfig(drop_finest_levels=2, max_band=1)
 
 
 class StyledToken(NamedTuple):
@@ -510,6 +519,67 @@ def homestuck_page_closure(
         else:
             roots = (ByteRoot(FOURCC_PGTX, b_meta, rew), *f_roots)
     return DeclaredClosure(FOURCC_PAGE, meta, roots, release_fraction=release_fraction), rendered
+
+
+def beam_page_spatial_band(
+    wire: bytes,
+    *,
+    drop_finest_levels: int = 2,
+    max_band: int = 1,
+) -> tuple[bytes, int]:
+    """Uniformly prune fine spatial Haar levels and LSB bands via ccctok.beam while preserving ByteRoots."""
+    if drop_finest_levels <= 0 and max_band >= 2:
+        f0 = detokenize(wire)
+        cut0 = next((e.wire_lo for i, e in enumerate(f0.enclosures) if i > 0 and e.parent == 0 and (e.val_spec & 0x1F) == 4), len(wire))
+        return wire, cut0
+    forest = detokenize(wire)
+    encs = forest.enclosures
+    if not encs:
+        return wire, 0
+    rm = forest.wire[encs[0].meta_lo:encs[0].meta_hi]
+    ds_by_root: list[int] = []
+    if len(rm) >= 16 and rm[:4] == b"CCLS":
+        _, _, _, n_fr, dmlen = struct.unpack_from("<4s4sHHI", rm, 0)
+        for k in range(n_fr):
+            off = 16 + dmlen + k * 24
+            if off + 24 <= len(rm):
+                _, _, _, _, _, _, cw, _, ch, _ = struct.unpack_from("<4sBBHHHIIHH", rm, off)
+                m_dim = max(cw, ch)
+                ds_by_root.append((m_dim - 1).bit_length() if m_dim > 1 else 0)
+    keep = [True] * len(encs)
+    for i, e in enumerate(encs):
+        if i == 0 or e.parent != 0:
+            continue
+        em = forest.wire[e.meta_lo:e.meta_hi]
+        if e.val_spec == SPEC_S8 and len(em) == 8:
+            r_ord, b_cb_lid, _, _ = struct.unpack_from("<HHHH", em, 0)
+            band, lid = b_cb_lid & 3, (b_cb_lid >> 8) & 0xFF
+            ds = ds_by_root[r_ord] if r_ord < len(ds_by_root) else 11
+            max_lid = max(0, (ds - int(drop_finest_levels)) * 2)
+            if lid > max_lid or band > int(max_band):
+                keep[i] = False
+    beamed = beam(forest, keep)
+    fb = detokenize(beamed)
+    post_cut = next((e.wire_lo for i, e in enumerate(fb.enclosures) if i > 0 and e.parent == 0 and (e.val_spec & 0x1F) == 4), 0)
+    return beamed, post_cut
+
+
+def encode_homestuck_page_wire(
+    page_id: str,
+    mspa_story: dict[str, dict],
+    *,
+    pack_root: Path | None = None,
+    cfg: PageRenderConfig = DEEP_MILD_OCR_PAGE_CONFIG,
+    order: str = "visual_first",
+) -> tuple[bytes, int, RenderedHomestuckPage]:
+    """Render and encode a Homestuck page closure, applying configured spatial/band beam truncation."""
+    cl, rendered = homestuck_page_closure(page_id, mspa_story, pack_root=pack_root, cfg=cfg, order=order)
+    wire, cut = encode_closure(cl)
+    if cfg.drop_finest_levels > 0 or cfg.max_band < 2:
+        wire, b_cut = beam_page_spatial_band(wire, drop_finest_levels=cfg.drop_finest_levels, max_band=cfg.max_band)
+        if b_cut > 0:
+            cut = b_cut
+    return wire, cut, rendered
 
 
 def decode_homestuck_page_closure(
