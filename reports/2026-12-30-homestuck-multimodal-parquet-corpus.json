@@ -1,0 +1,109 @@
+{
+ "out_dir": "/Users/mdot/datasets/homestuck-multimodal-20261230",
+ "elapsed_s": 352.54,
+ "peak_rss_mb": 9420.3,
+ "total_parquet_bytes": 1517596405,
+ "total_records": 19965,
+ "sources": {
+  "hs_mspa_markup": {
+   "records": 8128,
+   "raw_bytes": 6507223,
+   "shards": [
+    "mspa_markup_000.parquet",
+    "mspa_markup_001.parquet",
+    "mspa_markup_002.parquet",
+    "mspa_markup_003.parquet",
+    "mspa_markup_004.parquet",
+    "mspa_markup_005.parquet",
+    "mspa_markup_006.parquet",
+    "mspa_markup_007.parquet"
+   ]
+  },
+  "hs_scripts_dialogue": {
+   "records": 231,
+   "raw_bytes": 8803870,
+   "shards": [
+    "scripts_dialogue_000.parquet",
+    "scripts_dialogue_001.parquet"
+   ]
+  },
+  "hs_page_ocr": {
+   "records": 8128,
+   "wire_bytes": 374216500,
+   "raw_bytes": 27800353119,
+   "shards": [
+    "page_ocr_000.parquet",
+    "page_ocr_001.parquet",
+    "page_ocr_002.parquet",
+    "page_ocr_003.parquet",
+    "page_ocr_004.parquet",
+    "page_ocr_005.parquet",
+    "page_ocr_006.parquet",
+    "page_ocr_007.parquet",
+    "page_ocr_008.parquet",
+    "page_ocr_009.parquet",
+    "page_ocr_010.parquet",
+    "page_ocr_011.parquet",
+    "page_ocr_012.parquet",
+    "page_ocr_013.parquet",
+    "page_ocr_014.parquet",
+    "page_ocr_015.parquet"
+   ]
+  },
+  "hs_cu01_rollouts": {
+   "records": 174,
+   "wire_bytes": 147399693,
+   "raw_bytes": 1524032190,
+   "shards": [
+    "cu01_rollouts_000.parquet",
+    "cu01_rollouts_001.parquet",
+    "cu01_rollouts_002.parquet",
+    "cu01_rollouts_003.parquet",
+    "cu01_rollouts_004.parquet",
+    "cu01_rollouts_005.parquet"
+   ]
+  },
+  "hs_still_panels": {
+   "records": 1536,
+   "wire_bytes": 38297117,
+   "raw_bytes": 83388108,
+   "shards": [
+    "still_panels_000.parquet",
+    "still_panels_001.parquet",
+    "still_panels_002.parquet",
+    "still_panels_003.parquet",
+    "still_panels_004.parquet",
+    "still_panels_005.parquet"
+   ]
+  },
+  "hs_motion_panels_swfs": {
+   "records": 773,
+   "wire_bytes": 2030148203,
+   "raw_bytes": 2794928934,
+   "shards": [
+    "motion_panels_swfs_000.parquet",
+    "motion_panels_swfs_001.parquet",
+    "motion_panels_swfs_002.parquet",
+    "motion_panels_swfs_003.parquet",
+    "motion_panels_swfs_004.parquet",
+    "motion_panels_swfs_005.parquet",
+    "motion_panels_swfs_006.parquet"
+   ]
+  },
+  "hs_audio_opus": {
+   "records": 995,
+   "wire_bytes": 304466031,
+   "raw_bytes": 122074624,
+   "shards": [
+    "audio_opus_000.parquet",
+    "audio_opus_001.parquet",
+    "audio_opus_002.parquet",
+    "audio_opus_003.parquet",
+    "audio_opus_004.parquet",
+    "audio_opus_005.parquet",
+    "audio_opus_006.parquet",
+    "audio_opus_007.parquet"
+   ]
+  }
+ }
+}
