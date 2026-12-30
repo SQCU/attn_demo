@@ -1,0 +1,226 @@
+{
+  "model_config": {
+    "vocab_size": 768,
+    "d_model": 768,
+    "n_layer": 12,
+    "n_head": 12,
+    "n_kv_head": 4,
+    "mlp_mult": 4,
+    "max_seq_len": 1024,
+    "swa_window": 256,
+    "pos_encoding": "rope",
+    "rope_base": 10000.0,
+    "engram_mode": "dual",
+    "memory_rows": 65536,
+    "memory_dim": 128,
+    "engram_heads": 4,
+    "logit_softcap": 30.0,
+    "rms_norm_eps": 1e-06,
+    "unet_skip": true,
+    "dtype": "bfloat16"
+  },
+  "extra": {
+    "vocab_name": "clodtok",
+    "seed": 20261230,
+    "curriculum_sha256": "825748929e3d9931aeac03201ea11f298bd6ab9b9dfea421c8265d426759a7c5",
+    "vocab_sha256": "fcff63203d6f55881514658b6824eea3574428bbf484a30bf46b67f7792b1723",
+    "revision": "9851c1968889422e0aba0bba6a545dd77ecbf8fc",
+    "stage": "nanochat_final",
+    "chat_val": {
+      "split": "chat_val",
+      "bpb_denominator": "response bytes for CHAT, raw field bytes for media",
+      "tokens": 491023.0,
+      "raw_bytes": 448126812.0,
+      "nats_per_tok": 2.9863935377008817,
+      "bpb": 0.004720874794783491,
+      "uniform_bpb": 0.01050246697131705,
+      "acc": 0.3567449997250638,
+      "groups": {
+        "webtext": {
+          "tokens": 137602.0,
+          "raw_bytes": 204674.0,
+          "nats_per_tok": 1.4166321278942167,
+          "bpb": 1.3740220271331087,
+          "acc": 0.6474760541271203
+        },
+        "multimodal_media": {
+          "tokens": 353421.0,
+          "raw_bytes": 447922138.0,
+          "nats_per_tok": 3.597569188022217,
+          "bpb": 0.004095184925322978,
+          "acc": 0.24355089256156257
+        }
+      },
+      "per_source": {
+        "hs_mspa_markup": {
+          "src_id": 0,
+          "group": "webtext",
+          "modality": "chat",
+          "tokens": 46959,
+          "raw_bytes": 72425,
+          "nats_per_tok": 1.608991520528546,
+          "bpb": 1.5050766926456622,
+          "acc": 0.5816137481632914
+        },
+        "hs_scripts_dialogue": {
+          "src_id": 1,
+          "group": "webtext",
+          "modality": "chat",
+          "tokens": 90643,
+          "raw_bytes": 132249,
+          "nats_per_tok": 1.3169773865604624,
+          "bpb": 1.3022510938954532,
+          "acc": 0.6815970345200402
+        },
+        "hs_page_ocr": {
+          "src_id": 2,
+          "group": "multimodal_media",
+          "modality": "image",
+          "tokens": 73308,
+          "raw_bytes": 161237920,
+          "nats_per_tok": 3.457470961559448,
+          "bpb": 0.002267865343473154,
+          "acc": 0.23840508539313582
+        },
+        "hs_cu01_rollouts": {
+          "src_id": 3,
+          "group": "multimodal_media",
+          "modality": "motion",
+          "tokens": 109378,
+          "raw_bytes": 242503032,
+          "nats_per_tok": 3.708675990601401,
+          "bpb": 0.0024132717926901876,
+          "acc": 0.2791329152114685
+        },
+        "hs_still_panels": {
+          "src_id": 4,
+          "group": "multimodal_media",
+          "modality": "image",
+          "tokens": 49604,
+          "raw_bytes": 1202412,
+          "nats_per_tok": 4.124003986573664,
+          "bpb": 0.24544659541171635,
+          "acc": 0.1064027094589146
+        },
+        "hs_motion_panels_swfs": {
+          "src_id": 5,
+          "group": "multimodal_media",
+          "modality": "motion",
+          "tokens": 42393,
+          "raw_bytes": 38784470,
+          "nats_per_tok": 3.399042884438469,
+          "bpb": 0.005360033116381267,
+          "acc": 0.23178354917085367
+        },
+        "hs_audio_opus": {
+          "src_id": 6,
+          "group": "multimodal_media",
+          "modality": "audio",
+          "tokens": 78738,
+          "raw_bytes": 4194304,
+          "nats_per_tok": 3.3489031661967537,
+          "bpb": 0.09069881305298975,
+          "acc": 0.29165079123167975
+        }
+      }
+    },
+    "pretrain_val": {
+      "split": "pretrain_val",
+      "bpb_denominator": "raw source bytes",
+      "tokens": 1606926.0,
+      "raw_bytes": 864804699.0,
+      "nats_per_tok": 3.0195474105139253,
+      "bpb": 0.00809457830797319,
+      "uniform_bpb": 0.01781017779996342,
+      "acc": 0.3600003982759629,
+      "groups": {
+        "webtext": {
+          "tokens": 340460.0,
+          "raw_bytes": 543129.0,
+          "nats_per_tok": 1.3991375409372613,
+          "bpb": 1.2653132358372376,
+          "acc": 0.6484256594019856
+        },
+        "multimodal_media": {
+          "tokens": 1266466.0,
+          "raw_bytes": 864261570.0,
+          "nats_per_tok": 3.4551570077680727,
+          "bpb": 0.007304502784604481,
+          "acc": 0.28246395876399366
+        }
+      },
+      "per_source": {
+        "hs_mspa_markup": {
+          "src_id": 0,
+          "group": "webtext",
+          "modality": "text",
+          "tokens": 71498,
+          "raw_bytes": 117446,
+          "nats_per_tok": 1.5110941695921565,
+          "bpb": 1.3271552588945454,
+          "acc": 0.5961005902263
+        },
+        "hs_scripts_dialogue": {
+          "src_id": 1,
+          "group": "webtext",
+          "modality": "text",
+          "tokens": 268962,
+          "raw_bytes": 425683,
+          "nats_per_tok": 1.3693761804641549,
+          "bpb": 1.2482510129155129,
+          "acc": 0.6623351997679969
+        },
+        "hs_page_ocr": {
+          "src_id": 2,
+          "group": "multimodal_media",
+          "modality": "image",
+          "tokens": 385769,
+          "raw_bytes": 191273076,
+          "nats_per_tok": 3.531966345144374,
+          "bpb": 0.010276957931779343,
+          "acc": 0.23824101988495705
+        },
+        "hs_cu01_rollouts": {
+          "src_id": 3,
+          "group": "multimodal_media",
+          "modality": "motion",
+          "tokens": 413924,
+          "raw_bytes": 600773159,
+          "nats_per_tok": 3.4996865366589036,
+          "bpb": 0.0034786743321961163,
+          "acc": 0.3325465544399455
+        },
+        "hs_still_panels": {
+          "src_id": 4,
+          "group": "multimodal_media",
+          "modality": "image",
+          "tokens": 99099,
+          "raw_bytes": 1244220,
+          "nats_per_tok": 4.126358489994853,
+          "bpb": 0.47414763524958053,
+          "acc": 0.12198912198912198
+        },
+        "hs_motion_panels_swfs": {
+          "src_id": 5,
+          "group": "multimodal_media",
+          "modality": "motion",
+          "tokens": 173565,
+          "raw_bytes": 65906971,
+          "nats_per_tok": 3.3555083830265318,
+          "bpb": 0.012748634414004116,
+          "acc": 0.25222827182899776
+        },
+        "hs_audio_opus": {
+          "src_id": 6,
+          "group": "multimodal_media",
+          "modality": "audio",
+          "tokens": 194109,
+          "raw_bytes": 5064144,
+          "nats_per_tok": 2.9539830069703106,
+          "bpb": 0.16335113538010115,
+          "acc": 0.3725175030524087
+        }
+      }
+    }
+  }
+}
