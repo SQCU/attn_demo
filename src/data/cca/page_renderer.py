@@ -78,26 +78,38 @@ THEMES: dict[str, PageTheme] = {
 }
 
 
-def _default_courier_bold() -> str:
+def _default_body_font() -> str:
     env = os.environ.get("HOMESTUCK_BODY_FONT", "")
     for cand in (
         env,
+        "/System/Library/Fonts/Supplemental/Verdana Bold.ttf",
         "/System/Library/Fonts/Supplemental/Courier New Bold.ttf",
-        "/Users/mdot/Downloads/unofficial-homestuck-collection-2.5.7/src/css/fonts/courier-prime/Courier Prime Bold.ttf",
     ):
         if cand and Path(cand).is_file():
             return cand
     return "/System/Library/Fonts/Supplemental/Courier New.ttf"
 
 
+def _default_header_font() -> str:
+    env = os.environ.get("HOMESTUCK_HEADER_FONT", "")
+    for cand in (
+        env,
+        "/System/Library/Fonts/Supplemental/Courier New Bold.ttf",
+        "/System/Library/Fonts/Supplemental/Verdana Bold.ttf",
+    ):
+        if cand and Path(cand).is_file():
+            return cand
+    return _default_body_font()
+
+
 class PageRenderConfig(NamedTuple):
-    body_font_path: str = _default_courier_bold()
-    header_font_path: str = _default_courier_bold()
+    body_font_path: str = _default_body_font()
+    header_font_path: str = _default_header_font()
     title_px: int = 30
-    body_px: int = 22
-    button_px: int = 20
-    cmd_px: int = 26
-    line_gap_px: int = 10
+    body_px: int = 24
+    button_px: int = 22
+    cmd_px: int = 28
+    line_gap_px: int = 12
     include_panel: bool = True
     reveal_hidden_spans: bool = True
     log_open: bool = True
@@ -378,7 +390,9 @@ def render_homestuck_page(
         log_box_y1 = y
     cmd_y0 = y
     if cmd_lines:
-        y += len(cmd_lines) * cmd_lh + 20
+        y += len(cmd_lines) * cmd_lh + 32
+    else:
+        y += 16
     body_y1 = y
     total_h = ((y + 31) // 32) * 32
 
@@ -445,8 +459,8 @@ def render_homestuck_page(
         theme_name=theme.name,
         text_type=text_type,
         rgb_u8=rgb_t,
-        title_y_span=(max(0, title_y0 - 8), min(total_h, title_y1 + 4)),
-        body_y_span=(max(0, body_y0 - 4), min(total_h, body_y1 + 8)),
+        title_y_span=(max(0, title_y0 - 12), min(total_h, title_y1 + 8)),
+        body_y_span=(max(0, body_y0 - 8), min(total_h, body_y1)),
         inner_x_span=(box_x0 + 8, box_x0 + box_w - 8),
         expected_lines=tuple(expected),
         canonical_text="\n".join(expected),
@@ -622,6 +636,9 @@ def _vision_ocr_tile_u8(bw_u8: torch.Tensor) -> list[str]:
         msg(None, req, b"autorelease")
         msg(None, req, b"setRecognitionLevel:", (ctypes.c_long,), 0)
         msg(None, req, b"setUsesLanguageCorrection:", (ctypes.c_bool,), False)
+        msg(None, req, b"setAutomaticallyDetectsLanguage:", (ctypes.c_bool,), False)
+        en_s = msg(ctypes.c_void_p, objc.objc_getClass(b"NSString"), b"stringWithUTF8String:", (ctypes.c_char_p,), b"en-US")
+        msg(None, req, b"setRecognitionLanguages:", (ctypes.c_void_p,), msg(ctypes.c_void_p, objc.objc_getClass(b"NSArray"), b"arrayWithObject:", (ctypes.c_void_p,), en_s))
         msg(None, req, b"setMinimumTextHeight:", (ctypes.c_float,), 0.002)
         ns_dict = msg(ctypes.c_void_p, objc.objc_getClass(b"NSDictionary"), b"dictionary")
         hdl = msg(ctypes.c_void_p, msg(ctypes.c_void_p, objc.objc_getClass(b"VNImageRequestHandler"), b"alloc"), b"initWithCGImage:options:", (ctypes.c_void_p, ctypes.c_void_p), cg_img, ns_dict)
