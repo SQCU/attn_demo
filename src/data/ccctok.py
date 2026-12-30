@@ -377,6 +377,13 @@ class CCAForest(NamedTuple):
     def pending(self) -> bool:
         return not self.closed
 
+    def outer_bytes(self, limit: int = 64 << 20) -> bytes:
+        out, lim = bytearray(), int(limit)
+        for e in self.enclosures:
+            if (e.val_spec & 0x1F) == SPEC_U8 and e.val_hi > e.val_lo and len(out) < lim:
+                out.extend(self.wire[e.val_lo:e.val_lo + min(lim - len(out), e.val_hi - e.val_lo)])
+        return bytes(out)
+
     def replay_leaves(self) -> bytes:
         return b"".join(self.wire[s.wire_lo:s.wire_hi] for s in self.spans if s.kind not in (SPAN_STREAM, SPAN_ENCLOSURE))
 
@@ -538,11 +545,7 @@ def detokenize(wire_in: bytes | bytearray | memoryview) -> CCAForest:
 
 
 def detokenize_outer_bytes(wire, limit=64 << 20) -> bytes:
-    f, out, lim = detokenize(wire), bytearray(), int(limit)
-    for e in f.enclosures:
-        if (e.val_spec & 0x1F) == SPEC_U8 and e.val_hi > e.val_lo and len(out) < lim:
-            out.extend(f.wire[e.val_lo:e.val_lo + min(lim - len(out), e.val_hi - e.val_lo)])
-    return bytes(out)
+    return (wire if isinstance(wire, CCAForest) else detokenize(wire)).outer_bytes(limit)
 
 
 def detokenize_into(wire, target) -> bool:

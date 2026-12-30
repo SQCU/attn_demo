@@ -6,8 +6,7 @@ from typing import NamedTuple
 import torch
 
 from .ccctok import (
-    CCA3StreamCursor, CCAForest, build_land_bmp,
-    detokenize as cca3_detokenize, detokenize_outer_bytes as cca3_detokenize_outer_bytes,
+    CCA3StreamCursor, CCAForest, build_land_bmp, detokenize as cca3_detokenize,
 )
 from .cca.fused_views import (
     ActionWindow, VocabTables, default_engine, detokenize_ids_view,
@@ -291,8 +290,7 @@ def detokenize_ids(ids, book, *, bind_and_audit=True) -> CCAForest:
 
 
 def detokenize_ids_into(ids, book, target) -> bool:
-    f = detokenize_ids(ids, book)
-    raw = cca3_detokenize_outer_bytes(f.wire, len(target) + 1)
+    raw = detokenize_ids(ids, book).outer_bytes(len(target) + 1)
     if len(raw) != len(target):
         return False
     memoryview(target)[:] = raw
