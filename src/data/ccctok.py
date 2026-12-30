@@ -25,7 +25,7 @@ ROLE_NAMES = {3: "header", 4: "metadata", 5: "support", 6: "values", 7: "close"}
 _WIDTH_FROM_CODE = (0, 1, 2, 4, 8, 16, 32, 64)
 _UINT64_MASK = (1 << 64) - 1
 _CCLS_HDR = struct.Struct("<4s4sHHI")
-_FROOT_HDR = struct.Struct("<4sBBHHHHIIHH")
+_FROOT_HDR = struct.Struct("<4sBBHHHIIHH")
 
 CCASpan = NamedTuple("CCASpan", [("parent", int), ("owner", int), ("kind", int), ("spec", int), ("mark", int), ("wire_lo", int), ("wire_hi", int), ("scope_u16", int)])
 CCAEnclosure = NamedTuple("CCAEnclosure", [("parent", int), ("span_idx", int), ("mark", int), ("val_spec", int), ("extent", int), ("wire_lo", int), ("wire_hi", int), ("meta_lo", int), ("meta_hi", int), ("sup_lo", int), ("sup_hi", int), ("val_lo", int), ("val_hi", int), ("occ_count", int), ("complete", bool), ("intact", bool)])
