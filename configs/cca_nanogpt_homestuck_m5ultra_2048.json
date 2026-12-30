@@ -2,21 +2,21 @@
   "run_name": "cca_nanogpt_homestuck_m5ultra_clodtok_2048",
   "seed": 20261230,
   "cluster": {
-    "distributed_backend": "jaccl",
+    "distributed_backend": "ring",
     "jaccl_hostfile": "configs/m5ultra_jaccl_ring_hosts.json",
     "expected_world_size": 4,
     "python": "/Users/mdot/.venv-mesh-uv/bin/python",
     "remote_dir": "/Users/mdot/attn_demo_speedrun",
     "hostfile_path": "/tmp/mlx_m5ultra_hosts.json",
     "ring_base_port": 32323,
-    "connections_per_ip": 1,
+    "connections_per_ip": 2,
     "gpu_cores_per_rank": 64,
     "gpu_bf16_tflops_per_rank": 100.0,
     "nodes": [
       {"rank": 0, "host": "m5ult2-ts", "ip": "10.0.0.56"},
       {"rank": 1, "host": "mdots-Mac-Studio-ts", "ip": "10.0.0.124"},
-      {"rank": 2, "host": "mdots-Mac-Studio-3-ts", "ip": "10.0.0.59"},
-      {"rank": 3, "host": "mdots-Mac-Studio-2-ts", "ip": "10.0.0.162"}
+      {"rank": 2, "host": "mdots-Mac-Studio-3-ts", "ip": "10.0.0.14"},
+      {"rank": 3, "host": "mdots-Mac-Studio-2-ts", "ip": "10.0.0.81"}
     ]
   },
   "data": {
