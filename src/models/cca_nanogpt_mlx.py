@@ -154,7 +154,9 @@ def _run_tb5_tunnel_child(spec_json: str) -> None:
     peers: dict[str, dict[str, str]] = cfg["peers"]
 
     def _tune(sock: socket.socket) -> None:
+        sock.settimeout(None)
         sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)
         for opt in (socket.SO_SNDBUF, socket.SO_RCVBUF):
             try:
                 sock.setsockopt(socket.SOL_SOCKET, opt, 4_194_304)
