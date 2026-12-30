@@ -108,7 +108,7 @@ class PageRenderConfig(NamedTuple):
     title_px: int = 30
     body_px: int = 24
     button_px: int = 22
-    cmd_px: int = 28
+    cmd_px: int = 30
     line_gap_px: int = 12
     include_panel: bool = True
     reveal_hidden_spans: bool = True
@@ -372,10 +372,12 @@ def render_homestuck_page(
         if nxt_title:
             cmd_lines.extend(_wrap_plain_line(f"> {nxt_title}", f_cmd, text_max_w))
 
-    title_lh, body_lh, cmd_lh = cfg.title_px + 12, cfg.body_px + cfg.line_gap_px, cfg.cmd_px + 12
+    title_lh, body_lh, cmd_lh = cfg.title_px + 12, cfg.body_px + cfg.line_gap_px, cfg.cmd_px + 14
     y = title_y0 = 24
-    y += len(title_lines) * title_lh + (16 if title_lines else 0)
-    title_y1 = panel_y0 = y
+    y += len(title_lines) * title_lh
+    title_y1 = y + (4 if title_lines else 0)
+    panel_y0 = title_y1 + (16 if title_lines else 0)
+    y = panel_y0
     if panel_img is not None:
         y += panel_img.height + 24
     body_y0 = log_box_y0 = y
@@ -459,8 +461,8 @@ def render_homestuck_page(
         theme_name=theme.name,
         text_type=text_type,
         rgb_u8=rgb_t,
-        title_y_span=(max(0, title_y0 - 12), min(total_h, title_y1 + 8)),
-        body_y_span=(max(0, body_y0 - 8), min(total_h, body_y1)),
+        title_y_span=(max(0, title_y0 - 8), min(total_h, title_y1)),
+        body_y_span=(max(0, body_y0 - 4), min(total_h, body_y1)),
         inner_x_span=(box_x0 + 8, box_x0 + box_w - 8),
         expected_lines=tuple(expected),
         canonical_text="\n".join(expected),
@@ -550,17 +552,18 @@ def _project_region_to_ink_u8(region_rgb_u8: torch.Tensor) -> torch.Tensor:
     return (255 - ((diff * 255) // rmax).clamp(0, 255)).to(torch.uint8)
 
 
-def _split_ink_tiles(bw_u8: torch.Tensor, max_tile_h: int = 960) -> list[torch.Tensor]:
-    """Split tall grayscale ink sheets at blank inter-line rows so Vision never downscales >2048px strips."""
-    h = int(bw_u8.shape[0])
+def _split_ink_tiles(bw_u8: torch.Tensor, max_tile_h: int = 920) -> list[torch.Tensor]:
+    """Split tall grayscale ink sheets at blank inter-line rows with 20px white margins."""
+    h, w = int(bw_u8.shape[0]), int(bw_u8.shape[1])
+    pad = torch.full((20, w), 255, dtype=torch.uint8)
     if h <= max_tile_h:
-        return [bw_u8]
+        return [torch.cat((pad, bw_u8, pad), dim=0)]
     blank = (255 - bw_u8.to(torch.int32)).amax(dim=1) < 20
     tiles: list[torch.Tensor] = []
     y0 = 0
     while y0 < h:
         if h - y0 <= max_tile_h:
-            tiles.append(bw_u8[y0:h])
+            tiles.append(torch.cat((pad, bw_u8[y0:h], pad), dim=0))
             break
         target = y0 + max_tile_h
         cut = target
@@ -568,7 +571,7 @@ def _split_ink_tiles(bw_u8: torch.Tensor, max_tile_h: int = 960) -> list[torch.T
             if bool(blank[cand].item()):
                 cut = cand
                 break
-        tiles.append(bw_u8[y0:cut])
+        tiles.append(torch.cat((pad, bw_u8[y0:cut], pad), dim=0))
         y0 = cut
     return tiles
 
