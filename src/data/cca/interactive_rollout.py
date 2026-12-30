@@ -45,7 +45,7 @@ from .computer_use import (
     MILD_OCR_CU01_CONFIG,
     encode_cu01_rollout_wire,
 )
-
+from .source_codecs import MuxReencodeConfig, _pcm_to_wav_bytes, opus_reference_transcode_pcm
 from .swf_inspect import SWFTextAndAffordances, extract_swf_text_and_buttons
 
 DEFAULT_CHROME_BIN = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
@@ -144,6 +144,27 @@ _RUFFLE_HOST_HTML = """<!doctype html>
     window.__lastObs = {frame, steps: control[1], entries, branches, children: children || []};
   };
   window.__capCanvas = document.createElement("canvas");
+  window.__getRuffleCursor = function() {
+    const pl = window.__player;
+    if (!pl) return "";
+    const sr = pl.shadowRoot;
+    const cv = sr ? sr.querySelector("canvas") : pl.querySelector("canvas");
+    return ((cv && cv.style && cv.style.cursor) || (pl.style && pl.style.cursor) || "");
+  };
+  window.__probeAffordances = function(pts, w, h) {
+    const hits = [];
+    for (const pt of pts) {
+      window.__lastObs = null;
+      window.__nextPlan = [0.0, 0, w, h, 1.0, [{MouseMove: {x: pt[0], y: pt[1]}}], [[0, true]], true];
+      for (let r = 0; r < 4 && !window.__lastObs; r++) { window.__pumpRaf(0.0); }
+      const cur = window.__getRuffleCursor();
+      const obs = window.__lastObs || {entries: 0, branches: 0};
+      if (cur === "pointer" || obs.entries > 0 || obs.branches > 0) {
+        hits.push({x: pt[0], y: pt[1], label: pt[2] || "probe", pointer: cur === "pointer", entries: obs.entries, branches: obs.branches});
+      }
+    }
+    return hits;
+  };
   window.__grabRufflePng = function(tw, th) {
     const pl = window.__player;
     if (!pl) return "";
@@ -398,6 +419,176 @@ def _png_b64_to_rgb_tensor(b64: str) -> torch.Tensor | None:
 _SPEAKER_RE = re.compile(r"\b([A-Z][A-Z0-9_]{2,15})\s*:")
 
 
+def _slice_looped_pcm(pcm: torch.Tensor | None, pos: int, dt_ms: int, sr: int) -> tuple[torch.Tensor | None, int]:
+    if pcm is None or pcm.numel() == 0 or dt_ms <= 0:
+        return None, pos
+    n_tot = int(pcm.shape[0])
+    want = max(256, round((dt_ms / 1000.0) * sr))
+    if pos >= n_tot:
+        pos %= n_tot
+    if pos + want <= n_tot:
+        return pcm[pos:pos + want].clone(), (pos + want) % n_tot
+    parts = [pcm[pos:]]
+    rem = want - int(parts[0].shape[0])
+    while rem > 0:
+        take = min(rem, n_tot)
+        parts.append(pcm[:take]); rem -= take
+    return torch.cat(parts, dim=0), (pos + want) % n_tot
+
+
+def _extract_swf_audio_pcm(
+    swf_bytes: bytes,
+    pack_root: Path,
+    child_urls: list[str],
+    cfg: MuxReencodeConfig,
+) -> torch.Tensor | None:
+    """Extract >95%-Opus perceptual reference PCM from external child audio or embedded SWF stream/event sound."""
+    for u in child_urls:
+        rel = urllib.parse.urlparse(u).path
+        rel = rel[len("/pack/"):] if rel.startswith("/pack/") else rel.lstrip("/")
+        fp = (pack_root / rel).resolve()
+        if fp.is_file() and fp.suffix.lower() in (".mp3", ".ogg", ".oga", ".wav", ".m4a"):
+            tr = opus_reference_transcode_pcm(fp, fp.suffix.lstrip(".").lower(), cfg)
+            if tr is not None and tr[0].numel() > 0:
+                return tr[0]
+    if len(swf_bytes) < 12 or swf_bytes[:3] not in (b"FWS", b"CWS", b"ZWS"):
+        return None
+    try:
+        if swf_bytes[:3] == b"FWS":
+            body = swf_bytes[8:]
+        elif swf_bytes[:3] == b"CWS":
+            body = zlib.decompress(swf_bytes[8:])
+        else:
+            import lzma
+            body = lzma.LZMADecompressor().decompress(swf_bytes[12:])
+    except Exception:
+        return None
+    nbits = body[0] >> 3; pos = ((5 + 4 * nbits + 7) >> 3) + 4; n = len(body)
+    sr_tab = (5512, 11025, 22050, 44100)
+    strm_chunks: list[bytes] = []; strm_fmt, strm_sr, strm_ch, strm_bits = -1, 22050, 1, 16
+    best_def: tuple[int, bytes, str] = (0, b"", "")
+    while pos + 2 <= n:
+        th = struct.unpack_from("<H", body, pos)[0]; pos += 2
+        tt, tl = th >> 6, th & 0x3F
+        if tl == 0x3F:
+            if pos + 4 > n:
+                break
+            tl = struct.unpack_from("<I", body, pos)[0]; pos += 4
+        if pos + tl > n or tt == 0:
+            break
+        pay = body[pos:pos + tl]; pos += tl
+        if tt in (18, 45) and len(pay) >= 4:
+            fh = pay[1]; strm_fmt, strm_sr = fh >> 4, sr_tab[(fh >> 2) & 3]
+            strm_bits, strm_ch = (16 if (fh & 2) else 8), (2 if (fh & 1) else 1)
+        elif tt == 19 and len(pay) > 4 and strm_fmt in (0, 2, 3):
+            strm_chunks.append(pay[4:] if strm_fmt == 2 else pay)
+        elif tt == 14 and len(pay) > 7 and len(pay) > best_def[0]:
+            _, fs = struct.unpack_from("<HB", pay, 0)
+            sf, ssr, s16, sch = fs >> 4, sr_tab[(fs >> 2) & 3], (16 if (fs & 2) else 8), (2 if (fs & 1) else 1)
+            ad = pay[7:]
+            if sf == 2 and len(ad) > 4:
+                best_def = (len(pay), ad[2:], "mp3")
+            elif sf in (0, 3):
+                best_def = (len(pay), _pcm_to_wav_bytes(ad, ssr, sch, s16), "wav")
+    if strm_chunks:
+        joined = b"".join(strm_chunks)
+        raw_in, ext_s = (joined, "mp3") if strm_fmt == 2 else (_pcm_to_wav_bytes(joined, strm_sr, strm_ch, strm_bits), "wav")
+        tr = opus_reference_transcode_pcm(raw_in, ext_s, cfg)
+        if tr is not None and tr[0].numel() > 0:
+            return tr[0]
+    if best_def[1]:
+        tr = opus_reference_transcode_pcm(best_def[1], best_def[2], cfg)
+        if tr is not None and tr[0].numel() > 0:
+            return tr[0]
+    return None
+
+
+def make_inkling2_choice_policy(
+    endpoint: str = "",
+    *,
+    model: str = "thinkingmachines/Inkling-2-Mini",
+    timeout_s: float = 2.5,
+    strict: bool = False,
+) -> ChoicePolicyFn:
+    """Build a ChoicePolicyFn targeting local `inkling2_server.py` (/v1/chat/completions) with novelty/pointer fallback."""
+    ep_url = (endpoint or os.environ.get("INKLING2_ENDPOINT", "")).rstrip("/")
+    live_http = False
+    if ep_url:
+        try:
+            with urllib.request.urlopen(f"{ep_url}/health", timeout=min(1.0, timeout_s)) as r:
+                live_http = (r.status == 200)
+        except Exception:
+            if strict:
+                raise
+            live_http = False
+    visit_counts: dict[str, int] = {}
+
+    def _choose(stage_rgb: torch.Tensor, candidates: list[dict[str, object]], ctx: dict[str, object]) -> int:
+        if not candidates:
+            return 0
+        src_key = str(ctx.get("source_id", ""))
+        if live_http and ep_url and stage_rgb is not None and stage_rgb.numel() > 0:
+            try:
+                t = stage_rgb[0] if stage_rgb.ndim == 4 else stage_rgb
+                im = Image.frombytes("RGB", (int(t.shape[1]), int(t.shape[0])), bytes(bytearray(t.contiguous().view(-1).tolist())))
+                im = im.resize((320, 240), Image.Resampling.BILINEAR)
+                buf = io.BytesIO(); im.save(buf, format="PNG")
+                b64 = base64.b64encode(buf.getvalue()).decode("ascii")
+                opts = "\n".join(
+                    f"{i}: {c.get('kind')} {c.get('label', '')} pointer={bool(c.get('pointer'))} visits={visit_counts.get(src_key + '|' + str(c.get('label', '')), 0)}"
+                    for i, c in enumerate(candidates[:20])
+                )
+                prompt = (
+                    f"Interactive Flash stage (frame={ctx.get('frame', 0)}, step={ctx.get('step', 0)}). "
+                    f"Pick the single best unvisited button, [PLAY]/advance control, or movement key index (0..{min(len(candidates), 20) - 1}) "
+                    f"to explore new rooms/dialogue. Reply ONLY with the integer index.\n{opts}"
+                )
+                body = json.dumps({
+                    "model": model,
+                    "messages": [{"role": "user", "content": [
+                        {"type": "image_url", "image_url": {"url": f"data:image/png;base64,{b64}"}},
+                        {"type": "text", "text": prompt},
+                    ]}],
+                    "max_tokens": 6,
+                    "temperature": 0.0,
+                }).encode("utf-8")
+                req = urllib.request.Request(f"{ep_url}/v1/chat/completions", data=body, headers={"Content-Type": "application/json"})
+                with urllib.request.urlopen(req, timeout=timeout_s) as resp:
+                    j = json.loads(resp.read().decode("utf-8", errors="replace"))
+                txt = str(j["choices"][0]["message"]["content"]).strip()
+                m = re.search(r"\b(\d+)\b", txt)
+                if m is not None:
+                    idx = int(m.group(1))
+                    if 0 <= idx < len(candidates):
+                        lbl_c = f"{src_key}|{candidates[idx].get('label')}"
+                        visit_counts[lbl_c] = visit_counts.get(lbl_c, 0) + 1
+                        ctx["policy_used"] = "inkling2_http"
+                        return idx
+            except Exception:
+                if strict:
+                    raise
+        best_i, best_sc = 0, -1e18
+        step_n = int(ctx.get("step", 1))
+        for i, c in enumerate(candidates):
+            lbl = str(c.get("label", ""))
+            k_vis = f"{src_key}|{lbl}"
+            vis = visit_counts.get(k_vis, 0)
+            low = lbl.lower()
+            kw_bonus = 6.0 if any(w in low for w in ("play", "start", "enter", "next", "skip", "go", "talk")) else 0.0
+            ptr_bonus = 8.0 if c.get("pointer") else (3.0 if c.get("hover") else 0.0)
+            btn_bonus = 4.0 if lbl.startswith("btn_") else (2.0 if lbl.startswith("mc_") else 0.0)
+            walk_bonus = 3.5 if (c.get("kind") == "key" and step_n >= 3) else 0.0
+            sc = ptr_bonus + kw_bonus + btn_bonus + walk_bonus - 5.5 * vis - 0.05 * i
+            if sc > best_sc:
+                best_sc, best_i = sc, i
+        k_best = f"{src_key}|{candidates[best_i].get('label', '')}"
+        visit_counts[k_best] = visit_counts.get(k_best, 0) + 1
+        ctx["policy_used"] = "affordance_novelty"
+        return best_i
+
+    return _choose
+
+
 def rollout_sburb_walkaround(
     sess: HeadlessInteractiveSession,
     html_rel: str,
@@ -507,11 +698,20 @@ def rollout_sburb_walkaround(
         if (!added) break;
       }}
 
+      const getBgmSrc = () => {{
+        try {{
+          if (Sburb.bgm && Sburb.bgm.asset && Sburb.bgm.asset.srcs && Sburb.bgm.asset.srcs.length > 0) {{
+            return String(Sburb.bgm.asset.srcs[0] || "");
+          }}
+        }} catch (e) {{}}
+        return "";
+      }};
+
       stepN(10); window.__sburbDraw();
       epochs.push({{
         kind: "boot", dt_ms: Math.round(10 * 1000 / {fps}),
         dx: 0, dy: 0, x: Math.round(Sburb.char.x || 325), y: Math.round(Sburb.char.y || 225),
-        dir: "", label: "room:" + Sburb.curRoom.name, text: "",
+        dir: "", label: "room:" + Sburb.curRoom.name, text: "", bgm: getBgmSrc(),
         png: window.__grabCanvasPng(document.getElementById("SBURBStage"), cw, ch)
       }});
 
@@ -552,7 +752,7 @@ def rollout_sburb_walkaround(
           epochs.push({{
             kind: "space", dt_ms: Math.round(6 * 1000 / {fps}),
             dx: 0, dy: 0, x: Math.round(Sburb.char.x || 0), y: Math.round(Sburb.char.y || 0),
-            dir: "Space", label, text: txt, png
+            dir: "Space", label, text: txt, bgm: getBgmSrc(), png
           }});
           captured++;
           Sburb.dialoger.nudge(); stepN(2);
@@ -605,7 +805,7 @@ def rollout_sburb_walkaround(
               epochs.push({{
                 kind: "walk", dt_ms: Math.round(12 * 1000 / {fps}),
                 dx, dy, x: Math.round(tx), y: Math.round(ty),
-                dir, label: "walk:" + rn + "/" + sp.name, text: "", png: ""
+                dir, label: "walk:" + rn + "/" + sp.name, text: "", bgm: getBgmSrc(), png: ""
               }});
               Sburb.performAction(act);
               stepN(4);
@@ -630,13 +830,17 @@ def rollout_sburb_walkaround(
     }
     ego_epochs: list[EgocentricEpoch] = []
     speakers: set[str] = set()
+    bgm_cache: dict[str, torch.Tensor | None] = {}
+    bgm_cursors: dict[str, int] = {}
+    sr_aud = int(cu01_cfg.mux_cfg.audio_sample_rate)
     for i, ep in enumerate(res.get("epochs", ())):
         kd = dir_map.get(ep.get("dir", ""), ())
         txt = str(ep.get("text", "") or "")
         for m_sp in _SPEAKER_RE.finditer(txt):
             speakers.add(m_sp.group(1))
+        dt_ep = int(ep.get("dt_ms", 33))
         act = ComputerUseAction(
-            dt_ms=int(ep.get("dt_ms", 33)),
+            dt_ms=dt_ep,
             x=int(ep.get("x", 0)),
             y=int(ep.get("y", 0)),
             dx=int(ep.get("dx", 0)),
@@ -646,8 +850,19 @@ def rollout_sburb_walkaround(
             keys_up=kd,
             affordance_label=str(ep.get("label", "")),
         )
+        aud_slice = None
+        bgm_u = str(ep.get("bgm", "") or "")
+        if bgm_u:
+            if bgm_u not in bgm_cache:
+                rel_a = urllib.parse.urlparse(bgm_u).path
+                rel_a = rel_a[len("/pack/"):] if rel_a.startswith("/pack/") else rel_a.lstrip("/")
+                rel_a = rel_a.replace("/Sfiles/", "/")
+                fp_a = (sess.pack_root / rel_a).resolve()
+                tr_a = opus_reference_transcode_pcm(fp_a, fp_a.suffix.lstrip(".").lower(), cu01_cfg.mux_cfg) if fp_a.is_file() else None
+                bgm_cache[bgm_u] = tr_a[0] if tr_a is not None else None
+            aud_slice, bgm_cursors[bgm_u] = _slice_looped_pcm(bgm_cache[bgm_u], bgm_cursors.get(bgm_u, 0), dt_ep, sr_aud)
         rgb = _png_b64_to_rgb_tensor(ep.get("png", ""))
-        ego_epochs.append(EgocentricEpoch(action=act, stage_rgb_u8=rgb, surfaced_text=txt, frame_ordinal=i))
+        ego_epochs.append(EgocentricEpoch(action=act, stage_rgb_u8=rgb, audio_pcm_i16=aud_slice, surfaced_text=txt, frame_ordinal=i))
 
     source_id = Path(html_rel).stem
     fps_q8 = round(fps * 256.0)
@@ -701,10 +916,20 @@ def rollout_swf_interactive(
       window.__player = player;
       const api = player.ruffle();
       window.__api = api;
+      const basePack = new URL("/pack/", location.href).href;
+      const rewrites = [
+        [/^https?:\\/\\/(?:(?:cdn|www)\\.)?mspaintadventures\\.com\\//i, basePack],
+        [/^https?:\\/\\/asset\\.uhc\\//i, basePack],
+        [/^https?:\\/\\/(?:www\\.)?sweetcred\\.com\\//i, basePack + "archive/sweetcred/"],
+        [/^https?:\\/\\/(?:www\\.)?timelesschaos\\.com\\/transferFiles\\//i, basePack + "storyfiles/hs2/03318/"],
+        [/^https?:\\/\\/(?:www\\.turner\\.com\\/planet\\/mp3|fozzy42\\.com\\/SoundClips\\/Themes\\/Movies|pasko\\.webs\\.com\\/foreign)\\//i, basePack + "storyfiles/hs2/00338/"],
+        [/^assets:\\/\\//i, basePack]
+      ];
       const p = api.load({{
         data,
         swfFileName: {json.dumps(swf_path.name)},
         base: new URL(".", url).href,
+        urlRewriteRules: rewrites,
         allowScriptAccess: false,
         allowNetworking: "internal",
         openUrlMode: "deny",
@@ -723,16 +948,31 @@ def rollout_swf_interactive(
     """
     sess.eval_js(load_js)
 
+    w_st, h_st = info.stage_wh
     candidates: list[dict[str, object]] = [
         {"kind": "click", "x": cx, "y": cy, "label": f"btn_{cid}@({cx},{cy})"}
-        for _, cid, cx, cy in info.button_targets[:32]
+        for _, cid, cx, cy in info.button_targets[:24]
+    ]
+    seen_xy = {(int(c["x"]) >> 3, int(c["y"]) >> 3) for c in candidates}
+    for _, scid, cx, cy, sname in info.sprite_targets[:20]:
+        if (cx >> 3, cy >> 3) not in seen_xy:
+            seen_xy.add((cx >> 3, cy >> 3))
+            candidates.append({"kind": "click", "x": cx, "y": cy, "label": f"{sname}@({cx},{cy})"})
+    grid_probes = [
+        (w_st // 2, round(h_st * 0.38), "preloader_mid_hi"),
+        (w_st // 2, h_st // 2, "center_click"),
+        (w_st // 2, round(h_st * 0.65), "preloader_mid_lo"),
+        (w_st // 2, round(h_st * 0.78), "play_lower"),
+        (w_st // 2, round(h_st * 0.88), "bottom_bar"),
+        (round(w_st * 0.85), round(h_st * 0.88), "next_corner"),
+        (round(w_st * 0.15), round(h_st * 0.88), "back_corner"),
+        (round(w_st * 0.25), h_st // 2, "mid_left"),
+        (round(w_st * 0.75), h_st // 2, "mid_right"),
     ]
     if not candidates:
-        candidates = [
-            {"kind": "click", "x": info.stage_wh[0] // 2, "y": info.stage_wh[1] // 2, "label": "center_click"},
-            {"kind": "click", "x": int(info.stage_wh[0] * 0.85), "y": int(info.stage_wh[1] * 0.88), "label": "next_corner"},
-        ]
-    is_walkaround = len(info.avm_dialogue) >= 20 or info.num_frames <= 5
+        for gx, gy, gl in grid_probes[:6]:
+            candidates.append({"kind": "click", "x": gx, "y": gy, "label": gl})
+    is_walkaround = len(info.avm_dialogue) >= 12 or info.num_frames <= 5 or len(info.sprite_targets) >= 16
     if is_walkaround:
         for k_nm in ("Space", "ArrowRight", "ArrowUp", "ArrowLeft", "ArrowDown"):
             candidates.append({"kind": "key", "key": k_nm, "label": f"key:{k_nm}"})
@@ -742,40 +982,71 @@ def rollout_swf_interactive(
 
     ego_epochs: list[EgocentricEpoch] = []
     speakers: set[str] = set()
+    child_urls: list[str] = []
     total_ticks = 0
     px = py = 0
-    cand_cursor = 0
+    active_policy = policy_fn or make_inkling2_choice_policy()
 
-    def step_burst(events_down: list, events_up: list, n_ticks: int, grab: bool) -> dict:
+    def refresh_stage_probes() -> None:
+        probe_pts = [[int(c["x"]), int(c["y"]), str(c["label"])] for c in candidates if c["kind"] == "click"][:24]
+        for gx, gy, gl in grid_probes:
+            probe_pts.append([gx, gy, gl])
+        hits = sess.eval_js(f"window.__probeAffordances({json.dumps(probe_pts)}, {w_st}, {h_st})") or []
+        by_xy = {(int(c["x"]) >> 3, int(c["y"]) >> 3): c for c in candidates if c["kind"] == "click"}
+        new_front: list[dict[str, object]] = []
+        for h in hits:
+            hx, hy = int(h["x"]), int(h["y"])
+            key = (hx >> 3, hy >> 3)
+            if key in by_xy:
+                by_xy[key]["pointer"] = bool(h.get("pointer")) or bool(by_xy[key].get("pointer"))
+                by_xy[key]["hover"] = True
+            else:
+                entry = {"kind": "click", "x": hx, "y": hy, "label": f"live_{h.get('label', 'hit')}@({hx},{hy})", "pointer": bool(h.get("pointer")), "hover": True}
+                by_xy[key] = entry; new_front.append(entry)
+        if new_front:
+            candidates[:0] = new_front
+
+    def step_burst(events_down: list, events_up: list, n_ticks: int, grab: bool, *, hold_key: bool = False, early_halt: bool = True) -> dict:
+        up_tick = max(2, int(n_ticks) - 2) if hold_key else 2
+        can_halt = early_halt and (not is_walkaround) and (not hold_key)
         js = f"""
         (async () => {{
           const dt = {1000.0 / max(1.0, fps)};
           const w = {info.stage_wh[0]}, h = {info.stage_wh[1]};
           const evDown = {json.dumps(events_down)}, evUp = {json.dumps(events_up)};
-          let ticksRun = 0, lastFrame = -1, halted = false;
+          let ticksRun = 0, lastFrame = -1, sameCount = 0;
+          const childAcc = [];
           for (let i = 0; i < {int(n_ticks)}; i++) {{
             for (let wq = 0; wq < 40 && window.__pendingLoads > 0; wq++) {{
               window.__pumpRaf(dt); await new Promise(r => setTimeout(r, 5));
             }}
-            const evs = (i === 0) ? evDown : ((i === 2) ? evUp : []);
+            const evs = (i === 0) ? evDown : ((i === {up_tick}) ? evUp : []);
             const ptrs = (i === 0 && evDown.length > 0 && evDown[0].MouseMove) ? [[0, true]] : [];
             window.__lastObs = null;
             window.__nextPlan = [dt, 1, w, h, 1.0, evs, ptrs, true];
             for (let r = 0; r < 4 && !window.__lastObs; r++) {{ window.__pumpRaf(dt); }}
             ticksRun++;
             if (window.__lastObs) {{
+              if (window.__lastObs.children && window.__lastObs.children.length) {{
+                for (const ch of window.__lastObs.children) childAcc.push(String(ch[1] || ch));
+              }}
               const cf = window.__lastObs.frame;
-              if (i >= 4 && cf === lastFrame && !{json.dumps(is_walkaround)}) {{ halted = true; break; }}
+              if (cf === lastFrame) sameCount++; else sameCount = 0;
+              if ({json.dumps(can_halt)} && i >= 6 && sameCount >= 4) break;
               lastFrame = cf;
             }}
           }}
           const png = {json.dumps(grab)} ? window.__grabRufflePng({sw}, {sh}) : "";
-          return {{ticksRun, obs: window.__lastObs, nav: window.__navLinks.slice(-4), png}};
+          return {{ticksRun, obs: window.__lastObs, children: childAcc, nav: window.__navLinks.slice(-4), png}};
         }})()
         """
         return sess.eval_js(js)
 
-    r0 = step_burst([], [], min(40, ticks_per_burst), True)
+    r0 = step_burst([], [], 48, True, early_halt=False)
+    for cu in r0.get("children", ()):
+        if cu and cu not in child_urls:
+            child_urls.append(cu)
+    refresh_stage_probes()
     total_ticks += int(r0.get("ticksRun", 0))
     cur_frame = int((r0.get("obs") or {}).get("frame", 0))
     t_chunk0 = "\n".join(all_texts[:txt_per_step]) if txt_per_step else ""
@@ -796,15 +1067,18 @@ def rollout_swf_interactive(
         "ArrowDown": HID_KEY_DOWN,
         "ArrowUp": HID_KEY_UP,
     }
+    source_id = swf_path.stem
 
     for step_i in range(1, max_decisions):
         if not is_walkaround and info.num_frames > 5 and cur_frame >= info.num_frames - 1 and step_i > 2:
             break
-        if policy_fn is not None and len(candidates) >= 2 and ego_epochs[-1].stage_rgb_u8 is not None:
-            c_idx = int(policy_fn(ego_epochs[-1].stage_rgb_u8, candidates, {"frame": cur_frame, "step": step_i})) % len(candidates)
+        last_img = next((e.stage_rgb_u8 for e in reversed(ego_epochs) if e.stage_rgb_u8 is not None), None)
+        if len(candidates) >= 2 and last_img is not None:
+            c_idx = int(active_policy(last_img, candidates, {"frame": cur_frame, "step": step_i, "source_id": source_id})) % len(candidates)
         else:
-            c_idx = cand_cursor % len(candidates); cand_cursor += 1
+            c_idx = (step_i - 1) % len(candidates)
         choice = candidates[c_idx]
+        hold_key = False
         if choice["kind"] == "click":
             tx, ty = int(choice["x"]), int(choice["y"])
             dx, dy = tx - px, ty - py
@@ -813,11 +1087,12 @@ def rollout_swf_interactive(
             ev_dn = [{"MouseMove": pt}, {"MouseDown": {"x": float(tx), "y": float(ty), "button": "Left", "index": 0}}]
             ev_up = [{"MouseUp": {"x": float(tx), "y": float(ty), "button": "Left"}}]
             act_proto = ComputerUseAction(
-                dt_ms=0, x=tx, y=ty, dx=dx, dy=dy, cursor_affordance=1,
+                dt_ms=0, x=tx, y=ty, dx=dx, dy=dy, cursor_affordance=2 if choice.get("pointer") else 1,
                 buttons_down=BTN_LEFT, buttons_up=BTN_LEFT, affordance_label=str(choice["label"]),
             )
         else:
             kn = str(choice["key"])
+            hold_key = kn.startswith("Arrow")
             lk = {"Character": " "} if kn == "Space" else {"Named": kn}
             kd_obj = {"key": {"physical_key": kn, "key_location": "Standard", "logical_key": lk}}
             ev_dn = [{"KeyDown": kd_obj}]; ev_up = [{"KeyUp": kd_obj}]
@@ -827,10 +1102,16 @@ def rollout_swf_interactive(
                 keys_down=(hk,), keys_up=(hk,), affordance_label=str(choice["label"]),
             )
         grab_now = (step_i <= 4) or (step_i % 2 == 0)
-        rs = step_burst(ev_dn, ev_up, ticks_per_burst, grab_now)
+        rs = step_burst(ev_dn, ev_up, ticks_per_burst, grab_now, hold_key=hold_key)
+        for cu in rs.get("children", ()):
+            if cu and cu not in child_urls:
+                child_urls.append(cu)
         trun = max(1, int(rs.get("ticksRun", 1)))
         total_ticks += trun
-        cur_frame = int((rs.get("obs") or {}).get("frame", cur_frame))
+        nxt_frame = int((rs.get("obs") or {}).get("frame", cur_frame))
+        if nxt_frame != cur_frame:
+            cur_frame = nxt_frame
+            refresh_stage_probes()
         lo_t, hi_t = step_i * txt_per_step, (step_i + 1) * txt_per_step
         t_chunk = "\n".join(all_texts[lo_t:hi_t]) if (txt_per_step and lo_t < len(all_texts)) else ""
         for m_sp in _SPEAKER_RE.finditer(t_chunk):
@@ -842,7 +1123,14 @@ def rollout_swf_interactive(
             frame_ordinal=cur_frame,
         ))
 
-    source_id = swf_path.stem
+    aud_pcm = _extract_swf_audio_pcm(swf_bytes, sess.pack_root, child_urls, cu01_cfg.mux_cfg)
+    if aud_pcm is not None and aud_pcm.numel() > 0:
+        sr_a, cur_a = int(cu01_cfg.mux_cfg.audio_sample_rate), 0
+        with_aud: list[EgocentricEpoch] = []
+        for ep in ego_epochs:
+            sl_a, cur_a = _slice_looped_pcm(aud_pcm, cur_a, ep.action.dt_ms, sr_a)
+            with_aud.append(ep._replace(audio_pcm_i16=sl_a))
+        ego_epochs = with_aud
     wire, cut = encode_cu01_rollout_wire(
         source_id, ego_epochs, viewport_wh=(sw, sh), fps_q8=round(fps * 256.0), cfg=cu01_cfg,
     )

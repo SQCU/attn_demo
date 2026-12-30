@@ -72,8 +72,8 @@ _MODULE_EXPORTS: dict[str, tuple[str, ...]] = {
         "SWFTextAndAffordances", "extract_swf_text_and_buttons",
     ),
     ".cca.interactive_rollout": (
-        "OPENBOUND_ENTRIES", "RolloutCapture",
-        "HeadlessInteractiveSession",
+        "OPENBOUND_ENTRIES", "ChoicePolicyFn", "RolloutCapture",
+        "HeadlessInteractiveSession", "make_inkling2_choice_policy",
         "rollout_sburb_walkaround", "rollout_swf_interactive",
     ),
     ".clodtok": (

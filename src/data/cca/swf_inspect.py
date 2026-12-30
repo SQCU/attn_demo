@@ -19,6 +19,7 @@ class SWFTextAndAffordances(NamedTuple):
     edit_texts: tuple[str, ...]
     avm_dialogue: tuple[str, ...]
     button_targets: tuple[tuple[int, int, int, int], ...]
+    sprite_targets: tuple[tuple[int, int, int, int, str], ...] = ()
 
 
 def _swf_read_bits(buf: bytes, bit_pos: int, n_bits: int, signed: bool = False) -> tuple[int, int]:
@@ -56,6 +57,16 @@ def _swf_read_matrix(buf: bytes, off: int) -> tuple[tuple[float, float], int]:
     nt, bp = _swf_read_bits(buf, bp, 5)
     tx, bp = _swf_read_bits(buf, bp, nt, True); ty, bp = _swf_read_bits(buf, bp, nt, True)
     return (tx / 20.0, ty / 20.0), (bp + 7) >> 3
+
+
+def _swf_skip_cxform(buf: bytes, off: int, with_alpha: bool = True) -> int:
+    if off >= len(buf):
+        return off
+    ha_hm, bp = _swf_read_bits(buf, off * 8, 2)
+    ha, hm = (ha_hm >> 1) & 1, ha_hm & 1
+    nb, bp = _swf_read_bits(buf, bp, 4)
+    bp += (ha + hm) * (4 if with_alpha else 3) * nb
+    return (bp + 7) >> 3
 
 
 def _swf_read_u30(buf: bytes, pos: int) -> tuple[int, int]:
@@ -109,20 +120,34 @@ def extract_swf_text_and_buttons(swf_bytes: bytes) -> SWFTextAndAffordances | No
     font_codes: dict[int, tuple[int, ...]] = {}
     shape_bounds: dict[int, tuple[float, float, float, float]] = {}
     btn_bounds: dict[int, tuple[float, float, float, float]] = {}
+    sprite_bounds: dict[int, tuple[float, float, float, float]] = {}
+    sprite_btns: dict[int, list[tuple[int, float, float]]] = {}
+    sprite_named: dict[int, list[tuple[int, float, float, str]]] = {}
+    sym_names: dict[int, str] = {}
     static_txts: list[str] = []; edit_txts: list[str] = []; avm_txts: list[str] = []
     seen_txt: set[str] = set()
     stop_frames: list[int] = []
     btn_targets: list[tuple[int, int, int, int]] = []
     seen_btns: set[tuple[int, int, int]] = set()
+    spr_targets: list[tuple[int, int, int, int, str]] = []
+    seen_sprs: set[tuple[int, int]] = set()
 
     def add_txt(dst: list[str], raw_s: str, *, from_avm: bool = False) -> None:
         cs = _clean_swf_string(raw_s, from_avm=from_avm)
         if cs and cs not in seen_txt:
             seen_txt.add(cs); dst.append(cs)
 
-    def walk_tags(buf: bytes, is_root: bool) -> None:
+    def _clamp_pt(px_f: float, py_f: float) -> tuple[int, int] | None:
+        if not (-32.0 <= px_f <= sw + 32.0 and -32.0 <= py_f <= sh + 32.0):
+            return None
+        return max(2, min(sw - 3, round(px_f))), max(2, min(sh - 3, round(py_f)))
+
+    def walk_tags(buf: bytes, is_root: bool) -> tuple[tuple[float, float, float, float], list[tuple[int, float, float]], list[tuple[int, float, float, str]]]:
         p, bn, frame = 0, len(buf), 0
-        placed: dict[int, tuple[int, float, float]] = {}
+        placed: dict[int, tuple[int, float, float, str]] = {}
+        ux0, uy0, ux1, uy1 = 1e9, 1e9, -1e9, -1e9
+        loc_btns: list[tuple[int, float, float]] = []
+        loc_named: list[tuple[int, float, float, str]] = []
         while p + 2 <= bn:
             th = struct.unpack_from("<H", buf, p)[0]; p += 2
             tt, tl = th >> 6, th & 0x3F
@@ -133,10 +158,25 @@ def extract_swf_text_and_buttons(swf_bytes: bytes) -> SWFTextAndAffordances | No
             if p + tl > bn or tt == 0:
                 break
             pay = buf[p:p + tl]; p += tl
-            if tt == 1 and is_root:
+            if tt == 1:
                 frame += 1
             elif tt == 39 and len(pay) >= 4:
-                walk_tags(pay[4:], False)
+                scid = struct.unpack_from("<H", pay, 0)[0]
+                sbox, sb_l, sn_l = walk_tags(pay[4:], False)
+                sprite_bounds[scid] = sbox
+                if sb_l:
+                    sprite_btns[scid] = sb_l
+                if sn_l:
+                    sprite_named[scid] = sn_l
+            elif tt == 76 and len(pay) >= 2:
+                cnt = struct.unpack_from("<H", pay, 0)[0]; q = 2
+                for _ in range(cnt):
+                    if q + 3 > len(pay):
+                        break
+                    scid = struct.unpack_from("<H", pay, q)[0]; z = pay.find(b"\x00", q + 2)
+                    if z < 0:
+                        break
+                    sym_names[scid] = pay[q + 2:z].decode("utf-8", errors="replace"); q = z + 1
             elif tt in (2, 22, 32, 83) and len(pay) >= 4:
                 cid = struct.unpack_from("<H", pay, 0)[0]
                 shape_bounds[cid], _ = _swf_read_rect(pay, 2)
@@ -151,44 +191,85 @@ def extract_swf_text_and_buttons(swf_bytes: bytes) -> SWFTextAndAffordances | No
                     cid = struct.unpack_from("<H", pay, q)[0]; q += 4
                     (mtx, mty), q = _swf_read_matrix(pay, q)
                     if tt == 34 and q < len(pay):
-                        nb_c, bp_c = _swf_read_bits(pay, q * 8, 2)
-                        hm, ha = (nb_c >> 1) & 1, nb_c & 1
-                        nb2, bp_c = _swf_read_bits(pay, bp_c, 4)
-                        bp_c += (hm + ha) * 4 * nb2; q = (bp_c + 7) >> 3
+                        q = _swf_skip_cxform(pay, q, True)
                     if st & 0x08:
                         q += 1
                     if st & 0x10 and q < len(pay):
                         q += 1
-                    sb = shape_bounds.get(cid, (-16.0, -16.0, 16.0, 16.0))
+                    sb = shape_bounds.get(cid) or sprite_bounds.get(cid) or (-16.0, -16.0, 16.0, 16.0)
                     bx0, by0 = min(bx0, sb[0] + mtx), min(by0, sb[1] + mty)
                     bx1, by1 = max(bx1, sb[2] + mtx), max(by1, sb[3] + mty)
                 btn_bounds[bid] = (bx0, by0, bx1, by1) if bx0 <= bx1 else (-20.0, -12.0, 20.0, 12.0)
-            elif tt in (26, 70) and is_root and len(pay) >= 3:
-                flg = pay[0]; q = 2 if tt == 70 else 1
+            elif tt in (26, 70) and len(pay) >= 3:
+                flg, flg2 = pay[0], (pay[1] if tt == 70 else 0)
+                q = 2 if tt == 70 else 1
                 if q + 2 > len(pay):
                     continue
                 depth = struct.unpack_from("<H", pay, q)[0]; q += 2
-                if tt == 70 and ((pay[1] & 0x08) or (pay[1] & 0x10)):
+                if tt == 70 and ((flg2 & 0x08) or (flg2 & 0x10)):
                     z = pay.find(b"\x00", q)
                     if z < 0:
                         continue
                     q = z + 1
-                cid, tx, ty = placed.get(depth, (0, 0.0, 0.0))
+                cid, tx, ty, inst_nm = placed.get(depth, (0, 0.0, 0.0, ""))
                 if flg & 0x02:
                     if q + 2 > len(pay):
                         continue
                     cid = struct.unpack_from("<H", pay, q)[0]; q += 2
                 if flg & 0x04:
                     (tx, ty), q = _swf_read_matrix(pay, q)
-                placed[depth] = (cid, tx, ty)
+                if flg & 0x08:
+                    q = _swf_skip_cxform(pay, q, True)
+                if flg & 0x10:
+                    q += 2
+                if flg & 0x20 and q < len(pay):
+                    z = pay.find(b"\x00", q)
+                    if z >= 0:
+                        inst_nm = pay[q:z].decode("utf-8", errors="replace"); q = z + 1
+                placed[depth] = (cid, tx, ty, inst_nm)
+                cb = btn_bounds.get(cid) or sprite_bounds.get(cid) or shape_bounds.get(cid)
+                if cb is not None and cb[0] <= cb[2]:
+                    ux0, uy0 = min(ux0, cb[0] + tx), min(uy0, cb[1] + ty)
+                    ux1, uy1 = max(ux1, cb[2] + tx), max(uy1, cb[3] + ty)
                 if cid in btn_bounds:
                     bb = btn_bounds[cid]
-                    cx = max(2, min(sw - 3, round(tx + 0.5 * (bb[0] + bb[2]))))
-                    cy = max(2, min(sh - 3, round(ty + 0.5 * (bb[1] + bb[3]))))
-                    key = (cid, cx >> 3, cy >> 3)
-                    if key not in seen_btns:
-                        seen_btns.add(key); btn_targets.append((frame, cid, cx, cy))
-            elif tt == 28 and is_root and len(pay) >= 2:
+                    rcx, rcy = tx + 0.5 * (bb[0] + bb[2]), ty + 0.5 * (bb[1] + bb[3])
+                    if is_root:
+                        pt = _clamp_pt(rcx, rcy)
+                        if pt is not None and (cid, pt[0] >> 3, pt[1] >> 3) not in seen_btns:
+                            seen_btns.add((cid, pt[0] >> 3, pt[1] >> 3)); btn_targets.append((frame, cid, pt[0], pt[1]))
+                    elif len(loc_btns) < 24:
+                        loc_btns.append((cid, rcx, rcy))
+                if cid in sprite_btns:
+                    for b_cid, bx_r, by_r in sprite_btns[cid]:
+                        if is_root:
+                            pt = _clamp_pt(tx + bx_r, ty + by_r)
+                            if pt is not None and (b_cid, pt[0] >> 3, pt[1] >> 3) not in seen_btns:
+                                seen_btns.add((b_cid, pt[0] >> 3, pt[1] >> 3)); btn_targets.append((frame, b_cid, pt[0], pt[1]))
+                        elif len(loc_btns) < 24:
+                            loc_btns.append((b_cid, tx + bx_r, ty + by_r))
+                if cid in sprite_bounds:
+                    sb = sprite_bounds[cid]
+                    bw, bh = sb[2] - sb[0], sb[3] - sb[1]
+                    rcx, rcy = tx + 0.5 * (sb[0] + sb[2]), ty + 0.5 * (sb[1] + sb[3])
+                    lbl = inst_nm or sym_names.get(cid, "")
+                    has_clip = (flg & 0x80) != 0
+                    good_sz = (12.0 <= bw <= sw * 0.85) and (10.0 <= bh <= sh * 0.65)
+                    kw_hit = any(k in lbl.lower() for k in ("play", "start", "btn", "button", "next", "enter", "skip", "go", "arrow", "menu", "opt", "char", "retry", "cont"))
+                    if is_root:
+                        if cid in sprite_named:
+                            for n_cid, nx_r, ny_r, n_lbl in sprite_named[cid]:
+                                pt = _clamp_pt(tx + nx_r, ty + ny_r)
+                                if pt is not None and (pt[0] >> 4, pt[1] >> 4) not in seen_sprs:
+                                    seen_sprs.add((pt[0] >> 4, pt[1] >> 4)); spr_targets.append((frame, n_cid, pt[0], pt[1], n_lbl))
+                        if (kw_hit or has_clip or good_sz) and len(spr_targets) < 48:
+                            pt = _clamp_pt(rcx, rcy)
+                            if pt is not None and (pt[0] >> 4, pt[1] >> 4) not in seen_sprs:
+                                seen_sprs.add((pt[0] >> 4, pt[1] >> 4))
+                                spr_targets.append((frame, cid, pt[0], pt[1], lbl or f"mc_{cid}"))
+                    elif (kw_hit or has_clip or (frame <= 2 and good_sz)) and len(loc_named) < 16:
+                        loc_named.append((cid, rcx, rcy, lbl or f"mc_{cid}"))
+            elif tt == 28 and len(pay) >= 2:
                 placed.pop(struct.unpack_from("<H", pay, 2 if len(pay) >= 4 else 0)[0], None)
             elif tt in (13, 62) and len(pay) >= 4:
                 fid, nlen = pay[0] | (pay[1] << 8), pay[2]
@@ -323,11 +404,14 @@ def extract_swf_text_and_buttons(swf_bytes: bytes) -> SWFTextAndAffordances | No
                         if q + sl_n > len(pay):
                             break
                         add_txt(avm_txts, pay[q:q + sl_n].decode("utf-8", errors="replace"), from_avm=True); q += sl_n
+        box = (ux0, uy0, ux1, uy1) if ux0 <= ux1 else (-20.0, -12.0, 20.0, 12.0)
+        return box, loc_btns, loc_named
 
     walk_tags(body[r_end + 4:], True)
+    spr_targets.sort(key=lambda r: (0 if any(k in r[4].lower() for k in ("play", "start", "btn", "button", "enter", "next", "skip")) else 1, r[0]))
     return SWFTextAndAffordances(
         stage_wh=(sw, sh), fps=max(1.0, fps_q8 / 256.0), num_frames=fcnt,
         stop_frames=tuple(stop_frames), static_texts=tuple(static_txts),
         edit_texts=tuple(edit_txts), avm_dialogue=tuple(avm_txts),
-        button_targets=tuple(btn_targets),
+        button_targets=tuple(btn_targets), sprite_targets=tuple(spr_targets),
     )
