@@ -46,13 +46,18 @@ def main() -> None:
     ap.add_argument("--curriculum", type=Path, default=DEFAULT_CURRICULUM)
     ap.add_argument("--out-dir", type=Path, default=DEFAULT_OUT_DIR)
     ap.add_argument("--sizes", type=str, default="768,2048")
-    ap.add_argument("--docs-per-source", type=int, default=320)
-    ap.add_argument("--max-bytes-per-group", type=int, default=2_621_440)
+    ap.add_argument("--docs-per-source", type=int, default=384)
+    ap.add_argument("--max-bytes-per-group", type=int, default=3_145_728)
     ap.add_argument("--report", type=Path, default=None)
     args = ap.parse_args()
 
     t0 = time.perf_counter()
     loader = LiveCorpusLoader(curriculum=args.curriculum, vocab_dir=None, prefetch=4)
+    by_src_docs: dict[str, list[bytes]] = {s: [] for s in loader.source_names}
+    for samp in loader.iter_documents(split="train", is_chat=False, raw=True, stop=768):
+        by_src_docs[samp.source].append(samp.wire)
+    for samp in loader.iter_documents(split="train", is_chat=True, raw=True, stop=256):
+        by_src_docs[samp.source].append(samp.wire)
     groups: list[list[bytes]] = []
     weights: list[float] = []
     group_meta: list[dict[str, object]] = []
@@ -60,16 +65,15 @@ def main() -> None:
     src_weights_pre = loader.weights[False]
     for s_idx, src_name in enumerate(loader.source_names):
         src = loader.sources[src_name]
-        w_docs: list[bytes] = []
-        tot_b = 0
+        w_docs: list[bytes] = list(by_src_docs[src_name])
+        tot_b = sum(len(w) for w in w_docs)
         for k in range(int(args.docs_per_source)):
+            if tot_b >= int(args.max_bytes_per_group):
+                break
             is_c = (k % 3 == 2) and ("chat" in src.modalities or src.arm == "multimodal")
             samp = loader.sample(s_idx * 100_000 + k, split="train", is_chat=is_c, source=src_name)
             w_docs.append(samp.wire)
             tot_b += len(samp.wire)
-            if tot_b >= int(args.max_bytes_per_group):
-                break
-        # Append one compact synthetic byte-range witness on train group 0 so all 256 byte atoms appear in seed stats
         groups.append(w_docs)
         gw = float(src_weights_pre.get(src_name, 1.0 / len(loader.source_names)))
         weights.append(gw)
@@ -87,7 +91,7 @@ def main() -> None:
     emitted: dict[str, dict[str, object]] = {}
     for sz in sizes:
         cfg = clodtok.VocabTrainConfig(
-            vocab_size=sz, max_piece_len=12, overshoot=1.35, em_iters=3, floor=1e-30, min_pair_freq=10,
+            vocab_size=sz, max_piece_len=12, overshoot=4.0, em_iters=4, floor=1e-30, min_pair_freq=12,
         )
         for vname, meth in (("clodtok", 3), ("mingram", 2)):
             tf0 = time.perf_counter()

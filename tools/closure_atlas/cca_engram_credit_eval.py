@@ -774,16 +774,21 @@ def _compound_coverage(directory: Path, vocab_size: int | None = None) -> dict[s
     n_words = len(words)
     by_word = {w: i for i, w in enumerate(words)}
     lengths = [len(w) for w in words]
-    workers = min(max(os.cpu_count() or 1, 1), n_words)
-
-    def _check_chunk(bounds: tuple[int, int]):
-        lo, hi = bounds
-        local_c: dict[str, set[int]] = {k: set() for k in ("flat", "one_section", "two_stages")}
-        local_e: Counter[str] = Counter()
-        local_x: dict[str, Any] = {}
-        comp = ties = coll = moved = 0
-        rank = lambda pair: (scores[pair[0]] + scores[pair[1]], lengths[pair[0]])
-        for i in range(lo, hi):
+    rank = lambda pair: (scores[pair[0]] + scores[pair[1]], lengths[pair[0]])
+    eng = clodtok.default_engine()
+    compounds: dict[str, set[int]] = {k: set() for k in ("flat", "one_section", "two_stages")}
+    errors: Counter[str] = Counter()
+    examples: dict[str, Any] = {}
+    comp = ties = coll = moved = 0
+    row_step = 8
+    for r0 in range(0, n_words, row_step):
+        r1 = min(n_words, r0 + row_step)
+        flat_buf = bytearray()
+        flat_spans: list[tuple[int, int, int, int]] = []
+        pair_meta: list[tuple[int, int, tuple[int, ...], tuple[int, ...]]] = []
+        wires_1: list[bytes] = []
+        wires_2: list[bytes] = []
+        for i in range(r0, r1):
             a = words[i]
             for j, b in enumerate(words):
                 x = a + b
@@ -798,57 +803,62 @@ def _compound_coverage(directory: Path, vocab_size: int | None = None) -> dict[s
                     if len(paths) > 1:
                         bs = rank(best)[0]
                         ties += int(sum(rank(p)[0] == bs for p in paths) > 1)
-                got = tuple(memoryview(vocab.tile(x)).cast("H"))
-                retie = tuple(memoryview(twin.tile(x)).cast("H"))
-                local_c["flat"].update(k for k in got if k >= 256)
-                if got != best or retie != trailing:
-                    local_e["flat"] += 1
-                    local_x.setdefault("flat", [i, j, best, got, trailing, retie])
-                for route, sections in (("one_section", (x,)), ("two_stages", (a, b))):
-                    dense = [bytes(sec) for sec in sections]
-                    wire, _ = ccctok.encode_closure(ccctok.DeclaredClosure(b"SECT", b"1", tuple(ccctok.ByteRoot(b"", b"", row) for row in dense)))
-                    forest = ccctok.detokenize(wire)
-                    ids = clodtok.encode_ids(forest, vocab)
-                    restored = clodtok.detokenize_ids(ids, vocab)
-                    expected = best if i and j and len(sections) == 1 else tuple(k for k in (i, j) if k)
-                    actual: list[int] = []
-                    cursor = 0
-                    flat = memoryview(ids).cast("H")
-                    for sp in forest.spans:
-                        if sp.kind not in ccctok.ROLE_NAMES:
-                            continue
-                        first, pos = cursor, sp.wire_lo
-                        while pos < sp.wire_hi and cursor < len(flat):
-                            pos += lengths[flat[cursor]]
-                            cursor += 1
-                        if pos != sp.wire_hi:
-                            local_e[route] += 1
-                            local_x.setdefault(route, [i, j, "crossing", pos, sp.wire_hi])
-                        if sp.kind == ccctok.SPAN_VALUES_KIND:
-                            actual.extend(flat[first:cursor])
-                    local_c[route].update(k for k in actual if k >= 256)
-                    kids = [idx for idx, enc in enumerate(restored.enclosures) if enc.parent == 0]
-                    if (tuple(actual) != expected or cursor != len(flat) or not restored.strict_valid
-                            or restored.wire != wire or len(kids) != len(dense)
-                            or any(restored.restore_bytes(kids[k]) != row for k, row in enumerate(dense))):
-                        local_e[route] += 1
-                        local_x.setdefault(route, [i, j, expected, actual])
-        return local_c, local_e, local_x, comp, ties, coll, moved
-
-    chunk = (n_words + workers - 1) // workers
-    with ThreadPoolExecutor(max_workers=workers) as pool:
-        results = list(pool.map(_check_chunk, [(lo, min(lo + chunk, n_words)) for lo in range(0, n_words, chunk)]))
-    compounds: dict[str, set[int]] = {k: set() for k in ("flat", "one_section", "two_stages")}
-    errors: Counter[str] = Counter()
-    examples: dict[str, Any] = {}
-    comp = ties = coll = moved = 0
-    for lc, le, lx, lcmp, lst, lcol, lmv in results:
-        for k in compounds:
-            compounds[k].update(lc[k])
-        errors.update(le)
-        for k, wit in lx.items():
-            examples.setdefault(k, wit)
-        comp += lcmp; ties += lst; coll += lcol; moved += lmv
+                flat_spans.append((len(flat_buf), len(x), 6, len(pair_meta)))
+                flat_buf.extend(x)
+                pair_meta.append((i, j, best, trailing))
+                wires_1.append(ccctok.encode_closure(ccctok.DeclaredClosure(b"SECT", b"1", (ccctok.ByteRoot(b"", b"", x),)))[0])
+                wires_2.append(ccctok.encode_closure(ccctok.DeclaredClosure(b"SECT", b"1", (ccctok.ByteRoot(b"", b"", a), ccctok.ByteRoot(b"", b"", b))))[0])
+        fb_t = torch.frombuffer(flat_buf, dtype=torch.uint8)
+        sp_t = torch.tensor(flat_spans, dtype=torch.int32)
+        with eng._lock:
+            got_ids, _, got_ib = eng.encode_spans_viterbi(fb_t, sp_t, None, vocab, rounds=1, count_only=True)
+            ret_ids, _, ret_ib = eng.encode_spans_viterbi(fb_t, sp_t, None, twin, rounds=1, count_only=True)
+        got_l = (got_ids.view(torch.int16).to(torch.int64) & 0xFFFF).tolist()
+        ret_l = (ret_ids.view(torch.int16).to(torch.int64) & 0xFFFF).tolist()
+        gib_l, rib_l = got_ib.tolist(), ret_ib.tolist()
+        for p_idx, (i, j, best, trailing) in enumerate(pair_meta):
+            g0, gn = gib_l[p_idx][0], gib_l[p_idx][1]
+            t0, tn = rib_l[p_idx][0], rib_l[p_idx][1]
+            got = tuple(got_l[g0:g0 + gn])
+            retie = tuple(ret_l[t0:t0 + tn])
+            compounds["flat"].update(k for k in got if k >= 256)
+            if got != best or retie != trailing:
+                errors["flat"] += 1
+                examples.setdefault("flat", [i, j, best, got, trailing, retie])
+        for route, w_list in (("one_section", wires_1), ("two_stages", wires_2)):
+            w_ids_t, _, w_ib_t, _ = clodtok.encode_wires_batch_fused(w_list, vocab)
+            w_ids_b = clodtok.tensor_bytes(w_ids_t)
+            w_flat = memoryview(w_ids_b).cast("H")
+            w_ib_l = w_ib_t.tolist()
+            for p_idx, (i, j, best, _) in enumerate(pair_meta):
+                wire = w_list[p_idx]
+                forest = ccctok.detokenize(wire)
+                i0, in_cnt = w_ib_l[p_idx][0], w_ib_l[p_idx][1]
+                sub_flat = w_flat[i0:i0 + in_cnt]
+                restored = ccctok.detokenize( b"".join(words[tid] for tid in sub_flat) )
+                sections = (words[i] + words[j],) if route == "one_section" else (words[i], words[j])
+                expected = best if i and j and len(sections) == 1 else tuple(k for k in (i, j) if k)
+                actual: list[int] = []
+                cursor = 0
+                for sp in forest.spans:
+                    if sp.kind not in ccctok.ROLE_NAMES:
+                        continue
+                    first, pos = cursor, sp.wire_lo
+                    while pos < sp.wire_hi and cursor < len(sub_flat):
+                        pos += lengths[sub_flat[cursor]]
+                        cursor += 1
+                    if pos != sp.wire_hi:
+                        errors[route] += 1
+                        examples.setdefault(route, [i, j, "crossing", pos, sp.wire_hi])
+                    if sp.kind == ccctok.SPAN_VALUES_KIND:
+                        actual.extend(sub_flat[first:cursor])
+                compounds[route].update(k for k in actual if k >= 256)
+                kids = [idx for idx, enc in enumerate(restored.enclosures) if enc.parent == 0]
+                if (tuple(actual) != expected or cursor != len(sub_flat) or not restored.strict_valid
+                        or restored.wire != wire or len(kids) != len(sections)
+                        or any(restored.restore_bytes(kids[k]) != sections[k] for k in range(len(sections)))):
+                    errors[route] += 1
+                    examples.setdefault(route, [i, j, expected, actual])
     return dict(dictionary_sha256=bytes_sha256(raw), pairs_per_route=n_words ** 2,
                 routes=list(compounds), compounds={k: len(v) for k, v in compounds.items()},
                 competing=comp, score_ties=ties, collapsed=coll, moved=moved, errors=dict(errors), first_witnesses=examples)

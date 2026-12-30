@@ -150,7 +150,7 @@ def pack_ccv1_tables(ccv1_bytes: bytes) -> VocabTables:
         if owners.numel():
             b_idx = torch.arange(owners.numel(), dtype=torch.int64) + torch.repeat_interleave(c_offs - (torch.cumsum(c_lens, dim=0) - c_lens), c_lens)
             atom_sum.scatter_add_(0, owners, s_t[all_b[b_idx].to(torch.int64)])
-        deltas[256:] = step64 - ((s_t[256:] - atom_sum) >> 30)
+        deltas[256:] = step64 - ((s_t[256:] - atom_sum) >> (33 if method == 2 else 30))
     n_comp = count - 256
     if n_comp > 0 and method > 0:
         c_offs = id_offs[256:count].to(torch.int64); c_lens = id_lens[256:count].to(torch.int64)

@@ -48,6 +48,8 @@ from src.data.header import (
     DEEP_MILD_OCR_PAGE_CONFIG,
     DeclaredClosure,
     FieldRoot,
+    SPEC_U8,
+    beam,
     beam_page_spatial_band,
     decode_closure,
     decode_cu01_rollout_closure,
@@ -79,6 +81,129 @@ def _has_ge2_root_children(wire: bytes) -> bool:
     if not f.strict_valid:
         return False
     return sum(1 for i, e in enumerate(f.enclosures) if i > 0 and e.parent == 0) >= 2
+
+
+SOURCE_WIRE_BUDGETS: dict[str, int] = {
+    "page_ocr": 14336,
+    "cu01_rollouts": 14336,
+    "still_panels": 10240,
+    "motion_panels_swfs": 12288,
+    "audio_opus": 10240,
+}
+
+
+def beam_closure_wire_budget(wire: bytes, max_wire_bytes: int = 12288) -> bytes:
+    """Pure-CPU closure-causal root-child beam coarsening to `<= max_wire_bytes` while retaining >=2 children."""
+    if len(wire) <= max_wire_bytes:
+        return wire
+    forest = detokenize(wire)
+    if not forest.strict_valid or len(forest.enclosures) < 3:
+        return wire
+    encs = forest.enclosures
+    children = [i for i, e in enumerate(encs) if i > 0 and e.parent == 0]
+    if len(children) <= 2:
+        return wire
+    base_b = encs[children[0]].wire_lo + 2
+    sel_set: set[int] = set()
+    used_b = base_b
+    byte_kids: list[int] = []
+    keyf_kids: list[int] = []
+    field_kids: list[int] = []
+    for ci in children:
+        ec = encs[ci]
+        tag = wire[ec.meta_lo:ec.meta_lo + 4] if ec.meta_hi - ec.meta_lo >= 4 else b""
+        if (ec.val_spec & 0x1F) == SPEC_U8:
+            (keyf_kids if tag == b"KEYF" else byte_kids).append(ci)
+        else:
+            field_kids.append(ci)
+    for ci in byte_kids:
+        sz = encs[ci].wire_hi - encs[ci].wire_lo
+        if sz <= max_wire_bytes * 3 // 4 and used_b + sz <= max_wire_bytes:
+            sel_set.add(ci); used_b += sz
+    min_fields = max(1 if field_kids else 0, 2 - len(sel_set))
+    for k_idx, ci in enumerate(field_kids):
+        sz = encs[ci].wire_hi - encs[ci].wire_lo
+        if k_idx < min_fields or used_b + sz <= max_wire_bytes:
+            sel_set.add(ci); used_b += sz
+    for ci in keyf_kids:
+        sz = encs[ci].wire_hi - encs[ci].wire_lo
+        if len(sel_set) < 2 or used_b + sz <= max_wire_bytes:
+            sel_set.add(ci); used_b += sz
+    if len(sel_set) < 2:
+        for ci in children:
+            sel_set.add(ci)
+            if len(sel_set) >= 2:
+                break
+    if len(sel_set) == len(children):
+        return wire
+    keep_mask = [False] * len(encs)
+    keep_mask[0] = True
+    for k_i in range(1, len(encs)):
+        cur_p = k_i
+        while cur_p > 0 and encs[cur_p].parent not in (0, 0xFFFFFFFF):
+            cur_p = encs[cur_p].parent
+        if cur_p in sel_set:
+            keep_mask[k_i] = True
+    beamed = beam(forest, keep_mask)
+    return beamed if _has_ge2_root_children(beamed) else wire
+
+
+def rebeam_existing_parquet_dir(out_dir: Path, report_path: Path) -> None:
+    """Pure-CPU pass over existing PAR1 Parquet shards to enforce SOURCE_WIRE_BUDGETS (zero GPU calls)."""
+    t0 = time.perf_counter()
+    src_map = (
+        ("hs_mspa_markup", "mspa_markup", False),
+        ("hs_scripts_dialogue", "scripts_dialogue", False),
+        ("hs_page_ocr", "page_ocr", True),
+        ("hs_cu01_rollouts", "cu01_rollouts", True),
+        ("hs_still_panels", "still_panels", True),
+        ("hs_motion_panels_swfs", "motion_panels_swfs", True),
+        ("hs_audio_opus", "audio_opus", True),
+    )
+    stats: dict[str, dict[str, object]] = {}
+    for src_name, prefix, is_wire in src_map:
+        shards = sorted(p.name for p in out_dir.glob(f"{prefix}_*.parquet"))
+        budget = SOURCE_WIRE_BUDGETS.get(prefix, 0)
+        tot_r = tot_wb = tot_rb = 0
+        for sh_name in shards:
+            pq_p = out_dir / sh_name
+            new_rows: list[tuple[str, str, bytes, str, int]] = []
+            changed = False
+            for r in _parquet_rows(pq_p, ("name", "mime", "octets", "parent_id", "raw_bytes")):
+                nm = r["name"].decode("utf-8", errors="replace")
+                mm = r["mime"].decode("utf-8", errors="replace")
+                oc = bytes(r["octets"])
+                pid = r["parent_id"].decode("utf-8", errors="replace")
+                rb_b = bytes(r.get("raw_bytes", b""))
+                raw_sz = struct.unpack("<Q", rb_b)[0] if len(rb_b) == 8 else len(oc)
+                if is_wire and budget > 0 and len(oc) > budget:
+                    oc2 = beam_closure_wire_budget(oc, budget)
+                    if len(oc2) != len(oc):
+                        oc = oc2; changed = True
+                new_rows.append((nm, mm, oc, pid, max(len(oc), raw_sz)))
+                tot_r += 1; tot_wb += len(oc); tot_rb += max(len(oc), raw_sz)
+            if changed and new_rows:
+                idx_s = int(sh_name.rsplit("_", 1)[-1].split(".")[0])
+                _write_shard(out_dir, prefix, idx_s, new_rows)
+        entry: dict[str, object] = {"records": tot_r, "raw_bytes": tot_rb, "shards": shards}
+        if is_wire:
+            entry["wire_bytes"] = tot_wb
+        stats[src_name] = entry
+        print(f"  [{src_name:<22}] records={tot_r:>5} wire_or_text_bytes={tot_wb:>11,} raw_bytes={tot_rb:>14,}", flush=True)
+    rss_mb = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / (1024.0 * 1024.0)
+    tot_disk_b = sum(p.stat().st_size for p in out_dir.glob("*.parquet"))
+    summary = {
+        "out_dir": str(out_dir),
+        "elapsed_s": round(time.perf_counter() - t0, 2),
+        "peak_rss_mb": round(rss_mb, 2),
+        "total_parquet_bytes": tot_disk_b,
+        "total_records": sum(int(v["records"]) for v in stats.values()),
+        "wire_budgets": SOURCE_WIRE_BUDGETS,
+        "sources": stats,
+    }
+    write_json_atomic(out_dir / "manifest.json", summary)
+    write_json_atomic(report_path, summary)
+    print(f"[REBEAM DONE] {summary['total_records']:,} records -> {tot_disk_b / (1024*1024):.1f} MiB Parquet in {summary['elapsed_s']}s", flush=True)
 
 
 def _write_shard(out_dir: Path, prefix: str, shard_idx: int, rows: list[tuple[str, str, bytes, str, int]]) -> str:
@@ -117,6 +242,7 @@ def _render_ocr_shard_to_disk(shard_idx: int, n_shards: int, out_dir: Path, pack
             for (wire, _), (pid, order, raw_sz) in zip(encode_closures_fused(batch_cls), batch_meta, strict=True):
                 if cfg.drop_finest_levels > 0 or cfg.max_band < 2:
                     wire, _ = beam_page_spatial_band(wire, drop_finest_levels=cfg.drop_finest_levels, max_band=cfg.max_band)
+                wire = beam_closure_wire_budget(wire, SOURCE_WIRE_BUDGETS["page_ocr"])
                 if _has_ge2_root_children(wire):
                     rows.append((f"page_ocr/{pid}_{order}.cca3", "application/x-cca3-page", wire, f"mspa_{pid}", raw_sz))
                     wire_b += len(wire); raw_b += raw_sz
@@ -232,8 +358,13 @@ def main() -> None:
     ap.add_argument("--workers", type=int, default=6)
     ap.add_argument("--max-still-panels", type=int, default=1536)
     ap.add_argument("--max-anim-gifs", type=int, default=640)
+    ap.add_argument("--rebeam-existing", action="store_true")
     ap.add_argument("--ocr-shard-job", nargs=2, type=int, default=None, help=argparse.SUPPRESS)
     args = ap.parse_args()
+
+    if args.rebeam_existing:
+        rebeam_existing_parquet_dir(args.out_dir, args.report)
+        return
 
     if args.ocr_shard_job is not None:
         si, n_sh = int(args.ocr_shard_job[0]), int(args.ocr_shard_job[1])
