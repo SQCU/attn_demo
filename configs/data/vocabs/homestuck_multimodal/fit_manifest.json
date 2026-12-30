@@ -1,6 +1,6 @@
 {
  "curriculum": "configs/data/homestuck_multimodal_curriculum_768.toml",
- "elapsed_s": 34.001,
+ "elapsed_s": 31.152,
  "train_groups": [
   {
    "source": "hs_mspa_markup",
@@ -28,14 +28,14 @@
   },
   {
    "source": "hs_still_panels",
-   "docs": 64,
-   "wire_bytes": 485216,
+   "docs": 59,
+   "wire_bytes": 449982,
    "weight": 0.08
   },
   {
    "source": "hs_motion_panels_swfs",
-   "docs": 64,
-   "wire_bytes": 759355,
+   "docs": 47,
+   "wire_bytes": 557638,
    "weight": 0.07
   },
   {
@@ -51,8 +51,8 @@
    "vocab_size": 768,
    "method": 3,
    "max_piece_len": 12,
-   "sha256": "5783fbc21b08deb615fd39c040111bcff9a40d57e660a2231d751f617ff45975",
-   "fit_sec": 4.018,
+   "sha256": "fcff63203d6f55881514658b6824eea3574428bbf484a30bf46b67f7792b1723",
+   "fit_sec": 3.872,
    "dancestor_probe_tokens": 846,
    "dancestor_bytes_per_token": 0.9255
   },
@@ -61,8 +61,8 @@
    "vocab_size": 768,
    "method": 2,
    "max_piece_len": 12,
-   "sha256": "8ee73b24f2c714a7d25234e0330a6d18c2a764fb3ca47784a965a3e3bbfe4a38",
-   "fit_sec": 9.863,
+   "sha256": "3606668b3efd4e22952cc9a511bc752756e41a6d35c44cd9ab41f383ea414cb4",
+   "fit_sec": 6.271,
    "dancestor_probe_tokens": 840,
    "dancestor_bytes_per_token": 0.9321
   },
@@ -71,7 +71,7 @@
    "vocab_size": 768,
    "method": 1,
    "max_piece_len": 12,
-   "sha256": "683407f5c3f17173ec738bccf340b0eddd0ee283162fafa92be4b9904a4f8ec5",
+   "sha256": "c5ef920abc0aad4d7339e93d19031e783f0ba50f7c98a9d83df508cdfa1de64b",
    "exact_tail_parity": true
   },
   "clodtok-2048": {
@@ -79,8 +79,8 @@
    "vocab_size": 2048,
    "method": 3,
    "max_piece_len": 12,
-   "sha256": "a9f62a9d7209bdd69a3c46c70dce5b15c534eea62785e73f7efcfe028043af79",
-   "fit_sec": 4.84,
+   "sha256": "93eceeb1bb90cdb682309a6cf9726c1b4eed4b2017efbbc401eac46d7f5b3238",
+   "fit_sec": 4.714,
    "dancestor_probe_tokens": 701,
    "dancestor_bytes_per_token": 1.117
   },
@@ -89,8 +89,8 @@
    "vocab_size": 2048,
    "method": 2,
    "max_piece_len": 12,
-   "sha256": "25e6be32cd23d1436a177620f814e8379e2f53ab5d8dd3551af61af1a4063c93",
-   "fit_sec": 12.068,
+   "sha256": "03cf97a118520d03b25d5ebc90c9cfb34b5925d31e7c92aee72401d91801d81d",
+   "fit_sec": 13.217,
    "dancestor_probe_tokens": 655,
    "dancestor_bytes_per_token": 1.1954
   },
@@ -99,7 +99,7 @@
    "vocab_size": 2048,
    "method": 1,
    "max_piece_len": 12,
-   "sha256": "d6665e4835637347ee5fa1aa41be67312d653655050d9a003331856eae80adaa",
+   "sha256": "5c0e992fd9ea485afe867aac367d46fd2ab87b0b9fe8565554532834c1ca9e2d",
    "exact_tail_parity": true
   }
  }
