@@ -1,0 +1,254 @@
+{
+ "total_archived_swfs": 471,
+ "tier1_linear_swfs": 300,
+ "tier2_bounded_interactive_swfs": 148,
+ "tier3_openworld_walkaround_swfs": 23,
+ "interactive_swfs_emitted": 171,
+ "unique_primary_swf_works_executed": 136,
+ "openbound_sburb_worlds_emitted": 3,
+ "total_cu01_closures_persisted": 174,
+ "parquet_shards_written": 6,
+ "parquet_store_dir": "/Users/mdot/datasets/homestuck-cu01-rollouts-20261230",
+ "parquet_total_bytes": 69472006,
+ "parquet_loader_verified_records": 174,
+ "probe_first_record_decoded_epochs": 337,
+ "probe_first_record_audio_samples": 0,
+ "total_cu01_wire_bytes": 141208210,
+ "closures_with_synchronized_aud0": 112,
+ "total_surfaced_dialogue_utf8_bytes": 405231,
+ "distinct_speakers_detected": 47,
+ "speakers_sample": [
+  "ARADIA",
+  "ARANEA",
+  "CALLIOPE",
+  "CCG",
+  "COUNT",
+  "CRONUS",
+  "DAMARA",
+  "DAVE",
+  "DAVE_EBUBBLES",
+  "DAYS",
+  "DERSITE",
+  "EQUIUS",
+  "ERIDAN",
+  "ERROR",
+  "FACTS",
+  "FEFERI",
+  "GAMZEE",
+  "HABERDASHER",
+  "HORUSS",
+  "JADE",
+  "JANE",
+  "JOHN",
+  "KANAYA",
+  "KANKRI",
+  "KARKAT",
+  "KURLOZ",
+  "LATULA",
+  "MEENAH",
+  "MERCHANT",
+  "MEULIN",
+  "MITUNA",
+  "NEPETA",
+  "NOTE",
+  "PGA",
+  "PORRIM",
+  "PROSPITIAN",
+  "REPEAT",
+  "ROSE",
+  "RUFIOH",
+  "SALAMANDER",
+  "SOLLUX",
+  "TAVROS",
+  "TEREZI",
+  "URL",
+  "VENDOR",
+  "VRISKA",
+  "WARNING"
+ ],
+ "swfs_advancing_timeline_frames": 149,
+ "total_virtual_ticks": 77640,
+ "total_virtual_duration_s": 2890.19,
+ "swf_sweep_wall_s": 29.45,
+ "total_wall_s": 49.17,
+ "effective_realtime_speedup_x": 58.78,
+ "peak_python_rss_mb": 1444.39,
+ "openbound_summaries": [
+  {
+   "source_id": "05260",
+   "rooms_visited": 4,
+   "epochs": 337,
+   "audio_sec": 0.0,
+   "speakers": [
+    "ARADIA",
+    "ARANEA",
+    "DAVE",
+    "DAVE_EBUBBLES",
+    "KANAYA",
+    "KANKRI",
+    "KARKAT",
+    "LATULA",
+    "MEENAH",
+    "PORRIM",
+    "ROSE"
+   ],
+   "wire_bytes": 2975669,
+   "wall_s": 2.849
+  },
+  {
+   "source_id": "05305",
+   "rooms_visited": 8,
+   "epochs": 223,
+   "audio_sec": 0.0,
+   "speakers": [
+    "CRONUS",
+    "KARKAT",
+    "KURLOZ",
+    "MEENAH",
+    "MEULIN",
+    "MITUNA",
+    "REPEAT",
+    "TEREZI"
+   ],
+   "wire_bytes": 1770952,
+   "wall_s": 4.81
+  },
+  {
+   "source_id": "05395",
+   "rooms_visited": 1,
+   "epochs": 126,
+   "audio_sec": 0.0,
+   "speakers": [
+    "DAMARA",
+    "HORUSS",
+    "LATULA",
+    "MEENAH",
+    "RUFIOH"
+   ],
+   "wire_bytes": 1717909,
+   "wall_s": 1.017
+  }
+ ],
+ "key_swf_highlights": [
+  {
+   "source_id": "02791",
+   "rel": "storyfiles/hs2/02791/02791.swf",
+   "epochs": 20,
+   "frame_span": [
+    4,
+    4
+   ],
+   "virtual_ticks": 1416,
+   "audio_sec": 46.73,
+   "wire_bytes": 1733910,
+   "sample_actions": [
+    "boot@f4",
+    "btn_247@(615,30)",
+    "btn_247@(615,30)",
+    "btn_235@(99,17)",
+    "key:Space",
+    "key:ArrowRight"
+   ]
+  },
+  {
+   "source_id": "03077",
+   "rel": "storyfiles/hs2/03077/03077.swf",
+   "epochs": 20,
+   "frame_span": [
+    4,
+    4
+   ],
+   "virtual_ticks": 1416,
+   "audio_sec": 46.73,
+   "wire_bytes": 1842968,
+   "sample_actions": [
+    "boot@f4",
+    "btn_591@(615,30)",
+    "btn_591@(615,30)",
+    "btn_579@(99,17)",
+    "key:Space",
+    "key:ArrowRight"
+   ]
+  },
+  {
+   "source_id": "03318",
+   "rel": "storyfiles/hs2/03318/03318.swf",
+   "epochs": 20,
+   "frame_span": [
+    4,
+    4
+   ],
+   "virtual_ticks": 1416,
+   "audio_sec": 46.73,
+   "wire_bytes": 3108574,
+   "sample_actions": [
+    "boot@f4",
+    "btn_461@(615,30)",
+    "btn_461@(615,30)",
+    "btn_449@(99,17)",
+    "key:Space",
+    "key:ArrowRight"
+   ]
+  },
+  {
+   "source_id": "04817",
+   "rel": "storyfiles/hs2/04817/04817.swf",
+   "epochs": 10,
+   "frame_span": [
+    48,
+    455
+   ],
+   "virtual_ticks": 453,
+   "audio_sec": 18.12,
+   "wire_bytes": 236640,
+   "sample_actions": [
+    "boot@f48",
+    "btn_9@(6,11)",
+    "btn_19@(19,11)",
+    "btn_24@(13,12)",
+    "btn_9@(6,11)",
+    "btn_19@(19,11)"
+   ]
+  },
+  {
+   "source_id": "05031",
+   "rel": "storyfiles/hs2/05031/05031.swf",
+   "epochs": 10,
+   "frame_span": [
+    9,
+    13
+   ],
+   "virtual_ticks": 111,
+   "audio_sec": 0.0,
+   "wire_bytes": 289973,
+   "sample_actions": [
+    "boot@f9",
+    "btn_13@(83,145)",
+    "btn_14@(237,145)",
+    "btn_15@(393,145)",
+    "btn_16@(547,145)",
+    "live_mid_left@(162,225)"
+   ]
+  },
+  {
+   "source_id": "05424",
+   "rel": "storyfiles/hs2/05424/05424.swf",
+   "epochs": 10,
+   "frame_span": [
+    48,
+    455
+   ],
+   "virtual_ticks": 453,
+   "audio_sec": 18.12,
+   "wire_bytes": 435172,
+   "sample_actions": [
+    "boot@f48",
+    "btn_18@(6,11)",
+    "btn_28@(19,11)",
+    "btn_33@(13,12)",
+    "btn_18@(6,11)",
+    "btn_28@(19,11)"
+   ]
+  }
+ ]
+}

@@ -661,11 +661,19 @@ def rollout_sburb_walkaround(
 
       // Follow changeRoomRemote / teleportRemote portals across all reachable rooms
       const loadedXmls = new Set();
+      const getActInfo = (a) => {{
+        if (!a) return "";
+        try {{
+          if (typeof a.info === "function") return String(a.info() || "");
+          return String(a._info || a.info || "");
+        }} catch (e) {{ return String(a._info || ""); }}
+      }};
       const collectRemotePortals = (act, out) => {{
         for (let cur = act; cur; cur = cur.followUp) {{
           const cmd = (cur.command || "").trim();
-          if ((cmd === "changeRoomRemote" || cmd === "teleportRemote") && cur.info) {{
-            const parts = String(cur.info).split(",").map(s => s.trim());
+          const inf = getActInfo(cur);
+          if ((cmd === "changeRoomRemote" || cmd === "teleportRemote") && inf) {{
+            const parts = inf.split(",").map(s => s.trim());
             if (parts.length >= 2) out.push({{xml: parts[0], room: parts[1]}});
           }}
         }}
@@ -700,9 +708,12 @@ def rollout_sburb_walkaround(
 
       const getBgmSrc = () => {{
         try {{
-          if (Sburb.bgm && Sburb.bgm.asset && Sburb.bgm.asset.srcs && Sburb.bgm.asset.srcs.length > 0) {{
-            return String(Sburb.bgm.asset.srcs[0] || "");
-          }}
+          const a = Sburb.bgm && Sburb.bgm.asset;
+          if (!a) return "";
+          if (a.currentSrc) return String(a.currentSrc);
+          if (a.src) return String(a.src);
+          if (a.children && a.children.length > 0 && a.children[0].src) return String(a.children[0].src);
+          if (a.srcs && a.srcs.length > 0) return String(a.srcs[0]);
         }} catch (e) {{}}
         return "";
       }};
@@ -791,9 +802,10 @@ def rollout_sburb_walkaround(
             for (const act of (sp.actions || [])) {{
               if (dialogsRun >= maxDialogs || epochs.length >= maxBoxes) break;
               const cmd = (act.command || "").trim();
-              if (cmd !== "talk" && cmd !== "macro" && !(act.info && String(act.info).includes("@"))) continue;
+              const aInfo = getActInfo(act);
+              if (cmd !== "talk" && cmd !== "macro" && !aInfo.includes("@")) continue;
               if (act.sprite && act.sprite !== Sburb.char.name && act.sprite !== "!important") continue;
-              const sig = rn + "|" + sp.name + "|" + (act.name || cmd) + "|" + String(act.info || "").slice(0, 64);
+              const sig = rn + "|" + sp.name + "|" + (act.name || cmd) + "|" + aInfo.slice(0, 64);
               if (seenTalk.has(sig)) continue;
               seenTalk.add(sig);
               const ox = Sburb.char.x || 0, oy = Sburb.char.y || 0;
