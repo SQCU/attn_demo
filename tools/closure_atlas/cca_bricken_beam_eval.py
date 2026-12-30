@@ -276,8 +276,9 @@ def run_sram_and_viterbi_eval(out_json: Path) -> dict[str, object]:
         "max_abs_err_vs_downscaled": int((dc_ext.field_roots[0].frames.to(torch.int32) - fr_ext.frames.to(torch.int32)).abs().max().item()),
     })
 
-    vt_clod = get_vocab_tables(clodtok.vocab("clodtok-768"))
-    vt_mlast = get_vocab_tables(clodtok.vocab("mingram-last-768"))
+    vdir = REPO_ROOT / "cmux-assets/main/closure-atlas/ccc/ccctok-clodtok"
+    vt_clod = get_vocab_tables(clodtok.vocab((vdir / "clodtok-768.ccv").read_bytes()))
+    vt_mlast = get_vocab_tables(clodtok.vocab((vdir / "mingram-last-768.ccv").read_bytes()))
     viterbi_cases: list[dict[str, object]] = []
 
     n_sp_big = 1_250_000
