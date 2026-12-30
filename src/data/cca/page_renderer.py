@@ -1,4 +1,4 @@
-"""Canonical Homestuck typeset page renderer, PAGE DeclaredClosure codec, and OCR metrics.
+"""Canonical Homestuck typeset page renderer, PAGE DeclaredClosure codec, and ANE Vision OCR.
 
 Renders complete mspa.json records (theme palette, title, embedded Asset_Pack panel,
 prattle / pesterlog / spritelog / dialoglog / authorlog box, character hex spans,
@@ -7,6 +7,7 @@ sampled fields lowered strictly through ccctok.DeclaredClosure ("PAGE").
 """
 from __future__ import annotations
 
+import ctypes
 from html.parser import HTMLParser
 import os
 from pathlib import Path
@@ -59,13 +60,13 @@ class PageTheme(NamedTuple):
     font_log_rgb: tuple[int, int, int]
     link_rgb: tuple[int, int, int]
     highlight_bg_rgb: tuple[int, int, int] = (14, 70, 3)
-    frame_width: int = 950
-    content_width: int = 650
+    frame_width: int = 960
+    content_width: int = 820
 
 
 THEMES: dict[str, PageTheme] = {
     "mspa": PageTheme("mspa", (83, 83, 83), (198, 198, 198), (198, 198, 198), (238, 238, 238), (238, 238, 238), (128, 128, 128), (0, 0, 0), (0, 0, 0), (0, 0, 0), (0, 0, 238)),
-    "scratch": PageTheme("scratch", (0, 0, 0), (8, 42, 0), (8, 42, 0), (14, 70, 3), (0, 0, 0), (128, 128, 128), (255, 255, 255), (255, 255, 255), (255, 255, 255), (44, 255, 75), (14, 70, 3), 940, 650),
+    "scratch": PageTheme("scratch", (0, 0, 0), (8, 42, 0), (8, 42, 0), (14, 70, 3), (0, 0, 0), (128, 128, 128), (255, 255, 255), (255, 255, 255), (255, 255, 255), (44, 255, 75), (14, 70, 3), 960, 820),
     "dark": PageTheme("dark", (0, 0, 0), (38, 38, 38), (38, 38, 38), (57, 57, 57), (0, 0, 0), (128, 128, 128), (255, 255, 255), (255, 255, 255), (255, 255, 255), (85, 153, 255)),
     "cascade": PageTheme("cascade", (0, 0, 0), (38, 38, 38), (106, 106, 106), (38, 38, 38), (0, 0, 0), (106, 106, 106), (255, 255, 255), (255, 255, 255), (255, 255, 255), (85, 153, 255)),
     "collide": PageTheme("collide", (0, 0, 0), (69, 69, 69), (69, 69, 69), (54, 54, 54), (24, 24, 24), (128, 128, 128), (255, 255, 255), (255, 255, 255), (255, 255, 255), (255, 48, 48)),
@@ -77,38 +78,26 @@ THEMES: dict[str, PageTheme] = {
 }
 
 
-def _default_body_font() -> str:
+def _default_courier_bold() -> str:
     env = os.environ.get("HOMESTUCK_BODY_FONT", "")
     for cand in (
         env,
-        "/Users/mdot/Downloads/unofficial-homestuck-collection-2.5.7/src/css/fonts/courier-prime/Courier Prime Bold.ttf",
         "/System/Library/Fonts/Supplemental/Courier New Bold.ttf",
+        "/Users/mdot/Downloads/unofficial-homestuck-collection-2.5.7/src/css/fonts/courier-prime/Courier Prime Bold.ttf",
     ):
         if cand and Path(cand).is_file():
             return cand
     return "/System/Library/Fonts/Supplemental/Courier New.ttf"
 
 
-def _default_header_font() -> str:
-    env = os.environ.get("HOMESTUCK_HEADER_FONT", "")
-    for cand in (
-        env,
-        "/System/Library/Fonts/Supplemental/Verdana Bold.ttf",
-        _default_body_font(),
-    ):
-        if cand and Path(cand).is_file():
-            return cand
-    return _default_body_font()
-
-
 class PageRenderConfig(NamedTuple):
-    body_font_path: str = _default_body_font()
-    header_font_path: str = _default_header_font()
+    body_font_path: str = _default_courier_bold()
+    header_font_path: str = _default_courier_bold()
     title_px: int = 30
-    body_px: int = 20
-    button_px: int = 18
-    cmd_px: int = 22
-    line_gap_px: int = 8
+    body_px: int = 22
+    button_px: int = 20
+    cmd_px: int = 26
+    line_gap_px: int = 10
     include_panel: bool = True
     reveal_hidden_spans: bool = True
     log_open: bool = True
@@ -161,9 +150,9 @@ def _parse_css_color(style_attr: str, fallback: tuple[int, int, int]) -> tuple[i
         if len(hx) == 3:
             hx = "".join(ch * 2 for ch in hx)
         return (int(hx[0:2], 16), int(hx[2:4], 16), int(hx[4:6], 16))
-    low = style_attr.lower()
+    low = style_attr.lower().replace(" ", "")
     for name, rgb in _NAMED_COLORS.items():
-        if f"color:{name}" in low.replace(" ", ""):
+        if f"color:{name}" in low:
             return rgb
     return fallback
 
@@ -220,14 +209,7 @@ def _classify_page_content(content: str) -> tuple[str, str, str]:
     if raw_tag.upper() == "AUTHORLOG":
         return "authorlog", "", body
     low = raw_tag.lower()
-    if "p4ssword h1nt" in low:
-        label = raw_tag
-    elif "trkstrlog" in low:
-        label = "tricksterlog"
-    elif "sriousbiz" in low:
-        label = "serious business"
-    else:
-        label = low
+    label = raw_tag if "p4ssword h1nt" in low else ("tricksterlog" if "trkstrlog" in low else ("serious business" if "sriousbiz" in low else low))
     return "log", label, body
 
 
@@ -236,7 +218,6 @@ def _wrap_styled_paragraphs(
     font: ImageFont.FreeTypeFont,
     max_width: int,
 ) -> list[list[tuple[str, tuple[int, int, int]]]]:
-    """Wrap styled HTML spans into visual lines while recording exact text per visual line."""
     paragraphs: list[list[tuple[str, tuple[int, int, int]]]] = [[]]
     for tok in tokens:
         if tok.is_newline:
@@ -274,9 +255,7 @@ def _wrap_styled_paragraphs(
             need = (space_w if pending_space else 0.0) + ww
             if cur_line and cur_w + need > max_width:
                 visual_lines.append(cur_line)
-                cur_line = []
-                cur_w = 0.0
-                pending_space = None
+                cur_line, cur_w, pending_space = [], 0.0, None
             if ww > max_width and not cur_line:
                 chunk = ""
                 for ch in w_txt:
@@ -286,8 +265,7 @@ def _wrap_styled_paragraphs(
                     else:
                         chunk += ch
                 if chunk:
-                    cur_line = [(chunk, w_rgb)]
-                    cur_w = float(font.getlength(chunk))
+                    cur_line, cur_w = [(chunk, w_rgb)], float(font.getlength(chunk))
                 continue
             if pending_space is not None:
                 cur_line.append(pending_space)
@@ -326,18 +304,15 @@ def _load_panel_image(media_list: list[str], pack_root: Path | None, max_w: int)
         if rel.startswith(pfx):
             rel = rel[len(pfx):]
             break
-    rel = rel.replace("/Sfiles/", "/")
-    fp = pack_root / rel
+    fp = pack_root / rel.replace("/Sfiles/", "/")
     if not fp.is_file() or fp.suffix.lower() not in (".gif", ".png", ".jpg", ".jpeg", ".bmp", ".webp"):
         return None
     with Image.open(fp) as im:
         im.seek(0)
         rgba = im.convert("RGBA")
-        bg = Image.new("RGBA", rgba.size, (238, 238, 238, 255))
-        rgb = Image.alpha_composite(bg, rgba).convert("RGB")
+        rgb = Image.alpha_composite(Image.new("RGBA", rgba.size, (238, 238, 238, 255)), rgba).convert("RGB")
         if rgb.width > max_w:
-            nh = max(1, round(rgb.height * (max_w / float(rgb.width))))
-            rgb = rgb.resize((max_w, nh), Image.Resampling.BILINEAR)
+            rgb = rgb.resize((max_w, max(1, round(rgb.height * (max_w / float(rgb.width))))), Image.Resampling.BILINEAR)
         return rgb
 
 
@@ -350,36 +325,27 @@ def render_homestuck_page(
 ) -> RenderedHomestuckPage:
     """Typeset a complete Homestuck mspa.json page record into a canonical [1, H, W, 3] RGB field."""
     rec = mspa_story[page_id]
-    theme_key = str(rec.get("theme") or "mspa")
-    theme = THEMES.get(theme_key, THEMES["mspa"])
+    theme = THEMES.get(str(rec.get("theme") or "mspa"), THEMES["mspa"])
     f_title = ImageFont.truetype(cfg.header_font_path, cfg.title_px)
     f_body = ImageFont.truetype(cfg.body_font_path, cfg.body_px)
     f_btn = ImageFont.truetype(cfg.header_font_path, cfg.button_px)
     f_cmd = ImageFont.truetype(cfg.header_font_path, cfg.cmd_px)
 
-    fw = theme.frame_width
-    cw = max(theme.content_width, 760)
+    fw, cw = theme.frame_width, theme.content_width
     frame_x0 = (fw - cw) // 2
-    box_w = cw - 60
-    box_x0 = frame_x0 + 30
-    pad_x = 32
+    box_x0, box_w = frame_x0 + 24, cw - 48
+    pad_x = 40
     text_max_w = box_w - 2 * pad_x
 
     title_raw = str(rec.get("title") or "").strip()
     title_lines = _wrap_plain_line(title_raw, f_title, text_max_w)
-    panel_img = _load_panel_image(list(rec.get("media") or ()), pack_root, cw - 40) if cfg.include_panel else None
+    panel_img = _load_panel_image(list(rec.get("media") or ()), pack_root, min(650, cw - 48)) if cfg.include_panel else None
 
     content_raw = str(rec.get("content") or "")
     text_type, log_name, body_html = _classify_page_content(content_raw)
     box_bg = (255, 255, 255) if text_type == "authorlog" else (theme.log_bg_rgb if text_type == "log" else theme.content_rgb)
     base_fg = (0, 0, 0) if text_type == "authorlog" else (theme.font_log_rgb if text_type == "log" else theme.font_default_rgb)
-
-    btn_label = ""
-    if text_type == "log" and log_name:
-        if "p4ssword h1nt" in log_name.lower():
-            btn_label = log_name
-        else:
-            btn_label = f"{'Hide' if cfg.log_open else 'Show'} {log_name}"
+    btn_label = "" if not (text_type == "log" and log_name) else (log_name if "p4ssword h1nt" in log_name.lower() else f"{'Hide' if cfg.log_open else 'Show'} {log_name}")
 
     body_visual_lines: list[list[tuple[str, tuple[int, int, int]]]] = []
     if text_type != "empty" and (text_type != "log" or cfg.log_open):
@@ -390,42 +356,26 @@ def render_homestuck_page(
 
     cmd_lines: list[str] = []
     for nxt_id in (rec.get("next") or ()):
-        nxt_rec = mspa_story.get(str(nxt_id))
-        nxt_title = str((nxt_rec or {}).get("title") or str(nxt_id)).strip()
+        nxt_title = str((mspa_story.get(str(nxt_id)) or {}).get("title") or str(nxt_id)).strip()
         if nxt_title:
             cmd_lines.extend(_wrap_plain_line(f"> {nxt_title}", f_cmd, text_max_w))
 
-    title_lh = cfg.title_px + 10
-    body_lh = cfg.body_px + cfg.line_gap_px
-    cmd_lh = cfg.cmd_px + 10
-
-    y = 24
-    title_y0 = y
+    title_lh, body_lh, cmd_lh = cfg.title_px + 12, cfg.body_px + cfg.line_gap_px, cfg.cmd_px + 12
+    y = title_y0 = 24
     y += len(title_lines) * title_lh + (16 if title_lines else 0)
-    title_y1 = y
-
-    panel_y0 = y
+    title_y1 = panel_y0 = y
     if panel_img is not None:
         y += panel_img.height + 24
-
-    body_y0 = y
-    log_box_y0 = y
+    body_y0 = log_box_y0 = y
     if text_type in ("log", "authorlog"):
-        y += 22
-        if btn_label:
-            y += cfg.button_px + 22
-        if body_visual_lines:
-            y += len(body_visual_lines) * body_lh + 18
-        else:
-            y += 12
+        y += 22 + ((cfg.button_px + 22) if btn_label else 0) + (len(body_visual_lines) * body_lh + 18 if body_visual_lines else 12)
         log_box_y1 = y
         y += 22
     elif body_visual_lines:
-        y += 12 + len(body_visual_lines) * body_lh + 20
+        y += 14 + len(body_visual_lines) * body_lh + 20
         log_box_y1 = y
     else:
         log_box_y1 = y
-
     cmd_y0 = y
     if cmd_lines:
         y += len(cmd_lines) * cmd_lh + 20
@@ -440,14 +390,12 @@ def render_homestuck_page(
     expected: list[str] = []
     cy = title_y0
     for tl in title_lines:
-        tw = float(f_title.getlength(tl))
-        draw.text((frame_x0 + (cw - tw) * 0.5, cy), tl, fill=theme.font_header_rgb, font=f_title)
+        draw.text((frame_x0 + (cw - float(f_title.getlength(tl))) * 0.5, cy), tl, fill=theme.font_header_rgb, font=f_title)
         expected.append(tl)
         cy += title_lh
 
     if panel_img is not None:
-        px0 = frame_x0 + (cw - panel_img.width) // 2
-        canvas.paste(panel_img, (px0, panel_y0))
+        canvas.paste(panel_img, (frame_x0 + (cw - panel_img.width) // 2, panel_y0))
 
     if text_type in ("log", "authorlog"):
         bw_px = 3 if text_type == "authorlog" else 1
@@ -455,37 +403,33 @@ def render_homestuck_page(
         draw.rectangle([box_x0, log_box_y0, box_x0 + box_w - 1, log_box_y1 - 1], fill=box_bg, outline=b_col, width=bw_px)
         by = log_box_y0 + 22
         if btn_label:
-            btw = float(f_btn.getlength(btn_label))
-            draw.text((box_x0 + (box_w - btw) * 0.5, by), btn_label, fill=base_fg, font=f_btn)
+            draw.text((box_x0 + (box_w - float(f_btn.getlength(btn_label))) * 0.5, by), btn_label, fill=base_fg, font=f_btn)
             expected.append(btn_label)
             by += cfg.button_px + 22
         bg_lum = _luminance(box_bg)
         for segs in body_visual_lines:
-            line_str = "".join(s for s, _ in segs)
-            low_contrast = any(abs(_luminance(rgb) - bg_lum) < 48.0 for s, rgb in segs if s.strip())
-            if cfg.reveal_hidden_spans and low_contrast:
-                draw.rectangle([box_x0 + 6, by - 3, box_x0 + box_w - 7, by + cfg.body_px + 4], fill=theme.highlight_bg_rgb)
+            low_c = any(abs(_luminance(rgb) - bg_lum) < 48.0 for s, rgb in segs if s.strip())
+            if cfg.reveal_hidden_spans and low_c:
+                draw.rectangle([box_x0 + 6, by - 4, box_x0 + box_w - 7, by + cfg.body_px + 5], fill=theme.highlight_bg_rgb)
             cx = float(box_x0 + pad_x)
             for s, rgb in segs:
-                fg = (255, 255, 255) if (cfg.reveal_hidden_spans and low_contrast and abs(_luminance(rgb) - _luminance(theme.highlight_bg_rgb)) < 48.0) else rgb
+                fg = (255, 255, 255) if (cfg.reveal_hidden_spans and low_c and abs(_luminance(rgb) - _luminance(theme.highlight_bg_rgb)) < 48.0) else rgb
                 draw.text((cx, by), s, fill=fg, font=f_body)
                 cx += float(f_body.getlength(s))
-            expected.append(line_str)
+            expected.append("".join(s for s, _ in segs))
             by += body_lh
     elif body_visual_lines:
-        by = log_box_y0 + 12
-        bg_lum = _luminance(theme.content_rgb)
+        by, bg_lum = log_box_y0 + 14, _luminance(theme.content_rgb)
         for segs in body_visual_lines:
-            line_str = "".join(s for s, _ in segs)
             lw = sum(float(f_body.getlength(s)) for s, _ in segs)
-            low_contrast = any(abs(_luminance(rgb) - bg_lum) < 48.0 for s, rgb in segs if s.strip())
-            if cfg.reveal_hidden_spans and low_contrast:
-                draw.rectangle([box_x0 + 6, by - 3, box_x0 + box_w - 7, by + cfg.body_px + 4], fill=theme.highlight_bg_rgb)
+            low_c = any(abs(_luminance(rgb) - bg_lum) < 48.0 for s, rgb in segs if s.strip())
+            if cfg.reveal_hidden_spans and low_c:
+                draw.rectangle([box_x0 + 6, by - 4, box_x0 + box_w - 7, by + cfg.body_px + 5], fill=theme.highlight_bg_rgb)
             cx = float(box_x0 + (box_w - lw) * 0.5)
             for s, rgb in segs:
                 draw.text((cx, by), s, fill=rgb, font=f_body)
                 cx += float(f_body.getlength(s))
-            expected.append(line_str)
+            expected.append("".join(s for s, _ in segs))
             by += body_lh
 
     cy = cmd_y0
@@ -494,10 +438,8 @@ def render_homestuck_page(
         expected.append(cl)
         cy += cmd_lh
 
-    raw_rgb = bytearray(canvas.tobytes())
-    rgb_t = torch.frombuffer(raw_rgb, dtype=torch.uint8).view(1, total_h, fw, 3)
-    raw_markup = f"{title_raw}\n{content_raw}\n" + "\n".join(cmd_lines)
-    inner_x = (box_x0 + 12, box_x0 + box_w - 12)
+    rgb_t = torch.frombuffer(bytearray(canvas.tobytes()), dtype=torch.uint8).view(1, total_h, fw, 3)
+    raw_markup = (f"{title_raw}\n{content_raw}\n" + "\n".join(cmd_lines)).encode("utf-8")
     return RenderedHomestuckPage(
         page_id=page_id,
         theme_name=theme.name,
@@ -505,10 +447,10 @@ def render_homestuck_page(
         rgb_u8=rgb_t,
         title_y_span=(max(0, title_y0 - 8), min(total_h, title_y1 + 4)),
         body_y_span=(max(0, body_y0 - 4), min(total_h, body_y1 + 8)),
-        inner_x_span=inner_x,
+        inner_x_span=(box_x0 + 8, box_x0 + box_w - 8),
         expected_lines=tuple(expected),
         canonical_text="\n".join(expected),
-        raw_markup=raw_markup.encode("utf-8"),
+        raw_markup=raw_markup,
     )
 
 
@@ -533,36 +475,24 @@ def homestuck_page_closure(
         rendered.inner_x_span[0] // 4, ord_code,
     )
     band_h = max(32, (cfg.max_root_height // 32) * 32)
-    f_roots: list[FieldRoot] = []
-    for y0 in range(0, h, band_h):
-        y1 = min(h, y0 + band_h)
-        req = (0,) if order == "markup_first" else ()
-        f_roots.append(FieldRoot(
-            tag4=FOURCC_PGIM,
-            frames=rendered.rgb_u8[:, y0:y1, :, :].contiguous(),
-            meta=struct.pack("<HH", y0, y1),
-            s_rank=2,
-            time_base=(1, 1),
-            arrival_window=1,
-            quant_shift=cfg.quant_shift,
-            deadzone=cfg.deadzone,
-            ycocg=cfg.ycocg,
-            chirplet=False,
-            chirp_rate_idx=0,
-            windowed_ola=False,
-            requires=req,
-        ))
+    req_f = (0,) if order == "markup_first" else ()
+    f_roots = [
+        FieldRoot(
+            FOURCC_PGIM, rendered.rgb_u8[:, y0:min(h, y0 + band_h), :, :].contiguous(),
+            struct.pack("<HH", y0, min(h, y0 + band_h)), 2, (1, 1), 1,
+            cfg.quant_shift, cfg.deadzone, cfg.ycocg, False, 0, False, req_f,
+        )
+        for y0 in range(0, h, band_h)
+    ]
     if order == "visual_only":
         roots: tuple[ByteRoot | FieldRoot, ...] = tuple(f_roots)
     else:
         rew = encode_homestuck_markup(rendered.raw_markup, cfg.markup_mode)
         b_meta = cfg.markup_mode.encode("ascii")[:8].ljust(8, b" ")
         if order == "visual_first":
-            b_root = ByteRoot(FOURCC_PGTX, b_meta, rew, requires=tuple(range(len(f_roots))))
-            roots = (*f_roots, b_root)
+            roots = (*f_roots, ByteRoot(FOURCC_PGTX, b_meta, rew, requires=tuple(range(len(f_roots)))))
         else:
-            b_root = ByteRoot(FOURCC_PGTX, b_meta, rew)
-            roots = (b_root, *f_roots)
+            roots = (ByteRoot(FOURCC_PGTX, b_meta, rew), *f_roots)
     return DeclaredClosure(FOURCC_PAGE, meta, roots, release_fraction=release_fraction), rendered
 
 
@@ -580,10 +510,8 @@ def decode_homestuck_page_closure(
         info.update({
             "page_id": pid_b.decode("ascii", errors="replace").strip(),
             "width": w, "height": h,
-            "title_y_span": (ty0, ty1),
-            "body_y_span": (by0, by1),
-            "inner_x_span": (ix0, w - ix0),
-            "order_code": ord_code,
+            "title_y_span": (ty0, ty1), "body_y_span": (by0, by1),
+            "inner_x_span": (ix0, w - ix0), "order_code": ord_code,
         })
     bands = [fr.frames for fr in dc.field_roots if fr.frames.numel() > 0]
     rgb = torch.cat(bands, dim=1) if len(bands) > 1 else (bands[0] if bands else torch.empty((0, 0, 0, 3), dtype=torch.uint8))
@@ -596,17 +524,189 @@ def decode_homestuck_page_closure(
 
 
 def _project_region_to_ink_u8(region_rgb_u8: torch.Tensor) -> torch.Tensor:
-    """Color- and theme-invariant row-median ink contrast projection -> black ink on white paper."""
+    """Gutter-referenced linear contrast projection: invariant to theme, span color, and line ink density."""
     if region_rgb_u8.numel() == 0:
         return torch.empty((0, 0), dtype=torch.uint8)
     t = region_rgb_u8.to(torch.int32)
-    row_bg = t.median(dim=1, keepdim=True).values
-    ink = ((t - row_bg).abs().amax(dim=-1) * 9) >> 2
-    ink = ink.clamp(0, 255)
-    rule_rows = (ink > 48).to(torch.float32).mean(dim=1) > 0.72
-    if bool(rule_rows.any()):
-        ink[rule_rows] = 0
-    return (255 - ink).to(torch.uint8)
+    gw = min(20, max(1, t.shape[1] // 8))
+    gutter = torch.cat((t[:, :gw, :], t[:, -gw:, :]), dim=1)
+    row_bg = gutter.median(dim=1, keepdim=True).values
+    diff = (t - row_bg).abs().amax(dim=-1)
+    rmax = diff.amax(dim=1, keepdim=True).clamp_min(32)
+    return (255 - ((diff * 255) // rmax).clamp(0, 255)).to(torch.uint8)
+
+
+def _split_ink_tiles(bw_u8: torch.Tensor, max_tile_h: int = 960) -> list[torch.Tensor]:
+    """Split tall grayscale ink sheets at blank inter-line rows so Vision never downscales >2048px strips."""
+    h = int(bw_u8.shape[0])
+    if h <= max_tile_h:
+        return [bw_u8]
+    blank = (255 - bw_u8.to(torch.int32)).amax(dim=1) < 20
+    tiles: list[torch.Tensor] = []
+    y0 = 0
+    while y0 < h:
+        if h - y0 <= max_tile_h:
+            tiles.append(bw_u8[y0:h])
+            break
+        target = y0 + max_tile_h
+        cut = target
+        for cand in range(target, max(y0 + 128, target - 240), -1):
+            if bool(blank[cand].item()):
+                cut = cand
+                break
+        tiles.append(bw_u8[y0:cut])
+        y0 = cut
+    return tiles
+
+
+class _CGPoint(ctypes.Structure):
+    _fields_ = [("x", ctypes.c_double), ("y", ctypes.c_double)]
+
+
+class _CGSize(ctypes.Structure):
+    _fields_ = [("w", ctypes.c_double), ("h", ctypes.c_double)]
+
+
+class _CGRect(ctypes.Structure):
+    _fields_ = [("origin", _CGPoint), ("size", _CGSize)]
+
+
+_VISION_BINDINGS: tuple | None = None
+
+
+def _get_vision_bindings() -> tuple:
+    global _VISION_BINDINGS
+    if _VISION_BINDINGS is not None:
+        return _VISION_BINDINGS
+    objc = ctypes.CDLL("/usr/lib/libobjc.A.dylib")
+    cg = ctypes.CDLL("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics")
+    cf = ctypes.CDLL("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation")
+    ctypes.CDLL("/System/Library/Frameworks/Foundation.framework/Foundation")
+    ctypes.CDLL("/System/Library/Frameworks/Vision.framework/Vision")
+    objc.objc_getClass.argtypes = [ctypes.c_char_p]
+    objc.objc_getClass.restype = ctypes.c_void_p
+    objc.sel_registerName.argtypes = [ctypes.c_char_p]
+    objc.sel_registerName.restype = ctypes.c_void_p
+    cg.CGColorSpaceCreateDeviceRGB.restype = ctypes.c_void_p
+    cg.CGDataProviderCreateWithData.restype = ctypes.c_void_p
+    cg.CGDataProviderCreateWithData.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_size_t, ctypes.c_void_p]
+    cg.CGImageCreate.restype = ctypes.c_void_p
+    cg.CGImageCreate.argtypes = [ctypes.c_size_t] * 5 + [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_bool, ctypes.c_int]
+    cg.CGImageRelease.argtypes = [ctypes.c_void_p]
+    cg.CGDataProviderRelease.argtypes = [ctypes.c_void_p]
+    cg.CGColorSpaceRelease.argtypes = [ctypes.c_void_p]
+    cf.CFRelease.argtypes = [ctypes.c_void_p]
+    _VISION_BINDINGS = (objc, cg, cf)
+    return _VISION_BINDINGS
+
+
+def _vision_ocr_tile_u8(bw_u8: torch.Tensor) -> list[str]:
+    h, w = int(bw_u8.shape[0]), int(bw_u8.shape[1])
+    if h == 0 or w == 0:
+        return []
+    objc, cg, _ = _get_vision_bindings()
+
+    def msg(restype, obj, sel_b: bytes, argtypes: tuple = (), *args):
+        fn = ctypes.CFUNCTYPE(restype, ctypes.c_void_p, ctypes.c_void_p, *argtypes)(("objc_msgSend", objc))
+        return fn(obj, objc.sel_registerName(sel_b), *args)
+
+    rgba = torch.stack((bw_u8, bw_u8, bw_u8, torch.full_like(bw_u8, 255)), dim=-1).contiguous()
+    raw = ctypes.create_string_buffer(bytes(rgba.view(-1).tolist()))
+    pool = msg(ctypes.c_void_p, msg(ctypes.c_void_p, objc.objc_getClass(b"NSAutoreleasePool"), b"alloc"), b"init")
+    cs = cg.CGColorSpaceCreateDeviceRGB()
+    prov = cg.CGDataProviderCreateWithData(None, raw, w * h * 4, None)
+    cg_img = cg.CGImageCreate(w, h, 8, 32, w * 4, cs, 1 | (4 << 12), prov, None, False, 0)
+    lines_out: list[str] = []
+    try:
+        req = msg(ctypes.c_void_p, msg(ctypes.c_void_p, objc.objc_getClass(b"VNRecognizeTextRequest"), b"alloc"), b"init")
+        msg(None, req, b"autorelease")
+        msg(None, req, b"setRecognitionLevel:", (ctypes.c_long,), 0)
+        msg(None, req, b"setUsesLanguageCorrection:", (ctypes.c_bool,), False)
+        msg(None, req, b"setMinimumTextHeight:", (ctypes.c_float,), 0.002)
+        ns_dict = msg(ctypes.c_void_p, objc.objc_getClass(b"NSDictionary"), b"dictionary")
+        hdl = msg(ctypes.c_void_p, msg(ctypes.c_void_p, objc.objc_getClass(b"VNImageRequestHandler"), b"alloc"), b"initWithCGImage:options:", (ctypes.c_void_p, ctypes.c_void_p), cg_img, ns_dict)
+        msg(None, hdl, b"autorelease")
+        arr = msg(ctypes.c_void_p, objc.objc_getClass(b"NSArray"), b"arrayWithObject:", (ctypes.c_void_p,), req)
+        err = ctypes.c_void_p(0)
+        ok = msg(ctypes.c_bool, hdl, b"performRequests:error:", (ctypes.c_void_p, ctypes.POINTER(ctypes.c_void_p)), arr, ctypes.byref(err))
+        if ok:
+            res = msg(ctypes.c_void_p, req, b"results")
+            cnt = msg(ctypes.c_ulong, res, b"count") if res else 0
+            boxes: list[tuple[float, float, float, str]] = []
+            for idx in range(cnt):
+                obs = msg(ctypes.c_void_p, res, b"objectAtIndex:", (ctypes.c_ulong,), idx)
+                bb = msg(_CGRect, obs, b"boundingBox")
+                cands = msg(ctypes.c_void_p, obs, b"topCandidates:", (ctypes.c_ulong,), 1)
+                if cands and msg(ctypes.c_ulong, cands, b"count") > 0:
+                    cand = msg(ctypes.c_void_p, cands, b"objectAtIndex:", (ctypes.c_ulong,), 0)
+                    utf8 = msg(ctypes.c_char_p, msg(ctypes.c_void_p, cand, b"string"), b"UTF8String")
+                    if utf8:
+                        s = ctypes.string_at(utf8).decode("utf-8", errors="replace")
+                        y_px = (1.0 - (bb.origin.y + 0.5 * bb.size.h)) * float(h)
+                        h_px = max(10.0, bb.size.h * float(h))
+                        boxes.append((y_px, h_px, bb.origin.x * float(w), s))
+            boxes.sort(key=lambda item: item[0])
+            rows: list[list] = []
+            for y_px, h_px, x_px, s in boxes:
+                if rows and abs(y_px - rows[-1][0]) < 0.52 * min(h_px, rows[-1][1]):
+                    rows[-1][2].append((x_px, s))
+                else:
+                    rows.append([y_px, h_px, [(x_px, s)]])
+            for _, _, segs in rows:
+                joined = " ".join(seg_s for _, seg_s in sorted(segs, key=lambda p: p[0]))
+                clean = " ".join(joined.split())
+                if clean:
+                    lines_out.append(clean)
+    finally:
+        cg.CGImageRelease(cg_img)
+        cg.CGDataProviderRelease(prov)
+        cg.CGColorSpaceRelease(cs)
+        msg(None, pool, b"drain")
+    return lines_out
+
+
+def _build_ocr_ink_sheet(
+    rgb_u8: torch.Tensor,
+    y_spans: tuple[tuple[int, int], ...] | None,
+    x_span: tuple[int, int] | None,
+) -> torch.Tensor:
+    if rgb_u8.numel() == 0:
+        return torch.empty((0, 0), dtype=torch.uint8)
+    img_t = rgb_u8[0] if rgb_u8.ndim == 4 else rgb_u8
+    if img_t.numel() == 0:
+        return torch.empty((0, 0), dtype=torch.uint8)
+    h, w = int(img_t.shape[0]), int(img_t.shape[1])
+    x0, x1 = (max(0, x_span[0]), min(w, x_span[1])) if x_span is not None else (0, w)
+    spans = y_spans if y_spans is not None else ((0, h),)
+    strips: list[torch.Tensor] = []
+    spacer = torch.full((24, max(1, x1 - x0)), 255, dtype=torch.uint8)
+    for y0, y1 in spans:
+        ya, yb = max(0, int(y0)), min(h, int(y1))
+        if yb > ya and x1 > x0:
+            strips.append(spacer)
+            strips.append(_project_region_to_ink_u8(img_t[ya:yb, x0:x1, :3]))
+    if not strips:
+        return torch.empty((0, 0), dtype=torch.uint8)
+    strips.append(spacer)
+    return torch.cat(strips, dim=0)
+
+
+def vision_ocr_rgb_tensor(
+    rgb_u8: torch.Tensor,
+    *,
+    y_spans: tuple[tuple[int, int], ...] | None = None,
+    x_span: tuple[int, int] | None = None,
+) -> tuple[str, tuple[str, ...], float]:
+    """In-process Apple Vision (VNRecognizeTextRequest on ANE/GPU) over gutter-normalized ink tiles."""
+    t0 = time.perf_counter()
+    bw = _build_ocr_ink_sheet(rgb_u8, y_spans, x_span)
+    if bw.numel() == 0:
+        return "", (), 0.0
+    all_lines: list[str] = []
+    for tile in _split_ink_tiles(bw, max_tile_h=960):
+        all_lines.extend(_vision_ocr_tile_u8(tile))
+    tup = tuple(all_lines)
+    return "\n".join(tup), tup, (time.perf_counter() - t0) * 1000.0
 
 
 def tesseract_ocr_rgb_tensor(
@@ -616,38 +716,17 @@ def tesseract_ocr_rgb_tensor(
     x_span: tuple[int, int] | None = None,
     tesseract_bin: str = "/opt/homebrew/bin/tesseract",
 ) -> tuple[str, tuple[str, ...], float]:
-    """Run Tesseract 5.5 LSTM OCR (with dictionary hallucination disabled) on a [1,H,W,3] or [H,W,3] tensor."""
+    """Tesseract 5.5 LSTM OCR fallback over the same gutter-normalized ink projection."""
     t0 = time.perf_counter()
-    if rgb_u8.numel() == 0:
+    bw = _build_ocr_ink_sheet(rgb_u8, y_spans, x_span)
+    if bw.numel() == 0:
         return "", (), 0.0
-    img_t = rgb_u8[0] if rgb_u8.ndim == 4 else rgb_u8
-    h, w = int(img_t.shape[0]), int(img_t.shape[1])
-    x0, x1 = (max(0, x_span[0]), min(w, x_span[1])) if x_span is not None else (0, w)
-    spans = y_spans if y_spans is not None else ((0, h),)
-    strips: list[torch.Tensor] = []
-    spacer = torch.full((20, max(1, x1 - x0)), 255, dtype=torch.uint8)
-    for y0, y1 in spans:
-        ya, yb = max(0, int(y0)), min(h, int(y1))
-        if yb > ya and x1 > x0:
-            strips.append(_project_region_to_ink_u8(img_t[ya:yb, x0:x1, :3]))
-            strips.append(spacer)
-    if not strips:
-        return "", (), (time.perf_counter() - t0) * 1000.0
-    bw = torch.cat(strips, dim=0)
     pil_l = Image.frombytes("L", (int(bw.shape[1]), int(bw.shape[0])), bytes(bw.contiguous().view(-1).tolist()))
     with tempfile.NamedTemporaryFile(suffix=".png") as tf:
         pil_l.save(tf.name)
         proc = subprocess.run(
-            [
-                tesseract_bin, tf.name, "stdout",
-                "--oem", "1", "--psm", "6", "-l", "eng",
-                "-c", "load_system_dawg=0",
-                "-c", "load_freq_dawg=0",
-            ],
-            capture_output=True,
-            text=True,
-            check=False,
-            timeout=15,
+            [tesseract_bin, tf.name, "stdout", "--oem", "1", "--psm", "6", "-l", "eng"],
+            capture_output=True, text=True, check=False, timeout=15,
         )
     lines = tuple(" ".join(ln.split()) for ln in proc.stdout.splitlines() if ln.strip())
     return "\n".join(lines), lines, (time.perf_counter() - t0) * 1000.0
@@ -666,9 +745,7 @@ def _levenshtein_seq(a: list | str, b: list | str) -> int:
         ai = a[i - 1]
         for j in range(1, m + 1):
             cost = 0 if ai == b[j - 1] else 1
-            v_del = prev[j] + 1
-            v_ins = cur[j - 1] + 1
-            v_sub = prev[j - 1] + cost
+            v_del, v_ins, v_sub = prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + cost
             cur[j] = v_del if v_del < v_ins else v_ins
             if v_sub < cur[j]:
                 cur[j] = v_sub
@@ -686,18 +763,15 @@ def ocr_edit_metrics(
     exp_flat = " ".join(exp_norm_lines)
     rec_flat = " ".join(rec_norm_lines)
     c_ed = _levenshtein_seq(exp_flat, rec_flat)
-    c_tot = max(1, len(exp_flat))
-    exp_words = exp_flat.split()
-    rec_words = rec_flat.split()
+    exp_words, rec_words = exp_flat.split(), rec_flat.split()
     w_ed = _levenshtein_seq(exp_words, rec_words)
-    w_tot = max(1, len(exp_words))
     return OcrMetrics(
         char_edits=c_ed,
         char_total=len(exp_flat),
-        cer=c_ed / float(c_tot),
+        cer=c_ed / float(max(1, len(exp_flat))),
         word_edits=w_ed,
         word_total=len(exp_words),
-        wer=w_ed / float(w_tot),
+        wer=w_ed / float(max(1, len(exp_words))),
         exact_chars=(c_ed == 0),
         exact_lines=(exp_norm_lines == rec_norm_lines),
         recognized_text="\n".join(rec_norm_lines),

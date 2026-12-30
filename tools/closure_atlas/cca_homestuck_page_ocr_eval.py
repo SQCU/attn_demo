@@ -29,7 +29,7 @@ from src.data.header import (
     encode_closure,
     homestuck_page_closure,
     ocr_edit_metrics,
-    tesseract_ocr_rgb_tensor,
+    vision_ocr_rgb_tensor,
 )
 
 DEFAULT_PACK_ROOT = Path("/Users/mdot/Downloads/Asset_Pack")
@@ -102,7 +102,7 @@ def main() -> None:
             k_tok = max(8, round(n_vis_tok * frac)) if frac < 1.0 else len(ids_arr)
             sub_wire = clodtok.detokenize_ids(ids_arr[:k_tok], vocab).wire
             rec_rgb, rec_markup, _ = decode_homestuck_page_closure(sub_wire)
-            _, rec_lines, ocr_ms = tesseract_ocr_rgb_tensor(rec_rgb, y_spans=y_spans, x_span=x_span)
+            _, rec_lines, ocr_ms = vision_ocr_rgb_tensor(rec_rgb, y_spans=y_spans, x_span=x_span)
             m = ocr_edit_metrics(rendered.expected_lines, rec_lines, ocr_ms)
             psnr = _psnr_db(rendered.rgb_u8, rec_rgb)
             if m.exact_chars and frac < earliest_exact_frac:
@@ -131,7 +131,7 @@ def main() -> None:
             w_q, _ = encode_closure(cl_q)
             ids_q = array("H", clodtok.encode_ids(w_q, vocab))
             rgb_q, _, _ = decode_homestuck_page_closure(clodtok.detokenize_ids(ids_q, vocab).wire)
-            _, lines_q, ms_q = tesseract_ocr_rgb_tensor(rgb_q, y_spans=y_spans, x_span=x_span)
+            _, lines_q, ms_q = vision_ocr_rgb_tensor(rgb_q, y_spans=y_spans, x_span=x_span)
             mq = ocr_edit_metrics(rendered.expected_lines, lines_q, ms_q)
             if (qsh, dz) == (2, 4):
                 strip_cuts.append(("q2_dz4", rgb_q))
@@ -156,7 +156,7 @@ def main() -> None:
         w_sh, _ = encode_closure(cl_sh)
         ids_sh = array("H", clodtok.encode_ids(w_sh, vocab))
         rgb_sh, _, _ = decode_homestuck_page_closure(clodtok.detokenize_ids(ids_sh, vocab).wire)
-        _, lines_sh, ms_sh = tesseract_ocr_rgb_tensor(rgb_sh, y_spans=None, x_span=rend_sh.inner_x_span)
+        _, lines_sh, ms_sh = vision_ocr_rgb_tensor(rgb_sh, y_spans=None, x_span=rend_sh.inner_x_span)
         m_sh = ocr_edit_metrics(rend_sh.expected_lines, lines_sh, ms_sh)
 
         if pid in ("001901", "001939", "004102", "005664", "008144"):

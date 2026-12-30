@@ -50,8 +50,8 @@ _MODULE_EXPORTS: dict[str, tuple[str, ...]] = {
         "FOURCC_PAGE", "FOURCC_PGIM", "THEMES",
         "PageTheme", "PageRenderConfig", "RenderedHomestuckPage", "OcrMetrics",
         "render_homestuck_page", "homestuck_page_closure",
-        "decode_homestuck_page_closure", "tesseract_ocr_rgb_tensor",
-        "ocr_edit_metrics",
+        "decode_homestuck_page_closure", "vision_ocr_rgb_tensor",
+        "tesseract_ocr_rgb_tensor", "ocr_edit_metrics",
     ),
     ".clodtok": (
         "IdsWithScopes", "EngramKeys", "id_transducer",
