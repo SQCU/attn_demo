@@ -117,7 +117,7 @@ class PageRenderConfig(NamedTuple):
     deadzone: int = 0
     ycocg: bool = True
     markup_mode: str = "label"
-    max_root_height: int = 7040
+    max_root_height: int = 2048
     tesseract_bin: str = "/opt/homebrew/bin/tesseract"
 
 
@@ -340,8 +340,8 @@ def render_homestuck_page(
     theme = THEMES.get(str(rec.get("theme") or "mspa"), THEMES["mspa"])
     f_title = ImageFont.truetype(cfg.header_font_path, cfg.title_px)
     f_body = ImageFont.truetype(cfg.body_font_path, cfg.body_px)
-    f_btn = ImageFont.truetype(cfg.header_font_path, cfg.button_px)
-    f_cmd = ImageFont.truetype(cfg.header_font_path, cfg.cmd_px)
+    f_btn = ImageFont.truetype(cfg.body_font_path, cfg.button_px)
+    f_cmd = ImageFont.truetype(cfg.body_font_path, 26)
 
     fw, cw = theme.frame_width, theme.content_width
     frame_x0 = (fw - cw) // 2
