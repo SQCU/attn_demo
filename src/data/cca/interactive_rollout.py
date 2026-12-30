@@ -45,6 +45,7 @@ from .computer_use import (
     MILD_OCR_CU01_CONFIG,
     encode_cu01_rollout_wire,
 )
+from .page_renderer import ground_stage_text_to_image
 from .source_codecs import MuxReencodeConfig, _pcm_to_wav_bytes, opus_reference_transcode_pcm
 from .swf_inspect import SWFTextAndAffordances, extract_swf_text_and_buttons
 
@@ -753,13 +754,14 @@ def rollout_sburb_walkaround(
           const dlg = Sburb.dialoger.dialog;
           const lines = (dlg.lines || []).slice(dlg.start || 0, dlg.end || (dlg.lines || []).length);
           const hashes = (Sburb.dialoger.hashes && Sburb.dialoger.hashes.lines) ? Sburb.dialoger.hashes.lines.join(" ") : "";
-          const actor = Sburb.dialoger.actor || "";
-          const txt = ((actor ? "[" + actor + "] " : "") + lines.join(" ") + (hashes ? " " + hashes : "")).trim();
-          const shouldGrab = (captured === 0) || (epochs.length % 8 === 0);
+          const rawTxt = (lines.join(" ") + (hashes ? " " + hashes : "")).trim();
+          const shouldGrab = (captured === 0) || (epochs.length % 4 === 0);
           let png = "";
-          if (shouldGrab) {{
+          let txt = "";
+          if (shouldGrab && rawTxt) {{
             window.__sburbDraw();
             png = window.__grabCanvasPng(document.getElementById("SBURBStage"), cw, ch);
+            txt = rawTxt;
           }}
           epochs.push({{
             kind: "space", dt_ms: Math.round(6 * 1000 / {fps}),
@@ -962,12 +964,24 @@ def rollout_swf_interactive(
     sess.eval_js(load_js)
 
     w_st, h_st = info.stage_wh
+    non_story_names = frozenset({"volcontrol", "sounderz", "reset", "zooms2", "hitzone"})
+
+    def _is_corner_chrome(cx: int, cy: int, lbl: str = "") -> bool:
+        if lbl.lower() in non_story_names:
+            return True
+        if cx < 52 and (cy < 40 or cy > h_st - 40):
+            return True
+        return False
+
     candidates: list[dict[str, object]] = [
         {"kind": "click", "x": cx, "y": cy, "label": f"btn_{cid}@({cx},{cy})"}
-        for _, cid, cx, cy in info.button_targets[:24]
-    ]
+        for _, cid, cx, cy in info.button_targets
+        if not _is_corner_chrome(cx, cy)
+    ][:24]
     seen_xy = {(int(c["x"]) >> 3, int(c["y"]) >> 3) for c in candidates}
-    for _, scid, cx, cy, sname in info.sprite_targets[:20]:
+    for _, scid, cx, cy, sname in info.sprite_targets[:28]:
+        if _is_corner_chrome(cx, cy, sname):
+            continue
         if (cx >> 3, cy >> 3) not in seen_xy:
             seen_xy.add((cx >> 3, cy >> 3))
             candidates.append({"kind": "click", "x": cx, "y": cy, "label": f"{sname}@({cx},{cy})"})
@@ -987,11 +1001,15 @@ def rollout_swf_interactive(
             candidates.append({"kind": "click", "x": gx, "y": gy, "label": gl})
     is_walkaround = len(info.avm_dialogue) >= 12 or info.num_frames <= 5 or len(info.sprite_targets) >= 16
     if is_walkaround:
-        for k_nm in ("Space", "ArrowRight", "ArrowUp", "ArrowLeft", "ArrowDown"):
-            candidates.append({"kind": "key", "key": k_nm, "label": f"key:{k_nm}"})
+        key_cands = [
+            {"kind": "key", "key": k_nm, "label": f"key:{k_nm}"}
+            for k_nm in ("Space", "ArrowRight", "ArrowDown", "ArrowLeft", "ArrowUp")
+        ]
+        # Keep keyboard navigation + any real HUD controls (e.g. 'control' cartridge), dropping decorative sprites
+        hud_clicks = [c for c in candidates if "control" in str(c.get("label", "")).lower() or str(c.get("label", "")).startswith("btn_")][:4]
+        candidates = key_cands + hud_clicks
 
-    all_texts = [*info.static_texts, *info.edit_texts, *info.avm_dialogue]
-    txt_per_step = max(1, (len(all_texts) + max(1, max_decisions) - 1) // max(1, max_decisions)) if all_texts else 0
+    all_texts = tuple([*info.static_texts, *info.edit_texts, *info.avm_dialogue])
 
     ego_epochs: list[EgocentricEpoch] = []
     speakers: set[str] = set()
@@ -1009,6 +1027,8 @@ def rollout_swf_interactive(
         new_front: list[dict[str, object]] = []
         for h in hits:
             hx, hy = int(h["x"]), int(h["y"])
+            if _is_corner_chrome(hx, hy, str(h.get("label", ""))):
+                continue
             key = (hx >> 3, hy >> 3)
             if key in by_xy:
                 by_xy[key]["pointer"] = bool(h.get("pointer")) or bool(by_xy[key].get("pointer"))
@@ -1019,7 +1039,17 @@ def rollout_swf_interactive(
         if new_front:
             candidates[:0] = new_front
 
-    def step_burst(events_down: list, events_up: list, n_ticks: int, grab: bool, *, hold_key: bool = False, early_halt: bool = True) -> dict:
+    def step_burst(
+        events_down: list,
+        events_up: list,
+        n_ticks: int,
+        grab: bool,
+        *,
+        hold_key: bool = False,
+        early_halt: bool = True,
+        min_halt_frame: int = 0,
+        hold_replay: bool = True,
+    ) -> dict:
         up_tick = max(2, int(n_ticks) - 2) if hold_key else 2
         can_halt = early_halt and (not is_walkaround) and (not hold_key)
         js = f"""
@@ -1036,7 +1066,7 @@ def rollout_swf_interactive(
             const evs = (i === 0) ? evDown : ((i === {up_tick}) ? evUp : []);
             const ptrs = (i === 0 && evDown.length > 0 && evDown[0].MouseMove) ? [[0, true]] : [];
             window.__lastObs = null;
-            window.__nextPlan = [dt, 1, w, h, 1.0, evs, ptrs, true];
+            window.__nextPlan = [dt, 1, w, h, 1.0, evs, ptrs, {json.dumps(bool(hold_replay))}];
             for (let r = 0; r < 4 && !window.__lastObs; r++) {{ window.__pumpRaf(dt); }}
             ticksRun++;
             if (window.__lastObs) {{
@@ -1045,7 +1075,7 @@ def rollout_swf_interactive(
               }}
               const cf = window.__lastObs.frame;
               if (cf === lastFrame) sameCount++; else sameCount = 0;
-              if ({json.dumps(can_halt)} && i >= 6 && sameCount >= 4) break;
+              if ({json.dumps(can_halt)} && cf >= {int(min_halt_frame)} && i >= 6 && sameCount >= 4) break;
               lastFrame = cf;
             }}
           }}
@@ -1055,17 +1085,35 @@ def rollout_swf_interactive(
         """
         return sess.eval_js(js)
 
-    r0 = step_burst([], [], 48, True, early_halt=False)
+    first_stop = info.stop_frames[0] if (not is_walkaround and info.stop_frames) else 0
+    boot_budget = min(2200, max(64, first_stop + 24)) if first_stop > 0 else 72
+    r0 = step_burst([], [], boot_budget, True, early_halt=(first_stop > 0), min_halt_frame=max(1, first_stop))
+    if is_walkaround:
+        sess.eval_js("""
+        (() => {
+          const pl = window.__player;
+          const cv = pl && pl.shadowRoot ? pl.shadowRoot.querySelector("canvas") : null;
+          if (cv) cv.focus();
+          return true;
+        })()
+        """)
+        sess._cdp.call("Input.dispatchMouseEvent", {"type": "mousePressed", "x": w_st // 2, "y": h_st // 2, "button": "left", "clickCount": 1}, session_id=sess._sid)
+        step_burst([], [], 2, False, early_halt=False, hold_replay=False)
+        sess._cdp.call("Input.dispatchMouseEvent", {"type": "mouseReleased", "x": w_st // 2, "y": h_st // 2, "button": "left", "clickCount": 1}, session_id=sess._sid)
+        r0_focus = step_burst([], [], 8, True, early_halt=False, hold_replay=False)
+        if r0_focus.get("png"):
+            r0 = r0_focus
+
     for cu in r0.get("children", ()):
         if cu and cu not in child_urls:
             child_urls.append(cu)
     refresh_stage_probes()
     total_ticks += int(r0.get("ticksRun", 0))
     cur_frame = int((r0.get("obs") or {}).get("frame", 0))
-    t_chunk0 = "\n".join(all_texts[:txt_per_step]) if txt_per_step else ""
+    rgb0 = _png_b64_to_rgb_tensor(r0.get("png", ""))
+    t_chunk0, _ = ground_stage_text_to_image(rgb0, all_texts)
     for m_sp in _SPEAKER_RE.finditer(t_chunk0):
         speakers.add(m_sp.group(1))
-    rgb0 = _png_b64_to_rgb_tensor(r0.get("png", ""))
     ego_epochs.append(EgocentricEpoch(
         action=ComputerUseAction(dt_ms=int(r0.get("ticksRun", 1)) * dt_ms, affordance_label=f"boot@f{cur_frame}"),
         stage_rgb_u8=rgb0,
@@ -1080,6 +1128,13 @@ def rollout_swf_interactive(
         "ArrowDown": HID_KEY_DOWN,
         "ArrowUp": HID_KEY_UP,
     }
+    key_vk = {
+        "Space": (" ", 32),
+        "ArrowLeft": ("ArrowLeft", 37),
+        "ArrowUp": ("ArrowUp", 38),
+        "ArrowRight": ("ArrowRight", 39),
+        "ArrowDown": ("ArrowDown", 40),
+    }
     source_id = swf_path.stem
 
     for step_i in range(1, max_decisions):
@@ -1091,7 +1146,7 @@ def rollout_swf_interactive(
         else:
             c_idx = (step_i - 1) % len(candidates)
         choice = candidates[c_idx]
-        hold_key = False
+        grab_now = (step_i <= 6) or (step_i % 2 == 0)
         if choice["kind"] == "click":
             tx, ty = int(choice["x"]), int(choice["y"])
             dx, dy = tx - px, ty - py
@@ -1103,19 +1158,36 @@ def rollout_swf_interactive(
                 dt_ms=0, x=tx, y=ty, dx=dx, dy=dy, cursor_affordance=2 if choice.get("pointer") else 1,
                 buttons_down=BTN_LEFT, buttons_up=BTN_LEFT, affordance_label=str(choice["label"]),
             )
+            rs = step_burst(ev_dn, ev_up, ticks_per_burst, grab_now, hold_key=False)
         else:
             kn = str(choice["key"])
             hold_key = kn.startswith("Arrow")
-            lk = {"Character": " "} if kn == "Space" else {"Named": kn}
-            kd_obj = {"key": {"physical_key": kn, "key_location": "Standard", "logical_key": lk}}
-            ev_dn = [{"KeyDown": kd_obj}]; ev_up = [{"KeyUp": kd_obj}]
             hk = key_hid.get(kn, HID_KEY_SPACE)
             act_proto = ComputerUseAction(
                 dt_ms=0, x=px, y=py, cursor_affordance=4,
                 keys_down=(hk,), keys_up=(hk,), affordance_label=str(choice["label"]),
             )
-        grab_now = (step_i <= 4) or (step_i % 2 == 0)
-        rs = step_burst(ev_dn, ev_up, ticks_per_burst, grab_now, hold_key=hold_key)
+            k_char, vk = key_vk.get(kn, (" ", 32))
+            hold_n = 28 if hold_key else 3
+            wait_n = 6 if hold_key else 28
+            sess._cdp.call(
+                "Input.dispatchKeyEvent",
+                {"type": "rawKeyDown", "key": k_char, "code": kn, "windowsVirtualKeyCode": vk, "nativeVirtualKeyCode": vk},
+                session_id=sess._sid,
+            )
+            r_h = step_burst([], [], hold_n, False, early_halt=False, hold_replay=False)
+            sess._cdp.call(
+                "Input.dispatchKeyEvent",
+                {"type": "keyUp", "key": k_char, "code": kn, "windowsVirtualKeyCode": vk, "nativeVirtualKeyCode": vk},
+                session_id=sess._sid,
+            )
+            r_w = step_burst([], [], wait_n, grab_now, early_halt=False, hold_replay=False)
+            rs = {
+                "ticksRun": int(r_h.get("ticksRun", 0)) + int(r_w.get("ticksRun", 0)),
+                "obs": r_w.get("obs") or r_h.get("obs"),
+                "children": [*(r_h.get("children") or ()), *(r_w.get("children") or ())],
+                "png": r_w.get("png", ""),
+            }
         for cu in rs.get("children", ()):
             if cu and cu not in child_urls:
                 child_urls.append(cu)
@@ -1125,13 +1197,13 @@ def rollout_swf_interactive(
         if nxt_frame != cur_frame:
             cur_frame = nxt_frame
             refresh_stage_probes()
-        lo_t, hi_t = step_i * txt_per_step, (step_i + 1) * txt_per_step
-        t_chunk = "\n".join(all_texts[lo_t:hi_t]) if (txt_per_step and lo_t < len(all_texts)) else ""
+        rgb_step = _png_b64_to_rgb_tensor(rs.get("png", ""))
+        t_chunk, _ = ground_stage_text_to_image(rgb_step, all_texts)
         for m_sp in _SPEAKER_RE.finditer(t_chunk):
             speakers.add(m_sp.group(1))
         ego_epochs.append(EgocentricEpoch(
             action=act_proto._replace(dt_ms=trun * dt_ms),
-            stage_rgb_u8=_png_b64_to_rgb_tensor(rs.get("png", "")),
+            stage_rgb_u8=rgb_step,
             surfaced_text=t_chunk,
             frame_ordinal=cur_frame,
         ))

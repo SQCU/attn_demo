@@ -35,15 +35,16 @@ from src.data.header import (
     LiveCorpusLoader,
     MILD_OCR_CU01_CONFIG,
     OPENBOUND_ENTRIES,
+    audit_stage_text_grounding,
     ccctok,
     clodtok,
     decode_cu01_rollout_closure,
     encode_parquet_columns,
     extract_swf_text_and_buttons,
+    ground_stage_text_to_image,
     load_uhc_views_and_assets,
     rollout_sburb_walkaround,
     rollout_swf_interactive,
-    vision_ocr_rgb_tensor,
 )
 
 PACK_ROOT = Path("/Users/mdot/Downloads/Asset_Pack")
@@ -105,16 +106,33 @@ def _format_action_short(act) -> str:
     return " | ".join(parts)
 
 
-def _save_rollout_sheet(cap, dec, out_path: Path) -> dict[str, object]:
-    """Render an inspection sheet comparing raw stage frames vs. decoded 4x4 CU01 stage frames + actions + OCR."""
+def _save_rollout_sheet(cap, dec, out_path: Path, catalog: tuple[str, ...] = ()) -> dict[str, object]:
+    """Render an inspection sheet comparing raw stage frames vs. decoded CU01 stage frames + grounded text + OCR."""
     out_path.parent.mkdir(parents=True, exist_ok=True)
     raw_frames = [(i, ep.stage_rgb_u8[0], ep.action, ep.surfaced_text) for i, ep in enumerate(cap.epochs) if ep.stage_rgb_u8 is not None]
     n_dec = int(dec.stage_frames_u8.shape[0]) if dec.stage_frames_u8.ndim == 4 else 0
-    n_pairs = min(4, len(raw_frames), n_dec)
+    n_avail = min(len(raw_frames), n_dec)
+    n_pairs = min(4, n_avail)
     if n_pairs == 0:
         return {"saved": False, "ocr_preview": ""}
-    idxs = [round(k * (min(len(raw_frames), n_dec) - 1) / max(1, n_pairs - 1)) for k in range(n_pairs)]
-    idxs = sorted(set(idxs))
+    # Prefer sampling distinct text-bearing frames alongside graphic frames when present
+    txt_ords = [k for k in range(n_avail) if raw_frames[k][3].strip()]
+    if 0 < len(txt_ords) < n_avail and n_pairs >= 3:
+        chosen: list[int] = [0]
+        for ti in txt_ords:
+            if ti not in chosen and all(raw_frames[ti][3] != raw_frames[c][3] for c in chosen):
+                chosen.append(ti)
+            if len(chosen) >= n_pairs:
+                break
+        for k in range(n_pairs):
+            if len(chosen) >= n_pairs:
+                break
+            cand_i = round(k * (n_avail - 1) / max(1, n_pairs - 1))
+            if cand_i not in chosen:
+                chosen.append(cand_i)
+        idxs = sorted(chosen[:n_pairs])
+    else:
+        idxs = sorted({round(k * (n_avail - 1) / max(1, n_pairs - 1)) for k in range(n_pairs)})
     f_hdr = _load_font(15)
     f_sub = _load_font(12)
 
@@ -140,14 +158,15 @@ def _save_rollout_sheet(cap, dec, out_path: Path) -> dict[str, object]:
         dec_im = Image.frombytes("RGB", (int(dec_t.shape[1]), int(dec_t.shape[0])), bytes(bytearray(dec_t.contiguous().view(-1).tolist())))
         sheet.paste(raw_im.resize((tw, th), Image.Resampling.NEAREST), (pad, y0))
         sheet.paste(dec_im.resize((tw, th), Image.Resampling.NEAREST), (pad * 2 + tw, y0))
-        ocr_txt = " ".join(vision_ocr_rgb_tensor(dec_t, raw_luma=True)[0].split())
+        _, dec_ocr_lines = ground_stage_text_to_image(dec_t, catalog)
+        ocr_txt = " ".join(" ".join(ln.split()) for ln in dec_ocr_lines)
         if ocr_txt:
             ocr_samples.append(ocr_txt[:140])
-        draw.text((pad, y0 + th + 6), f"Epoch #{ep_i} Raw | {_format_action_short(act)[:48]}", fill=(150, 220, 255), font=f_sub)
+        draw.text((pad, y0 + th + 6), f"Epoch #{ep_i} Raw (f={cap.epochs[ep_i].frame_ordinal}) | {_format_action_short(act)[:40]}", fill=(150, 220, 255), font=f_sub)
         draw.text((pad * 2 + tw, y0 + th + 6), "Decoded CU01 Mild-OCR Stage (2x2 Haar, max_band=1)", fill=(160, 245, 180), font=f_sub)
         surf_1 = " ".join(s_txt.split())[:52]
-        draw.text((pad, y0 + th + 26), f"Surfaced: {surf_1 or '(pure visual frame)'}", fill=(220, 220, 230), font=f_sub)
-        draw.text((pad * 2 + tw, y0 + th + 26), f"Vision OCR: {ocr_txt[:52] or '(graphic stage)'}", fill=(255, 220, 150), font=f_sub)
+        draw.text((pad, y0 + th + 26), f"Surfaced: {surf_1 or '(graphic stage - no text)'}", fill=(220, 220, 230), font=f_sub)
+        draw.text((pad * 2 + tw, y0 + th + 26), f"Vision OCR: {ocr_txt[:52] or '(graphic stage - no text)'}", fill=(255, 220, 150), font=f_sub)
 
     sheet.save(out_path)
     return {"saved": True, "figure": str(out_path.relative_to(REPO_ROOT)), "ocr_samples": ocr_samples}
@@ -217,6 +236,7 @@ def main() -> None:
             raw_px_b = sum(int(e.stage_rgb_u8.numel()) for e in cap.epochs if e.stage_rgb_u8 is not None)
             rt_s = cap.virtual_ticks / max(1.0, cap.fps)
             fig_info = _save_rollout_sheet(cap, dec, FIG_DIR / f"sburb_{cap.source_id}_rollout.png")
+            g_audit = audit_stage_text_grounding(cap.epochs)
             if dec.surfaced_text:
                 rollout_text_blobs.append(dec.surfaced_text.encode("utf-8"))
             rollout_wires.append(cap.wire)
@@ -243,13 +263,17 @@ def main() -> None:
                 "rooms_visited": list(cap.rooms_visited),
                 "speakers_seen": list(cap.speakers_seen),
                 "surfaced_text_bytes": len(dec.surfaced_text.encode("utf-8")),
+                "visual_grounding": g_audit._asdict(),
                 **fig_info,
             }
             rollout_records.append(rec)
             print(f"  [Sburb] {cap.source_id}: epochs={rec['epochs']}, frames={rec['captured_stage_frames']}, "
-                  f"speedup={rec['speedup_vs_realtime']}x, comp={rec['compression_vs_raw_stage']}x, speakers={rec['speakers_seen']}")
+                  f"unbacked={g_audit.unbacked_text_epochs}, halluc={g_audit.hallucinated_on_blank_epochs}, "
+                  f"missed={g_audit.missed_visible_text_epochs}, sim={g_audit.mean_visual_text_agreement:.3f}, speakers={rec['speakers_seen']}")
 
         for swf_rel in SWF_TARGETS:
+            t_info = extract_swf_text_and_buttons((PACK_ROOT / swf_rel).read_bytes())
+            t_cat = tuple([*(t_info.static_texts if t_info else ()), *(t_info.edit_texts if t_info else ()), *(t_info.avm_dialogue if t_info else ())])
             cap = rollout_swf_interactive(
                 sess, swf_rel, max_decisions=20, ticks_per_burst=120, cu01_cfg=MILD_OCR_CU01_CONFIG,
             )
@@ -259,7 +283,8 @@ def main() -> None:
             restored = clodtok.detokenize_ids(ids_b, ref_clod)
             raw_px_b = sum(int(e.stage_rgb_u8.numel()) for e in cap.epochs if e.stage_rgb_u8 is not None)
             rt_s = cap.virtual_ticks / max(1.0, cap.fps)
-            fig_info = _save_rollout_sheet(cap, dec, FIG_DIR / f"swf_{cap.source_id}_rollout.png")
+            fig_info = _save_rollout_sheet(cap, dec, FIG_DIR / f"swf_{cap.source_id}_rollout.png", catalog=t_cat)
+            g_audit = audit_stage_text_grounding(cap.epochs, t_cat)
             if dec.surfaced_text:
                 rollout_text_blobs.append(dec.surfaced_text.encode("utf-8"))
             rollout_wires.append(cap.wire)
@@ -286,11 +311,14 @@ def main() -> None:
                 "timeline_progress": list(cap.rooms_visited),
                 "speakers_seen": list(cap.speakers_seen),
                 "surfaced_text_bytes": len(dec.surfaced_text.encode("utf-8")),
+                "visual_grounding": g_audit._asdict(),
                 **fig_info,
             }
             rollout_records.append(rec)
             print(f"  [Ruffle SWF] {cap.source_id}: epochs={rec['epochs']}, frames={rec['captured_stage_frames']}, "
-                  f"speedup={rec['speedup_vs_realtime']}x, comp={rec['compression_vs_raw_stage']}x, text_B={rec['surfaced_text_bytes']}")
+                  f"present={g_audit.text_present_epochs}, absent={g_audit.text_absent_epochs}, "
+                  f"unbacked={g_audit.unbacked_text_epochs}, halluc={g_audit.hallucinated_on_blank_epochs}, "
+                  f"missed={g_audit.missed_visible_text_epochs}, sim={g_audit.mean_visual_text_agreement:.3f}, text_B={rec['surfaced_text_bytes']}")
 
     # 3. Character & writing-quirk bias experiment: fit mingram-768 and clodtok-768 with vs. without interactive rollouts
     views, _ = load_uhc_views_and_assets(PACK_ROOT)
@@ -437,11 +465,26 @@ modalities = ["computer_use", "chat"]
         }
         print(f"[4/4] Live multimodal curriculum & 24-head Engram verification: {curriculum_summary}")
 
+    g_list = [r["visual_grounding"] for r in rollout_records]
+    grounding_summary = {
+        "total_rollouts": len(g_list),
+        "total_image_epochs": sum(int(g["image_epochs"]) for g in g_list),
+        "total_text_present_epochs": sum(int(g["text_present_epochs"]) for g in g_list),
+        "total_text_absent_epochs": sum(int(g["text_absent_epochs"]) for g in g_list),
+        "total_unbacked_text_epochs": sum(int(g["unbacked_text_epochs"]) for g in g_list),
+        "total_hallucinated_on_blank_epochs": sum(int(g["hallucinated_on_blank_epochs"]) for g in g_list),
+        "total_missed_visible_text_epochs": sum(int(g["missed_visible_text_epochs"]) for g in g_list),
+        "mean_visual_text_agreement": round(
+            sum(float(g["mean_visual_text_agreement"]) for g in g_list) / max(1, len(g_list)), 6,
+        ),
+    }
+
     report = {
-        "schema": "cca_interactive_rollout_mingram_ocr_eval_v1",
+        "schema": "cca_interactive_rollout_mingram_ocr_eval_v2",
         "elapsed_total_s": round(time.perf_counter() - t_start, 3),
         "max_rss_mb": round(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / (1024 * 1024), 1),
         "swf_471_static_text_and_button_audit": swf_audit,
+        "visual_grounding_summary": grounding_summary,
         "speaker_occurrence_audit": {
             "mspa_json_only": mspa_speaker_counts,
             "live_egocentric_rollout_sample": rollout_speaker_counts,

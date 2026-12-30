@@ -222,6 +222,36 @@ class Utf8QuirkOcrMetrics(NamedTuple):
     ocr_ms: float
 
 
+class StageOcrBox(NamedTuple):
+    x0_px: float
+    y0_px: float
+    x1_px: float
+    y1_px: float
+    confidence: float
+    text: str
+
+
+class StageGroundingAudit(NamedTuple):
+    total_epochs: int
+    image_epochs: int
+    text_present_epochs: int
+    text_absent_epochs: int
+    unbacked_text_epochs: int
+    hallucinated_on_blank_epochs: int
+    missed_visible_text_epochs: int
+    mean_visual_text_agreement: float
+
+
+_AVM_STATE_PREFIX_RE = re.compile(
+    r"^(?:[A-Z]{2,5}(?:Angry|Happy|Sad|Idle|Talk|Aggr|Creepy|Laugh|Wut|Smile|Mad|Open|Close)+|[A-Z]{2,4}(?:Talk|Idle))\s+"
+)
+_OFFSTAGE_AUTHORING_STRINGS: frozenset[str] = frozenset({
+    "resizing = bad aesthetics!",
+    "solve puzzle simple",
+    "pap:nak ::",
+})
+
+
 def segment_unicode_graphemes(text: str) -> list[str]:
     """Group base codepoints with trailing combining marks / ZWJ / variation selectors."""
     clusters: list[str] = []
@@ -989,12 +1019,12 @@ def _supported_vision_languages(objc) -> frozenset[str]:
     return _SUPPORTED_VISION_LANGS
 
 
-def _vision_ocr_tile_u8(
+def _vision_ocr_boxes_u8(
     bw_u8: torch.Tensor,
     *,
     languages: tuple[str, ...] = DEFAULT_VISION_LANGUAGES,
     auto_detect_language: bool = True,
-) -> list[str]:
+) -> list[StageOcrBox]:
     h, w = int(bw_u8.shape[0]), int(bw_u8.shape[1])
     if h == 0 or w == 0:
         return []
@@ -1007,7 +1037,7 @@ def _vision_ocr_tile_u8(
     cs = cg.CGColorSpaceCreateDeviceRGB()
     prov = cg.CGDataProviderCreateWithData(None, raw, w * h * 4, None)
     cg_img = cg.CGImageCreate(w, h, 8, 32, w * 4, cs, 1 | (4 << 12), prov, None, False, 0)
-    lines_out: list[str] = []
+    boxes_out: list[StageOcrBox] = []
     try:
         supported = _supported_vision_languages(objc)
         chosen = [lg for lg in languages if lg in supported] or ["en-US"]
@@ -1030,36 +1060,60 @@ def _vision_ocr_tile_u8(
         if ok:
             res = msg(ctypes.c_void_p, req, b"results")
             cnt = msg(ctypes.c_ulong, res, b"count") if res else 0
-            boxes: list[tuple[float, float, float, str]] = []
             for idx in range(cnt):
                 obs = msg(ctypes.c_void_p, res, b"objectAtIndex:", (ctypes.c_ulong,), idx)
                 bb = msg(_CGRect, obs, b"boundingBox")
                 cands = msg(ctypes.c_void_p, obs, b"topCandidates:", (ctypes.c_ulong,), 1)
                 if cands and msg(ctypes.c_ulong, cands, b"count") > 0:
                     cand = msg(ctypes.c_void_p, cands, b"objectAtIndex:", (ctypes.c_ulong,), 0)
+                    conf = float(msg(ctypes.c_float, cand, b"confidence"))
                     utf8 = msg(ctypes.c_char_p, msg(ctypes.c_void_p, cand, b"string"), b"UTF8String")
                     if utf8:
-                        s = ctypes.string_at(utf8).decode("utf-8", errors="replace")
-                        y_px = (1.0 - (bb.origin.y + 0.5 * bb.size.h)) * float(h)
-                        h_px = max(10.0, bb.size.h * float(h))
-                        boxes.append((y_px, h_px, bb.origin.x * float(w), s))
-            boxes.sort(key=lambda item: item[0])
-            rows: list[list] = []
-            for y_px, h_px, x_px, s in boxes:
-                if rows and abs(y_px - rows[-1][0]) < 0.52 * min(h_px, rows[-1][1]):
-                    rows[-1][2].append((x_px, s))
-                else:
-                    rows.append([y_px, h_px, [(x_px, s)]])
-            for _, _, segs in rows:
-                clean = _join_vision_row_segments(segs)
-                if clean:
-                    lines_out.append(clean)
+                        s = ctypes.string_at(utf8).decode("utf-8", errors="replace").strip()
+                        if s:
+                            x0 = bb.origin.x * float(w)
+                            x1 = (bb.origin.x + bb.size.w) * float(w)
+                            y0 = (1.0 - (bb.origin.y + bb.size.h)) * float(h)
+                            y1 = (1.0 - bb.origin.y) * float(h)
+                            boxes_out.append(StageOcrBox(x0, y0, x1, y1, conf, s))
     finally:
         cg.CGImageRelease(cg_img)
         cg.CGDataProviderRelease(prov)
         cg.CGColorSpaceRelease(cs)
         msg(None, pool, b"drain")
-    return lines_out
+    return boxes_out
+
+
+def _group_boxes_into_lines(boxes: list[StageOcrBox]) -> list[str]:
+    if not boxes:
+        return []
+    items = sorted(
+        ((0.5 * (b.y0_px + b.y1_px), max(10.0, b.y1_px - b.y0_px), b.x0_px, b.text) for b in boxes),
+        key=lambda t: t[0],
+    )
+    rows: list[list] = []
+    for y_px, h_px, x_px, s in items:
+        if rows and abs(y_px - rows[-1][0]) < 0.52 * min(h_px, rows[-1][1]):
+            rows[-1][2].append((x_px, s))
+        else:
+            rows.append([y_px, h_px, [(x_px, s)]])
+    out: list[str] = []
+    for _, _, segs in rows:
+        clean = _join_vision_row_segments(segs)
+        if clean:
+            out.append(clean)
+    return out
+
+
+def _vision_ocr_tile_u8(
+    bw_u8: torch.Tensor,
+    *,
+    languages: tuple[str, ...] = DEFAULT_VISION_LANGUAGES,
+    auto_detect_language: bool = True,
+) -> list[str]:
+    return _group_boxes_into_lines(
+        _vision_ocr_boxes_u8(bw_u8, languages=languages, auto_detect_language=auto_detect_language)
+    )
 
 
 def _build_ocr_ink_sheet(
@@ -1342,4 +1396,173 @@ def utf8_quirk_ocr_metrics(
         quirk_symbol_digit_recall=round(qk_hit / float(max(1, qk_tot)), 6) if qk_tot else 1.0,
         exact_chars=(cp_ed == 0),
         ocr_ms=round(ocr_ms, 2),
+    )
+
+
+def _prepare_swf_catalog(candidate_strings: tuple[str, ...] | list[str]) -> list[str]:
+    seen: set[str] = set()
+    catalog: list[str] = []
+    for raw in candidate_strings:
+        if not raw:
+            continue
+        cleaned = _AVM_STATE_PREFIX_RE.sub("", raw.strip()).strip()
+        if not cleaned or cleaned.lower() in _OFFSTAGE_AUTHORING_STRINGS:
+            continue
+        flat = " ".join(cleaned.split())
+        if flat and flat not in seen:
+            seen.add(flat)
+            catalog.append(flat)
+        for sub in cleaned.splitlines():
+            s_flat = " ".join(_AVM_STATE_PREFIX_RE.sub("", sub.strip()).split())
+            if len(s_flat) >= 3 and s_flat.lower() not in _OFFSTAGE_AUTHORING_STRINGS and s_flat not in seen:
+                seen.add(s_flat)
+                catalog.append(s_flat)
+    return catalog
+
+
+def _best_catalog_snap(observed: str, catalog: list[str], min_sim: float = 0.62) -> tuple[str, float]:
+    obs = " ".join(observed.split()).strip()
+    if not obs or not catalog:
+        return obs, 0.0
+    obs_low = obs.lower()
+    n_obs = len(obs_low)
+    best_cand = obs
+    best_sim = 0.0
+    for cand in catalog:
+        n_c = len(cand)
+        if n_c < max(2, int(n_obs * 0.62)) or n_c > int(n_obs * 1.48) + 3:
+            continue
+        c_low = cand.lower()
+        if c_low == obs_low:
+            return cand, 1.0
+        dist = _levenshtein_seq(obs_low, c_low)
+        sim = 1.0 - (dist / float(max(n_obs, n_c)))
+        if sim > best_sim:
+            best_sim = sim
+            if sim >= min_sim:
+                best_cand = cand
+    return (best_cand, best_sim) if best_sim >= min_sim else (obs, best_sim)
+
+
+def _clean_hud_counter(text: str) -> str:
+    """Strip single leading icon glyph attached to comma-grouped numeric HUD counters (e.g. '#9,413,612' -> '9,413,612')."""
+    m = re.match(r"^[^0-9A-Za-z]?([A-Za-z#]?\s*)(\d{1,3}(?:,\d{3})+)$", text.strip())
+    if m:
+        return m.group(2)
+    return text.strip()
+
+
+def ground_stage_text_to_image(
+    stage_rgb_u8: torch.Tensor | None,
+    candidate_strings: tuple[str, ...] | list[str] = (),
+) -> tuple[str, tuple[str, ...]]:
+    """Ground surfaced stage text strictly to text literally visible in `stage_rgb_u8`.
+
+    Returns `(grounded_text, raw_filtered_ocr_lines)`:
+      - Always `("", ())` when `stage_rgb_u8` is absent or visually contains no real text.
+      - Rejects corner speaker/mute icon arcs (`x <= 56` in top/bottom 44px) and low-confidence
+        single-token pixel-art texture hits unmatched to `candidate_strings`.
+      - Snaps visually verified OCR lines/blocks to exact `candidate_strings` entries when
+        normalized edit similarity >= 0.62 (preserving exact typing quirks), and otherwise
+        emits the literal OCR text present in the image buffer.
+    """
+    if stage_rgb_u8 is None or stage_rgb_u8.numel() == 0:
+        return "", ()
+    img_t = stage_rgb_u8[0] if stage_rgb_u8.ndim == 4 else stage_rgb_u8
+    if img_t.numel() == 0:
+        return "", ()
+    orig_h, orig_w = int(img_t.shape[0]), int(img_t.shape[1])
+    c3 = img_t[:, :, :3].to(torch.int32)
+    bw = ((77 * c3[:, :, 0] + 150 * c3[:, :, 1] + 29 * c3[:, :, 2]) >> 8).clamp(0, 255).to(torch.uint8)
+    bw2 = bw.repeat_interleave(2, dim=0).repeat_interleave(2, dim=1).contiguous()
+
+    catalog = _prepare_swf_catalog(candidate_strings)
+    has_cjk = any(0x3000 <= ord(ch) <= 0x9FFF for s in catalog for ch in s)
+    langs = ("en-US", "ja-JP") if has_cjk else ("en-US",)
+    raw_boxes = _vision_ocr_boxes_u8(bw2, languages=langs, auto_detect_language=has_cjk)
+    if not raw_boxes:
+        return "", ()
+
+    kept_boxes: list[StageOcrBox] = []
+    for b in raw_boxes:
+        # Map 2x upscaled coordinates back to original stage pixels
+        x0, y0, x1, y1 = b.x0_px * 0.5, b.y0_px * 0.5, b.x1_px * 0.5, b.y1_px * 0.5
+        txt = _clean_hud_counter(b.text)
+        if not txt:
+            continue
+        # 1. Top-left / bottom-left speaker-volume icon arcs ('40', '48', 'H')
+        in_corner_icon = (x1 <= 60.0) and (y1 <= 46.0 or y0 >= float(orig_h - 46))
+        if in_corner_icon and len(txt) <= 3:
+            continue
+        alnum = "".join(ch for ch in txt if ch.isalnum())
+        if not alnum:
+            continue
+        is_structured_num = bool(re.match(r"^\d+(?:,\d{3})+%?$", txt))
+        _, cat_sim = _best_catalog_snap(txt, catalog, min_sim=0.58)
+        # 2. Single short low-confidence pixel-art texture token with no catalog match
+        if " " not in txt and not is_structured_num and cat_sim < 0.58:
+            if len(alnum) <= 2 or b.confidence < 0.50 or (len(alnum) <= 4 and b.confidence < 0.65):
+                continue
+        kept_boxes.append(b._replace(text=txt))
+
+    raw_lines = tuple(_group_boxes_into_lines(kept_boxes))
+    if not raw_lines:
+        return "", ()
+
+    joined_obs = " ".join(raw_lines)
+    snapped_block, block_sim = _best_catalog_snap(joined_obs, catalog, min_sim=0.62)
+    if block_sim >= 0.62:
+        return snapped_block, raw_lines
+
+    grounded_lines: list[str] = []
+    for ln in raw_lines:
+        snapped_ln, _ = _best_catalog_snap(ln, catalog, min_sim=0.64)
+        grounded_lines.append(snapped_ln)
+    return "\n".join(grounded_lines), raw_lines
+
+
+def audit_stage_text_grounding(
+    epochs: tuple | list,
+    candidate_strings: tuple[str, ...] | list[str] = (),
+) -> StageGroundingAudit:
+    """Measure bi-directional grounding between each epoch's literal `stage_rgb_u8` and `surfaced_text`."""
+    n_tot = len(epochs)
+    n_img = n_present = n_absent = n_unbacked = n_halluc = n_missed = 0
+    agreements: list[float] = []
+
+    for ep in epochs:
+        s_txt = " ".join(str(getattr(ep, "surfaced_text", "") or "").split()).strip()
+        rgb = getattr(ep, "stage_rgb_u8", None)
+        if rgb is None or rgb.numel() == 0:
+            if s_txt:
+                n_unbacked += 1
+            continue
+        n_img += 1
+        _, raw_lines = ground_stage_text_to_image(rgb, candidate_strings)
+        vis_txt = " ".join(" ".join(ln.split()) for ln in raw_lines).strip()
+        vis_alnum = sum(1 for ch in vis_txt if ch.isalnum())
+        if vis_alnum == 0:
+            n_absent += 1
+            if s_txt:
+                n_halluc += 1
+        else:
+            n_present += 1
+            if not s_txt:
+                if vis_alnum >= 4:
+                    n_missed += 1
+            else:
+                d = _levenshtein_seq(s_txt.lower(), vis_txt.lower())
+                sim = 1.0 - (d / float(max(len(s_txt), len(vis_txt), 1)))
+                agreements.append(max(0.0, sim))
+
+    mean_ag = round(sum(agreements) / len(agreements), 6) if agreements else 1.0
+    return StageGroundingAudit(
+        total_epochs=n_tot,
+        image_epochs=n_img,
+        text_present_epochs=n_present,
+        text_absent_epochs=n_absent,
+        unbacked_text_epochs=n_unbacked,
+        hallucinated_on_blank_epochs=n_halluc,
+        missed_visible_text_epochs=n_missed,
+        mean_visual_text_agreement=mean_ag,
     )

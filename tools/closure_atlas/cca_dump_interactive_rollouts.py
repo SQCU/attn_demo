@@ -45,10 +45,10 @@ from src.data.header import (
     encode_cu01_rollout_wire,
     encode_parquet_columns,
     extract_swf_text_and_buttons,
+    ground_stage_text_to_image,
     make_inkling2_choice_policy,
     rollout_sburb_walkaround,
     rollout_swf_interactive,
-    vision_ocr_rgb_tensor,
 )
 
 DEFAULT_PACK_ROOT = Path("/Users/mdot/Downloads/Asset_Pack")
@@ -189,13 +189,14 @@ def _save_rollout_sheet(cap: RolloutCapture, dec, out_path: Path) -> None:
         dec_im = Image.frombytes("RGB", (int(dec_t.shape[1]), int(dec_t.shape[0])), bytes(bytearray(dec_t.contiguous().view(-1).tolist())))
         sheet.paste(raw_im.resize((tw, th), Image.Resampling.NEAREST), (pad, y0))
         sheet.paste(dec_im.resize((tw, th), Image.Resampling.NEAREST), (pad * 2 + tw, y0))
-        ocr_txt = " ".join(vision_ocr_rgb_tensor(dec_t, raw_luma=True)[0].split())
+        _, dec_ocr_lines = ground_stage_text_to_image(dec_t)
+        ocr_txt = " ".join(" ".join(ln.split()) for ln in dec_ocr_lines)
         keys = "+".join(HID_CODE_TO_NAME.get(k, f"0x{k:02x}") for k in act.keys_down)
         btn = f"LClick@({act.x},{act.y})" if (act.buttons_down & 1) else keys
         draw.text((pad, y0 + th + 6), f"Epoch #{ep_i} Raw (f={cap.epochs[ep_i].frame_ordinal}) | dt={act.dt_ms}ms {btn} {act.affordance_label[:22]}", fill=(150, 220, 255), font=f_sub)
         draw.text((pad * 2 + tw, y0 + th + 6), f"Decoded CU01 Stage (2x2 Haar) + AUD0 Opus Chirplet ({aud_s}s)", fill=(160, 245, 180), font=f_sub)
-        draw.text((pad, y0 + th + 26), f"Surfaced: {' '.join(s_txt.split())[:52] or '(visual stage)'}", fill=(220, 220, 230), font=f_sub)
-        draw.text((pad * 2 + tw, y0 + th + 26), f"Vision OCR: {ocr_txt[:52] or '(graphic stage)'}", fill=(255, 220, 150), font=f_sub)
+        draw.text((pad, y0 + th + 26), f"Surfaced: {' '.join(s_txt.split())[:52] or '(graphic stage - no text)'}", fill=(220, 220, 230), font=f_sub)
+        draw.text((pad * 2 + tw, y0 + th + 26), f"Vision OCR: {ocr_txt[:52] or '(graphic stage - no text)'}", fill=(255, 220, 150), font=f_sub)
     sheet.save(out_path)
 
 
@@ -223,14 +224,13 @@ def _fallback_static_swf_cap(swf_rel: str, pack_root: Path) -> RolloutCapture:
     info = extract_swf_text_and_buttons(swf_b)
     vw, vh = info.stage_wh if info is not None else (650, 450)
     fps = info.fps if info is not None else 24.0
-    txt = "\n".join([*(info.static_texts if info else ()), *(info.edit_texts if info else ()), *(info.avm_dialogue if info else ())])
     aud = _extract_swf_audio_pcm(swf_b, pack_root, [], MILD_OCR_CU01_CONFIG.mux_cfg)
     sl_a, _ = _slice_looped_pcm(aud, 0, 1000, int(MILD_OCR_CU01_CONFIG.mux_cfg.audio_sample_rate))
-    ep = EgocentricEpoch(action=ComputerUseAction(dt_ms=1000, affordance_label="static_fallback"), audio_pcm_i16=sl_a, surfaced_text=txt, frame_ordinal=0)
+    # Zero stage_rgb_u8 captured -> surfaced_text must remain strictly empty (never ungrounded bytecode strings)
+    ep = EgocentricEpoch(action=ComputerUseAction(dt_ms=1000, affordance_label="static_fallback"), audio_pcm_i16=sl_a, surfaced_text="", frame_ordinal=0)
     sid = swf_p.stem
     wire, cut = encode_cu01_rollout_wire(sid, (ep,), viewport_wh=(vw, vh), fps_q8=round(fps * 256.0), cfg=MILD_OCR_CU01_CONFIG)
-    speakers = tuple(sorted({m.group(1) for m in _SPEAKER_RE.finditer(txt)}))
-    return RolloutCapture(sid, "ruffle_wasm", (vw, vh), fps, 24, round(time.perf_counter() - t0, 3), (ep,), wire, cut, ("frames:0..0",), speakers)
+    return RolloutCapture(sid, "ruffle_wasm", (vw, vh), fps, 24, round(time.perf_counter() - t0, 3), (ep,), wire, cut, ("frames:0..0",), ())
 
 
 def _rebind_twin_cu01(base_cap: RolloutCapture, twin_rel: str, pack_root: Path) -> RolloutCapture:
