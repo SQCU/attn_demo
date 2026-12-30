@@ -31,6 +31,13 @@ def fourcc(tag: str) -> int:
 FOURCC_TEXT = fourcc("TEXT")
 FOURCC_BYTE = fourcc("BYTE")
 
+
+def fits_top_haar_sram(w: int, h: int = 1, *, s_rank: int = 2) -> bool:
+    """Exact closed-form bound for `nd_haar_fold` `is_top` 32 KiB (`8,192` i32) threadgroup SRAM (`0 / 5460 / 7100`)."""
+    tw = ((int(w) + 31) >> 5) if s_rank == 2 else ((int(w) + 1023) >> 10)
+    th = ((int(h) + 31) >> 5) if s_rank == 2 else 1
+    return tw > 0 and th > 0 and (tw * th <= 5460) and (((tw + 1) >> 1) * ((th + 1) >> 1) <= 1640)
+
 _TAG_DELIMS = (b"</", b" />", b"/>", b'="', b'">')
 _READING_TAG_RE = re.compile(rb"<(?:br /|/?span(?: [^<>]*)?|/?a(?: [^<>]*)?|img [^<>]*)>")
 
@@ -373,9 +380,9 @@ def decode_nd_media_field(raw: bytes, ext: str, cfg: MuxReencodeConfig = DEFAULT
         c, h, w = int(img.shape[0]), int(img.shape[1]), int(img.shape[2])
         if h <= 0 or w <= 0:
             return None
-        if ((w + 31) >> 5) * ((h + 31) >> 5) > 6912 or (3 * h * w * c) // 4 > 16_000_000:
-            sc = min(1.0, math.sqrt(8_000_000.0 / float(max(1, h * w))))
-            nh, nw = max(1, int(h * sc)), max(1, int(w * sc))
+        while not fits_top_haar_sram(w, h) or (3 * h * w * c) // 4 > 16_000_000:
+            sc = min(0.85, math.sqrt(8_000_000.0 / float(max(1, h * w))))
+            nh, nw = max(1, min(h - (1 if h > 1 else 0), int(h * sc))), max(1, min(w - (1 if w > 1 else 0), int(w * sc)))
             img = torch.nn.functional.interpolate(img.unsqueeze(0).to(torch.float32), size=(nh, nw), mode="bilinear", align_corners=False).round().clamp(0, 255).to(torch.uint8).squeeze(0)
             c, h, w = int(img.shape[0]), int(img.shape[1]), int(img.shape[2])
         return FieldRoot(b"IMG0", img.permute(1, 2, 0).unsqueeze(0), b"", 2, (1, 1), 1, int(cfg.image_quant_shift), 0, c >= 3, False, 0, False)
@@ -540,6 +547,10 @@ def _swf_lossless_bitmap(payload: bytes, tag_type: int) -> FieldRoot | None:
         img = torch.stack((px[..., 1], px[..., 2], px[..., 3], px[..., 0]), dim=-1) if is_a else px[..., 1:4]
     else:
         return None
+    while not fits_top_haar_sram(w, h):
+        nh, nw = max(1, int(h * 0.85)), max(1, int(w * 0.85))
+        img = torch.nn.functional.interpolate(img.permute(2, 0, 1).unsqueeze(0).to(torch.float32), size=(nh, nw), mode="bilinear", align_corners=False).round().clamp(0, 255).to(torch.uint8).squeeze(0).permute(1, 2, 0)
+        h, w = int(img.shape[0]), int(img.shape[1])
     return FieldRoot(b"IMG0", img.unsqueeze(0), struct.pack("<H", cid), 2, (1, 1), 1, 0, 0, True, False, 0, False, (0,))
 
 
@@ -822,12 +833,17 @@ def mux_reencode_octets(
     kind = classify_stream_kind(raw[:256], ext, base)
     if kind == "gif" and len(raw) >= 14 and 0x2C in raw[13:]:
         gw, gh = struct.unpack_from("<HH", raw, 6)
-        if 0 < gw and 0 < gh and ((gw + 31) >> 5) * ((gh + 31) >> 5) <= 6912 and len(raw) <= 8_000_000:
-            is_anim = raw.find(b",", raw.find(b",", 13) + 1) >= 0
+        is_anim = raw.find(b",", raw.find(b",", 13) + 1) >= 0
+        if fits_top_haar_sram(gw, gh) and len(raw) <= 8_000_000:
             qs, dz = (cfg.motion_quant_shift, cfg.motion_deadzone) if is_anim else (cfg.image_quant_shift, 0)
             res = tokenize_gif_field_fused(raw, arrival_window=cfg.motion_arrival_window, release_fraction=release_fraction, chirplet=is_anim, chirp_rate_idx=cfg.motion_chirp_rate_idx, quant_shift=qs, deadzone=dz)
-            w = res[0] if isinstance(res, tuple) else res
-            return w, ("motion" if is_anim else "image")
+            return (res[0] if isinstance(res, tuple) else res), ("motion" if is_anim else "image")
+        vr = encode_video_mux_wire(raw, "gif", cfg, release_fraction=release_fraction, eng=eng) if is_anim else None
+        if vr is not None:
+            return vr[0], "motion"
+        fr = decode_nd_media_field(raw, "gif", cfg)
+        if fr is not None:
+            return encode_closures_fused([DeclaredClosure(b"IMG1", b"", (fr,), float(release_fraction))], eng=eng)[0][0], "image"
     if kind == "raster":
         fr = decode_nd_media_field(raw, ext, cfg)
         if fr is not None:

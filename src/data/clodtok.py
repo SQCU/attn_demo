@@ -440,13 +440,9 @@ def fit_joint(groups, weights=None, config: VocabTrainConfig = _DEFAULT_TRAIN_CO
         vt = pack_ccv1_tables(pack_ccv1(2 if method == 1 else int(method), tuple(pieces), tuple(scores)))
         acc = torch.zeros(len(pieces), dtype=torch.float64)
         for gw, raw_g, sp_l in g_chunks:
-            bc = torch.zeros(len(pieces), dtype=torch.int64)
-            for s0 in range(0, len(sp_l), 500_000):
-                sub = sp_l[s0:s0 + 500_000]; lo_b = sub[0][0]; hi_b = max(r[0] + r[1] for r in sub)
-                sh_sp = [(r[0] - lo_b, r[1], r[2], 0) for r in sub] if lo_b else sub
-                ids_t, _, _ = eng.encode_spans_viterbi(torch.frombuffer(bytearray(raw_g[lo_b:hi_b]), dtype=torch.uint8), torch.tensor(sh_sp, dtype=torch.int32), None, vt, rounds=1, count_only=True)
-                bc += torch.bincount(ids_t.view(torch.int16).to(torch.int64) & 0xFFFF, minlength=len(pieces))[:len(pieces)]
-            bf = bc.to(torch.float64); acc += bf * (gw / max(1.0, float(bf.sum().item())))
+            ids_t, _, _ = eng.encode_spans_viterbi(torch.frombuffer(bytearray(raw_g), dtype=torch.uint8), torch.tensor(sp_l, dtype=torch.int32), None, vt, rounds=1, count_only=True)
+            bf = torch.bincount(ids_t.view(torch.int16).to(torch.int64) & 0xFFFF, minlength=len(pieces))[:len(pieces)].to(torch.float64)
+            acc += bf * (gw / max(1.0, float(bf.sum().item())))
         acc[:256] = acc[:256].clamp_min(1e-9)
         if len(pieces) > vocab_size:
             top_i = sorted(torch.topk(acc[256:] * torch.tensor([len(w) - 1 for w in pieces[256:]], dtype=torch.float64), min(n_comp_target, len(pieces) - 256)).indices.tolist())

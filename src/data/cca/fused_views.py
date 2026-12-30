@@ -129,13 +129,10 @@ def detokenize_ids_view(ids_u16: torch.Tensor, vocab: VocabTables, *, use_mps: b
 
 def pack_ccv1_tables(ccv1_bytes: bytes) -> VocabTables:
     magic, method, count = struct.unpack_from("<4sBI", ccv1_bytes, 0)
-    if magic != b"CCV1" or method not in (0, 1, 2, 3, 4) or not (256 <= count <= 65536):
-        raise ValueError("invalid CCV1 dictionary header")
-    pos, raw_words, raw_bits, id_l = 9, [b""] * count, array("q", [0]) * count, array("i", [0]) * count
-    unpack_iq = struct.Struct("<Iq").unpack_from
+    if magic != b"CCV1" or method not in (0, 1, 2, 3, 4) or not (256 <= count <= 65536): raise ValueError("invalid CCV1 dictionary header")
+    pos, raw_words, raw_bits, id_l, unpack_iq = 9, [b""] * count, array("q", [0]) * count, array("i", [0]) * count, struct.Struct("<Iq").unpack_from
     for idx_w in range(count):
-        wlen, bits = unpack_iq(ccv1_bytes, pos); pos += 12
-        raw_words[idx_w], raw_bits[idx_w], id_l[idx_w] = ccv1_bytes[pos:pos + wlen], bits, wlen; pos += wlen
+        wlen, bits = unpack_iq(ccv1_bytes, pos); pos += 12; raw_words[idx_w], raw_bits[idx_w], id_l[idx_w] = ccv1_bytes[pos:pos + wlen], bits, wlen; pos += wlen
     bits_t, id_lens = torch.frombuffer(raw_bits, dtype=torch.int64).clone(), torch.frombuffer(id_l, dtype=torch.int32).clone()
     exps = ((bits_t >> 52) & 0x7FF).clamp_min(1); shifts = (int(exps.max().item()) - exps).clamp(0, 63)
     mant = (bits_t & ((1 << 52) - 1)) | ((((bits_t >> 52) & 0x7FF) != 0).to(torch.int64) << 52)
@@ -161,16 +158,13 @@ def pack_ccv1_tables(ccv1_bytes: bytes) -> VocabTables:
         bloom = torch.zeros(256, dtype=torch.int64)
         for bit_k in range(32):
             m_k = (b1 & 31) == bit_k
-            if bool(m_k.any()):
-                hit = torch.zeros(256, dtype=torch.int64); hit[b0[m_k]] = 1 << bit_k; bloom |= hit
-        pair_ml = torch.zeros(65536, dtype=torch.int32)
-        pair_ml.scatter_reduce_(0, pairs, c_lens.clamp_max(65535).to(torch.int32), reduce="amax", include_self=True)
+            if bool(m_k.any()): hit = torch.zeros(256, dtype=torch.int64); hit[b0[m_k]] = 1 << bit_k; bloom |= hit
+        pair_ml = torch.zeros(65536, dtype=torch.int32); pair_ml.scatter_reduce_(0, pairs, c_lens.clamp_max(65535).to(torch.int32), reduce="amax", include_self=True)
         order = torch.argsort(pairs, stable=True); comp_ids = torch.arange(256, count, dtype=torch.int32)[order]
-        soffs, slens = c_offs[order], c_lens[order]; tot_mb = int(match_b.numel())
+        soffs, slens, tot_mb = c_offs[order], c_lens[order], int(match_b.numel())
         mb_pad = torch.cat((match_b, torch.zeros(6, dtype=torch.uint8))) if tot_mb else torch.zeros(6, dtype=torch.uint8)
         t4 = torch.zeros(n_comp, dtype=torch.int64)
-        for k in range(4):
-            t4 |= torch.where(slens > (k + 2), mb_pad[soffs + (k + 2)].to(torch.int64), 0) << (8 * k)
+        for k in range(4): t4 |= torch.where(slens > (k + 2), mb_pad[soffs + (k + 2)].to(torch.int64), 0) << (8 * k)
         is_dig = torch.zeros(n_comp, dtype=torch.bool)
         if method >= 3:
             s_id64 = comp_ids.to(torch.int64); r_offs, r_lens = id_offs[s_id64].to(torch.int64), id_lens[s_id64].to(torch.int64)
@@ -190,10 +184,8 @@ def pack_ccv1_tables(ccv1_bytes: bytes) -> VocabTables:
     if ml <= 64 and count <= 8192:
         pw, pm = torch.zeros((count, ml), dtype=torch.uint8), torch.zeros((count, ml), dtype=torch.bool)
         for i, w in enumerate(raw_words):
-            if w:
-                pw[i, :len(w)] = torch.frombuffer(bytearray(w), dtype=torch.uint8); pm[i, :len(w)] = True
-    else:
-        pw, pm = torch.empty((0, 0), dtype=torch.uint8), torch.empty((0, 0), dtype=torch.bool)
+            if w: pw[i, :len(w)] = torch.frombuffer(bytearray(w), dtype=torch.uint8); pm[i, :len(w)] = True
+    else: pw, pm = torch.empty((0, 0), dtype=torch.uint8), torch.empty((0, 0), dtype=torch.bool)
     return VocabTables(method, count, ml, 127, b1_bloom, pair_tab, pmeta, deltas, id_offs, all_b, match_b, pw, pm, tuple(raw_words))
 
 
@@ -289,30 +281,24 @@ class AppleTileEngine:
         s_in, s_out, ane_io_cls = self._ios.IOSurfaceCreate(sdict), self._ios.IOSurfaceCreate(sdict), self._objc.objc_getClass(b"_ANEIOSurfaceObject")
         b_in = b_out = o_in = o_out = 0
         if s_in and s_out:
-            for s in (s_in, s_out):
-                self._ios.IOSurfaceLock(s, 0, None); self._ios.IOSurfaceUnlock(s, 0, None)
+            for s in (s_in, s_out): self._ios.IOSurfaceLock(s, 0, None); self._ios.IOSurfaceUnlock(s, 0, None)
             b_in = self._call(ctypes.c_void_p, self.device, b"newBufferWithBytesNoCopy:length:options:deallocator:", (ctypes.c_void_p, ctypes.c_ulong, ctypes.c_ulong, ctypes.c_void_p), self._ios.IOSurfaceGetBaseAddress(s_in), surf_bytes, 0x100, None)
             b_out = self._call(ctypes.c_void_p, self.device, b"newBufferWithBytesNoCopy:length:options:deallocator:", (ctypes.c_void_p, ctypes.c_ulong, ctypes.c_ulong, ctypes.c_void_p), self._ios.IOSurfaceGetBaseAddress(s_out), surf_bytes, 0x100, None)
             self._cf.CFRetain(b_in); self._cf.CFRetain(b_out)
             if ane_io_cls:
-                o_in = self._call(ctypes.c_void_p, ane_io_cls, b"objectWithIOSurface:", (ctypes.c_void_p,), s_in)
-                o_out = self._call(ctypes.c_void_p, ane_io_cls, b"objectWithIOSurface:", (ctypes.c_void_p,), s_out)
+                o_in, o_out = self._call(ctypes.c_void_p, ane_io_cls, b"objectWithIOSurface:", (ctypes.c_void_p,), s_in), self._call(ctypes.c_void_p, ane_io_cls, b"objectWithIOSurface:", (ctypes.c_void_p,), s_out)
                 self._cf.CFRetain(o_in); self._cf.CFRetain(o_out)
         return Arena(byte_size, mtl_buf, ptr, slab, s_in, s_out, b_in, b_out, o_in, o_out)
 
     def _init_ane_fw2fw(self, cols: int) -> None:
         self.ane_model = self.ane_client = self.ane_inner = self.ane_fw_opts = self.ane_isse = self._ane_sync_req = 0
         ane_desc, ane_mdl, ane_req, ane_cli = (self._objc.objc_getClass(n) for n in (b"_ANEInMemoryModelDescriptor", b"_ANEInMemoryModel", b"_ANERequest", b"_ANEClient"))
-        if not (self._ane_lib and ane_desc and ane_mdl and ane_req and self.arena.ane_in_obj):
-            return
-        mil = (
-            'program(1.3)\n[buildInfo = dict<string, string>({{"coremlc-component-MIL", "3510.2.1"}, {"coremlc-version", "3505.4.1"}})]\n{\n'
-            f'  func main<ios18>(tensor<fp16, [1, 16, 1, {cols}]> x) {{\n'
-            '    string pt = const()[name=string("pt"), val=string("valid")];\n    tensor<int32, [2]> st = const()[name=string("st"), val=tensor<int32, [2]>([1, 1])];\n'
-            '    tensor<int32, [4]> pd = const()[name=string("pd"), val=tensor<int32, [4]>([0, 0, 0, 0])];\n    tensor<int32, [2]> dl = const()[name=string("dl"), val=tensor<int32, [2]>([1, 1])];\n'
-            '    int32 gr = const()[name=string("gr"), val=int32(1)];\n    tensor<fp16, [16, 16, 1, 1]> w = const()[name=string("w"), val=tensor<fp16, [16, 16, 1, 1]>(BLOBFILE(path=string("@model_path/weights/p.bin"), offset=uint64(64)))];\n'
-            f'    tensor<fp16, [1, 16, 1, {cols}]> y = conv(dilations=dl, groups=gr, pad=pd, pad_type=pt, strides=st, weight=w, x=x)[name=string("ngram16")];\n  }} -> (y);\n}}\n'
-        ).encode("utf-8")
+        if not (self._ane_lib and ane_desc and ane_mdl and ane_req and self.arena.ane_in_obj): return
+        mil = (f'program(1.3)\n[buildInfo = dict<string, string>({{"coremlc-component-MIL", "3510.2.1"}, {"coremlc-version", "3505.4.1"}})]\n{{\n  func main<ios18>(tensor<fp16, [1, 16, 1, {cols}]> x) {{\n'
+               '    string pt = const()[name=string("pt"), val=string("valid")];\n    tensor<int32, [2]> st = const()[name=string("st"), val=tensor<int32, [2]>([1, 1])];\n'
+               '    tensor<int32, [4]> pd = const()[name=string("pd"), val=tensor<int32, [4]>([0, 0, 0, 0])];\n    tensor<int32, [2]> dl = const()[name=string("dl"), val=tensor<int32, [2]>([1, 1])];\n'
+               '    int32 gr = const()[name=string("gr"), val=int32(1)];\n    tensor<fp16, [16, 16, 1, 1]> w = const()[name=string("w"), val=tensor<fp16, [16, 16, 1, 1]>(BLOBFILE(path=string("@model_path/weights/p.bin"), offset=uint64(64)))];\n'
+               f'    tensor<fp16, [1, 16, 1, {cols}]> y = conv(dilations=dl, groups=gr, pad=pd, pad_type=pt, strides=st, weight=w, x=x)[name=string("ngram16")];\n  }} -> (y);\n}}\n').encode("utf-8")
         w_bytes = bytes(torch.tril(torch.ones((16, 16), dtype=torch.float16)).contiguous().view(torch.uint8).reshape(-1).tolist())
         blob = bytearray(128 + len(w_bytes)); blob[0], blob[4], blob[64:69], blob[80], blob[128:] = 1, 2, b"\xef\xbe\xad\xde\x01", 128, w_bytes
         struct.pack_into("<Q", blob, 72, len(w_bytes))
@@ -323,8 +309,7 @@ class AppleTileEngine:
         w_dict = self._ns_dict([(self._ns_str("@model_path/weights/p.bin"), self._ns_dict([(self._ns_str("offset"), zero_n), (self._ns_str("data"), w_d)]))])
         desc = self._call(ctypes.c_void_p, ane_desc, b"modelWithMILText:weights:optionsPlist:", (ctypes.c_void_p,) * 3, mil_d, w_dict, None)
         model = self._call(ctypes.c_void_p, ane_mdl, b"inMemoryModelWithDescriptor:", (ctypes.c_void_p,), desc) if desc else 0
-        if not model:
-            return
+        if not model: return
         hex_ns = self._call(ctypes.c_void_p, model, b"hexStringIdentifier")
         hex_c = self._call(ctypes.c_char_p, hex_ns, b"UTF8String") if hex_ns else None
         if hex_c:
@@ -332,15 +317,12 @@ class AppleTileEngine:
             if not (cdir / "weights/p.bin").is_file():
                 (cdir / "weights").mkdir(parents=True, exist_ok=True); (cdir / "model.mil").write_bytes(mil); (cdir / "weights/p.bin").write_bytes(bytes(blob))
         err, empty_d = ctypes.c_void_p(0), self._ns_dict([])
-        if not (self._call(ctypes.c_bool, model, b"compileWithQoS:options:error:", (ctypes.c_uint, ctypes.c_void_p, ctypes.POINTER(ctypes.c_void_p)), 21, empty_d, ctypes.byref(err)) and self._call(ctypes.c_bool, model, b"loadWithQoS:options:error:", (ctypes.c_uint, ctypes.c_void_p, ctypes.POINTER(ctypes.c_void_p)), 21, empty_d, ctypes.byref(err))):
-            return
+        if not (self._call(ctypes.c_bool, model, b"compileWithQoS:options:error:", (ctypes.c_uint, ctypes.c_void_p, ctypes.POINTER(ctypes.c_void_p)), 21, empty_d, ctypes.byref(err)) and self._call(ctypes.c_bool, model, b"loadWithQoS:options:error:", (ctypes.c_uint, ctypes.c_void_p, ctypes.POINTER(ctypes.c_void_p)), 21, empty_d, ctypes.byref(err))): return
         self._cf.CFRetain(model); self._cf.CFRetain(empty_d); self.ane_model, self._empty_d = model, empty_d
         self.ane_inner, self.ane_client = self._call(ctypes.c_void_p, model, b"model"), (self._call(ctypes.c_void_p, ane_cli, b"sharedConnection") if ane_cli else 0)
-        self._a_in = self._call(ctypes.c_void_p, ns_arr, b"arrayWithObject:", (ctypes.c_void_p,), self.arena.ane_in_obj)
-        self._a_out = self._call(ctypes.c_void_p, ns_arr, b"arrayWithObject:", (ctypes.c_void_p,), self.arena.ane_out_obj)
+        self._a_in, self._a_out = self._call(ctypes.c_void_p, ns_arr, b"arrayWithObject:", (ctypes.c_void_p,), self.arena.ane_in_obj), self._call(ctypes.c_void_p, ns_arr, b"arrayWithObject:", (ctypes.c_void_p,), self.arena.ane_out_obj)
         self._a_zero, self._zero_n = self._call(ctypes.c_void_p, ns_arr, b"arrayWithObject:", (ctypes.c_void_p,), zero_n), zero_n
-        for ref in (self._a_in, self._a_out, self._a_zero, zero_n):
-            self._cf.CFRetain(ref)
+        for ref in (self._a_in, self._a_out, self._a_zero, zero_n): self._cf.CFRetain(ref)
         self._ane_sync_req = self._call(ctypes.c_void_p, ane_req, b"requestWithInputs:inputIndices:outputs:outputIndices:procedureIndex:", (ctypes.c_void_p,) * 5, self._a_in, self._a_zero, self._a_out, self._a_zero, zero_n)
         self._cf.CFRetain(self._ane_sync_req)
         if self.ane_client and self.ane_inner:
@@ -451,20 +433,15 @@ class AppleTileEngine:
                     chunks.append(t16); cur_s += int(t16.numel())
             d_rows.extend((p_off, len(pro_b), s_lo, len(f_rows), rel_q8, -1, 0, 0))
         slab = self.arena.slab_u8
-        if pro_buf:
-            slab[_OFF_PROPOOL:_OFF_PROPOOL + len(pro_buf)].copy_(torch.frombuffer(pro_buf, dtype=torch.uint8))
-        if cur_s:
-            slab[_OFF_SAMPLES:_OFF_SAMPLES + cur_s * 2].view(torch.int16).copy_(chunks[0] if len(chunks) == 1 else torch.cat(chunks))
-        if f_rows:
-            slab[_M_FDESC:_M_FDESC + len(f_rows) * 48].view(torch.int32).copy_(torch.tensor(f_rows, dtype=torch.int32).reshape(-1))
+        if pro_buf: slab[_OFF_PROPOOL:_OFF_PROPOOL + len(pro_buf)].copy_(torch.frombuffer(pro_buf, dtype=torch.uint8))
+        if cur_s: slab[_OFF_SAMPLES:_OFF_SAMPLES + cur_s * 2].view(torch.int16).copy_(chunks[0] if len(chunks) == 1 else torch.cat(chunks))
+        if f_rows: slab[_M_FDESC:_M_FDESC + len(f_rows) * 48].view(torch.int32).copy_(torch.tensor(f_rows, dtype=torch.int32).reshape(-1))
         slab[_M_AMETA:_M_AMETA + len(d_rows) * 4].view(torch.int32).copy_(torch.tensor(d_rows, dtype=torch.int32))
         self._batch_ndocs, self._batch_text = n_docs, has_txt
         return View(_OFF_SAMPLES, (cur_s,), (2,), "i16"), self.arena.mtl_buf, View(_M_FDESC, (len(f_rows), 12), (48, 4), "i32"), self.arena.mtl_buf
 
     def encode_field_batch(self, _in_view: View, _im: int, fdesc_view: View, _fm: int, vocab: VocabTables | None = None, want_ids: bool = True, rounds: int = 1, *, any_gif: bool = True) -> EncodedBatch:
-        s_count = fdesc_view.shape[0]
-        n_docs = getattr(self, "_batch_ndocs", s_count)
-        has_txt = getattr(self, "_batch_text", False)
+        s_count, n_docs, has_txt = fdesc_view.shape[0], getattr(self, "_batch_ndocs", fdesc_view.shape[0]), getattr(self, "_batch_text", False)
         if n_docs == 0:
             z8, z16, z32 = torch.empty(0, dtype=torch.uint8), torch.empty(0, dtype=torch.uint16), torch.zeros((0, 2), dtype=torch.int32)
             return EncodedBatch(z8, z32, torch.empty(0, dtype=torch.int32), torch.zeros((0, 4), dtype=torch.int32), z16, z16, torch.zeros((0, 3), dtype=torch.int32), 0, 0, 0.0)
@@ -555,23 +532,19 @@ class AppleTileEngine:
             ids_v = sc_v = torch.empty(0, dtype=torch.uint16); ib_v = torch.zeros((n_docs, 3), dtype=torch.int32)
         return EncodedBatch(wire_v, s_bounds, p_cuts, spans_out, ids_v, sc_v, ib_v, ane_planes, rounds, elapsed)
 
-    def encode_spans_viterbi(self, wire_u8: torch.Tensor, spans_i32: torch.Tensor, wscope_u16: torch.Tensor | None, vocab: VocabTables, rounds: int = 1, *, count_only: bool = False) -> tuple[torch.Tensor, torch.Tensor, float]:
-        w_len, n_sp = int(wire_u8.numel()), int(spans_i32.shape[0])
-        if w_len == 0 or n_sp == 0:
-            z = torch.empty(0, dtype=torch.uint16); return z, z, 0.0
-        self.pin_vocab(vocab); ab, slab = self.arena.mtl_buf, self.arena.slab_u8
+    def _encode_spans_viterbi_chunk(self, wire_u8: torch.Tensor, sp: torch.Tensor, wscope_u16: torch.Tensor | None, vocab: VocabTables, rounds: int = 1, *, count_only: bool = False) -> tuple[torch.Tensor, torch.Tensor, float]:
+        w_len, n_sp = int(wire_u8.numel()), int(sp.shape[0]); self.pin_vocab(vocab); slab = self.arena.slab_u8
         slab[_OFF_WIRE:_OFF_WIRE + w_len].copy_(wire_u8)
-        if wscope_u16 is not None:
-            slab[_OFF_WSCOPE:_OFF_WSCOPE + w_len * 2].view(torch.uint16).copy_(wscope_u16)
+        if wscope_u16 is not None: slab[_OFF_WSCOPE:_OFF_WSCOPE + w_len * 2].view(torch.uint16).copy_(wscope_u16)
+        elif not count_only: slab[_OFF_WSCOPE:_OFF_WSCOPE + w_len * 2].zero_()
         slab[_M_SMETA:_M_SMETA + 32].view(torch.int32).copy_(torch.tensor([w_len, n_sp, 1, 0, 0, w_len, 0, n_sp], dtype=torch.int32))
         slab[_M_IND + 48:_M_IND + 60].view(torch.int32).copy_(torch.tensor([n_sp, 1, 1], dtype=torch.int32))
-        slab[_OFF_SPANS:_OFF_SPANS + n_sp * 16].view(torch.int32).copy_(spans_i32.to(torch.int32).contiguous().reshape(-1))
+        sp_flat = slab[_OFF_SPANS:_OFF_SPANS + n_sp * 16].view(torch.int32).reshape(n_sp, 4); sp_flat.copy_(sp); sp_flat[:, 3] &= -1073741824
         cbs, t0, pool = [], time.perf_counter(), self._objc.objc_autoreleasePoolPush()
         try:
             for r_idx in range(rounds):
                 cb = self._call(ctypes.c_void_p, self.queue, b"commandBuffer")
-                if r_idx > 0 or self._ev_counter > 0:
-                    self._call(None, cb, b"encodeWaitForEvent:value:", (ctypes.c_void_p, ctypes.c_uint64), self.shared_ev, self._ev_counter)
+                if r_idx > 0 or self._ev_counter > 0: self._call(None, cb, b"encodeWaitForEvent:value:", (ctypes.c_void_p, ctypes.c_uint64), self.shared_ev, self._ev_counter)
                 enc = self._call(ctypes.c_void_p, cb, b"computeCommandEncoder"); self._encode_viterbi_tail(enc, 1, _OFF_WIRE, _OFF_WSCOPE, _OFF_SPANS, _M_SMETA, _M_IND + 48, _M_IND + 80)
                 self._call(None, enc, b"endEncoding"); self._ev_counter += 1
                 self._call(None, cb, b"encodeSignalEvent:value:", (ctypes.c_void_p, ctypes.c_uint64), self.shared_ev, self._ev_counter); self._call(None, cb, b"commit"); cbs.append(cb)
@@ -579,8 +552,34 @@ class AppleTileEngine:
         finally:
             self._objc.objc_autoreleasePoolPop(pool)
         tot = int(slab[_M_SMETA:_M_SMETA + 16].view(torch.int32)[3].item())
-        if count_only: return slab[_OFF_IDS:_OFF_IDS + tot * 2].view(torch.uint16), torch.empty(0, dtype=torch.uint16), dt
-        return slab[_OFF_IDS:_OFF_IDS + tot * 2].view(torch.uint16).clone(), slab[_OFF_SCOPES:_OFF_SCOPES + tot * 2].view(torch.uint16).clone(), dt
+        ids_c = slab[_OFF_IDS:_OFF_IDS + tot * 2].view(torch.uint16).clone()
+        return (ids_c, torch.empty(0, dtype=torch.uint16), dt) if count_only else (ids_c, slab[_OFF_SCOPES:_OFF_SCOPES + tot * 2].view(torch.uint16).clone(), dt)
+
+    def encode_spans_viterbi(self, wire_u8: torch.Tensor, spans_i32: torch.Tensor, wscope_u16: torch.Tensor | None, vocab: VocabTables, rounds: int = 1, *, count_only: bool = False) -> tuple[torch.Tensor, torch.Tensor, float]:
+        w_len, sp = int(wire_u8.numel()), spans_i32.to(torch.int32).contiguous().reshape(-1, 4); n_sp = int(sp.shape[0])
+        if w_len == 0 or n_sp == 0: z = torch.empty(0, dtype=torch.uint16); return z, z, 0.0
+        if n_sp <= 450_000 and w_len <= 16_000_000 and (n_sp + (int(sp[:, 1].sum().item()) >> 8)) <= 600_000:
+            return self._encode_spans_viterbi_chunk(wire_u8, sp, wscope_u16, vocab, rounds, count_only=count_only)
+        if int(sp[:, 1].max().item()) > 12_000_000:
+            phi, ml, rev, rows = (vocab.pair_tab[:, 1] >> 16).tolist(), vocab.max_len, (vocab.method == 1), []
+            for wo, wl, flg, spr in sp.tolist():
+                while wl > 12_000_000:
+                    x0 = wo + ((12_000_000 - ml - 1) & ~255); wb = wire_u8[x0 - ml:x0 + 512 + ml].tolist(); b0 = x0 - ml
+                    cut = next((x0 + k for k in range(512) if all(phi[(wb[(x0 + k + d - 1 - b0) if rev else (x0 + k - d - b0)] << 8) | wb[(x0 + k + d - 2 - b0) if rev else (x0 + k - d + 1 - b0)]] <= d for d in range(1, ml))), x0)
+                    rows.append((wo, cut - wo, flg, spr)); wl -= (cut - wo); wo = cut
+                if wl > 0: rows.append((wo, wl, flg, spr))
+            sp = torch.tensor(rows, dtype=torch.int32); n_sp = int(sp.shape[0])
+        ids_l, sc_l, dt_s, i = [], [], 0.0, 0
+        while i < n_sp:
+            j = min(n_sp, i + 450_000)
+            while j > i + 1:
+                sub = sp[i:j]; lo_b, hi_b = int(sub[:, 0].min().item()), int((sub[:, 0] + sub[:, 1]).max().item())
+                if (hi_b - lo_b) <= 16_000_000 and ((j - i) + (int(sub[:, 1].sum().item()) >> 8)) <= 600_000: break
+                j = i + max(1, (j - i) // 2)
+            sub = sp[i:j].clone(); lo_b, hi_b = int(sub[:, 0].min().item()), int((sub[:, 0] + sub[:, 1]).max().item()); sub[:, 0] -= lo_b
+            ci, cs, dt = self._encode_spans_viterbi_chunk(wire_u8[lo_b:hi_b], sub, None if wscope_u16 is None else wscope_u16[lo_b:hi_b], vocab, rounds, count_only=count_only)
+            ids_l.append(ci); sc_l.append(cs); dt_s += dt; i = j
+        return torch.cat(ids_l), (torch.empty(0, dtype=torch.uint16) if count_only else torch.cat(sc_l)), dt_s
 
     def _encode_wires_chunk(self, wires: list[bytes], vocab: VocabTables, release_bytes: list[int] | None = None, *, count_only: bool = False) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, float]:
         s_count = len(wires)

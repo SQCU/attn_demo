@@ -7,11 +7,13 @@ from __future__ import annotations
 
 import argparse
 import io
+import json
 import math
 import os
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 from typing import NamedTuple
 
@@ -34,6 +36,7 @@ from src.data.cca.source_codecs import (
     restore_audio_chirplet_wire,
 )
 from src.data.header import (
+    ByteRoot,
     DEFAULT_CURRICULUM_PATH,
     DeclaredClosure,
     FieldGeometry,
@@ -225,11 +228,124 @@ class _PackedRows(NamedTuple):
     layout: _RowLayout
 
 
+def run_sram_and_viterbi_eval(out_json: Path) -> dict[str, object]:
+    from src.data import clodtok
+    from src.data.cca.fused_views import default_engine, detokenize_ids_view, encode_closures_fused, get_vocab_tables, tensor_bytes
+    from src.data.cca.source_codecs import decode_nd_media_field, fits_top_haar_sram
+
+    t0 = time.perf_counter()
+    eng = default_engine()
+    haar_cases: list[dict[str, object]] = []
+    gen = torch.Generator().manual_seed(20261230)
+    for label, shape, sr, yc in (
+        ("tall_strip_650x5000", (1, 5000, 650, 3), 2, True),
+        ("tall_strip_960x4096", (1, 4096, 960, 3), 2, True),
+        ("square_2048x2048", (1, 2048, 2048, 3), 2, True),
+        ("line_1d_2097152x2", (1, 2_097_152, 2), 1, False),
+    ):
+        src = torch.randint(0, 256, shape, generator=gen, dtype=torch.uint8)
+        fr = FieldRoot(b"IMG0", src, b"", sr, (1, 1), 1, 0, 0, yc, False, 0, False)
+        cl = DeclaredClosure(b"IMG1", b"", (fr,), -1.0)
+        tc0 = time.perf_counter()
+        wire, _ = encode_closures_fused([cl], eng=eng)[0]
+        dt_ms = (time.perf_counter() - tc0) * 1000.0
+        dc = decode_closure(wire)
+        rec = dc.field_roots[0].frames
+        diff = (rec.to(torch.int32) - src.to(torch.int32)).abs()
+        max_err = int(diff.max().item())
+        mae = float(diff.to(torch.float64).mean().item())
+        w_d, h_d = (shape[2], shape[1]) if sr == 2 else (shape[1], 1)
+        haar_cases.append({
+            "case": label, "s_rank": sr, "shape": list(shape),
+            "fits_top_haar_sram": fits_top_haar_sram(w_d, h_d, s_rank=sr),
+            "wire_bytes": len(wire), "strict_valid": bool(dc.forest.strict_valid),
+            "max_abs_err": max_err, "mae": mae, "encode_ms": round(dt_ms, 2),
+        })
+
+    tall_raw = torch.randint(0, 256, (16384, 128, 3), generator=gen, dtype=torch.uint8)
+    buf_png = io.BytesIO()
+    Image.frombytes("RGB", (128, 16384), tensor_bytes(tall_raw)).save(buf_png, format="PNG", compress_level=1)
+    fr_ext = decode_nd_media_field(buf_png.getvalue(), "png")
+    ext_h, ext_w = int(fr_ext.frames.shape[1]), int(fr_ext.frames.shape[2])
+    w_ext, _ = encode_closures_fused([DeclaredClosure(b"IMG1", b"", (fr_ext,), -1.0)], eng=eng)[0]
+    dc_ext = decode_closure(w_ext)
+    haar_cases.append({
+        "case": "extreme_aspect_128x16384_downscale", "orig_hw": [16384, 128], "downscaled_hw": [ext_h, ext_w],
+        "fits_top_haar_sram": fits_top_haar_sram(ext_w, ext_h),
+        "wire_bytes": len(w_ext), "strict_valid": bool(dc_ext.forest.strict_valid),
+        "max_abs_err_vs_downscaled": int((dc_ext.field_roots[0].frames.to(torch.int32) - fr_ext.frames.to(torch.int32)).abs().max().item()),
+    })
+
+    vt_clod = get_vocab_tables(clodtok.vocab("clodtok-768"))
+    vt_mlast = get_vocab_tables(clodtok.vocab("mingram-last-768"))
+    viterbi_cases: list[dict[str, object]] = []
+
+    n_sp_big = 1_250_000
+    pat = b"EB: hey egbert, check this 413/612 span! "
+    raw_5m = (pat * ((n_sp_big * 4) // len(pat) + 2))[:n_sp_big * 4]
+    w_u8 = torch.frombuffer(bytearray(raw_5m), dtype=torch.uint8)
+    ws_u16 = (torch.arange(n_sp_big * 4, dtype=torch.int32) & 0xFFFF).to(torch.uint16)
+    offs = torch.arange(0, n_sp_big * 4, 4, dtype=torch.int32)
+    sp_big = torch.stack((offs, torch.full((n_sp_big,), 4, dtype=torch.int32), torch.full((n_sp_big,), 6, dtype=torch.int32), torch.zeros(n_sp_big, dtype=torch.int32)), dim=-1)
+    for vname, vt in (("clodtok-768", vt_clod), ("mingram-last-768", vt_mlast)):
+        ids_u16, sc_u16, dt_s = eng.encode_spans_viterbi(w_u8, sp_big, ws_u16, vt, rounds=1)
+        rec_b = tensor_bytes(detokenize_ids_view(ids_u16, vt))
+        viterbi_cases.append({
+            "case": f"spans_1250k_{vname}", "spans": n_sp_big, "wire_bytes": len(raw_5m),
+            "tokens": int(ids_u16.numel()), "scopes_len": int(sc_u16.numel()),
+            "exact_roundtrip": (rec_b == raw_5m), "elapsed_ms": round(dt_s * 1000.0, 2),
+        })
+
+    big_len = 18_000_000
+    raw_18m = (b'<span style="color: #0715cd">JOHN: hello world!</span>\n' * (big_len // 55 + 2))[:big_len]
+    w18_u8 = torch.frombuffer(bytearray(raw_18m), dtype=torch.uint8)
+    sp_1 = torch.tensor([[0, big_len, 6, 0]], dtype=torch.int32)
+    for vname, vt in (("clodtok-768", vt_clod), ("mingram-last-768", vt_mlast)):
+        ids_u16, _, dt_s = eng.encode_spans_viterbi(w18_u8, sp_1, None, vt, rounds=1, count_only=False)
+        rec_b = tensor_bytes(detokenize_ids_view(ids_u16, vt))
+        viterbi_cases.append({
+            "case": f"single_span_18MB_{vname}", "spans": 1, "wire_bytes": big_len,
+            "tokens": int(ids_u16.numel()), "exact_roundtrip": (rec_b == raw_18m),
+            "elapsed_ms": round(dt_s * 1000.0, 2),
+        })
+
+    docs_fit = [
+        encode_closure(DeclaredClosure(b"TEXT", b"", (ByteRoot(b"TEXT", b"", b"KARKAT: NO OVERFLOW IN FIT_JOINT! " * 600),)))[0]
+        for _ in range(140)
+    ]
+    tf0 = time.perf_counter()
+    art = clodtok.fit_joint([docs_fit], config=clodtok.VocabTrainConfig(vocab_size=384, max_piece_len=16, overshoot=1.25, em_iters=2), method=3, name="test-clod-384")
+    fit_ms = (time.perf_counter() - tf0) * 1000.0
+    viterbi_cases.append({
+        "case": "fit_joint_gt_1M_marked_spans", "docs": len(docs_fit),
+        "vocab_size": art.vocab_size, "max_piece_len": art.max_piece_len, "fit_ms": round(fit_ms, 2),
+    })
+
+    report = {
+        "host": os.uname().nodename,
+        "elapsed_s": round(time.perf_counter() - t0, 3),
+        "all_haar_exact": all(c.get("max_abs_err", c.get("max_abs_err_vs_downscaled", 1)) == 0 and c["strict_valid"] and c["fits_top_haar_sram"] for c in haar_cases),
+        "all_viterbi_exact": all(c.get("exact_roundtrip", True) for c in viterbi_cases),
+        "haar_is_top_cases": haar_cases,
+        "viterbi_chunking_cases": viterbi_cases,
+    }
+    out_json.parent.mkdir(parents=True, exist_ok=True)
+    out_json.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+    print(json.dumps(report, indent=2))
+    return report
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description="Muxed chirplet/Opus/Haar CCA3 closure & Bricken beam eval")
     ap.add_argument("--config", type=Path, default=DEFAULT_TOML)
     ap.add_argument("--curriculum", type=Path, default=DEFAULT_CURRICULUM_PATH)
+    ap.add_argument("--sram-viterbi-json", type=Path, default=None)
     args = ap.parse_args()
+    if args.sram_viterbi_json is not None:
+        rep = run_sram_and_viterbi_eval(args.sram_viterbi_json)
+        if not (rep["all_haar_exact"] and rep["all_viterbi_exact"]):
+            raise SystemExit(1)
+        return
 
     print("=== Configured Demux / >95%-Opus & (T,R,C) Chirplet Reencoding, CCA3 Void-Algebra Bridge & Causal eps-ZTC Eval ===")
     cat = LiveCorpusLoader.from_toml(args.config)

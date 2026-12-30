@@ -38,6 +38,7 @@ _MODULE_EXPORTS: dict[str, tuple[str, ...]] = {
     ".cca.source_codecs": (
         "MuxReencodeConfig", "DEFAULT_MUX_REENCODE_CONFIG",
         "HIGHSTREAMING_MUX_CONFIG", "LOWSTREAMING_MUX_CONFIG",
+        "fits_top_haar_sram",
         "opus_reference_transcode_pcm", "audio_chirplet_closure",
         "encode_audio_chirplet_wire", "restore_audio_chirplet_wire",
         "video_mux_closure", "encode_video_mux_wire", "restore_video_mux_wire",

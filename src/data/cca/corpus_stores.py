@@ -40,6 +40,7 @@ from .source_codecs import (
     decode_homestuck_markup,
     decode_nd_media_field,
     encode_homestuck_markup,
+    fits_top_haar_sram,
     swf_mux_closure,
     timeseries_chirplet_closure,
     video_mux_closure,
@@ -698,7 +699,7 @@ def retokenize_muxed_slice_stream(
             raw = read_slice_bytes(cur_fd, sl, usz); in_b += len(raw)
             if kind == "gif" and len(raw) >= 14 and 0x2C in raw[13:]:
                 gw, gh = struct.unpack_from("<HH", raw, 6)
-                if 0 < gw and 0 < gh and ((gw + 31) >> 5) * ((gh + 31) >> 5) <= 6912 and len(raw) <= 8_000_000:
+                if fits_top_haar_sram(gw, gh) and len(raw) <= 8_000_000:
                     if len(raw) > 800_000 or gw * gh > 350_000:
                         flush_gifs(); gif_q.append(raw); flush_gifs(max(1, min(cfg.motion_arrival_window, 4_000_000 // max(1, gw * gh)))); n_gif += 1; continue
                     if gif_q and (gif_b + len(raw) > 1_500_000 or len(gif_q) >= 16):
