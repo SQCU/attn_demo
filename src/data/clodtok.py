@@ -430,8 +430,8 @@ def fit_joint(groups, weights=None, config: VocabTrainConfig = _DEFAULT_TRAIN_CO
                     continue
                 cand_scores[w_b] = cand_scores.get(w_b, 0.0) + int(cnts[ki].item()) * (len(w_b) - 1) * scale
     n_comp_target = max(0, vocab_size - 256)
-    seed_mult = max(4.0, overshoot)
-    seed_cap = min(16384 - 256, max(n_comp_target, int(math.ceil(n_comp_target * seed_mult))))
+    seed_mult = max(2.25 if vocab_size >= 8192 else 4.0, overshoot)
+    seed_cap = min(49152 - 256, max(n_comp_target, int(math.ceil(n_comp_target * seed_mult))))
     ranked_all = sorted(cand_scores.items(), key=lambda kv: (-kv[1], kv[0]))
     ranked = ranked_all[:seed_cap]
     tried = {w for w, _ in ranked}
