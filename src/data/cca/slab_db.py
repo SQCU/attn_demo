@@ -79,35 +79,38 @@ def _alloc_shared_u8(byte_size: int, backing_path: Path | None = None) -> tuple[
     return t, None
 
 
-def tensor_memoryview_1d(t: torch.Tensor) -> tuple[torch.Tensor, memoryview]:
-    """Expose a contiguous 1D PEP 3118 memoryview over a PyTorch tensor with zero element boxing."""
+def tensor_memoryview(t: torch.Tensor) -> tuple[torch.Tensor, memoryview]:
+    """Expose a zero-copy N-D PEP 3118 memoryview over a PyTorch tensor with zero element boxing."""
     c = t.contiguous()
-    n = int(c.numel())
-    ptr = int(c.data_ptr())
     match c.dtype:
         case torch.uint8:
-            ctype, fmt = ctypes.c_uint8, "B"
+            fmt = "B"
         case torch.int8:
-            ctype, fmt = ctypes.c_int8, "b"
+            fmt = "b"
         case torch.uint16:
-            ctype, fmt = ctypes.c_uint16, "H"
+            fmt = "H"
         case torch.int16:
-            ctype, fmt = ctypes.c_int16, "h"
+            fmt = "h"
         case torch.int32:
-            ctype, fmt = ctypes.c_int32, "i"
+            fmt = "i"
         case torch.int64:
-            ctype, fmt = ctypes.c_int64, "q"
+            fmt = "q"
         case torch.float32:
-            ctype, fmt = ctypes.c_float, "f"
+            fmt = "f"
         case torch.float64:
-            ctype, fmt = ctypes.c_double, "d"
+            fmt = "d"
         case _:
             c = c.to(torch.float32).contiguous()
-            n, ptr, ctype, fmt = int(c.numel()), int(c.data_ptr()), ctypes.c_float, "f"
-    if n == 0:
+            fmt = "f"
+    nbytes = int(c.numel()) * int(c.element_size())
+    if nbytes == 0:
         return c, memoryview(b"")
-    buf = (ctype * n).from_address(ptr)
-    return c, memoryview(buf).cast(fmt)
+    raw_buf = (ctypes.c_char * nbytes).from_address(int(c.data_ptr()))
+    shape = tuple(int(s) for s in c.shape) or (1,)
+    return c, memoryview(raw_buf).cast(fmt, shape=shape)
+
+
+tensor_memoryview_1d = tensor_memoryview
 
 
 def mx_from_tensor_zero_copy(x: Any, dtype: Any = None):
@@ -122,9 +125,8 @@ def mx_from_tensor_zero_copy(x: Any, dtype: Any = None):
         if x.numel() == 0:
             arr = mx.zeros((0,), dtype=dtype or mx.float32)
             return arr.reshape(tuple(x.shape))
-        pin, mv = tensor_memoryview_1d(x)
-        arr = mx.array(mv, dtype=dtype) if dtype is not None else mx.array(mv)
-        out = arr.reshape(tuple(pin.shape))
+        pin, mv = tensor_memoryview(x)
+        out = mx.array(mv, dtype=dtype) if dtype is not None else mx.array(mv)
         del pin
         return out
     return mx.array(x, dtype=dtype) if dtype is not None else mx.array(x)
