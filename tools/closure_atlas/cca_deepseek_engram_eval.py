@@ -519,7 +519,6 @@ def evaluate_hash_collision_geometry(
     muls = (1315423911, 2654435761, 3266489917)
 
     # Deduplicate to distinct corpus n-grams to measure exact key-to-tuple collision rates
-    uniq_k, first_idx, key_counts = torch.unique(exact_keys, sorted=True, return_inverse=False, return_counts=True)
     # Map each unique key to one representative position via sort
     ord_k = torch.argsort(exact_keys, stable=True)
     ks = exact_keys[ord_k]
