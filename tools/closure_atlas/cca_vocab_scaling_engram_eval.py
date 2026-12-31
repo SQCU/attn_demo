@@ -428,13 +428,16 @@ def main() -> None:
         five_arm = evaluate_five_arm_entropy_and_gain(train_keys, val_keys, val_split, vt.size, n_bootstrap=32)
         arms_summary = {}
         for arm_k, arm_v in five_arm["arms"].items():
-            bpt = float(arm_v["bits_per_tok"])
+            bpt = float(arm_v["bits_per_token"])
             arms_summary[arm_k] = {
                 "bits_per_token": round(bpt, 5),
                 "bits_per_wire_byte": round(bpt * scale_wire, 5),
                 "bits_per_raw_byte": round(float(arm_v["bits_per_raw_byte"]), 6),
                 "perplexity_equiv": round(2.0 ** min(30.0, bpt), 2),
             }
+        s_bpt = arms_summary["serial_S"]["bits_per_token"]
+        se_bpt = arms_summary["interp_S_plus_E"]["bits_per_token"]
+        sem_bpt = arms_summary["joint_S_plus_E_plus_M"]["bits_per_token"]
 
         dt_v = round(time.perf_counter() - tv0, 2)
         results_by_vocab[str(sz)] = {
@@ -465,9 +468,9 @@ def main() -> None:
                 "five_arm_entropy": {
                     "arms": arms_summary,
                     "se_strictly_beats_s_and_e": five_arm["se_strictly_beats_s_and_e"],
-                    "delta_e_over_s_bits_per_tok": round(float(five_arm["delta_e_over_s_bpt"]), 5),
-                    "delta_m_over_se_bits_per_tok": round(float(five_arm["delta_m_over_se_bpt"]), 5),
-                    "interaction_gain_D_bits_per_tok": round(float(five_arm["interaction_D_bpt"]), 5),
+                    "delta_e_over_s_bits_per_tok": round(s_bpt - se_bpt, 5),
+                    "delta_m_over_se_bits_per_tok": round(se_bpt - sem_bpt, 5),
+                    "paired_gain_ci95_bpb": five_arm["paired_gain_ci95_bpb"],
                 },
             },
         }
