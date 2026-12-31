@@ -28,6 +28,9 @@ from ..ccctok import (
     BIT_SUPPORT,
     BIT_VALUES,
     CCA3_MAGIC,
+    CCLS_MAGIC,
+    SPEC_S8,
+    SPEC_U8,
     _WIDTH_FROM_CODE,
     decode_varint_buf,
 )
@@ -298,22 +301,20 @@ def pread_file_slice(path: Path, offset: int, byte_length: int, deflate_bytes: i
 # Fast O(enclosures) zero-allocation CCA3 header walker
 # ---------------------------------------------------------------------------
 
-def fast_closure_top_children(wire_in: bytes | bytearray | memoryview) -> list[tuple[int, int, int, int]]:
-    """Return `(wire_lo, wire_hi, meta_lo, meta_hi)` for all direct children of root enclosure 0.
-
-    Allocates zero per-byte `ws_ba` scope arrays and zero `CCASpan` tuples (~5 microseconds per closure).
-    """
+def fast_closure_root_and_children(wire_in: bytes | bytearray | memoryview) -> tuple[int, int, list[tuple[int, int, int, int, int]]]:
+    """Return `(root_meta_lo, root_meta_hi, [(wire_lo, wire_hi, meta_lo, meta_hi, val_spec), ...])` with zero `ws_ba` allocation."""
     mv = wire_in if isinstance(wire_in, memoryview) else memoryview(wire_in)
     n = len(mv)
     if n < 6 or mv[:4] != CCA3_MAGIC:
-        return []
-    # Stack frame: [inh_sp, inh_ext, inh_hext, inh_occ, hdr_lo, meta_lo, meta_hi]
-    stack: list[list[int]] = [[0xFF, 0, 0, 0, 0, 0, 0]]
-    kids: list[tuple[int, int, int, int]] = []
+        return 0, 0, []
+    # Stack frame: [inh_sp, inh_ext, inh_hext, inh_occ, hdr_lo, meta_lo, meta_hi, vspec]
+    stack: list[list[int]] = [[0xFF, 0, 0, 0, 0, 0, 0, 0]]
+    root_mlo = root_mhi = 0
+    kids: list[tuple[int, int, int, int, int]] = []
     pos = 4
     unpack_from = struct.unpack_from
     while pos < n:
-        inh_sp, inh_ext, inh_hext, inh_occ, _, inh_mlo, inh_mhi = stack[-1]
+        inh_sp, inh_ext, inh_hext, inh_occ, _, inh_mlo, inh_mhi, _ = stack[-1]
         b_mark = mv[pos]
         if b_mark == 0:
             pos += 1
@@ -321,7 +322,7 @@ def fast_closure_top_children(wire_in: bytes | bytearray | memoryview) -> list[t
                 break
             popped = stack.pop()
             if len(stack) == 2:
-                kids.append((popped[4], pos, popped[5], popped[6]))
+                kids.append((popped[4], pos, popped[5], popped[6], popped[7]))
             continue
         if b_mark & 0x80:
             break
@@ -347,6 +348,8 @@ def fast_closure_top_children(wire_in: bytes | bytearray | memoryview) -> list[t
                 break
             meta_lo, meta_hi = pos, pos + mlen
             pos = meta_hi
+        if len(stack) == 1:
+            root_mlo, root_mhi = meta_lo, meta_hi
         if b_mark & BIT_SUPPORT:
             if not has_ext or ext <= 0:
                 break
@@ -396,11 +399,17 @@ def fast_closure_top_children(wire_in: bytes | bytearray | memoryview) -> list[t
         is_leaf = (b_mark & BIT_LEAF) != 0
         if is_leaf:
             if len(stack) == 2:
-                kids.append((hdr_lo, pos, meta_lo, meta_hi))
+                kids.append((hdr_lo, pos, meta_lo, meta_hi, vspec))
         else:
             next_occ = 0 if ((b_mark & BIT_SUPPORT) and occ == 0) else (occ if (b_mark & BIT_SUPPORT) else inh_occ)
-            stack.append([vspec if has_spec else inh_sp, ext, int(has_ext), next_occ, hdr_lo, meta_lo, meta_hi])
-    return kids
+            stack.append([vspec if has_spec else inh_sp, ext, int(has_ext), next_occ, hdr_lo, meta_lo, meta_hi, vspec])
+    return root_mlo, root_mhi, kids
+
+
+def fast_closure_top_children(wire_in: bytes | bytearray | memoryview) -> list[tuple[int, int, int, int]]:
+    """Return `(wire_lo, wire_hi, meta_lo, meta_hi)` for all direct children of root enclosure 0."""
+    _, _, kids = fast_closure_root_and_children(wire_in)
+    return [(wlo, whi, mlo, mhi) for wlo, whi, mlo, mhi, _ in kids]
 
 
 def fast_closure_has_ge2_children(wire_in: bytes | bytearray | memoryview) -> bool:
@@ -418,6 +427,64 @@ def fast_closure_prompt_byte_cut(wire_in: bytes | bytearray | memoryview, fallba
         best_c = min(kids[:-1], key=lambda k: abs(k[1] - target_b))
         return best_c[1]
     return max(1, int(len(mv) * fallback_frac))
+
+
+def fast_beam_ccls_spatial_band(
+    wire: bytes,
+    *,
+    drop_finest_levels: int = 2,
+    max_band: int = 1,
+    target_tags: tuple[bytes, ...] | None = None,
+    text_tag_only: bool = False,
+) -> tuple[bytes, int]:
+    """Single zero-`detokenize` spatial/band beam slicer shared by PAGE and CU01 closures."""
+    mv = memoryview(wire)
+    rm_lo, rm_hi, kids = fast_closure_root_and_children(mv)
+    if not kids or rm_hi <= rm_lo:
+        return wire, 0
+    if drop_finest_levels <= 0 and max_band >= 2:
+        start_k = 1 if text_tag_only else 0
+        cut0 = next(
+            (kids[k][0] for k in range(start_k, len(kids)) if (kids[k][4] & 0x1F) == SPEC_U8),
+            0 if text_tag_only else len(wire),
+        )
+        return wire, cut0
+    rm = mv[rm_lo:rm_hi]
+    target_ds: dict[int, int] = {}
+    if len(rm) >= 16 and rm[:4] == CCLS_MAGIC:
+        _, _, _, n_fr, dmlen = struct.unpack_from("<4s4sHHI", rm, 0)
+        for k in range(n_fr):
+            off = 16 + dmlen + k * 24
+            if off + 24 <= len(rm):
+                t4, _, _, _, _, _, cw, _, ch, _ = struct.unpack_from("<4sBBHHHIIHH", rm, off)
+                if target_tags is None or bytes(t4) in target_tags:
+                    m_dim = max(cw, ch)
+                    target_ds[k] = (m_dim - 1).bit_length() if m_dim > 1 else 0
+
+    out = bytearray(mv[:kids[0][0]])
+    cur = kids[0][0]
+    post_cut = 0
+    unpack_4h = struct.Struct("<HHHH").unpack_from
+    for wlo, whi, mlo, mhi, vsp in kids:
+        if wlo > cur:
+            out.extend(mv[cur:wlo])
+        keep_k = True
+        if vsp == SPEC_S8 and (mhi - mlo) == 8:
+            r_ord, b_cb_lid, _, _ = unpack_4h(mv, mlo)
+            if r_ord in target_ds:
+                band, lid = b_cb_lid & 3, (b_cb_lid >> 8) & 0xFF
+                max_level = max(0, target_ds[r_ord] - int(drop_finest_levels))
+                if (lid >> 1) > max_level or band > int(max_band):
+                    keep_k = False
+        if keep_k:
+            if post_cut == 0 and (vsp & 0x1F) == SPEC_U8:
+                if not text_tag_only or ((mhi - mlo) >= 4 and mv[mlo:mlo + 4] == b"TEXT"):
+                    post_cut = len(out)
+            out.extend(mv[wlo:whi])
+        cur = whi
+    if cur < len(mv):
+        out.extend(mv[cur:])
+    return bytes(out), post_cut
 
 
 def fast_closure_prefix_budget_bytes(wire_in: bytes | bytearray | memoryview, max_bytes: int) -> bytes:

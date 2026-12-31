@@ -108,8 +108,8 @@ _MODULE_EXPORTS: dict[str, tuple[str, ...]] = {
         "CorpusSlabViews", "MaterializedIndexView", "CorpusSlab",
         "TokenizedSpan", "AsyncIteratorPrefetcher",
         "tensor_memoryview_1d", "mx_from_tensor_zero_copy", "tensor_u16_as_array",
-        "pread_file_slice", "fast_closure_top_children", "fast_closure_has_ge2_children",
-        "fast_closure_prompt_byte_cut", "fast_closure_prefix_budget_bytes",
+        "pread_file_slice", "fast_closure_root_and_children", "fast_closure_top_children", "fast_closure_has_ge2_children",
+        "fast_closure_prompt_byte_cut", "fast_beam_ccls_spatial_band", "fast_closure_prefix_budget_bytes",
         "query_memory_db_records", "iter_packed_tensor_windows",
     ),
     ".cca.live_corpus_loader": (

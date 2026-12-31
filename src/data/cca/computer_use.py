@@ -38,6 +38,7 @@ from ..ccctok import (
     zigzag_encode,
 )
 from ..finite_schedule import cola_window_synthesize
+from .slab_db import fast_beam_ccls_spatial_band, fast_closure_root_and_children
 from .source_codecs import DEFAULT_MUX_REENCODE_CONFIG, MuxReencodeConfig, pcm_to_chirplet_roots
 
 FOURCC_CU01 = b"CU01"
@@ -364,42 +365,14 @@ def beam_cu01_spatial_band(
     drop_finest_levels: int = 2,
     max_band: int = 1,
 ) -> tuple[bytes, int]:
-    """Prune fine spatial Haar levels and LSB bands on STG0 stage visual roots while preserving HID0/KIN0/AUD0/TEXT."""
-    if drop_finest_levels <= 0 and max_band >= 2:
-        f0 = detokenize(wire)
-        cut0 = next((e.wire_lo for i, e in enumerate(f0.enclosures) if i > 1 and e.parent == 0 and (e.val_spec & 0x1F) == 4), 0)
-        return wire, cut0
-    forest = detokenize(wire)
-    encs = forest.enclosures
-    if not encs:
-        return wire, 0
-    rm = forest.wire[encs[0].meta_lo:encs[0].meta_hi]
-    stg_ds: dict[int, int] = {}
-    if len(rm) >= 16 and rm[:4] == b"CCLS":
-        _, _, _, n_fr, dmlen = struct.unpack_from("<4s4sHHI", rm, 0)
-        for k in range(n_fr):
-            off = 16 + dmlen + k * 24
-            if off + 24 <= len(rm):
-                t4, _, _, _, _, _, cw, _, ch, _ = struct.unpack_from("<4sBBHHHIIHH", rm, off)
-                if t4 == FOURCC_STG0:
-                    m_dim = max(cw, ch)
-                    stg_ds[k] = (m_dim - 1).bit_length() if m_dim > 1 else 0
-    keep = [True] * len(encs)
-    for i, e in enumerate(encs):
-        if i == 0 or e.parent != 0:
-            continue
-        em = forest.wire[e.meta_lo:e.meta_hi]
-        if e.val_spec == SPEC_S8 and len(em) == 8:
-            r_ord, b_cb_lid, _, _ = struct.unpack_from("<HHHH", em, 0)
-            if r_ord in stg_ds:
-                band, lid = b_cb_lid & 3, (b_cb_lid >> 8) & 0xFF
-                max_level = max(0, stg_ds[r_ord] - int(drop_finest_levels))
-                if (lid >> 1) > max_level or band > int(max_band):
-                    keep[i] = False
-    beamed = beam(forest, keep)
-    fb = detokenize(beamed)
-    post_cut = next((e.wire_lo for i, e in enumerate(fb.enclosures) if i > 0 and e.parent == 0 and fb.wire[e.meta_lo:e.meta_lo + 4] == b"TEXT"), 0)
-    return beamed, post_cut
+    """Prune fine spatial Haar levels and LSB bands on STG0 visual roots using zero-`detokenize` header slicing."""
+    return fast_beam_ccls_spatial_band(
+        wire,
+        drop_finest_levels=drop_finest_levels,
+        max_band=max_band,
+        target_tags=(FOURCC_STG0,),
+        text_tag_only=True,
+    )
 
 
 def encode_cu01_rollout_wire(
@@ -428,12 +401,12 @@ def splice_twin_aud0_chirplets_onto_cu01_wire(
     *,
     cfg: CU01RolloutConfig = MILD_OCR_CU01_CONFIG,
 ) -> tuple[bytes, int]:
-    """Re-bind an audio/HQ twin's AUD0 Opus chirplet roots onto an encoded CU01 wire with zero STG0 re-encoding."""
-    forest = detokenize(base_wire)
-    encs = forest.enclosures
-    if not encs:
+    """Re-bind an audio/HQ twin's AUD0 Opus chirplet roots onto an encoded CU01 wire with zero `detokenize` or STG0 re-encoding."""
+    mv = memoryview(base_wire)
+    rm_lo, rm_hi, kids = fast_closure_root_and_children(mv)
+    if not kids or rm_hi <= rm_lo:
         return base_wire, 0
-    rm = base_wire[encs[0].meta_lo:encs[0].meta_hi]
+    rm = bytes(mv[rm_lo:rm_hi])
     if len(rm) < 16 or rm[:4] != CCLS_MAGIC:
         return base_wire, 0
     _, kind4, n_br, n_fr, dmlen = _CCLS_HDR.unpack_from(rm, 0)
@@ -474,44 +447,42 @@ def splice_twin_aud0_chirplets_onto_cu01_wire(
         aud_roots, _, _ = pcm_to_chirplet_roots(pcm_1d, cfg.mux_cfg, tag4=b"AUD0")
         if aud_roots:
             aud_wire, _ = encode_closure(DeclaredClosure(b"AUD0", b"", aud_roots))
-            af = detokenize(aud_wire)
-            if af.enclosures:
-                arm = aud_wire[af.enclosures[0].meta_lo:af.enclosures[0].meta_hi]
+            arm_lo, arm_hi, a_kids = fast_closure_root_and_children(aud_wire)
+            if arm_hi > arm_lo:
+                arm = aud_wire[arm_lo:arm_hi]
                 _, _, _, na_fr, a_dmlen = _CCLS_HDR.unpack_from(arm, 0)
                 n_aud = na_fr
                 aud_hdrs.extend(arm[16 + a_dmlen:16 + a_dmlen + na_fr * 24])
                 aud_metas.extend(arm[16 + a_dmlen + na_fr * 24:])
-                for ae in af.enclosures[1:]:
-                    if ae.parent == 0 and ae.val_spec == SPEC_S8 and (ae.meta_hi - ae.meta_lo) == 8:
-                        leaf_ba = bytearray(aud_wire[ae.wire_lo:ae.wire_hi])
-                        old_ro = struct.unpack_from("<H", aud_wire, ae.meta_lo)[0]
-                        struct.pack_into("<H", leaf_ba, ae.meta_lo - ae.wire_lo, old_ro + n_keep)
+                for awlo, awhi, amlo, amhi, avsp in a_kids:
+                    if avsp == SPEC_S8 and (amhi - amlo) == 8:
+                        leaf_ba = bytearray(aud_wire[awlo:awhi])
+                        old_ro = struct.unpack_from("<H", aud_wire, amlo)[0]
+                        struct.pack_into("<H", leaf_ba, amlo - awlo, old_ro + n_keep)
                         aud_leaves.append(bytes(leaf_ba))
 
     ord_code = doc_meta[34] if len(doc_meta) >= 35 else 0
-    pre_bytes: list[bytes] = []
-    post_bytes: list[bytes] = []
-    kept_leaves: list[bytes] = []
+    pre_bytes: list[bytes | memoryview] = []
+    post_bytes: list[bytes | memoryview] = []
+    kept_leaves: list[bytes | memoryview] = []
     seen_field = False
-    for i, e in enumerate(encs):
-        if i == 0 or e.parent != 0:
-            continue
-        if (e.val_spec & 0x1F) == SPEC_U8:
-            tag_b = base_wire[e.meta_lo:min(e.meta_hi, e.meta_lo + 4)]
+    for wlo, whi, mlo, mhi, vsp in kids:
+        if (vsp & 0x1F) == SPEC_U8:
+            tag_b = bytes(mv[mlo:min(mhi, mlo + 4)])
             if tag_b == b"TEXT" and ord_code == 0 and (seen_field or n_keep > 0 or n_aud > 0):
-                post_bytes.append(base_wire[e.wire_lo:e.wire_hi])
+                post_bytes.append(mv[wlo:whi])
             else:
-                pre_bytes.append(base_wire[e.wire_lo:e.wire_hi])
-        elif e.val_spec == SPEC_S8 and (e.meta_hi - e.meta_lo) == 8:
+                pre_bytes.append(mv[wlo:whi])
+        elif vsp == SPEC_S8 and (mhi - mlo) == 8:
             seen_field = True
-            ro = struct.unpack_from("<H", base_wire, e.meta_lo)[0]
+            ro = struct.unpack_from("<H", mv, mlo)[0]
             if ro in old_to_new:
                 nro = old_to_new[ro]
                 if nro == ro:
-                    kept_leaves.append(base_wire[e.wire_lo:e.wire_hi])
+                    kept_leaves.append(mv[wlo:whi])
                 else:
-                    lba = bytearray(base_wire[e.wire_lo:e.wire_hi])
-                    struct.pack_into("<H", lba, e.meta_lo - e.wire_lo, nro)
+                    lba = bytearray(mv[wlo:whi])
+                    struct.pack_into("<H", lba, mlo - wlo, nro)
                     kept_leaves.append(bytes(lba))
 
     new_hdr = bytearray(_CCLS_HDR.pack(CCLS_MAGIC, kind4, n_br, n_keep + n_aud, len(doc_meta)))

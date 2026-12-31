@@ -151,29 +151,40 @@ def _load_font(px: int) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
     return ImageFont.load_default()
 
 
-def _save_rollout_sheet(cap: RolloutCapture, dec, out_path: Path) -> None:
+def _save_rollout_sheet(cap: RolloutCapture, out_path: Path) -> None:
     out_path.parent.mkdir(parents=True, exist_ok=True)
-    raw_frames = [(i, ep.stage_rgb_u8[0], ep.action, ep.surfaced_text) for i, ep in enumerate(cap.epochs) if ep.stage_rgb_u8 is not None]
-    n_dec = int(dec.stage_frames_u8.shape[0]) if dec.stage_frames_u8.ndim == 4 else 0
-    n_pairs = min(4, len(raw_frames), n_dec)
+    frame_eps = [ep for ep in cap.epochs if ep.stage_rgb_u8 is not None]
+    n_pairs = min(4, len(frame_eps))
     if n_pairs == 0:
         return
-    idxs = sorted({round(k * (min(len(raw_frames), n_dec) - 1) / max(1, n_pairs - 1)) for k in range(n_pairs)})
+    idxs = sorted({round(k * (len(frame_eps) - 1) / max(1, n_pairs - 1)) for k in range(n_pairs)})
+    sampled_eps = [frame_eps[i]._replace(audio_pcm_i16=None) for i in idxs]
+    mini_wire, _ = encode_cu01_rollout_wire(
+        cap.source_id, sampled_eps, viewport_wh=cap.viewport_wh,
+        fps_q8=round(cap.fps * 256.0), cfg=MILD_OCR_CU01_CONFIG,
+    )
+    dec = decode_cu01_rollout_closure(mini_wire)
+    n_dec = int(dec.stage_frames_u8.shape[0]) if dec.stage_frames_u8.ndim == 4 else 0
+    if n_dec < len(sampled_eps):
+        return
     f_hdr, f_sub = _load_font(15), _load_font(12)
     tw, th, pad = 440, 305, 16
     row_h = th + 88
     sheet = Image.new("RGB", (pad * 3 + tw * 2, 54 + len(idxs) * row_h + pad), (18, 20, 26))
     draw = ImageDraw.Draw(sheet)
-    aud_s = round(int(dec.audio_pcm_i16.shape[0]) / float(MILD_OCR_CU01_CONFIG.mux_cfg.audio_sample_rate), 2)
+    tot_aud_n = sum(int(e.audio_pcm_i16.numel()) for e in cap.epochs if e.audio_pcm_i16 is not None)
+    aud_s = round(tot_aud_n / float(MILD_OCR_CU01_CONFIG.mux_cfg.audio_sample_rate), 2)
     draw.text(
         (pad, 16),
         f"CU01 Full Dump: {cap.source_id} ({cap.engine}) | ticks={cap.virtual_ticks} in {cap.wall_elapsed_s:.2f}s | "
         f"AUD0={aud_s}s | wire={len(cap.wire):,} B",
         fill=(235, 240, 250), font=f_hdr,
     )
-    for r_i, f_ord in enumerate(idxs):
-        ep_i, raw_t, act, s_txt = raw_frames[f_ord]
-        dec_t = dec.stage_frames_u8[f_ord]
+    for r_i, ep_obj in enumerate(sampled_eps):
+        raw_t = ep_obj.stage_rgb_u8[0]
+        act = ep_obj.action
+        s_txt = ep_obj.surfaced_text
+        dec_t = dec.stage_frames_u8[r_i]
         y0 = 54 + r_i * row_h
         raw_c = raw_t.contiguous()
         dec_c = dec_t.contiguous()
@@ -185,7 +196,7 @@ def _save_rollout_sheet(cap: RolloutCapture, dec, out_path: Path) -> None:
         ocr_txt = " ".join(" ".join(ln.split()) for ln in dec_ocr_lines)
         keys = "+".join(HID_CODE_TO_NAME.get(k, f"0x{k:02x}") for k in act.keys_down)
         btn = f"LClick@({act.x},{act.y})" if (act.buttons_down & 1) else keys
-        draw.text((pad, y0 + th + 6), f"Epoch #{ep_i} Raw (f={cap.epochs[ep_i].frame_ordinal}) | dt={act.dt_ms}ms {btn} {act.affordance_label[:22]}", fill=(150, 220, 255), font=f_sub)
+        draw.text((pad, y0 + th + 6), f"Sample #{r_i} Raw (f={ep_obj.frame_ordinal}) | dt={act.dt_ms}ms {btn} {act.affordance_label[:22]}", fill=(150, 220, 255), font=f_sub)
         draw.text((pad * 2 + tw, y0 + th + 6), f"Decoded CU01 Stage (motion chirplet) + AUD0 Opus ({aud_s}s)", fill=(160, 245, 180), font=f_sub)
         draw.text((pad, y0 + th + 26), f"Surfaced: {' '.join(s_txt.split())[:52] or '(graphic stage - no text)'}", fill=(220, 220, 230), font=f_sub)
         draw.text((pad * 2 + tw, y0 + th + 26), f"Vision OCR: {ocr_txt[:52] or '(graphic stage - no text)'}", fill=(255, 220, 150), font=f_sub)
@@ -337,10 +348,8 @@ def main() -> None:
                     cap = _fallback_audio_only_cu01(work, args.pack_root)
 
             if cap.source_id in INSPECT_SWF_STEMS or work.engine == "sburb_html5":
-                dec_s = decode_cu01_rollout_closure(cap.wire)
                 prefix_f = "sburb" if work.engine == "sburb_html5" else "swf"
-                _save_rollout_sheet(cap, dec_s, FIG_DIR / f"{prefix_f}_{cap.source_id}_rollout.png")
-                del dec_s
+                _save_rollout_sheet(cap, FIG_DIR / f"{prefix_f}_{cap.source_id}_rollout.png")
 
             pid = _canon_parent_id(work.engine, work.canon_id)
             rec_prefix = "cu01/sburb" if work.engine == "sburb_html5" else f"cu01/tier{work.tier}"
@@ -439,7 +448,8 @@ def main() -> None:
     loaded_count = len(loader.records)
     slab_rows = loader.slab.n_rows
     cold_idx_ms = round((time.perf_counter() - t_idx0) * 1000.0, 3)
-    dec_probe = decode_cu01_rollout_closure(loader.records[0].read_bytes())
+    first_rec = next((r for r in loader.records if r.byte_length <= 8_000_000), loader.records[0])
+    dec_probe = decode_cu01_rollout_closure(first_rec.read_bytes())
     loader.close()
 
     tot_wire_b = sum(m.wire_bytes for m in emitted_meta)
