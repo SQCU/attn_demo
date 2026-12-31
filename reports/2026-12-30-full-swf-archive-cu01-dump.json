@@ -11,8 +11,8 @@
  "mild_ocr_motion_chirplet": true,
  "parquet_shards_written": 3,
  "parquet_store_dir": "/tmp/cu01_3engine_verify",
- "parquet_total_bytes": 73582820,
- "slab_db_cold_index_ms": 1.368,
+ "parquet_total_bytes": 73586136,
+ "slab_db_cold_index_ms": 1.549,
  "slab_db_verified_rows": 9,
  "parquet_loader_verified_records": 9,
  "probe_first_record": {
@@ -21,11 +21,11 @@
   "decoded_stage_frames": 25,
   "decoded_audio_samples": 0
  },
- "total_cu01_wire_bytes": 145403496,
- "total_represented_raw_bytes": 1203578830,
+ "total_cu01_wire_bytes": 145407421,
+ "total_represented_raw_bytes": 1203578850,
  "total_captured_stage_frames": 1347,
  "closures_with_synchronized_aud0": 8,
- "total_surfaced_dialogue_utf8_bytes": 46762,
+ "total_surfaced_dialogue_utf8_bytes": 46782,
  "distinct_speakers_detected": 11,
  "speakers_sample": [
   "ARADIA",
@@ -43,9 +43,9 @@
  "closures_with_multi_frame_motion": 9,
  "total_virtual_ticks": 12208,
  "total_virtual_duration_s": 455.51,
- "total_wall_s": 55.5,
- "effective_realtime_speedup_x": 8.21,
- "peak_python_rss_mb": 8402.48,
+ "total_wall_s": 36.94,
+ "effective_realtime_speedup_x": 12.33,
+ "peak_python_rss_mb": 5888.45,
  "highlights": [
   {
    "source_id": "05031",
@@ -62,58 +62,7 @@
    "audio_sec": 0.0,
    "text_bytes": 506,
    "wire_bytes": 1796182,
-   "wall_s": 5.674
-  },
-  {
-   "source_id": "03077",
-   "engine": "ruffle_wasm",
-   "tier": 3,
-   "is_twin": false,
-   "epochs": 26,
-   "stage_frames": 26,
-   "frame_span": [
-    4,
-    4
-   ],
-   "rooms_info": "states:12|frames:0..4/9",
-   "audio_sec": 49.57,
-   "text_bytes": 606,
-   "wire_bytes": 2659965,
-   "wall_s": 10.666
-  },
-  {
-   "source_id": "03077_hq",
-   "engine": "ruffle_wasm",
-   "tier": 3,
-   "is_twin": true,
-   "epochs": 26,
-   "stage_frames": 26,
-   "frame_span": [
-    4,
-    4
-   ],
-   "rooms_info": "states:12|frames:0..4/9",
-   "audio_sec": 49.57,
-   "text_bytes": 606,
-   "wire_bytes": 3481227,
-   "wall_s": 1.0729
-  },
-  {
-   "source_id": "03077_hqbaked",
-   "engine": "ruffle_wasm",
-   "tier": 3,
-   "is_twin": true,
-   "epochs": 26,
-   "stage_frames": 26,
-   "frame_span": [
-    4,
-    4
-   ],
-   "rooms_info": "states:12|frames:0..4/9",
-   "audio_sec": 49.57,
-   "text_bytes": 606,
-   "wire_bytes": 3481227,
-   "wall_s": 0.8033
+   "wall_s": 5.741
   },
   {
    "source_id": "01931",
@@ -130,7 +79,7 @@
    "audio_sec": 36.16,
    "text_bytes": 4,
    "wire_bytes": 13940616,
-   "wall_s": 7.829
+   "wall_s": 6.419
   },
   {
    "source_id": "01931_hq",
@@ -147,7 +96,7 @@
    "audio_sec": 36.16,
    "text_bytes": 4,
    "wire_bytes": 13940616,
-   "wall_s": 0.917
+   "wall_s": 1.0726
   },
   {
    "source_id": "01940",
@@ -164,7 +113,7 @@
    "audio_sec": 36.16,
    "text_bytes": 8,
    "wire_bytes": 20710662,
-   "wall_s": 9.373
+   "wall_s": 7.482
   },
   {
    "source_id": "01940_hq",
@@ -181,7 +130,58 @@
    "audio_sec": 36.16,
    "text_bytes": 8,
    "wire_bytes": 20710662,
-   "wall_s": 1.1292
+   "wall_s": 1.3814
+  },
+  {
+   "source_id": "03077",
+   "engine": "ruffle_wasm",
+   "tier": 3,
+   "is_twin": false,
+   "epochs": 26,
+   "stage_frames": 26,
+   "frame_span": [
+    4,
+    4
+   ],
+   "rooms_info": "states:12|frames:0..4/9",
+   "audio_sec": 49.57,
+   "text_bytes": 606,
+   "wire_bytes": 2659965,
+   "wall_s": 8.566
+  },
+  {
+   "source_id": "03077_hq",
+   "engine": "ruffle_wasm",
+   "tier": 3,
+   "is_twin": true,
+   "epochs": 26,
+   "stage_frames": 26,
+   "frame_span": [
+    4,
+    4
+   ],
+   "rooms_info": "states:12|frames:0..4/9",
+   "audio_sec": 49.57,
+   "text_bytes": 606,
+   "wire_bytes": 3481227,
+   "wall_s": 0.5903
+  },
+  {
+   "source_id": "03077_hqbaked",
+   "engine": "ruffle_wasm",
+   "tier": 3,
+   "is_twin": true,
+   "epochs": 26,
+   "stage_frames": 26,
+   "frame_span": [
+    4,
+    4
+   ],
+   "rooms_info": "states:12|frames:0..4/9",
+   "audio_sec": 49.57,
+   "text_bytes": 606,
+   "wire_bytes": 3481227,
+   "wall_s": 0.5449
   },
   {
    "source_id": "05260",
@@ -196,9 +196,9 @@
    ],
    "rooms_info": "firstRoom,secondRoom,thirdRoom,fourthRoom",
    "audio_sec": 154.93,
-   "text_bytes": 44414,
-   "wire_bytes": 64682339,
-   "wall_s": 16.885
+   "text_bytes": 44434,
+   "wire_bytes": 64686264,
+   "wall_s": 11.551
   }
  ]
 }
