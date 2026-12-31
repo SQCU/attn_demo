@@ -86,28 +86,28 @@ def tensor_memoryview_1d(t: torch.Tensor) -> tuple[torch.Tensor, memoryview]:
     ptr = int(c.data_ptr())
     match c.dtype:
         case torch.uint8:
-            ctype = ctypes.c_uint8
+            ctype, fmt = ctypes.c_uint8, "B"
         case torch.int8:
-            ctype = ctypes.c_int8
+            ctype, fmt = ctypes.c_int8, "b"
         case torch.uint16:
-            ctype = ctypes.c_uint16
+            ctype, fmt = ctypes.c_uint16, "H"
         case torch.int16:
-            ctype = ctypes.c_int16
+            ctype, fmt = ctypes.c_int16, "h"
         case torch.int32:
-            ctype = ctypes.c_int32
+            ctype, fmt = ctypes.c_int32, "i"
         case torch.int64:
-            ctype = ctypes.c_int64
+            ctype, fmt = ctypes.c_int64, "q"
         case torch.float32:
-            ctype = ctypes.c_float
+            ctype, fmt = ctypes.c_float, "f"
         case torch.float64:
-            ctype = ctypes.c_double
+            ctype, fmt = ctypes.c_double, "d"
         case _:
             c = c.to(torch.float32).contiguous()
-            n, ptr, ctype = int(c.numel()), int(c.data_ptr()), ctypes.c_float
+            n, ptr, ctype, fmt = int(c.numel()), int(c.data_ptr()), ctypes.c_float, "f"
     if n == 0:
         return c, memoryview(b"")
     buf = (ctype * n).from_address(ptr)
-    return c, memoryview(buf)
+    return c, memoryview(buf).cast(fmt)
 
 
 def mx_from_tensor_zero_copy(x: Any, dtype: Any = None):
@@ -214,8 +214,7 @@ class ParquetOctetShard:
             del raw_page
             slab_t, _ = _alloc_shared_u8(max(1, len(plain)))
             if plain:
-                _, mv = tensor_memoryview_1d(slab_t[:len(plain)])
-                mv[:] = plain
+                ctypes.memmove(int(slab_t.data_ptr()), plain, len(plain))
             sp = torch.empty((pg.num_values, 2), dtype=torch.int64)
             unpack_u32 = struct.Struct("<I").unpack_from
             pos = 0
@@ -894,8 +893,7 @@ class CorpusSlab:
                 for k, (r_i, w_b, cut_b, is_cca3) in enumerate(chunk):
                     w_len = len(w_b)
                     if w_len > 0:
-                        _, mv_w = tensor_memoryview_1d(self._wire_u8[w_cur:w_cur + w_len])
-                        mv_w[:] = w_b
+                        ctypes.memmove(int(self._wire_u8.data_ptr()) + w_cur, w_b, w_len)
                     if int(self.row_state_u8[r_i].item()) < ROW_TOKENS_READY:
                         t_st, t_ln, p_tok = int(ib_list[k][0]), int(ib_list[k][1]), int(ib_list[k][2])
                         self.wire_span_i64[r_i, 0] = w_cur
