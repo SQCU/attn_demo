@@ -771,11 +771,19 @@ def retokenize_muxed_slice_stream(
         sr = swf_mux_closure(raw_s, cfg)
         return sr if sr is not None else b""
 
+    cur_p: Path | None = None
+    cur_fd = -1
+    cur_cached = False
     try:
         for nm, usz, sl in slices_iter:
             if max_files and n_files >= max_files:
                 break
-            cur_fd = _cached_ro_fd(sl.path)
+            if sl.path != cur_p:
+                if cur_fd >= 0 and not cur_cached:
+                    os.close(cur_fd)
+                cur_p = sl.path
+                cur_cached = sl.path.suffix.lower() in (".zip", ".parquet", ".bin", ".blob") or sl.offset > 0 or sl.deflate_bytes > 0
+                cur_fd = _cached_ro_fd(sl.path) if cur_cached else os.open(sl.path, os.O_RDONLY)
             base = nm.rsplit("/", 1)[-1]
             ext = base.rsplit(".", 1)[-1].lower() if "." in base else ""
             n_files += 1
@@ -870,6 +878,8 @@ def retokenize_muxed_slice_stream(
     finally:
         drain_completed(0)
         pool.shutdown(wait=True)
+        if cur_fd >= 0 and not cur_cached:
+            os.close(cur_fd)
     flush_gifs()
     flush_cls()
     flush_wires()

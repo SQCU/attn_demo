@@ -10,6 +10,7 @@ import os
 from pathlib import Path
 import queue
 import re
+import resource
 import struct
 import tempfile
 import threading
@@ -40,6 +41,15 @@ ROW_TOKENS_READY = 3
 
 _FD_TABLE: dict[str, int] = {}
 _FD_GUARD = threading.Lock()
+_CONTAINER_SUFFIXES = frozenset({".parquet", ".zip", ".tsv", ".jsonl", ".json", ".bin", ".blob", ".slab", ".mmap"})
+
+try:
+    _soft_nofile, _hard_nofile = resource.getrlimit(resource.RLIMIT_NOFILE)
+    _target_nofile = min(_hard_nofile if _hard_nofile > 0 else 65536, 65536)
+    if _soft_nofile < _target_nofile:
+        resource.setrlimit(resource.RLIMIT_NOFILE, (_target_nofile, _hard_nofile))
+except (ValueError, OSError):
+    pass
 
 
 def _cached_ro_fd(path: Path) -> int:
@@ -266,17 +276,22 @@ class ParquetLazySlice(NamedTuple):
 
 
 def pread_file_slice(path: Path, offset: int, byte_length: int, deflate_bytes: int = 0, gzip_offset: int | None = None) -> bytes:
-    """Lock-free `os.pread` reader using cached file descriptors (zero `open()`/`seek()`/`close()` per draw)."""
-    fd = _cached_ro_fd(path)
-    if deflate_bytes:
-        comp = os.pread(fd, deflate_bytes, offset)
-        return zlib.decompress(comp, -15)[:byte_length]
-    if gzip_offset is None:
-        return os.pread(fd, byte_length, offset)
-    st_sz = os.fstat(fd).st_size
-    comp_all = os.pread(fd, max(0, st_sz - offset), offset)
-    plain = zlib.decompress(comp_all, 16 + zlib.MAX_WBITS)
-    return plain[gzip_offset:gzip_offset + byte_length]
+    """Lock-free `os.pread` reader caching container FDs and closing standalone single-file FDs cleanly."""
+    keep_cached = path.suffix.lower() in _CONTAINER_SUFFIXES or offset > 0 or deflate_bytes > 0 or gzip_offset is not None
+    fd = _cached_ro_fd(path) if keep_cached else os.open(path, os.O_RDONLY)
+    try:
+        if deflate_bytes:
+            comp = os.pread(fd, deflate_bytes, offset)
+            return zlib.decompress(comp, -15)[:byte_length]
+        if gzip_offset is None:
+            return os.pread(fd, byte_length, offset)
+        st_sz = os.fstat(fd).st_size
+        comp_all = os.pread(fd, max(0, st_sz - offset), offset)
+        plain = zlib.decompress(comp_all, 16 + zlib.MAX_WBITS)
+        return plain[gzip_offset:gzip_offset + byte_length]
+    finally:
+        if not keep_cached:
+            os.close(fd)
 
 
 # ---------------------------------------------------------------------------
