@@ -184,10 +184,10 @@ def _origin_is_val(origin_id: str, mod: int = 5) -> bool:
 def synthesize_live_homestuck_population(
     pack_root: Path,
     *,
-    markup_pages: int = 1600,
-    page_ocr_count: int = 72,
+    markup_pages: int = 2400,
+    page_ocr_count: int = 96,
     still_count: int = 96,
-    gif_count: int = 64,
+    gif_count: int = 24,
     audio_count: int = 24,
 ) -> tuple[list[LiveClosureDoc], list[LiveClosureDoc], dict[str, Any]]:
     """Synthesize uncut CCA3 closures across all Homestuck modalities directly in RAM."""
@@ -299,7 +299,7 @@ def synthesize_live_homestuck_population(
         try:
             im = Image.open(io.BytesIO(raw_gif))
             n_fr = getattr(im, "n_frames", 1)
-            if n_fr < 2 or im.size[0] < 16 or im.size[1] < 16 or (im.size[0] * im.size[1] * n_fr) > 16_000_000:
+            if n_fr < 2 or im.size[0] < 16 or im.size[1] < 16 or (im.size[0] * im.size[1] * n_fr) > 4_000_000:
                 continue
             w = tokenize_gif_field_fused(raw_gif, arrival_window=16, chirplet=True, chirp_rate_idx=1, quant_shift=1, deadzone=2)
         except Exception:
@@ -1019,10 +1019,14 @@ def main() -> None:
         flush=True,
     )
 
-    # Fit any missing mingram-{V}.ccv (method=2) or clodtok-{V}.ccv (method=3) directly on live uncut train closures
+    # Fit any missing mingram-{V}.ccv (method=2) or clodtok-{V}.ccv (method=3) on balanced uncut train closures (<= 2 MiB/modality)
     by_mod: dict[str, list[bytes]] = {}
+    by_mod_bytes: dict[str, int] = {}
     for d in train_docs:
-        by_mod.setdefault(d.modality, []).append(d.wire)
+        cur_b = by_mod_bytes.get(d.modality, 0)
+        if cur_b < 2_097_152 or d.modality not in by_mod:
+            by_mod.setdefault(d.modality, []).append(d.wire)
+            by_mod_bytes[d.modality] = cur_b + len(d.wire)
     mod_names = sorted(by_mod.keys())
     groups = [by_mod[m] for m in mod_names]
     weights = [1.0 / len(mod_names)] * len(mod_names)
@@ -1035,10 +1039,10 @@ def main() -> None:
                 vcfg = clodtok.VocabTrainConfig(
                     vocab_size=sz,
                     max_piece_len=16 if sz >= 4096 else 12,
-                    overshoot=2.4 if sz >= 16384 else (3.0 if sz >= 8192 else 4.0),
-                    em_iters=4,
+                    overshoot=2.0 if sz >= 8192 else 2.5,
+                    em_iters=3,
                     floor=1e-30,
-                    min_pair_freq=3 if sz >= 8192 else (6 if sz >= 4096 else 10),
+                    min_pair_freq=4 if sz >= 8192 else (6 if sz >= 4096 else 10),
                 )
                 art = clodtok.fit_joint(groups, weights=weights, config=vcfg, method=method_id, name=f"{prefix}-{sz}")
                 vp.write_bytes(art.ccv1_bytes)
