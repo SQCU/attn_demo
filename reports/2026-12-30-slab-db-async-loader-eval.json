@@ -1,0 +1,92 @@
+{
+  "curriculum": "configs/data/homestuck_multimodal_curriculum_768.toml",
+  "cold_lazy_index": {
+    "total_records": 19965,
+    "slab_rows": 19965,
+    "total_parquet_pages": 53,
+    "inflated_pages_at_open": 0,
+    "cold_index_ms": 69.87,
+    "rss_before_mb": 209.78,
+    "rss_after_index_mb": 223.45,
+    "rss_delta_mb": 13.67
+  },
+  "zero_sqlite_memory_db": {
+    "sources_checked": 1,
+    "matched_rows": 4,
+    "exact_byte_parity": true,
+    "query_ms": 4.347
+  },
+  "fast_header_cut_parity": {
+    "closures_checked": 32,
+    "exact_offset_parity": true,
+    "fast_header_walk_us": 84.83,
+    "legacy_detokenize_us": 920.36,
+    "speedup_x": 10.8
+  },
+  "cu01_motion_chirplet": {
+    "mild_ocr_motion_chirplet_enabled": true,
+    "decoded_frames": 4,
+    "wire_bytes": 82377,
+    "verified": true
+  },
+  "slab_db_searchsorted_gather": {
+    "batch_shape": [
+      8,
+      2048
+    ],
+    "preloaded_rows": 512,
+    "wire_arena_bytes": 213613,
+    "token_arena_count": 116414,
+    "preload_and_first_batch_ms": 50.29,
+    "steady_state_batches": 255,
+    "steady_state_tok_per_sec": 36344342.6,
+    "effective_gather_gbps": 0.727,
+    "valid_tokens_sampled": 4194304
+  },
+  "async_streaming_iter_windows": {
+    "first_batch_ms": 89.24,
+    "steady_state_batches": 23,
+    "steady_state_tok_per_sec": 766375.8
+  },
+  "zero_copy_mlx_bridge": {
+    "exact_element_parity": true,
+    "zero_copy_buffer_ms": 0.0133,
+    "legacy_tolist_ms": 1.1871,
+    "speedup_x": 89.4
+  },
+  "budgeted_wire_span_sampler": {
+    "elapsed_ms": 774.91,
+    "per_source": {
+      "hs_mspa_markup": {
+        "spans": 64,
+        "bytes": 68323
+      },
+      "hs_scripts_dialogue": {
+        "spans": 61,
+        "bytes": 524288
+      },
+      "hs_page_ocr": {
+        "spans": 47,
+        "bytes": 524314
+      },
+      "hs_cu01_rollouts": {
+        "spans": 38,
+        "bytes": 524652
+      },
+      "hs_still_panels": {
+        "spans": 64,
+        "bytes": 511338
+      },
+      "hs_motion_panels_swfs": {
+        "spans": 45,
+        "bytes": 525272
+      },
+      "hs_audio_opus": {
+        "spans": 53,
+        "bytes": 524356
+      }
+    }
+  },
+  "peak_rss_mb": 1139.06,
+  "all_checks_exact": true
+}
