@@ -1019,12 +1019,12 @@ def main() -> None:
         flush=True,
     )
 
-    # Fit any missing mingram-{V}.ccv (method=2) or clodtok-{V}.ccv (method=3) on balanced uncut train closures (<= 512 KiB/modality)
+    # Fit any missing mingram-{V}.ccv (method=2) or clodtok-{V}.ccv (method=3) on balanced uncut train closures
     by_mod: dict[str, list[bytes]] = {}
     by_mod_bytes: dict[str, int] = {}
     for d in train_docs:
         cur_b = by_mod_bytes.get(d.modality, 0)
-        if cur_b < 524_288 or d.modality not in by_mod:
+        if cur_b < 131_072 or d.modality not in by_mod:
             by_mod.setdefault(d.modality, []).append(d.wire)
             by_mod_bytes[d.modality] = cur_b + len(d.wire)
     mod_names = sorted(by_mod.keys())
@@ -1038,11 +1038,11 @@ def main() -> None:
                 tf = time.perf_counter()
                 vcfg = clodtok.VocabTrainConfig(
                     vocab_size=sz,
-                    max_piece_len=16 if sz >= 4096 else 12,
-                    overshoot=2.0 if sz >= 8192 else 2.5,
-                    em_iters=3,
+                    max_piece_len=12 if (method_id == 2 and sz >= 8192) else (16 if sz >= 4096 else 12),
+                    overshoot=1.25 if (method_id == 2 and sz >= 8192) else 2.0,
+                    em_iters=2,
                     floor=1e-30,
-                    min_pair_freq=4 if sz >= 8192 else (6 if sz >= 4096 else 10),
+                    min_pair_freq=4 if sz >= 8192 else 6,
                 )
                 art = clodtok.fit_joint(groups, weights=weights, config=vcfg, method=method_id, name=f"{prefix}-{sz}")
                 vp.write_bytes(art.ccv1_bytes)
