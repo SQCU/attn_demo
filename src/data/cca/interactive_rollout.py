@@ -1,15 +1,25 @@
-"""Faster-than-realtime egocentric rollout drivers for HTML5 Sburb walkarounds & Ruffle SWFs.
+"""Faster-than-realtime egocentric rollout drivers for HTML5 Sburb worlds, Tier-1 SWF timelines & Tier-2/3 SWF graphs.
 
-Executes real Sburb.min.js HTML5 worlds (Openbound Parts 1-3: 05260, 05308, 05395)
-and real Ruffle WASM SWFs (via the deterministic atlasPlan / atlasObserve virtual
-clock) inside a clean headless Chromium CDP session with virtualized timers and
-on-demand canvas capture, emitting canonical CU01 DeclaredClosures. Also provides
-pure-Python SWF glyph/EditText/AVM dialogue & button-coordinate extraction.
+Executes:
+  1. Uncapped multi-character HTML5 Sburb worlds (Openbound Parts 1-3: 05260, 05305, 05395) with fixed-point
+     remote XML portal closure and cycle-checked full-dialog draining.
+  2. Full-timeline deterministic Ruffle WASM rasterization (`rollout_swf_timeline`) across all Tier-1 cinematic
+     `[S]` Flash animations (`0 .. num_frames - 1` + multi-SWF child segments), emitting `(T=1, R=3)` STG0 motion
+     chirplets, synchronized >95%-Opus AUD0 audio chirplets, and visually grounded TEXT.
+  3. Novelty-terminated directed State-Affordance frontier exploration (`rollout_swf_graph`) with full dialog
+     pagination, corridor ray-walks, deterministic virtual-clock prefix replay backtracking, and Inkling-2-Mini
+     semantic tie-breaking across Tier-2/3 interactive SWFs.
+
+Uses a zero-base64 binary RGBA localhost sink (`POST /__frame_sink` -> `MAP_SHARED` unified memory) and merges
+dynamically loaded child `.swf` / `.xml` text catalogs on the fly.
 """
 from __future__ import annotations
 
 import base64
+from collections import deque
 from collections.abc import Callable
+import csv
+import ctypes
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import io
 import json
@@ -31,13 +41,18 @@ import zlib
 
 from PIL import Image
 import torch
+import torch.nn.functional as F
 
+from src.artifact_publication import bytes_sha256
+
+from ..source_sampling import mix_uint64_scalar as splitmix64
 from .computer_use import (
     BTN_LEFT,
     CU01RolloutConfig,
     ComputerUseAction,
     EgocentricEpoch,
     HID_KEY_DOWN,
+    HID_KEY_ENTER,
     HID_KEY_LEFT,
     HID_KEY_RIGHT,
     HID_KEY_SPACE,
@@ -45,9 +60,11 @@ from .computer_use import (
     MILD_OCR_CU01_CONFIG,
     encode_cu01_rollout_wire,
 )
+from .corpus_stores import FileSlice, iter_uhc_pack_slices, iter_zip_stream_slices
 from .page_renderer import ground_stage_text_to_image
+from .slab_db import _alloc_shared_u8, pread_file_slice
 from .source_codecs import MuxReencodeConfig, _pcm_to_wav_bytes, opus_reference_transcode_pcm
-from .swf_inspect import SWFTextAndAffordances, extract_swf_text_and_buttons
+from .swf_inspect import SWFTextAndAffordances, classify_swf_engine_tier, extract_swf_text_and_buttons
 
 DEFAULT_CHROME_BIN = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
 DEFAULT_RUFFLE_WEB_DIR = Path(
@@ -59,7 +76,39 @@ OPENBOUND_ENTRIES: tuple[str, ...] = (
     "storyfiles/hs2/05395/05395.html",
 )
 
+_TWIN_SUFFIX_RE = re.compile(r"_(?:bolin_hqbaked|bolin_hq|hqbaked|hq|bolin|soluslunes)(?=\.swf$)", re.IGNORECASE)
+_SPEAKER_RE = re.compile(r"\b([A-Z][A-Z0-9_]{2,15})\s*:")
+_XML_TEXT_RE = re.compile(r">([^<>]{4,400})<")
+_NON_STORY_CHROME = frozenset({"volcontrol", "sounderz", "reset", "zooms2", "hitzone"})
+
 ChoicePolicyFn = Callable[[torch.Tensor, list[dict[str, object]], dict[str, object]], int]
+
+
+class ArchiveWork(NamedTuple):
+    canon_id: str
+    rel_path: str
+    engine: str
+    tier: int
+    primary_slice: FileSlice
+    byte_length: int
+    twin_slices: tuple[tuple[str, int, FileSlice], ...]
+    swf_info: SWFTextAndAffordances | None
+
+
+class AffordanceEdge(NamedTuple):
+    kind: str
+    x: int
+    y: int
+    key_name: str
+    hold_ticks: int
+    label: str
+    pointer: bool = False
+
+
+class FrontierNode(NamedTuple):
+    state_key: int
+    replay_prefix: tuple[AffordanceEdge, ...]
+    unvisited_edges: tuple[AffordanceEdge, ...]
 
 
 class RolloutCapture(NamedTuple):
@@ -76,6 +125,183 @@ class RolloutCapture(NamedTuple):
     speakers_seen: tuple[str, ...]
 
 
+def _hash_bytes64(raw: bytes) -> int:
+    h = 0x9E3779B97F4A7C15
+    for i in range(0, len(raw), 8):
+        chunk = int.from_bytes(raw[i:i + 8], "little")
+        h = splitmix64(h ^ chunk)
+    return splitmix64(h ^ len(raw))
+
+
+def compute_stage_state_key(
+    obs_frame: int,
+    child_urls: tuple[str, ...] | list[str],
+    rgb_u8: torch.Tensor | None,
+    grounded_txt: str = "",
+) -> int:
+    """Compute a 64-bit visual + structural state fingerprint (frame, child loads, 8x9 luma dHash, grounded text)."""
+    dhash = 0
+    if rgb_u8 is not None and rgb_u8.numel() > 0:
+        t = rgb_u8[0] if rgb_u8.ndim == 4 else rgb_u8
+        f32 = t[..., :3].to(torch.float32)
+        luma = (0.299 * f32[..., 0] + 0.587 * f32[..., 1] + 0.114 * f32[..., 2]).unsqueeze(0).unsqueeze(0)
+        small = F.adaptive_avg_pool2d(luma, (8, 9))[0, 0]
+        bits = (small[:, 1:] > small[:, :-1]).reshape(-1).tolist()
+        for b_i, bit in enumerate(bits):
+            if bit:
+                dhash |= 1 << b_i
+    ch_h = _hash_bytes64("|".join(sorted(set(child_urls))).encode("utf-8", errors="replace"))
+    tx_h = _hash_bytes64(" ".join(grounded_txt.split()).encode("utf-8", errors="replace"))
+    return splitmix64(int(obs_frame) ^ splitmix64(dhash ^ ch_h) ^ tx_h)
+
+
+def _mean_frame_l1(a: torch.Tensor | None, b: torch.Tensor | None) -> float:
+    if a is None or b is None or a.numel() == 0 or b.numel() == 0 or a.shape != b.shape:
+        return 255.0
+    sa = a[..., ::2, ::2, :] if a.ndim == 4 else a[::2, ::2, :]
+    sb = b[..., ::2, ::2, :] if b.ndim == 4 else b[::2, ::2, :]
+    return float((sa.to(torch.int16) - sb.to(torch.int16)).abs().to(torch.float32).mean().item())
+
+
+def _has_glyph_band_change(cur: torch.Tensor | None, prev: torch.Tensor | None) -> bool:
+    """Fast horizontal high-frequency edge detector so unchanging graphic pans skip redundant Vision OCR."""
+    if cur is None or cur.numel() == 0:
+        return False
+    if prev is None or prev.shape != cur.shape:
+        return True
+    c = cur[0] if cur.ndim == 4 else cur
+    p = prev[0] if prev.ndim == 4 else prev
+    diff = (c[::2, ::2, :3].to(torch.int16) - p[::2, ::2, :3].to(torch.int16)).abs()
+    if float(diff.to(torch.float32).mean().item()) < 0.8:
+        return False
+    horiz_edge = (c[::2, 1::2, 1].to(torch.int16) - c[::2, :-1:2, 1].to(torch.int16)).abs()
+    return float((horiz_edge > 42).to(torch.float32).mean().item()) >= 0.008
+
+
+def _is_corner_chrome(cx: int, cy: int, h_st: int, lbl: str = "") -> bool:
+    low = lbl.lower()
+    if low in _NON_STORY_CHROME or any(k in low for k in ("volcontrol", "sounderz", "mute", "zooms2")):
+        return True
+    return cx < 52 and (cy < 40 or cy > h_st - 40)
+
+
+def _read_work_bytes(sl: FileSlice, byte_length: int) -> bytes:
+    sz = byte_length if byte_length > 0 else (sl.path.stat().st_size if sl.deflate_bytes == 0 and sl.offset == 0 else 0)
+    return pread_file_slice(sl.path, sl.offset, sz, sl.deflate_bytes, sl.gzip_offset)
+
+
+def discover_all_flash_and_sburb_works(
+    pack_root: Path,
+    archive_zip: Path | None = None,
+    atlas_root: Path | None = None,
+) -> list[ArchiveWork]:
+    """Discover all Openbound HTML5 worlds + all distinct SWFs across `Asset_Pack` U `homestuckarchive.zip`."""
+    pack_root = pack_root.resolve()
+    atlas_tiers: dict[str, int] = {}
+    if atlas_root is not None and (atlas_root / "public/swf.tsv").is_file():
+        plays = {}
+        comps = {}
+        if (atlas_root / "public/playback.tsv").is_file():
+            with (atlas_root / "public/playback.tsv").open("r", encoding="utf-8") as f:
+                plays = {r["path"]: r for r in csv.DictReader(f, delimiter="\t")}
+        if (atlas_root / "flash/comparison.tsv").is_file():
+            with (atlas_root / "flash/comparison.tsv").open("r", encoding="utf-8") as f:
+                comps = {r["root"]: r for r in csv.DictReader(f, delimiter="\t")}
+        with (atlas_root / "public/swf.tsv").open("r", encoding="utf-8") as f:
+            for r in csv.DictReader(f, delimiter="\t"):
+                p = r["path"]
+                rel = p[5:] if p.startswith("pack/") else p
+                pl = plays.get(p, {})
+                cm = comps.get(p, {})
+                abc_m, back_e = int(r.get("abc_methods", 0)), int(r.get("back_edges", 0))
+                kids = max(int(cm.get("idle_children", 0)), int(cm.get("click_children", 0)))
+                if (abc_m >= 24 and back_e >= 12) or back_e >= 50 or kids > 0:
+                    atlas_tiers[rel] = 3
+                elif (
+                    abc_m > 0 or back_e > 0 or int(r.get("clip_actions", 0)) > 0
+                    or int(pl.get("observations", 0)) > 1 or int(pl.get("frame_sequences", 0)) > 1
+                    or int(cm.get("first_output_diff", 0)) > 0 or int(r.get("button_actions", 0)) >= 10
+                    or int(r.get("splits", 0)) >= 20
+                ):
+                    atlas_tiers[rel] = 2
+                else:
+                    atlas_tiers[rel] = 1
+
+    seen_sha: set[str] = set()
+    swf_entries: list[tuple[str, int, FileSlice]] = []
+
+    for rel, sz, sl in iter_uhc_pack_slices(pack_root):
+        if rel.lower().endswith(".swf") and sz >= 32:
+            raw = pread_file_slice(sl.path, sl.offset, sz, sl.deflate_bytes, sl.gzip_offset)
+            if raw[:3] in (b"FWS", b"CWS", b"ZWS"):
+                seen_sha.add(bytes_sha256(raw))
+                swf_entries.append((rel, sz, sl))
+
+    if archive_zip is not None and archive_zip.is_file():
+        for nm, usz, sl in iter_zip_stream_slices(archive_zip):
+            if nm.lower().endswith(".swf") and 32 <= usz <= 128_000_000:
+                raw = pread_file_slice(sl.path, sl.offset, usz, sl.deflate_bytes, sl.gzip_offset)
+                if raw[:3] in (b"FWS", b"CWS", b"ZWS"):
+                    dg = bytes_sha256(raw)
+                    if dg not in seen_sha:
+                        seen_sha.add(dg)
+                        swf_entries.append((f"__zip__/{nm}", usz, sl))
+
+    all_rels = {rel: (rel, sz, sl) for rel, sz, sl in swf_entries}
+    groups: dict[str, list[tuple[str, int, FileSlice]]] = {}
+    for rel, sz, sl in swf_entries:
+        cand_base = _TWIN_SUFFIX_RE.sub("", rel)
+        canon_rel = cand_base if cand_base in all_rels else rel
+        groups.setdefault(canon_rel, []).append((rel, sz, sl))
+
+    works: list[ArchiveWork] = []
+    for ob_rel in OPENBOUND_ENTRIES:
+        fp = pack_root / ob_rel
+        if fp.is_file():
+            works.append(ArchiveWork(
+                canon_id=Path(ob_rel).stem,
+                rel_path=ob_rel,
+                engine="sburb_html5",
+                tier=3,
+                primary_slice=FileSlice(fp),
+                byte_length=fp.stat().st_size,
+                twin_slices=(),
+                swf_info=None,
+            ))
+
+    for canon_rel, members in sorted(groups.items()):
+        prim = next((m for m in members if m[0] == canon_rel), members[0])
+        twins = tuple(m for m in members if m[0] != prim[0])
+        raw_p = _read_work_bytes(prim[2], prim[1])
+        info = extract_swf_text_and_buttons(raw_p)
+        if info is None:
+            continue
+        bc_eng, bc_tier = classify_swf_engine_tier(info)
+        if prim[0] in atlas_tiers:
+            at_t = atlas_tiers[prim[0]]
+            # If bytecode detects >=3 root stops, Upgrade Tier-1 -> Tier-2 interactive just as classify_all_471_swfs did
+            if at_t == 1 and len(info.stop_frames) >= 3:
+                at_t = 2
+            tier = at_t
+            eng = "ruffle_graph" if tier >= 2 else "ruffle_timeline"
+        else:
+            eng, tier = bc_eng, bc_tier
+        cid = Path(prim[0]).stem
+        if prim[0].startswith("__zip__/"):
+            cid = f"zip_{cid}"
+        works.append(ArchiveWork(
+            canon_id=cid,
+            rel_path=prim[0],
+            engine=eng,
+            tier=tier,
+            primary_slice=prim[2],
+            byte_length=prim[1],
+            twin_slices=twins,
+            swf_info=info,
+        ))
+    return works
+
+
 _SBURB_HOST_HTML = """<!doctype html>
 <html><head><meta charset="utf-8"><style>*{margin:0;padding:0;overflow:hidden;background:#000;}</style>
 <script>
@@ -90,13 +316,16 @@ window.setInterval = function(fn, ms) {
   return window.__origSetInterval(fn, ms);
 };
 window.__capCanvas = document.createElement("canvas");
-window.__grabCanvasPng = function(src, tw, th) {
-  if (!src) return "";
+window.__postCanvasRgba = async function(src, tw, th) {
+  if (!src) return -1;
   const w = tw || src.width || 650, h = th || src.height || 450;
   window.__capCanvas.width = w; window.__capCanvas.height = h;
-  const ctx = window.__capCanvas.getContext("2d");
+  const ctx = window.__capCanvas.getContext("2d", {willReadFrequently: true});
   ctx.drawImage(src, 0, 0, w, h);
-  return window.__capCanvas.toDataURL("image/png").slice(22);
+  const img = ctx.getImageData(0, 0, w, h);
+  const resp = await fetch("/__frame_sink?w=" + w + "&h=" + h, {method: "POST", body: img.data});
+  const j = await resp.json();
+  return j.slot;
 };
 </script></head><body><div id="JterniaDeploy"></div></body></html>
 """
@@ -166,17 +395,20 @@ _RUFFLE_HOST_HTML = """<!doctype html>
     }
     return hits;
   };
-  window.__grabRufflePng = function(tw, th) {
+  window.__postRuffleRgba = async function(tw, th) {
     const pl = window.__player;
-    if (!pl) return "";
+    if (!pl) return -1;
     const sr = pl.shadowRoot;
     const cv = sr ? sr.querySelector("canvas") : pl.querySelector("canvas");
-    if (!cv) return "";
+    if (!cv) return -1;
     const w = tw || cv.width || 650, h = th || cv.height || 450;
     window.__capCanvas.width = w; window.__capCanvas.height = h;
-    const ctx = window.__capCanvas.getContext("2d");
+    const ctx = window.__capCanvas.getContext("2d", {willReadFrequently: true});
     ctx.drawImage(cv, 0, 0, w, h);
-    return window.__capCanvas.toDataURL("image/png").slice(22);
+    const img = ctx.getImageData(0, 0, w, h);
+    const resp = await fetch("/__frame_sink?w=" + w + "&h=" + h, {method: "POST", body: img.data});
+    const j = await resp.json();
+    return j.slot;
   };
 })();
 </script>
@@ -214,7 +446,8 @@ class _CDPClient:
             if not ch:
                 raise EOFError("CDP socket closed")
             self._buf.extend(ch)
-        out = bytes(self._buf[:n]); del self._buf[:n]
+        out = bytes(self._buf[:n])
+        del self._buf[:n]
         return out
 
     def _recv_frame(self) -> str:
@@ -233,7 +466,8 @@ class _CDPClient:
             if opcode == 0x8:
                 raise EOFError("CDP WebSocket closed")
             if opcode == 0x9:
-                self._send_raw(0xA, bytes(pay)); continue
+                self._send_raw(0xA, bytes(pay))
+                continue
             if opcode in (0x1, 0x2):
                 return pay.decode("utf-8", errors="replace")
 
@@ -244,9 +478,11 @@ class _CDPClient:
         if ln < 126:
             hdr.append(0x80 | ln)
         elif ln < 65536:
-            hdr.append(0x80 | 126); hdr.extend(struct.pack(">H", ln))
+            hdr.append(0x80 | 126)
+            hdr.extend(struct.pack(">H", ln))
         else:
-            hdr.append(0x80 | 127); hdr.extend(struct.pack(">Q", ln))
+            hdr.append(0x80 | 127)
+            hdr.extend(struct.pack(">Q", ln))
         hdr.extend(mask_k)
         masked = bytearray(payload)
         for i in range(ln):
@@ -275,7 +511,7 @@ class _CDPClient:
 
 
 class HeadlessInteractiveSession:
-    """Ephemeral localhost archive HTTP server + headless Chrome CDP driver."""
+    """Localhost archive + binary RGBA MAP_SHARED frame sink server + headless Chrome CDP driver."""
 
     def __init__(
         self,
@@ -283,11 +519,20 @@ class HeadlessInteractiveSession:
         *,
         ruffle_dir: Path = DEFAULT_RUFFLE_WEB_DIR,
         chrome_bin: str = DEFAULT_CHROME_BIN,
+        frame_arena_bytes: int = 32 * 1024 * 1024,
     ) -> None:
         self.pack_root = pack_root.resolve()
         self.ruffle_dir = ruffle_dir.resolve()
         self.chrome_bin = chrome_bin
         self._tmp_dir = tempfile.mkdtemp(prefix="cca_rollout_cdp_")
+        self._frame_slab_u8, _ = _alloc_shared_u8(frame_arena_bytes)
+        self._frame_used = 0
+        self._frame_slots: list[tuple[int, int, int]] = []
+        self._sink_lock = threading.Lock()
+        self._mounted_blobs: dict[str, bytes] = {}
+        self.dynamic_texts: list[str] = []
+        self._dynamic_text_set: set[str] = set()
+        self.dynamic_audio_rels: list[str] = []
         self._httpd = self._start_http_server()
         self.base_url = f"http://127.0.0.1:{self._httpd.server_port}"
         self._proc = subprocess.Popen(
@@ -313,7 +558,8 @@ class HeadlessInteractiveSession:
         for _ in range(120):
             line = self._proc.stderr.readline() if self._proc.stderr else ""
             if "DevTools listening on " in line:
-                ws_url = line.strip().split("DevTools listening on ", 1)[1]; break
+                ws_url = line.strip().split("DevTools listening on ", 1)[1]
+                break
         if not ws_url:
             self.close()
             raise RuntimeError("Failed to start headless Chrome CDP endpoint")
@@ -323,34 +569,136 @@ class HeadlessInteractiveSession:
         self._cdp.call("Page.enable", session_id=self._sid)
         self._cdp.call("Runtime.enable", session_id=self._sid)
 
+    def reset_work_state(self) -> None:
+        with self._sink_lock:
+            self._frame_used = 0
+            self._frame_slots.clear()
+            self._mounted_blobs.clear()
+            self.dynamic_texts.clear()
+            self._dynamic_text_set.clear()
+            self.dynamic_audio_rels.clear()
+
+    def mount_virtual_swf(self, name: str, raw: bytes) -> str:
+        vpath = f"/__virtual__/{name}"
+        with self._sink_lock:
+            self._mounted_blobs[vpath] = raw
+        return vpath
+
+    def _record_dynamic_asset(self, rel: str, raw: bytes) -> None:
+        ext = rel.rsplit(".", 1)[-1].lower() if "." in rel else ""
+        if ext in ("mp3", "ogg", "oga", "wav", "m4a", "flac"):
+            with self._sink_lock:
+                if rel not in self.dynamic_audio_rels:
+                    self.dynamic_audio_rels.append(rel)
+        elif ext == "swf":
+            inf = extract_swf_text_and_buttons(raw)
+            if inf is not None:
+                with self._sink_lock:
+                    for ln in (*inf.static_texts, *inf.edit_texts, *inf.avm_dialogue):
+                        if ln not in self._dynamic_text_set:
+                            self._dynamic_text_set.add(ln)
+                            self.dynamic_texts.append(ln)
+        elif ext in ("xml", "txt"):
+            txt_s = raw.decode("utf-8", errors="replace")
+            cands = [m.group(1).strip() for m in _XML_TEXT_RE.finditer(txt_s)] if ext == "xml" else txt_s.splitlines()
+            with self._sink_lock:
+                for ln in cands:
+                    cln = " ".join(ln.split())
+                    if len(cln) >= 4 and any(c.isalpha() for c in cln) and cln not in self._dynamic_text_set:
+                        self._dynamic_text_set.add(cln)
+                        self.dynamic_texts.append(cln)
+
+    def merged_catalog(self, base_texts: tuple[str, ...]) -> tuple[str, ...]:
+        with self._sink_lock:
+            if not self.dynamic_texts:
+                return base_texts
+            seen = set(base_texts)
+            extra = [t for t in self.dynamic_texts if t not in seen]
+            return (*base_texts, *extra) if extra else base_texts
+
+    def read_frame_slot_rgb(self, slot: int) -> torch.Tensor | None:
+        if slot < 0:
+            return None
+        with self._sink_lock:
+            if slot >= len(self._frame_slots):
+                return None
+            off, w, h = self._frame_slots[slot]
+            nbytes = w * h * 4
+            rgba = self._frame_slab_u8[off:off + nbytes].view(1, h, w, 4)
+            return rgba[..., :3].contiguous().clone()
+
+    def _push_rgba_bytes(self, w: int, h: int, raw_rgba: bytes) -> int:
+        nbytes = w * h * 4
+        if len(raw_rgba) < nbytes or w <= 0 or h <= 0:
+            return -1
+        with self._sink_lock:
+            need = self._frame_used + nbytes
+            if need > int(self._frame_slab_u8.numel()):
+                grown, _ = _alloc_shared_u8(max(need, int(self._frame_slab_u8.numel()) * 2))
+                if self._frame_used > 0:
+                    grown[:self._frame_used].copy_(self._frame_slab_u8[:self._frame_used])
+                self._frame_slab_u8 = grown
+            off = self._frame_used
+            ctypes.memmove(int(self._frame_slab_u8.data_ptr()) + off, raw_rgba, nbytes)
+            self._frame_used += nbytes
+            slot = len(self._frame_slots)
+            self._frame_slots.append((off, w, h))
+            return slot
+
     def _start_http_server(self) -> ThreadingHTTPServer:
+        owner = self
         pack_root, ruffle_dir = self.pack_root, self.ruffle_dir
 
         class Handler(BaseHTTPRequestHandler):
             def log_message(self, fmt: str, *args) -> None:
                 return
 
+            def do_POST(self) -> None:
+                parsed = urllib.parse.urlparse(self.path)
+                if parsed.path == "/__frame_sink":
+                    qs = urllib.parse.parse_qs(parsed.query)
+                    w = int(qs.get("w", ["0"])[0])
+                    h = int(qs.get("h", ["0"])[0])
+                    clen = int(self.headers.get("Content-Length", "0"))
+                    raw = self.rfile.read(clen) if clen > 0 else b""
+                    slot = owner._push_rgba_bytes(w, h, raw)
+                    self._reply(200, "application/json", json.dumps({"slot": slot}).encode("utf-8"))
+                    return
+                self._reply(404, "text/plain", b"not found")
+
             def do_GET(self) -> None:
                 parsed = urllib.parse.urlparse(self.path)
                 p = urllib.parse.unquote(parsed.path)
                 if p == "/__sburb_host.html":
-                    body = _SBURB_HOST_HTML.encode("utf-8")
-                    self._reply(200, "text/html; charset=utf-8", body); return
+                    self._reply(200, "text/html; charset=utf-8", _SBURB_HOST_HTML.encode("utf-8"))
+                    return
                 if p == "/__swf_host.html":
-                    body = _RUFFLE_HOST_HTML.encode("utf-8")
-                    self._reply(200, "text/html; charset=utf-8", body); return
+                    self._reply(200, "text/html; charset=utf-8", _RUFFLE_HOST_HTML.encode("utf-8"))
+                    return
+                if p.startswith("/__virtual__/"):
+                    with owner._sink_lock:
+                        vblob = owner._mounted_blobs.get(p)
+                    if vblob is not None:
+                        self._reply(200, "application/x-shockwave-flash", vblob)
+                        return
+                    self._reply(404, "text/plain", b"not found")
+                    return
                 if p.startswith("/ruffle/"):
                     fp = (ruffle_dir / p[len("/ruffle/"):]).resolve()
                     if fp.is_file() and str(fp).startswith(str(ruffle_dir)):
                         mt = "application/wasm" if fp.suffix == ".wasm" else (mimetypes.guess_type(fp.name)[0] or "application/javascript")
-                        self._reply(200, mt, fp.read_bytes()); return
-                    self._reply(404, "text/plain", b"not found"); return
+                        self._reply(200, mt, fp.read_bytes())
+                        return
+                    self._reply(404, "text/plain", b"not found")
+                    return
                 rel = p[len("/pack/"):] if p.startswith("/pack/") else p.lstrip("/")
                 rel = rel.replace("/Sfiles/", "/")
                 fp = (pack_root / rel).resolve()
                 if not fp.is_file() or not str(fp).startswith(str(pack_root)):
-                    self._reply(404, "text/plain", b"not found"); return
+                    self._reply(404, "text/plain", b"not found")
+                    return
                 raw = fp.read_bytes()
+                owner._record_dynamic_asset(rel, raw)
                 mt = mimetypes.guess_type(fp.name)[0] or "application/octet-stream"
                 if fp.suffix.lower() in (".xml", ".html", ".js"):
                     raw = raw.replace(b"assets://", b"/pack/")
@@ -400,7 +748,8 @@ class HeadlessInteractiveSession:
             except subprocess.TimeoutExpired:
                 self._proc.kill()
         if hasattr(self, "_httpd"):
-            self._httpd.shutdown(); self._httpd.server_close()
+            self._httpd.shutdown()
+            self._httpd.server_close()
         shutil.rmtree(self._tmp_dir, ignore_errors=True)
 
     def __enter__(self) -> "HeadlessInteractiveSession":
@@ -408,16 +757,6 @@ class HeadlessInteractiveSession:
 
     def __exit__(self, exc_type, exc, tb) -> None:
         self.close()
-
-
-def _png_b64_to_rgb_tensor(b64: str) -> torch.Tensor | None:
-    if not b64:
-        return None
-    img = Image.open(io.BytesIO(base64.b64decode(b64))).convert("RGB")
-    return torch.frombuffer(bytearray(img.tobytes()), dtype=torch.uint8).view(1, img.height, img.width, 3).clone()
-
-
-_SPEAKER_RE = re.compile(r"\b([A-Z][A-Z0-9_]{2,15})\s*:")
 
 
 def _slice_looped_pcm(pcm: torch.Tensor | None, pos: int, dt_ms: int, sr: int) -> tuple[torch.Tensor | None, int]:
@@ -433,7 +772,8 @@ def _slice_looped_pcm(pcm: torch.Tensor | None, pos: int, dt_ms: int, sr: int) -
     rem = want - int(parts[0].shape[0])
     while rem > 0:
         take = min(rem, n_tot)
-        parts.append(pcm[:take]); rem -= take
+        parts.append(pcm[:take])
+        rem -= take
     return torch.cat(parts, dim=0), (pos + want) % n_tot
 
 
@@ -443,15 +783,30 @@ def _extract_swf_audio_pcm(
     child_urls: list[str],
     cfg: MuxReencodeConfig,
 ) -> torch.Tensor | None:
-    """Extract >95%-Opus perceptual reference PCM from external child audio or embedded SWF stream/event sound."""
+    """Extract >95%-Opus perceptual reference PCM across ALL external child audio tracks or embedded SWF sound."""
+    ext_segments: list[torch.Tensor] = []
+    seen_ext: set[str] = set()
     for u in child_urls:
         rel = urllib.parse.urlparse(u).path
         rel = rel[len("/pack/"):] if rel.startswith("/pack/") else rel.lstrip("/")
+        rel = rel.replace("/Sfiles/", "/")
+        if rel in seen_ext:
+            continue
         fp = (pack_root / rel).resolve()
-        if fp.is_file() and fp.suffix.lower() in (".mp3", ".ogg", ".oga", ".wav", ".m4a"):
+        if fp.is_file() and fp.suffix.lower() in (".mp3", ".ogg", ".oga", ".wav", ".m4a", ".flac"):
+            seen_ext.add(rel)
             tr = opus_reference_transcode_pcm(fp, fp.suffix.lstrip(".").lower(), cfg)
             if tr is not None and tr[0].numel() > 0:
-                return tr[0]
+                p1 = tr[0][:, 0] if tr[0].ndim == 2 else tr[0].reshape(-1)
+                ext_segments.append(p1)
+        elif fp.is_file() and fp.suffix.lower() == ".swf":
+            seen_ext.add(rel)
+            sub_aud = _extract_swf_audio_pcm(fp.read_bytes(), pack_root, [], cfg)
+            if sub_aud is not None and sub_aud.numel() > 0:
+                ext_segments.append(sub_aud[:, 0] if sub_aud.ndim == 2 else sub_aud.reshape(-1))
+    if ext_segments:
+        return torch.cat(ext_segments, dim=0) if len(ext_segments) > 1 else ext_segments[0]
+
     if len(swf_bytes) < 12 or swf_bytes[:3] not in (b"FWS", b"CWS", b"ZWS"):
         return None
     try:
@@ -464,22 +819,29 @@ def _extract_swf_audio_pcm(
             body = lzma.LZMADecompressor().decompress(swf_bytes[12:])
     except Exception:
         return None
-    nbits = body[0] >> 3; pos = ((5 + 4 * nbits + 7) >> 3) + 4; n = len(body)
+    nbits = body[0] >> 3
+    pos = ((5 + 4 * nbits + 7) >> 3) + 4
+    n = len(body)
     sr_tab = (5512, 11025, 22050, 44100)
-    strm_chunks: list[bytes] = []; strm_fmt, strm_sr, strm_ch, strm_bits = -1, 22050, 1, 16
+    strm_chunks: list[bytes] = []
+    strm_fmt, strm_sr, strm_ch, strm_bits = -1, 22050, 1, 16
     best_def: tuple[int, bytes, str] = (0, b"", "")
     while pos + 2 <= n:
-        th = struct.unpack_from("<H", body, pos)[0]; pos += 2
+        th = struct.unpack_from("<H", body, pos)[0]
+        pos += 2
         tt, tl = th >> 6, th & 0x3F
         if tl == 0x3F:
             if pos + 4 > n:
                 break
-            tl = struct.unpack_from("<I", body, pos)[0]; pos += 4
+            tl = struct.unpack_from("<I", body, pos)[0]
+            pos += 4
         if pos + tl > n or tt == 0:
             break
-        pay = body[pos:pos + tl]; pos += tl
+        pay = body[pos:pos + tl]
+        pos += tl
         if tt in (18, 45) and len(pay) >= 4:
-            fh = pay[1]; strm_fmt, strm_sr = fh >> 4, sr_tab[(fh >> 2) & 3]
+            fh = pay[1]
+            strm_fmt, strm_sr = fh >> 4, sr_tab[(fh >> 2) & 3]
             strm_bits, strm_ch = (16 if (fh & 2) else 8), (2 if (fh & 1) else 1)
         elif tt == 19 and len(pay) > 4 and strm_fmt in (0, 2, 3):
             strm_chunks.append(pay[4:] if strm_fmt == 2 else pay)
@@ -504,6 +866,26 @@ def _extract_swf_audio_pcm(
     return None
 
 
+def _bind_audio_to_epochs(
+    epochs: list[EgocentricEpoch],
+    swf_bytes: bytes,
+    sess: HeadlessInteractiveSession,
+    child_urls: list[str],
+    mux_cfg: MuxReencodeConfig,
+) -> list[EgocentricEpoch]:
+    merged_urls = list(dict.fromkeys([*sess.dynamic_audio_rels, *child_urls]))
+    aud_pcm = _extract_swf_audio_pcm(swf_bytes, sess.pack_root, merged_urls, mux_cfg)
+    if aud_pcm is None or aud_pcm.numel() == 0:
+        return epochs
+    p1 = aud_pcm[:, 0] if aud_pcm.ndim == 2 else aud_pcm.reshape(-1)
+    sr_a, cur_a = int(mux_cfg.audio_sample_rate), 0
+    out: list[EgocentricEpoch] = []
+    for ep in epochs:
+        sl_a, cur_a = _slice_looped_pcm(p1, cur_a, ep.action.dt_ms, sr_a)
+        out.append(ep._replace(audio_pcm_i16=sl_a))
+    return out
+
+
 def make_inkling2_choice_policy(
     endpoint: str = "",
     *,
@@ -517,7 +899,7 @@ def make_inkling2_choice_policy(
     if ep_url:
         try:
             with urllib.request.urlopen(f"{ep_url}/health", timeout=min(1.0, timeout_s)) as r:
-                live_http = (r.status == 200)
+                live_http = r.status == 200
         except Exception:
             if strict:
                 raise
@@ -531,9 +913,10 @@ def make_inkling2_choice_policy(
         if live_http and ep_url and stage_rgb is not None and stage_rgb.numel() > 0:
             try:
                 t = stage_rgb[0] if stage_rgb.ndim == 4 else stage_rgb
-                im = Image.frombytes("RGB", (int(t.shape[1]), int(t.shape[0])), bytes(bytearray(t.contiguous().view(-1).tolist())))
-                im = im.resize((320, 240), Image.Resampling.BILINEAR)
-                buf = io.BytesIO(); im.save(buf, format="PNG")
+                raw_rgb = ctypes.string_at(int(t.contiguous().data_ptr()), int(t.numel()))
+                im = Image.frombytes("RGB", (int(t.shape[1]), int(t.shape[0])), raw_rgb).resize((320, 240), Image.Resampling.BILINEAR)
+                buf = io.BytesIO()
+                im.save(buf, format="PNG")
                 b64 = base64.b64encode(buf.getvalue()).decode("ascii")
                 opts = "\n".join(
                     f"{i}: {c.get('kind')} {c.get('label', '')} pointer={bool(c.get('pointer'))} visits={visit_counts.get(src_key + '|' + str(c.get('label', '')), 0)}"
@@ -575,10 +958,10 @@ def make_inkling2_choice_policy(
             k_vis = f"{src_key}|{lbl}"
             vis = visit_counts.get(k_vis, 0)
             low = lbl.lower()
-            kw_bonus = 6.0 if any(w in low for w in ("play", "start", "enter", "next", "skip", "go", "talk")) else 0.0
+            kw_bonus = 6.0 if any(w in low for w in ("play", "start", "enter", "next", "skip", "go", "talk", "cont")) else 0.0
             ptr_bonus = 8.0 if c.get("pointer") else (3.0 if c.get("hover") else 0.0)
             btn_bonus = 4.0 if lbl.startswith("btn_") else (2.0 if lbl.startswith("mc_") else 0.0)
-            walk_bonus = 3.5 if (c.get("kind") == "key" and step_n >= 3) else 0.0
+            walk_bonus = 3.5 if (c.get("kind") in ("key", "ray_walk") and step_n >= 2) else 0.0
             sc = ptr_bonus + kw_bonus + btn_bonus + walk_bonus - 5.5 * vis - 0.05 * i
             if sc > best_sc:
                 best_sc, best_i = sc, i
@@ -590,17 +973,23 @@ def make_inkling2_choice_policy(
     return _choose
 
 
+# ---------------------------------------------------------------------------
+# Engine C: Uncapped Multi-Character HTML5 Sburb Openbound World Dumper
+# ---------------------------------------------------------------------------
+
 def rollout_sburb_walkaround(
     sess: HeadlessInteractiveSession,
     html_rel: str,
     *,
-    max_dialogs: int = 48,
-    max_dialog_boxes: int = 160,
+    max_dialogs: int = 0,
+    max_dialog_boxes: int = 0,
+    capture_every_box: bool = True,
     capture_wh: tuple[int, int] = (650, 450),
     cu01_cfg: CU01RolloutConfig = MILD_OCR_CU01_CONFIG,
 ) -> RolloutCapture:
-    """Traverse an HTML5 Sburb walkaround (e.g. Openbound 05260/05308/05395) faster than realtime."""
+    """Traverse an HTML5 Sburb walkaround faster than realtime (`max_dialogs=0` => uncapped full world)."""
     t0 = time.perf_counter()
+    sess.reset_work_state()
     html_raw = (sess.pack_root / html_rel).read_text(encoding="utf-8", errors="replace").replace("assets://", "/pack/")
     m_script = re.search(r'src="([^"]+Sburb\.min\.js)"', html_raw)
     m_init = re.search(r"Sburb\.initialize\s*\(\s*'([^']+)'\s*,\s*'([^']+)'", html_raw)
@@ -644,6 +1033,7 @@ def rollout_sburb_walkaround(
     traverse_js = f"""
     (async () => {{
       const maxDialogs = {int(max_dialogs)}, maxBoxes = {int(max_dialog_boxes)};
+      const capEvery = {json.dumps(bool(capture_every_box))};
       const cw = {cw}, ch = {ch};
       const epochs = [];
       const roomsVisited = new Set();
@@ -660,7 +1050,7 @@ def rollout_sburb_walkaround(
         }}
       }};
 
-      // Follow changeRoomRemote / teleportRemote portals across all reachable rooms
+      // Fixed-point remote XML portal closure (zero wave=10 limit)
       const loadedXmls = new Set();
       const getActInfo = (a) => {{
         if (!a) return "";
@@ -679,7 +1069,7 @@ def rollout_sburb_walkaround(
           }}
         }}
       }};
-      for (let wave = 0; wave < 10; wave++) {{
+      while (true) {{
         const portals = [];
         for (const rm of Object.values(Sburb.rooms || {{}})) {{
           for (const tr of (rm.triggers || [])) {{ if (tr.action) collectRemotePortals(tr.action, portals); }}
@@ -693,11 +1083,11 @@ def rollout_sburb_walkaround(
           loadedXmls.add(p.xml);
           try {{
             Sburb.performAction(new Sburb.Action("loadStateFile", p.xml + ",true"));
-            for (let w = 0; w < 120 && !(Sburb.rooms && Sburb.rooms[p.room]); w++) {{
-              await new Promise(r => setTimeout(r, 15));
+            for (let w = 0; w < 150 && !(Sburb.rooms && Sburb.rooms[p.room]); w++) {{
+              await new Promise(r => setTimeout(r, 12));
               if (window.__sburbUpdate) window.__sburbUpdate();
             }}
-            for (let w = 0; w < 60 && Sburb.assets && Sburb.assets.areAssetsLoaded && !Sburb.assets.areAssetsLoaded(); w++) {{
+            for (let w = 0; w < 80 && Sburb.assets && Sburb.assets.areAssetsLoaded && !Sburb.assets.areAssetsLoaded(); w++) {{
               await new Promise(r => setTimeout(r, 10));
             }}
             clearLoops();
@@ -720,12 +1110,14 @@ def rollout_sburb_walkaround(
         return "";
       }};
 
+      const stageCanvas = document.getElementById("SBURBStage");
       stepN(10); window.__sburbDraw();
+      const bootSlot = await window.__postCanvasRgba(stageCanvas, cw, ch);
       epochs.push({{
         kind: "boot", dt_ms: Math.round(10 * 1000 / {fps}),
         dx: 0, dy: 0, x: Math.round(Sburb.char.x || 325), y: Math.round(Sburb.char.y || 225),
         dir: "", label: "room:" + Sburb.curRoom.name, text: "", bgm: getBgmSrc(),
-        png: window.__grabCanvasPng(document.getElementById("SBURBStage"), cw, ch)
+        slot: bootSlot
       }});
 
       const seenTalk = new Set();
@@ -742,31 +1134,39 @@ def rollout_sburb_walkaround(
         }}
       }}
 
-      const drainDialog = (label) => {{
-        let guard = 0, captured = 0;
-        while (Sburb.dialoger.talking && guard < 12 && epochs.length < maxBoxes + 16) {{
-          guard++;
+      const hitBoxLimit = () => (maxBoxes > 0 && epochs.length >= maxBoxes);
+      const hitDlgLimit = (dCnt) => (maxDialogs > 0 && dCnt >= maxDialogs);
+
+      const drainDialog = async (label) => {{
+        const boxSeen = new Set();
+        let captured = 0;
+        while (Sburb.dialoger.talking && !hitBoxLimit()) {{
           for (let k = 0; k < 45 && !Sburb.dialoger.inPosition; k++) {{ stepN(1); }}
           Sburb.dialoger.inPosition = true;
           if (!Sburb.dialoger.dialog.isShowingAll()) {{
             Sburb.dialoger.nudge(); stepN(1);
           }}
           const dlg = Sburb.dialoger.dialog;
-          const lines = (dlg.lines || []).slice(dlg.start || 0, dlg.end || (dlg.lines || []).length);
+          const sIdx = dlg.start || 0, eIdx = dlg.end || (dlg.lines || []).length;
+          const lines = (dlg.lines || []).slice(sIdx, eIdx);
           const hashes = (Sburb.dialoger.hashes && Sburb.dialoger.hashes.lines) ? Sburb.dialoger.hashes.lines.join(" ") : "";
           const rawTxt = (lines.join(" ") + (hashes ? " " + hashes : "")).trim();
-          const shouldGrab = (captured === 0) || (epochs.length % 4 === 0);
-          let png = "";
+          const sigBox = sIdx + ":" + eIdx + ":" + rawTxt;
+          if (boxSeen.has(sigBox)) break;
+          boxSeen.add(sigBox);
+
+          const shouldGrab = capEvery || (captured === 0) || (epochs.length % 4 === 0);
+          let slot = -1;
           let txt = "";
           if (shouldGrab && rawTxt) {{
             window.__sburbDraw();
-            png = window.__grabCanvasPng(document.getElementById("SBURBStage"), cw, ch);
+            slot = await window.__postCanvasRgba(stageCanvas, cw, ch);
             txt = rawTxt;
           }}
           epochs.push({{
             kind: "space", dt_ms: Math.round(6 * 1000 / {fps}),
             dx: 0, dy: 0, x: Math.round(Sburb.char.x || 0), y: Math.round(Sburb.char.y || 0),
-            dir: "Space", label, text: txt, bgm: getBgmSrc(), png
+            dir: "Space", label, text: txt, bgm: getBgmSrc(), slot
           }});
           captured++;
           Sburb.dialoger.nudge(); stepN(2);
@@ -778,7 +1178,7 @@ def rollout_sburb_walkaround(
       let dialogsRun = 0;
       const charQueue = [null, ...charSprites];
       for (const cEntry of charQueue) {{
-        if (dialogsRun >= maxDialogs || epochs.length >= maxBoxes) break;
+        if (hitDlgLimit(dialogsRun) || hitBoxLimit()) break;
         if (cEntry) {{
           const targetRoom = Sburb.rooms[cEntry.room];
           if (targetRoom && Sburb.curRoom !== targetRoom) {{
@@ -787,12 +1187,12 @@ def rollout_sburb_walkaround(
           }}
           Sburb.performAction(cEntry.act);
           stepN(8);
-          if (Sburb.dialoger.talking) drainDialog("switch:" + (cEntry.act.name || cEntry.sprite));
+          if (Sburb.dialoger.talking) await drainDialog("switch:" + (cEntry.act.name || cEntry.sprite));
           if (seenChars.has(Sburb.char.name) && cEntry.act.command === "changeChar") continue;
           seenChars.add(Sburb.char.name);
         }}
         for (const rn of roomNames) {{
-          if (dialogsRun >= maxDialogs || epochs.length >= maxBoxes) break;
+          if (hitDlgLimit(dialogsRun) || hitBoxLimit()) break;
           const rm = Sburb.rooms[rn];
           if (!rm) continue;
           if (Sburb.curRoom !== rm) {{
@@ -801,9 +1201,9 @@ def rollout_sburb_walkaround(
           }}
           roomsVisited.add(rn);
           for (const sp of Object.values(rm.sprites || {{}})) {{
-            if (dialogsRun >= maxDialogs || epochs.length >= maxBoxes) break;
+            if (hitDlgLimit(dialogsRun) || hitBoxLimit()) break;
             for (const act of (sp.actions || [])) {{
-              if (dialogsRun >= maxDialogs || epochs.length >= maxBoxes) break;
+              if (hitDlgLimit(dialogsRun) || hitBoxLimit()) break;
               const cmd = (act.command || "").trim();
               const aInfo = getActInfo(act);
               if (cmd !== "talk" && cmd !== "macro" && !aInfo.includes("@")) continue;
@@ -820,13 +1220,13 @@ def rollout_sburb_walkaround(
               epochs.push({{
                 kind: "walk", dt_ms: Math.round(12 * 1000 / {fps}),
                 dx, dy, x: Math.round(tx), y: Math.round(ty),
-                dir, label: "walk:" + rn + "/" + sp.name, text: "", bgm: getBgmSrc(), png: ""
+                dir, label: "walk:" + rn + "/" + sp.name, text: "", bgm: getBgmSrc(), slot: -1
               }});
               Sburb.performAction(act);
               stepN(4);
               if (Sburb.dialoger.talking) {{
                 dialogsRun++;
-                drainDialog((Sburb.char.name || "char") + "->" + (act.name || sp.name));
+                await drainDialog((Sburb.char.name || "char") + "->" + (act.name || sp.name));
               }}
             }}
           }}
@@ -876,9 +1276,10 @@ def rollout_sburb_walkaround(
                 tr_a = opus_reference_transcode_pcm(fp_a, fp_a.suffix.lstrip(".").lower(), cu01_cfg.mux_cfg) if fp_a.is_file() else None
                 bgm_cache[bgm_u] = tr_a[0] if tr_a is not None else None
             aud_slice, bgm_cursors[bgm_u] = _slice_looped_pcm(bgm_cache[bgm_u], bgm_cursors.get(bgm_u, 0), dt_ep, sr_aud)
-        rgb = _png_b64_to_rgb_tensor(ep.get("png", ""))
+        rgb = sess.read_frame_slot_rgb(int(ep.get("slot", -1)))
         ego_epochs.append(EgocentricEpoch(action=act, stage_rgb_u8=rgb, audio_pcm_i16=aud_slice, surfaced_text=txt, frame_ordinal=i))
 
+    sess.reset_work_state()
     source_id = Path(html_rel).stem
     fps_q8 = round(fps * 256.0)
     wire, cut = encode_cu01_rollout_wire(source_id, ego_epochs, viewport_wh=(cw, ch), fps_q8=fps_q8, cfg=cu01_cfg)
@@ -897,31 +1298,21 @@ def rollout_sburb_walkaround(
     )
 
 
-def rollout_swf_interactive(
-    sess: HeadlessInteractiveSession,
-    swf_rel: str,
-    *,
-    max_decisions: int = 24,
-    ticks_per_burst: int = 120,
-    capture_wh: tuple[int, int] | None = None,
-    policy_fn: ChoicePolicyFn | None = None,
-    cu01_cfg: CU01RolloutConfig = MILD_OCR_CU01_CONFIG,
-) -> RolloutCapture:
-    """Drive an archived .swf faster than realtime through Ruffle's deterministic atlasPlan clock."""
-    t0 = time.perf_counter()
-    swf_path = sess.pack_root / swf_rel
-    swf_bytes = swf_path.read_bytes()
-    info = extract_swf_text_and_buttons(swf_bytes)
-    if info is None:
-        raise ValueError(f"Invalid SWF header: {swf_rel}")
-    sw, sh = capture_wh or info.stage_wh
-    fps = info.fps
-    dt_ms = max(10, round(1000.0 / max(1.0, fps)))
+# ---------------------------------------------------------------------------
+# Shared Ruffle Boot & Deterministic Virtual-Clock Primitives
+# ---------------------------------------------------------------------------
 
+def _boot_ruffle_player(
+    sess: HeadlessInteractiveSession,
+    swf_url_path: str,
+    swf_name: str,
+    info: SWFTextAndAffordances,
+) -> None:
+    dt_ms = max(10, round(1000.0 / max(1.0, info.fps)))
     sess.navigate("/__swf_host.html")
     load_js = f"""
     (async () => {{
-      const url = new URL({json.dumps('/pack/' + swf_rel.lstrip('/'))}, location.href);
+      const url = new URL({json.dumps(swf_url_path)}, location.href);
       const resp = await fetch(url);
       const data = new Uint8Array(await resp.arrayBuffer());
       const player = window.RufflePlayer.newest().createPlayer();
@@ -942,7 +1333,7 @@ def rollout_swf_interactive(
       ];
       const p = api.load({{
         data,
-        swfFileName: {json.dumps(swf_path.name)},
+        swfFileName: {json.dumps(swf_name)},
         base: new URL(".", url).href,
         urlRewriteRules: rewrites,
         allowScriptAccess: false,
@@ -963,24 +1354,67 @@ def rollout_swf_interactive(
     """
     sess.eval_js(load_js)
 
+
+def _ruffle_step_burst(
+    sess: HeadlessInteractiveSession,
+    info: SWFTextAndAffordances,
+    sw: int,
+    sh: int,
+    events_down: list,
+    events_up: list,
+    n_ticks: int,
+    grab: bool,
+    *,
+    hold_key: bool = False,
+    early_halt: bool = True,
+    min_halt_frame: int = 0,
+    hold_replay: bool = True,
+) -> dict:
+    up_tick = max(2, int(n_ticks) - 2) if hold_key else 2
+    js = f"""
+    (async () => {{
+      const dt = {1000.0 / max(1.0, info.fps)};
+      const w = {info.stage_wh[0]}, h = {info.stage_wh[1]};
+      const evDown = {json.dumps(events_down)}, evUp = {json.dumps(events_up)};
+      let ticksRun = 0, lastFrame = -1, sameCount = 0;
+      const childAcc = [];
+      for (let i = 0; i < {int(n_ticks)}; i++) {{
+        for (let wq = 0; wq < 40 && window.__pendingLoads > 0; wq++) {{
+          window.__pumpRaf(dt); await new Promise(r => setTimeout(r, 5));
+        }}
+        const evs = (i === 0) ? evDown : ((i === {up_tick}) ? evUp : []);
+        const ptrs = (i === 0 && evDown.length > 0 && evDown[0].MouseMove) ? [[0, true]] : [];
+        window.__lastObs = null;
+        window.__nextPlan = [dt, 1, w, h, 1.0, evs, ptrs, {json.dumps(bool(hold_replay))}];
+        for (let r = 0; r < 4 && !window.__lastObs; r++) {{ window.__pumpRaf(dt); }}
+        ticksRun++;
+        if (window.__lastObs) {{
+          if (window.__lastObs.children && window.__lastObs.children.length) {{
+            for (const ch of window.__lastObs.children) childAcc.push(String(ch[1] || ch));
+          }}
+          const cf = window.__lastObs.frame;
+          if (cf === lastFrame) sameCount++; else sameCount = 0;
+          if ({json.dumps(bool(early_halt))} && cf >= {int(min_halt_frame)} && i >= 6 && sameCount >= 4) break;
+          lastFrame = cf;
+        }}
+      }}
+      const slot = {json.dumps(bool(grab))} ? (await window.__postRuffleRgba({sw}, {sh})) : -1;
+      return {{ticksRun, obs: window.__lastObs, children: childAcc, nav: window.__navLinks.slice(-4), slot}};
+    }})()
+    """
+    return sess.eval_js(js)
+
+
+def _seed_swf_affordances(info: SWFTextAndAffordances) -> tuple[list[dict[str, object]], list[tuple[int, int, str]]]:
     w_st, h_st = info.stage_wh
-    non_story_names = frozenset({"volcontrol", "sounderz", "reset", "zooms2", "hitzone"})
-
-    def _is_corner_chrome(cx: int, cy: int, lbl: str = "") -> bool:
-        if lbl.lower() in non_story_names:
-            return True
-        if cx < 52 and (cy < 40 or cy > h_st - 40):
-            return True
-        return False
-
     candidates: list[dict[str, object]] = [
         {"kind": "click", "x": cx, "y": cy, "label": f"btn_{cid}@({cx},{cy})"}
         for _, cid, cx, cy in info.button_targets
-        if not _is_corner_chrome(cx, cy)
-    ][:24]
+        if not _is_corner_chrome(cx, cy, h_st)
+    ][:28]
     seen_xy = {(int(c["x"]) >> 3, int(c["y"]) >> 3) for c in candidates}
-    for _, scid, cx, cy, sname in info.sprite_targets[:28]:
-        if _is_corner_chrome(cx, cy, sname):
+    for _, _, cx, cy, sname in info.sprite_targets[:32]:
+        if _is_corner_chrome(cx, cy, h_st, sname):
             continue
         if (cx >> 3, cy >> 3) not in seen_xy:
             seen_xy.add((cx >> 3, cy >> 3))
@@ -999,228 +1433,541 @@ def rollout_swf_interactive(
     if not candidates:
         for gx, gy, gl in grid_probes[:6]:
             candidates.append({"kind": "click", "x": gx, "y": gy, "label": gl})
-    is_walkaround = info.num_frames <= 64 and (
-        len(info.avm_dialogue) >= 8 or info.num_frames <= 12 or len(info.sprite_targets) >= 12
-    )
-    if is_walkaround:
-        key_cands = [
-            {"kind": "key", "key": k_nm, "label": f"key:{k_nm}"}
-            for k_nm in ("Space", "ArrowRight", "ArrowDown", "ArrowLeft", "ArrowUp")
-        ]
-        # Keep keyboard navigation + any real HUD controls (e.g. 'control' cartridge), dropping decorative sprites
-        hud_clicks = [c for c in candidates if "control" in str(c.get("label", "")).lower() or str(c.get("label", "")).startswith("btn_")][:4]
-        candidates = key_cands + hud_clicks
+    return candidates, grid_probes
 
-    all_texts = tuple([*info.static_texts, *info.edit_texts, *info.avm_dialogue])
+
+def _probe_live_hits(
+    sess: HeadlessInteractiveSession,
+    info: SWFTextAndAffordances,
+    candidates: list[dict[str, object]],
+    grid_probes: list[tuple[int, int, str]],
+) -> None:
+    w_st, h_st = info.stage_wh
+    probe_pts = [[int(c["x"]), int(c["y"]), str(c["label"])] for c in candidates if c["kind"] == "click"][:28]
+    for gx, gy, gl in grid_probes:
+        probe_pts.append([gx, gy, gl])
+    hits = sess.eval_js(f"window.__probeAffordances({json.dumps(probe_pts)}, {w_st}, {h_st})") or []
+    by_xy = {(int(c["x"]) >> 3, int(c["y"]) >> 3): c for c in candidates if c["kind"] == "click"}
+    new_front: list[dict[str, object]] = []
+    for h in hits:
+        hx, hy = int(h["x"]), int(h["y"])
+        if _is_corner_chrome(hx, hy, h_st, str(h.get("label", ""))):
+            continue
+        key = (hx >> 3, hy >> 3)
+        if key in by_xy:
+            by_xy[key]["pointer"] = bool(h.get("pointer")) or bool(by_xy[key].get("pointer"))
+            by_xy[key]["hover"] = True
+        else:
+            entry = {
+                "kind": "click", "x": hx, "y": hy,
+                "label": f"live_{h.get('label', 'hit')}@({hx},{hy})",
+                "pointer": bool(h.get("pointer")), "hover": True,
+            }
+            by_xy[key] = entry
+            new_front.append(entry)
+    if new_front:
+        candidates[:0] = new_front
+
+
+# ---------------------------------------------------------------------------
+# Engine A: Tier-1 Linear/Preloader Full-Timeline Virtual-Clock Rasterizer
+# ---------------------------------------------------------------------------
+
+def rollout_swf_timeline(
+    sess: HeadlessInteractiveSession,
+    swf_rel_or_work: str | ArchiveWork,
+    *,
+    tick_stride: int = 3,
+    max_total_ticks: int = 18_000,
+    capture_wh: tuple[int, int] | None = None,
+    cu01_cfg: CU01RolloutConfig = MILD_OCR_CU01_CONFIG,
+) -> RolloutCapture:
+    """Rasterize an entire Tier-1 `[S]` animation timeline (`0 .. num_frames - 1` + child segments) into CU01."""
+    t0 = time.perf_counter()
+    sess.reset_work_state()
+    if isinstance(swf_rel_or_work, ArchiveWork):
+        work = swf_rel_or_work
+        swf_bytes = _read_work_bytes(work.primary_slice, work.byte_length)
+        info = work.swf_info or extract_swf_text_and_buttons(swf_bytes)
+        source_id = work.canon_id
+        swf_url = (
+            sess.mount_virtual_swf(f"{source_id}.swf", swf_bytes)
+            if work.rel_path.startswith("__zip__/")
+            else f"/pack/{work.rel_path.lstrip('/')}"
+        )
+        swf_name = Path(work.rel_path).name
+    else:
+        swf_path = sess.pack_root / swf_rel_or_work
+        swf_bytes = swf_path.read_bytes()
+        info = extract_swf_text_and_buttons(swf_bytes)
+        source_id = swf_path.stem
+        swf_url = f"/pack/{swf_rel_or_work.lstrip('/')}"
+        swf_name = swf_path.name
+    if info is None:
+        raise ValueError(f"Invalid SWF header: {source_id}")
+
+    sw, sh = capture_wh or info.stage_wh
+    fps = info.fps
+    dt_ms = max(10, round(1000.0 / max(1.0, fps)))
+    base_texts = tuple([*info.static_texts, *info.edit_texts, *info.avm_dialogue])
+
+    _boot_ruffle_player(sess, swf_url, swf_name, info)
+    candidates, grid_probes = _seed_swf_affordances(info)
 
     ego_epochs: list[EgocentricEpoch] = []
     speakers: set[str] = set()
     child_urls: list[str] = []
     total_ticks = 0
     px = py = 0
-    active_policy = policy_fn or make_inkling2_choice_policy()
 
-    def refresh_stage_probes() -> None:
-        probe_pts = [[int(c["x"]), int(c["y"]), str(c["label"])] for c in candidates if c["kind"] == "click"][:24]
-        for gx, gy, gl in grid_probes:
-            probe_pts.append([gx, gy, gl])
-        hits = sess.eval_js(f"window.__probeAffordances({json.dumps(probe_pts)}, {w_st}, {h_st})") or []
-        by_xy = {(int(c["x"]) >> 3, int(c["y"]) >> 3): c for c in candidates if c["kind"] == "click"}
-        new_front: list[dict[str, object]] = []
-        for h in hits:
-            hx, hy = int(h["x"]), int(h["y"])
-            if _is_corner_chrome(hx, hy, str(h.get("label", ""))):
-                continue
-            key = (hx >> 3, hy >> 3)
-            if key in by_xy:
-                by_xy[key]["pointer"] = bool(h.get("pointer")) or bool(by_xy[key].get("pointer"))
-                by_xy[key]["hover"] = True
-            else:
-                entry = {"kind": "click", "x": hx, "y": hy, "label": f"live_{h.get('label', 'hit')}@({hx},{hy})", "pointer": bool(h.get("pointer")), "hover": True}
-                by_xy[key] = entry; new_front.append(entry)
-        if new_front:
-            candidates[:0] = new_front
-
-    def step_burst(
-        events_down: list,
-        events_up: list,
-        n_ticks: int,
-        grab: bool,
-        *,
-        hold_key: bool = False,
-        early_halt: bool = True,
-        min_halt_frame: int = 0,
-        hold_replay: bool = True,
-    ) -> dict:
-        up_tick = max(2, int(n_ticks) - 2) if hold_key else 2
-        can_halt = early_halt and (not is_walkaround) and (not hold_key)
-        js = f"""
-        (async () => {{
-          const dt = {1000.0 / max(1.0, fps)};
-          const w = {info.stage_wh[0]}, h = {info.stage_wh[1]};
-          const evDown = {json.dumps(events_down)}, evUp = {json.dumps(events_up)};
-          let ticksRun = 0, lastFrame = -1, sameCount = 0;
-          const childAcc = [];
-          for (let i = 0; i < {int(n_ticks)}; i++) {{
-            for (let wq = 0; wq < 40 && window.__pendingLoads > 0; wq++) {{
-              window.__pumpRaf(dt); await new Promise(r => setTimeout(r, 5));
-            }}
-            const evs = (i === 0) ? evDown : ((i === {up_tick}) ? evUp : []);
-            const ptrs = (i === 0 && evDown.length > 0 && evDown[0].MouseMove) ? [[0, true]] : [];
-            window.__lastObs = null;
-            window.__nextPlan = [dt, 1, w, h, 1.0, evs, ptrs, {json.dumps(bool(hold_replay))}];
-            for (let r = 0; r < 4 && !window.__lastObs; r++) {{ window.__pumpRaf(dt); }}
-            ticksRun++;
-            if (window.__lastObs) {{
-              if (window.__lastObs.children && window.__lastObs.children.length) {{
-                for (const ch of window.__lastObs.children) childAcc.push(String(ch[1] || ch));
-              }}
-              const cf = window.__lastObs.frame;
-              if (cf === lastFrame) sameCount++; else sameCount = 0;
-              if ({json.dumps(can_halt)} && cf >= {int(min_halt_frame)} && i >= 6 && sameCount >= 4) break;
-              lastFrame = cf;
-            }}
-          }}
-          const png = {json.dumps(grab)} ? window.__grabRufflePng({sw}, {sh}) : "";
-          return {{ticksRun, obs: window.__lastObs, children: childAcc, nav: window.__navLinks.slice(-4), png}};
-        }})()
-        """
-        return sess.eval_js(js)
-
-    first_stop = info.stop_frames[0] if (not is_walkaround and info.stop_frames) else 0
-    boot_budget = min(2200, max(64, first_stop + 24)) if first_stop > 0 else 72
-    r0 = step_burst([], [], boot_budget, True, early_halt=(first_stop > 0), min_halt_frame=max(1, first_stop))
-    if is_walkaround:
-        sess.eval_js("""
-        (() => {
-          const pl = window.__player;
-          const cv = pl && pl.shadowRoot ? pl.shadowRoot.querySelector("canvas") : null;
-          if (cv) cv.focus();
-          return true;
-        })()
-        """)
-        sess._cdp.call("Input.dispatchMouseEvent", {"type": "mousePressed", "x": w_st // 2, "y": h_st // 2, "button": "left", "clickCount": 1}, session_id=sess._sid)
-        step_burst([], [], 2, False, early_halt=False, hold_replay=False)
-        sess._cdp.call("Input.dispatchMouseEvent", {"type": "mouseReleased", "x": w_st // 2, "y": h_st // 2, "button": "left", "clickCount": 1}, session_id=sess._sid)
-        r0_focus = step_burst([], [], 8, True, early_halt=False, hold_replay=False)
-        if r0_focus.get("png"):
-            r0 = r0_focus
-
+    # 1. Advance to initial stop frame (preloader / [PLAY] gate) if present near start
+    first_stop = info.stop_frames[0] if info.stop_frames else 0
+    has_early_stop = 0 < first_stop <= max(24, info.num_frames // 5)
+    boot_ticks = (first_stop + 8) if has_early_stop else max(4, min(16, max(1, info.num_frames)))
+    r0 = _ruffle_step_burst(sess, info, sw, sh, [], [], boot_ticks, True, early_halt=has_early_stop, min_halt_frame=max(1, first_stop))
     for cu in r0.get("children", ()):
         if cu and cu not in child_urls:
             child_urls.append(cu)
-    refresh_stage_probes()
-    total_ticks += int(r0.get("ticksRun", 0))
+    tr0 = max(1, int(r0.get("ticksRun", 1)))
+    total_ticks += tr0
     cur_frame = int((r0.get("obs") or {}).get("frame", 0))
-    rgb0 = _png_b64_to_rgb_tensor(r0.get("png", ""))
-    t_chunk0, _ = ground_stage_text_to_image(rgb0, all_texts)
-    for m_sp in _SPEAKER_RE.finditer(t_chunk0):
+    rgb_prev = sess.read_frame_slot_rgb(int(r0.get("slot", -1)))
+    txt0, _ = ground_stage_text_to_image(rgb_prev, sess.merged_catalog(base_texts))
+    for m_sp in _SPEAKER_RE.finditer(txt0):
         speakers.add(m_sp.group(1))
     ego_epochs.append(EgocentricEpoch(
-        action=ComputerUseAction(dt_ms=int(r0.get("ticksRun", 1)) * dt_ms, affordance_label=f"boot@f{cur_frame}"),
-        stage_rgb_u8=rgb0,
-        surfaced_text=t_chunk0,
+        action=ComputerUseAction(dt_ms=tr0 * dt_ms, affordance_label=f"boot@f{cur_frame}"),
+        stage_rgb_u8=rgb_prev,
+        surfaced_text=txt0,
         frame_ordinal=cur_frame,
     ))
 
-    key_hid = {
-        "Space": HID_KEY_SPACE,
-        "ArrowRight": HID_KEY_RIGHT,
-        "ArrowLeft": HID_KEY_LEFT,
-        "ArrowDown": HID_KEY_DOWN,
-        "ArrowUp": HID_KEY_UP,
-    }
-    key_vk = {
-        "Space": (" ", 32),
-        "ArrowLeft": ("ArrowLeft", 37),
-        "ArrowUp": ("ArrowUp", 38),
-        "ArrowRight": ("ArrowRight", 39),
-        "ArrowDown": ("ArrowDown", 40),
-    }
-    source_id = swf_path.stem
+    def _try_click_play_or_advance(tag: str) -> bool:
+        nonlocal px, py, total_ticks, cur_frame, rgb_prev
+        _probe_live_hits(sess, info, candidates, grid_probes)
+        best_c = None
+        for c in candidates:
+            if c["kind"] != "click":
+                continue
+            low = str(c.get("label", "")).lower()
+            if c.get("pointer") or any(k in low for k in ("play", "start", "enter", "next", "btn_", "preloader", "center")):
+                best_c = c
+                break
+        if best_c is None:
+            return False
+        tx, ty = int(best_c["x"]), int(best_c["y"])
+        dx, dy = tx - px, ty - py
+        px, py = tx, ty
+        pt = {"x": float(tx), "y": float(ty)}
+        ev_dn = [{"MouseMove": pt}, {"MouseDown": {"x": float(tx), "y": float(ty), "button": "Left", "index": 0}}]
+        ev_up = [{"MouseUp": {"x": float(tx), "y": float(ty), "button": "Left"}}]
+        rc = _ruffle_step_burst(sess, info, sw, sh, ev_dn, ev_up, 8, True, early_halt=False)
+        for cu in rc.get("children", ()):
+            if cu and cu not in child_urls:
+                child_urls.append(cu)
+        tr_c = max(1, int(rc.get("ticksRun", 1)))
+        total_ticks += tr_c
+        cur_frame = int((rc.get("obs") or {}).get("frame", cur_frame))
+        rgb_c = sess.read_frame_slot_rgb(int(rc.get("slot", -1)))
+        txt_c, _ = ground_stage_text_to_image(rgb_c, sess.merged_catalog(base_texts))
+        for m_sp in _SPEAKER_RE.finditer(txt_c):
+            speakers.add(m_sp.group(1))
+        ego_epochs.append(EgocentricEpoch(
+            action=ComputerUseAction(
+                dt_ms=tr_c * dt_ms, x=tx, y=ty, dx=dx, dy=dy,
+                cursor_affordance=2 if best_c.get("pointer") else 1,
+                buttons_down=BTN_LEFT, buttons_up=BTN_LEFT,
+                affordance_label=f"{tag}:{best_c['label']}",
+            ),
+            stage_rgb_u8=rgb_c,
+            surfaced_text=txt_c,
+            frame_ordinal=cur_frame,
+        ))
+        rgb_prev = rgb_c
+        candidates.remove(best_c)
+        return True
 
-    for step_i in range(1, max_decisions):
-        if not is_walkaround and info.num_frames > 5 and cur_frame >= info.num_frames - 1 and step_i > 2:
+    if has_early_stop or info.num_frames <= 4:
+        _try_click_play_or_advance("play")
+
+    # 2. Step through entire uncut timeline (coalescing static hold ticks, capturing continuous motion GOPs)
+    stride = max(1, int(tick_stride))
+    stagnant_Visual = 0
+    stop_clicks = 0
+    last_ocr_step = 0
+    step_k = 0
+    while total_ticks < max_total_ticks:
+        step_k += 1
+        rs = _ruffle_step_burst(sess, info, sw, sh, [], [], stride, True, early_halt=False)
+        new_child = False
+        for cu in rs.get("children", ()):
+            if cu and cu not in child_urls:
+                child_urls.append(cu)
+                new_child = True
+        tr = max(1, int(rs.get("ticksRun", 1)))
+        total_ticks += tr
+        nxt_f = int((rs.get("obs") or {}).get("frame", cur_frame))
+        rgb_cur = sess.read_frame_slot_rgb(int(rs.get("slot", -1)))
+        diff_l1 = _mean_frame_l1(rgb_cur, rgb_prev)
+
+        if diff_l1 < 0.6 and nxt_f == cur_frame and not new_child:
+            stagnant_Visual += 1
+            prev_ep = ego_epochs[-1]
+            ego_epochs[-1] = prev_ep._replace(action=prev_ep.action._replace(dt_ms=prev_ep.action.dt_ms + tr * dt_ms))
+            if stagnant_Visual >= 6:
+                if stop_clicks < 4 and _try_click_play_or_advance("advance"):
+                    stop_clicks += 1
+                    stagnant_Visual = 0
+                    continue
+                break
+            continue
+
+        stagnant_Visual = 0
+        # End of single-SWF linear timeline once last frame is reached and no external child SWFs are playing
+        at_end = info.num_frames > 4 and nxt_f >= info.num_frames - 1 and not child_urls
+        do_ocr = new_child or at_end or (step_k - last_ocr_step >= 16 and _has_glyph_band_change(rgb_cur, rgb_prev))
+        txt_s = ""
+        if do_ocr:
+            txt_s, _ = ground_stage_text_to_image(rgb_cur, sess.merged_catalog(base_texts))
+            last_ocr_step = step_k
+            for m_sp in _SPEAKER_RE.finditer(txt_s):
+                speakers.add(m_sp.group(1))
+        cur_frame = nxt_f
+        rgb_prev = rgb_cur
+        ego_epochs.append(EgocentricEpoch(
+            action=ComputerUseAction(dt_ms=tr * dt_ms, x=px, y=py, affordance_label=f"timeline@f{cur_frame}"),
+            stage_rgb_u8=rgb_cur,
+            surfaced_text=txt_s,
+            frame_ordinal=cur_frame,
+        ))
+        if at_end:
             break
-        last_img = next((e.stage_rgb_u8 for e in reversed(ego_epochs) if e.stage_rgb_u8 is not None), None)
-        if len(candidates) >= 2 and last_img is not None:
-            c_idx = int(active_policy(last_img, candidates, {"frame": cur_frame, "step": step_i, "source_id": source_id})) % len(candidates)
-        else:
-            c_idx = (step_i - 1) % len(candidates)
-        choice = candidates[c_idx]
-        grab_now = (step_i <= 6) or (step_i % 2 == 0)
-        if choice["kind"] == "click":
-            tx, ty = int(choice["x"]), int(choice["y"])
+
+    ego_epochs = _bind_audio_to_epochs(ego_epochs, swf_bytes, sess, child_urls, cu01_cfg.mux_cfg)
+    sess.reset_work_state()
+    wire, cut = encode_cu01_rollout_wire(source_id, ego_epochs, viewport_wh=(sw, sh), fps_q8=round(fps * 256.0), cfg=cu01_cfg)
+    return RolloutCapture(
+        source_id=source_id,
+        engine="ruffle_timeline",
+        viewport_wh=(sw, sh),
+        fps=fps,
+        virtual_ticks=total_ticks,
+        wall_elapsed_s=round(time.perf_counter() - t0, 3),
+        epochs=tuple(ego_epochs),
+        wire=wire,
+        prompt_cut=cut,
+        rooms_visited=(f"frames:0..{cur_frame}/{info.num_frames}",),
+        speakers_seen=tuple(sorted(speakers)),
+    )
+
+
+# ---------------------------------------------------------------------------
+# Engine B: Tier-2/3 Directed State-Affordance Frontier Graph Explorer
+# ---------------------------------------------------------------------------
+
+_KEY_HID_MAP = {
+    "Space": HID_KEY_SPACE,
+    "Enter": HID_KEY_ENTER,
+    "ArrowRight": HID_KEY_RIGHT,
+    "ArrowLeft": HID_KEY_LEFT,
+    "ArrowDown": HID_KEY_DOWN,
+    "ArrowUp": HID_KEY_UP,
+}
+_KEY_VK_MAP = {
+    "Space": (" ", 32),
+    "Enter": ("\r", 13),
+    "ArrowLeft": ("ArrowLeft", 37),
+    "ArrowUp": ("ArrowUp", 38),
+    "ArrowRight": ("ArrowRight", 39),
+    "ArrowDown": ("ArrowDown", 40),
+}
+
+
+def rollout_swf_graph(
+    sess: HeadlessInteractiveSession,
+    swf_rel_or_work: str | ArchiveWork,
+    *,
+    ticks_per_burst: int = 80,
+    stall_limit: int = 24,
+    max_graph_steps: int = 160,
+    capture_wh: tuple[int, int] | None = None,
+    policy_fn: ChoicePolicyFn | None = None,
+    cu01_cfg: CU01RolloutConfig = MILD_OCR_CU01_CONFIG,
+) -> RolloutCapture:
+    """Explore a Tier-2/3 interactive SWF as a directed (StateKey, AffordanceEdge) graph with prefix backtracking."""
+    t0 = time.perf_counter()
+    sess.reset_work_state()
+    if isinstance(swf_rel_or_work, ArchiveWork):
+        work = swf_rel_or_work
+        swf_bytes = _read_work_bytes(work.primary_slice, work.byte_length)
+        info = work.swf_info or extract_swf_text_and_buttons(swf_bytes)
+        source_id = work.canon_id
+        swf_url = (
+            sess.mount_virtual_swf(f"{source_id}.swf", swf_bytes)
+            if work.rel_path.startswith("__zip__/")
+            else f"/pack/{work.rel_path.lstrip('/')}"
+        )
+        swf_name = Path(work.rel_path).name
+    else:
+        swf_path = sess.pack_root / swf_rel_or_work
+        swf_bytes = swf_path.read_bytes()
+        info = extract_swf_text_and_buttons(swf_bytes)
+        source_id = swf_path.stem
+        swf_url = f"/pack/{swf_rel_or_work.lstrip('/')}"
+        swf_name = swf_path.name
+    if info is None:
+        raise ValueError(f"Invalid SWF header: {source_id}")
+
+    sw, sh = capture_wh or info.stage_wh
+    w_st, h_st = info.stage_wh
+    fps = info.fps
+    dt_ms = max(10, round(1000.0 / max(1.0, fps)))
+    base_texts = tuple([*info.static_texts, *info.edit_texts, *info.avm_dialogue])
+    is_walkaround = info.num_frames <= 64 and (
+        len(info.avm_dialogue) >= 6 or info.num_frames <= 12 or len(info.sprite_targets) >= 10 or info.clip_action_count >= 2
+    )
+    active_policy = policy_fn or make_inkling2_choice_policy()
+
+    ego_epochs: list[EgocentricEpoch] = []
+    speakers: set[str] = set()
+    child_urls: list[str] = []
+    total_ticks = 0
+    px = py = 0
+
+    def _boot_to_root(grab: bool) -> tuple[int, int, torch.Tensor | None]:
+        nonlocal total_ticks
+        _boot_ruffle_player(sess, swf_url, swf_name, info)
+        first_stop = info.stop_frames[0] if (not is_walkaround and info.stop_frames) else 0
+        boot_budget = min(2200, max(64, first_stop + 24)) if first_stop > 0 else 72
+        rb = _ruffle_step_burst(sess, info, sw, sh, [], [], boot_budget, grab, early_halt=(first_stop > 0), min_halt_frame=max(1, first_stop))
+        ticks_b = max(1, int(rb.get("ticksRun", 1)))
+        if is_walkaround:
+            sess.eval_js("""
+            (() => {
+              const pl = window.__player;
+              const cv = pl && pl.shadowRoot ? pl.shadowRoot.querySelector("canvas") : null;
+              if (cv) cv.focus();
+              return true;
+            })()
+            """)
+            sess._cdp.call("Input.dispatchMouseEvent", {"type": "mousePressed", "x": w_st // 2, "y": h_st // 2, "button": "left", "clickCount": 1}, session_id=sess._sid)
+            _ruffle_step_burst(sess, info, sw, sh, [], [], 2, False, early_halt=False, hold_replay=False)
+            sess._cdp.call("Input.dispatchMouseEvent", {"type": "mouseReleased", "x": w_st // 2, "y": h_st // 2, "button": "left", "clickCount": 1}, session_id=sess._sid)
+            rf = _ruffle_step_burst(sess, info, sw, sh, [], [], 8, grab, early_halt=False, hold_replay=False)
+            ticks_b += 10
+            if int(rf.get("slot", -1)) >= 0:
+                rb = rf
+        for cu in rb.get("children", ()):
+            if cu and cu not in child_urls:
+                child_urls.append(cu)
+        total_ticks += ticks_b
+        fr_b = int((rb.get("obs") or {}).get("frame", 0))
+        rgb_b = sess.read_frame_slot_rgb(int(rb.get("slot", -1))) if grab else None
+        return ticks_b, fr_b, rgb_b
+
+    def _exec_edge(edge: AffordanceEdge, grab: bool) -> tuple[ComputerUseAction, int, torch.Tensor | None]:
+        nonlocal px, py, total_ticks
+        if edge.kind == "click":
+            tx, ty = edge.x, edge.y
             dx, dy = tx - px, ty - py
             px, py = tx, ty
             pt = {"x": float(tx), "y": float(ty)}
             ev_dn = [{"MouseMove": pt}, {"MouseDown": {"x": float(tx), "y": float(ty), "button": "Left", "index": 0}}]
             ev_up = [{"MouseUp": {"x": float(tx), "y": float(ty), "button": "Left"}}]
-            act_proto = ComputerUseAction(
-                dt_ms=0, x=tx, y=ty, dx=dx, dy=dy, cursor_affordance=2 if choice.get("pointer") else 1,
-                buttons_down=BTN_LEFT, buttons_up=BTN_LEFT, affordance_label=str(choice["label"]),
+            rs = _ruffle_step_burst(sess, info, sw, sh, ev_dn, ev_up, edge.hold_ticks, grab, early_halt=not is_walkaround)
+            for cu in rs.get("children", ()):
+                if cu and cu not in child_urls:
+                    child_urls.append(cu)
+            tr = max(1, int(rs.get("ticksRun", 1)))
+            total_ticks += tr
+            fr = int((rs.get("obs") or {}).get("frame", 0))
+            act = ComputerUseAction(
+                dt_ms=tr * dt_ms, x=tx, y=ty, dx=dx, dy=dy,
+                cursor_affordance=2 if edge.pointer else 1,
+                buttons_down=BTN_LEFT, buttons_up=BTN_LEFT, affordance_label=edge.label,
             )
-            rs = step_burst(ev_dn, ev_up, ticks_per_burst, grab_now, hold_key=False)
-        else:
-            kn = str(choice["key"])
-            hold_key = kn.startswith("Arrow")
-            hk = key_hid.get(kn, HID_KEY_SPACE)
-            act_proto = ComputerUseAction(
-                dt_ms=0, x=px, y=py, cursor_affordance=4,
-                keys_down=(hk,), keys_up=(hk,), affordance_label=str(choice["label"]),
-            )
-            k_char, vk = key_vk.get(kn, (" ", 32))
-            hold_n = 28 if hold_key else 3
-            wait_n = 6 if hold_key else 28
-            sess._cdp.call(
-                "Input.dispatchKeyEvent",
-                {"type": "rawKeyDown", "key": k_char, "code": kn, "windowsVirtualKeyCode": vk, "nativeVirtualKeyCode": vk},
-                session_id=sess._sid,
-            )
-            r_h = step_burst([], [], hold_n, False, early_halt=False, hold_replay=False)
-            sess._cdp.call(
-                "Input.dispatchKeyEvent",
-                {"type": "keyUp", "key": k_char, "code": kn, "windowsVirtualKeyCode": vk, "nativeVirtualKeyCode": vk},
-                session_id=sess._sid,
-            )
-            r_w = step_burst([], [], wait_n, grab_now, early_halt=False, hold_replay=False)
-            rs = {
-                "ticksRun": int(r_h.get("ticksRun", 0)) + int(r_w.get("ticksRun", 0)),
-                "obs": r_w.get("obs") or r_h.get("obs"),
-                "children": [*(r_h.get("children") or ()), *(r_w.get("children") or ())],
-                "png": r_w.get("png", ""),
-            }
-        for cu in rs.get("children", ()):
+            return act, fr, (sess.read_frame_slot_rgb(int(rs.get("slot", -1))) if grab else None)
+
+        kn = edge.key_name
+        hk = _KEY_HID_MAP.get(kn, HID_KEY_SPACE)
+        k_char, vk = _KEY_VK_MAP.get(kn, (" ", 32))
+        is_arrow = kn.startswith("Arrow")
+        hold_n = edge.hold_ticks if is_arrow else 3
+        wait_n = 8 if is_arrow else max(16, edge.hold_ticks)
+        sess._cdp.call(
+            "Input.dispatchKeyEvent",
+            {"type": "rawKeyDown", "key": k_char, "code": kn, "windowsVirtualKeyCode": vk, "nativeVirtualKeyCode": vk},
+            session_id=sess._sid,
+        )
+        r_h = _ruffle_step_burst(sess, info, sw, sh, [], [], hold_n, False, early_halt=False, hold_replay=False)
+        sess._cdp.call(
+            "Input.dispatchKeyEvent",
+            {"type": "keyUp", "key": k_char, "code": kn, "windowsVirtualKeyCode": vk, "nativeVirtualKeyCode": vk},
+            session_id=sess._sid,
+        )
+        r_w = _ruffle_step_burst(sess, info, sw, sh, [], [], wait_n, grab, early_halt=False, hold_replay=False)
+        for cu in (*(r_h.get("children") or ()), *(r_w.get("children") or ())):
             if cu and cu not in child_urls:
                 child_urls.append(cu)
-        trun = max(1, int(rs.get("ticksRun", 1)))
-        total_ticks += trun
-        nxt_frame = int((rs.get("obs") or {}).get("frame", cur_frame))
-        if nxt_frame != cur_frame:
-            cur_frame = nxt_frame
-            refresh_stage_probes()
-        rgb_step = _png_b64_to_rgb_tensor(rs.get("png", ""))
-        t_chunk, _ = ground_stage_text_to_image(rgb_step, all_texts)
-        for m_sp in _SPEAKER_RE.finditer(t_chunk):
-            speakers.add(m_sp.group(1))
-        ego_epochs.append(EgocentricEpoch(
-            action=act_proto._replace(dt_ms=trun * dt_ms),
-            stage_rgb_u8=rgb_step,
-            surfaced_text=t_chunk,
-            frame_ordinal=cur_frame,
-        ))
+        tr = max(1, int(r_h.get("ticksRun", 0)) + int(r_w.get("ticksRun", 0)))
+        total_ticks += tr
+        obs_w = r_w.get("obs") or r_h.get("obs") or {}
+        fr = int(obs_w.get("frame", 0))
+        act = ComputerUseAction(
+            dt_ms=tr * dt_ms, x=px, y=py, cursor_affordance=4,
+            keys_down=(hk,), keys_up=(hk,), affordance_label=edge.label,
+        )
+        return act, fr, (sess.read_frame_slot_rgb(int(r_w.get("slot", -1))) if grab else None)
 
-    aud_pcm = _extract_swf_audio_pcm(swf_bytes, sess.pack_root, child_urls, cu01_cfg.mux_cfg)
-    if aud_pcm is not None and aud_pcm.numel() > 0:
-        sr_a, cur_a = int(cu01_cfg.mux_cfg.audio_sample_rate), 0
-        with_aud: list[EgocentricEpoch] = []
-        for ep in ego_epochs:
-            sl_a, cur_a = _slice_looped_pcm(aud_pcm, cur_a, ep.action.dt_ms, sr_a)
-            with_aud.append(ep._replace(audio_pcm_i16=sl_a))
-        ego_epochs = with_aud
-    wire, cut = encode_cu01_rollout_wire(
-        source_id, ego_epochs, viewport_wh=(sw, sh), fps_q8=round(fps * 256.0), cfg=cu01_cfg,
+    def _discover_edges() -> tuple[AffordanceEdge, ...]:
+        cands, g_probes = _seed_swf_affordances(info)
+        _probe_live_hits(sess, info, cands, g_probes)
+        edges: list[AffordanceEdge] = []
+        if is_walkaround:
+            edges.append(AffordanceEdge("key_tap", 0, 0, "Space", 24, "key:Space"))
+            for d_nm in ("ArrowRight", "ArrowDown", "ArrowLeft", "ArrowUp"):
+                edges.append(AffordanceEdge("ray_walk", 0, 0, d_nm, 44, f"ray:{d_nm}"))
+            for c in cands:
+                lbl = str(c.get("label", ""))
+                if c.get("pointer") or "control" in lbl.lower() or lbl.startswith("btn_"):
+                    edges.append(AffordanceEdge("click", int(c["x"]), int(c["y"]), "", ticks_per_burst, lbl, bool(c.get("pointer"))))
+                    if len(edges) >= 11:
+                        break
+        else:
+            for c in cands[:18]:
+                edges.append(AffordanceEdge("click", int(c["x"]), int(c["y"]), "", ticks_per_burst, str(c["label"]), bool(c.get("pointer"))))
+        return tuple(edges)
+
+    visited_states: dict[int, list] = {}  # state_key -> [replay_prefix, deque[AffordanceEdge]]
+    visited_edges: set[tuple[int, str]] = set()
+    frontier: deque[int] = deque()
+
+    def _observe_and_paginate(
+        act: ComputerUseAction,
+        fr: int,
+        rgb: torch.Tensor | None,
+        prefix: tuple[AffordanceEdge, ...],
+    ) -> int:
+        txt, _ = ground_stage_text_to_image(rgb, sess.merged_catalog(base_texts))
+        for m_sp in _SPEAKER_RE.finditer(txt):
+            speakers.add(m_sp.group(1))
+        ego_epochs.append(EgocentricEpoch(action=act, stage_rgb_u8=rgb, surfaced_text=txt, frame_ordinal=fr))
+
+        # Full dialog-box pagination: if multi-line dialogue surfaced in a walkaround/dialog state, pulse Space until dialog closes/stabilizes
+        if is_walkaround and len(txt) >= 16:
+            seen_dlg = {txt}
+            for p_idx in range(1, 16):
+                d_edge = AffordanceEdge("key_tap", 0, 0, "Space", 20, f"dialog_page_{p_idx}")
+                d_act, d_fr, d_rgb = _exec_edge(d_edge, True)
+                d_txt, _ = ground_stage_text_to_image(d_rgb, sess.merged_catalog(base_texts))
+                for m_sp in _SPEAKER_RE.finditer(d_txt):
+                    speakers.add(m_sp.group(1))
+                if not d_txt or d_txt in seen_dlg:
+                    if _mean_frame_l1(d_rgb, rgb) >= 1.5:
+                        ego_epochs.append(EgocentricEpoch(action=d_act, stage_rgb_u8=d_rgb, surfaced_text="", frame_ordinal=d_fr))
+                        rgb, fr, txt = d_rgb, d_fr, ""
+                    break
+                seen_dlg.add(d_txt)
+                ego_epochs.append(EgocentricEpoch(action=d_act, stage_rgb_u8=d_rgb, surfaced_text=d_txt, frame_ordinal=d_fr))
+                rgb, fr, txt = d_rgb, d_fr, d_txt
+                prefix = (*prefix, d_edge)
+
+        s_key = compute_stage_state_key(fr, child_urls, rgb, txt)
+        if s_key not in visited_states:
+            edges = _discover_edges()
+            visited_states[s_key] = [prefix, deque(edges)]
+            if edges:
+                frontier.append(s_key)
+        return s_key
+
+    tr0, fr0, rgb0 = _boot_to_root(True)
+    cur_state = _observe_and_paginate(
+        ComputerUseAction(dt_ms=tr0 * dt_ms, affordance_label=f"boot@f{fr0}"),
+        fr0, rgb0, (),
     )
+    cur_prefix: tuple[AffordanceEdge, ...] = visited_states[cur_state][0]
+
+    zero_novelty = 0
+    steps_taken = 0
+    backtracks = 0
+    while frontier and steps_taken < max_graph_steps:
+        if not is_walkaround and info.num_frames > 5 and ego_epochs[-1].frame_ordinal >= info.num_frames - 1 and steps_taken >= 2 and len(visited_states) <= 2:
+            break
+
+        if cur_state in visited_states and visited_states[cur_state][1]:
+            target_key = cur_state
+        else:
+            target_key = None
+            while frontier:
+                cand_k = frontier.popleft()
+                rem_q = visited_states[cand_k][1]
+                if any((cand_k, e.label) not in visited_edges for e in rem_q):
+                    target_key = cand_k
+                    break
+            if target_key is None or backtracks >= 6:
+                break
+            backtracks += 1
+            rep_prefix: tuple[AffordanceEdge, ...] = visited_states[target_key][0]
+            tb_r, fr_r, _ = _boot_to_root(False)
+            for p_edge in rep_prefix[:-1]:
+                _exec_edge(p_edge, False)
+            if rep_prefix:
+                r_act, fr_r, rgb_r = _exec_edge(rep_prefix[-1], True)
+            else:
+                _, fr_r, rgb_r = _boot_to_root(True)
+                r_act = ComputerUseAction(dt_ms=tb_r * dt_ms, affordance_label="replay_root")
+            ego_epochs.append(EgocentricEpoch(
+                action=r_act._replace(affordance_label=f"backtrack->{target_key & 0xFFFF:04x}"),
+                stage_rgb_u8=rgb_r, surfaced_text="", frame_ordinal=fr_r,
+            ))
+            cur_state, cur_prefix = target_key, rep_prefix
+
+        rem_deque: deque[AffordanceEdge] = visited_states[cur_state][1]
+        cands_e = [e for e in rem_deque if (cur_state, e.label) not in visited_edges]
+        rem_deque.clear()
+        if not cands_e:
+            continue
+
+        last_img = next((e.stage_rgb_u8 for e in reversed(ego_epochs) if e.stage_rgb_u8 is not None), None)
+        if len(cands_e) >= 2 and last_img is not None:
+            cand_dicts = [
+                {"kind": "key" if e.kind != "click" else "click", "x": e.x, "y": e.y, "label": e.label, "pointer": e.pointer}
+                for e in cands_e
+            ]
+            c_idx = int(active_policy(last_img, cand_dicts, {"frame": ego_epochs[-1].frame_ordinal, "step": steps_taken + 1, "source_id": source_id})) % len(cands_e)
+        else:
+            c_idx = 0
+
+        edge = cands_e.pop(c_idx)
+        for rem_e in cands_e:
+            rem_deque.append(rem_e)
+        if rem_deque:
+            frontier.append(cur_state)
+
+        visited_edges.add((cur_state, edge.label))
+        steps_taken += 1
+        prev_n_states = len(visited_states)
+
+        act_n, fr_n, rgb_n = _exec_edge(edge, True)
+        nxt_prefix = (*cur_prefix, edge)
+        cur_state = _observe_and_paginate(act_n, fr_n, rgb_n, nxt_prefix)
+        cur_prefix = visited_states[cur_state][0]
+
+        if len(visited_states) > prev_n_states:
+            zero_novelty = 0
+        else:
+            zero_novelty += 1
+            has_unvisited_ptr = any(
+                e.pointer and (sk, e.label) not in visited_edges
+                for sk in frontier for e in visited_states[sk][1]
+            )
+            if zero_novelty >= stall_limit and not has_unvisited_ptr:
+                break
+
+    ego_epochs = _bind_audio_to_epochs(ego_epochs, swf_bytes, sess, child_urls, cu01_cfg.mux_cfg)
+    sess.reset_work_state()
+    wire, cut = encode_cu01_rollout_wire(source_id, ego_epochs, viewport_wh=(sw, sh), fps_q8=round(fps * 256.0), cfg=cu01_cfg)
+    f_hi = max((e.frame_ordinal for e in ego_epochs), default=0)
     return RolloutCapture(
         source_id=source_id,
         engine="ruffle_wasm",
@@ -1231,6 +1978,31 @@ def rollout_swf_interactive(
         epochs=tuple(ego_epochs),
         wire=wire,
         prompt_cut=cut,
-        rooms_visited=(f"frames:0..{cur_frame}/{info.num_frames}",),
+        rooms_visited=(f"states:{len(visited_states)}|frames:0..{f_hi}/{info.num_frames}",),
         speakers_seen=tuple(sorted(speakers)),
+    )
+
+
+def rollout_swf_interactive(
+    sess: HeadlessInteractiveSession,
+    swf_rel: str,
+    *,
+    max_decisions: int = 0,
+    ticks_per_burst: int = 80,
+    capture_wh: tuple[int, int] | None = None,
+    policy_fn: ChoicePolicyFn | None = None,
+    cu01_cfg: CU01RolloutConfig = MILD_OCR_CU01_CONFIG,
+) -> RolloutCapture:
+    """Unified SWF rollout entry point (`max_decisions=0` => full novelty-terminated graph exploration)."""
+    steps_cap = 160 if max_decisions <= 0 else int(max_decisions)
+    stall_cap = 24 if max_decisions <= 0 else max(8, int(max_decisions) // 2)
+    return rollout_swf_graph(
+        sess,
+        swf_rel,
+        ticks_per_burst=ticks_per_burst,
+        stall_limit=stall_cap,
+        max_graph_steps=steps_cap,
+        capture_wh=capture_wh,
+        policy_fn=policy_fn,
+        cu01_cfg=cu01_cfg,
     )

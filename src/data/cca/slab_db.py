@@ -419,7 +419,7 @@ def fast_closure_prefix_budget_bytes(wire_in: bytes | bytearray | memoryview, ma
             chosen_hi = whi
         else:
             break
-    return bytes(mv[:chosen_hi]) + b"\x00"
+    return bytes(mv[:chosen_hi]) + b"\x00\x00"
 
 
 # ---------------------------------------------------------------------------

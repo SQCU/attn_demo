@@ -15,11 +15,18 @@ from typing import NamedTuple
 import torch
 
 from ..ccctok import (
+    BIT_META,
+    BIT_SPEC,
     ByteRoot,
+    CCA3_MAGIC,
+    CCLS_MAGIC,
     DecodedClosure,
     DeclaredClosure,
     FieldRoot,
     SPEC_S8,
+    SPEC_U8,
+    _CCLS_HDR,
+    _FROOT_HDR,
     beam,
     decode_closure,
     decode_varint_buf,
@@ -412,6 +419,123 @@ def encode_cu01_rollout_wire(
         if b_cut > 0:
             cut = b_cut
     return wire, cut
+
+
+def splice_twin_aud0_chirplets_onto_cu01_wire(
+    base_wire: bytes,
+    new_source_id: str,
+    new_audio_pcm_i16: torch.Tensor | None,
+    *,
+    cfg: CU01RolloutConfig = MILD_OCR_CU01_CONFIG,
+) -> tuple[bytes, int]:
+    """Re-bind an audio/HQ twin's AUD0 Opus chirplet roots onto an encoded CU01 wire with zero STG0 re-encoding."""
+    forest = detokenize(base_wire)
+    encs = forest.enclosures
+    if not encs:
+        return base_wire, 0
+    rm = base_wire[encs[0].meta_lo:encs[0].meta_hi]
+    if len(rm) < 16 or rm[:4] != CCLS_MAGIC:
+        return base_wire, 0
+    _, kind4, n_br, n_fr, dmlen = _CCLS_HDR.unpack_from(rm, 0)
+    if 16 + dmlen + n_fr * 24 > len(rm):
+        return base_wire, 0
+    doc_meta = bytearray(rm[16:16 + dmlen])
+    if len(doc_meta) >= 24:
+        doc_meta[:24] = new_source_id.encode("utf-8", errors="replace")[:24].ljust(24, b" ")
+
+    f_hdrs_raw = [rm[16 + dmlen + k * 24:16 + dmlen + (k + 1) * 24] for k in range(n_fr)]
+    pos_fm = 16 + dmlen + n_fr * 24
+    f_metas_raw: list[bytes] = []
+    for _ in range(n_fr):
+        if pos_fm < len(rm):
+            ml, p_nxt = decode_varint_buf(rm, pos_fm)
+            end_m = p_nxt + max(0, ml)
+            f_metas_raw.append(rm[pos_fm:end_m])
+            pos_fm = end_m
+        else:
+            f_metas_raw.append(b"\x00")
+
+    kept_hdrs = bytearray()
+    kept_metas = bytearray()
+    old_to_new: dict[int, int] = {}
+    for k in range(n_fr):
+        if f_hdrs_raw[k][:4] != b"AUD0":
+            old_to_new[k] = len(old_to_new)
+            kept_hdrs.extend(f_hdrs_raw[k])
+            kept_metas.extend(f_metas_raw[k])
+    n_keep = len(old_to_new)
+
+    aud_hdrs = bytearray()
+    aud_metas = bytearray()
+    aud_leaves: list[bytes] = []
+    n_aud = 0
+    if new_audio_pcm_i16 is not None and new_audio_pcm_i16.numel() > 0:
+        pcm_1d = new_audio_pcm_i16.reshape(-1) if new_audio_pcm_i16.ndim == 1 else new_audio_pcm_i16[:, 0].reshape(-1)
+        aud_roots, _, _ = pcm_to_chirplet_roots(pcm_1d, cfg.mux_cfg, tag4=b"AUD0")
+        if aud_roots:
+            aud_wire, _ = encode_closure(DeclaredClosure(b"AUD0", b"", aud_roots))
+            af = detokenize(aud_wire)
+            if af.enclosures:
+                arm = aud_wire[af.enclosures[0].meta_lo:af.enclosures[0].meta_hi]
+                _, _, _, na_fr, a_dmlen = _CCLS_HDR.unpack_from(arm, 0)
+                n_aud = na_fr
+                aud_hdrs.extend(arm[16 + a_dmlen:16 + a_dmlen + na_fr * 24])
+                aud_metas.extend(arm[16 + a_dmlen + na_fr * 24:])
+                for ae in af.enclosures[1:]:
+                    if ae.parent == 0 and ae.val_spec == SPEC_S8 and (ae.meta_hi - ae.meta_lo) == 8:
+                        leaf_ba = bytearray(aud_wire[ae.wire_lo:ae.wire_hi])
+                        old_ro = struct.unpack_from("<H", aud_wire, ae.meta_lo)[0]
+                        struct.pack_into("<H", leaf_ba, ae.meta_lo - ae.wire_lo, old_ro + n_keep)
+                        aud_leaves.append(bytes(leaf_ba))
+
+    ord_code = doc_meta[34] if len(doc_meta) >= 35 else 0
+    pre_bytes: list[bytes] = []
+    post_bytes: list[bytes] = []
+    kept_leaves: list[bytes] = []
+    seen_field = False
+    for i, e in enumerate(encs):
+        if i == 0 or e.parent != 0:
+            continue
+        if (e.val_spec & 0x1F) == SPEC_U8:
+            tag_b = base_wire[e.meta_lo:min(e.meta_hi, e.meta_lo + 4)]
+            if tag_b == b"TEXT" and ord_code == 0 and (seen_field or n_keep > 0 or n_aud > 0):
+                post_bytes.append(base_wire[e.wire_lo:e.wire_hi])
+            else:
+                pre_bytes.append(base_wire[e.wire_lo:e.wire_hi])
+        elif e.val_spec == SPEC_S8 and (e.meta_hi - e.meta_lo) == 8:
+            seen_field = True
+            ro = struct.unpack_from("<H", base_wire, e.meta_lo)[0]
+            if ro in old_to_new:
+                nro = old_to_new[ro]
+                if nro == ro:
+                    kept_leaves.append(base_wire[e.wire_lo:e.wire_hi])
+                else:
+                    lba = bytearray(base_wire[e.wire_lo:e.wire_hi])
+                    struct.pack_into("<H", lba, e.meta_lo - e.wire_lo, nro)
+                    kept_leaves.append(bytes(lba))
+
+    new_hdr = bytearray(_CCLS_HDR.pack(CCLS_MAGIC, kind4, n_br, n_keep + n_aud, len(doc_meta)))
+    new_hdr.extend(doc_meta)
+    new_hdr.extend(kept_hdrs)
+    new_hdr.extend(aud_hdrs)
+    new_hdr.extend(kept_metas)
+    new_hdr.extend(aud_metas)
+
+    out = bytearray(CCA3_MAGIC)
+    out.extend((BIT_SPEC | BIT_META, SPEC_S8))
+    out.extend(encode_varint(len(new_hdr)))
+    out.extend(new_hdr)
+    for b_pre in pre_bytes:
+        out.extend(b_pre)
+    for b_kl in kept_leaves:
+        out.extend(b_kl)
+    for b_al in aud_leaves:
+        out.extend(b_al)
+    post_cut = len(out) if post_bytes else 0
+    for b_post in post_bytes:
+        out.extend(b_post)
+    out.extend(b"\x00\x00")
+    return bytes(out), post_cut
 
 
 def decode_cu01_rollout_closure(

@@ -20,6 +20,34 @@ class SWFTextAndAffordances(NamedTuple):
     avm_dialogue: tuple[str, ...]
     button_targets: tuple[tuple[int, int, int, int], ...]
     sprite_targets: tuple[tuple[int, int, int, int, str], ...] = ()
+    button_action_count: int = 0
+    clip_action_count: int = 0
+    avm1_branch_back_edges: int = 0
+    abc_tag_count: int = 0
+    has_external_child_refs: bool = False
+
+
+def classify_swf_engine_tier(info: SWFTextAndAffordances) -> tuple[str, int]:
+    """Classify any SWF purely from bytecode structure into ('ruffle_timeline'|'ruffle_graph', tier 1..3)."""
+    is_t3 = (
+        info.has_external_child_refs
+        or info.avm1_branch_back_edges >= 12
+        or (info.abc_tag_count > 0 and (len(info.avm_dialogue) >= 4 or len(info.button_targets) >= 2 or len(info.sprite_targets) >= 4))
+        or (info.num_frames <= 64 and (len(info.avm_dialogue) >= 6 or info.clip_action_count >= 2))
+    )
+    if is_t3:
+        return "ruffle_graph", 3
+    is_t2 = (
+        info.abc_tag_count > 0
+        or info.avm1_branch_back_edges > 0
+        or info.clip_action_count > 0
+        or len(info.stop_frames) >= 2
+        or len(info.button_targets) >= 2
+        or info.button_action_count >= 2
+    )
+    if is_t2:
+        return "ruffle_graph", 2
+    return "ruffle_timeline", 1
 
 
 def _swf_read_bits(buf: bytes, bit_pos: int, n_bits: int, signed: bool = False) -> tuple[int, int]:
@@ -131,8 +159,15 @@ def extract_swf_text_and_buttons(swf_bytes: bytes) -> SWFTextAndAffordances | No
     seen_btns: set[tuple[int, int, int]] = set()
     spr_targets: list[tuple[int, int, int, int, str]] = []
     seen_sprs: set[tuple[int, int]] = set()
+    counters = [0, 0, 0, 0, 0]  # [btn_actions, clip_actions, back_edges, abc_tags, ext_refs]
+
+    def _check_ext_ref(raw_s: str) -> None:
+        low_s = raw_s.lower().strip()
+        if low_s.endswith((".swf", ".xml", ".mp3", ".ogg")) and not low_s.startswith(("http://www.adobe", "https://www.adobe")):
+            counters[4] = 1
 
     def add_txt(dst: list[str], raw_s: str, *, from_avm: bool = False) -> None:
+        _check_ext_ref(raw_s)
         cs = _clean_swf_string(raw_s, from_avm=from_avm)
         if cs and cs not in seen_txt:
             seen_txt.add(cs); dst.append(cs)
@@ -182,11 +217,15 @@ def extract_swf_text_and_buttons(swf_bytes: bytes) -> SWFTextAndAffordances | No
                 shape_bounds[cid], _ = _swf_read_rect(pay, 2)
             elif tt in (7, 34) and len(pay) >= 5:
                 bid = struct.unpack_from("<H", pay, 0)[0]
+                if tt == 34 and struct.unpack_from("<H", pay, 3)[0] > 0:
+                    counters[0] += 1
                 q = 5 if tt == 34 else 2
                 bx0, by0, bx1, by1 = 1e9, 1e9, -1e9, -1e9
                 while q < len(pay):
                     st = pay[q]; q += 1
                     if st == 0 or q + 4 > len(pay):
+                        if tt == 7 and st == 0 and q < len(pay) and pay[q] != 0:
+                            counters[0] += 1
                         break
                     cid = struct.unpack_from("<H", pay, q)[0]; q += 4
                     (mtx, mty), q = _swf_read_matrix(pay, q)
@@ -254,6 +293,8 @@ def extract_swf_text_and_buttons(swf_bytes: bytes) -> SWFTextAndAffordances | No
                     rcx, rcy = tx + 0.5 * (sb[0] + sb[2]), ty + 0.5 * (sb[1] + sb[3])
                     lbl = inst_nm or sym_names.get(cid, "")
                     has_clip = (flg & 0x80) != 0
+                    if has_clip:
+                        counters[1] += 1
                     good_sz = (12.0 <= bw <= sw * 0.85) and (10.0 <= bh <= sh * 0.65)
                     kw_hit = any(k in lbl.lower() for k in ("play", "start", "btn", "button", "next", "enter", "skip", "go", "arrow", "menu", "opt", "char", "retry", "cont"))
                     if is_root:
@@ -361,7 +402,11 @@ def extract_swf_text_and_buttons(swf_bytes: bytes) -> SWFTextAndAffordances | No
                             break
                         al = struct.unpack_from("<H", pay, q)[0]; q += 2
                         ap = pay[q:q + al]; q += al
-                        if op == 0x88 and len(ap) >= 2:
+                        if op in (0x99, 0x9D) and len(ap) >= 2 and struct.unpack_from("<h", ap, 0)[0] < 0:
+                            counters[2] += 1
+                        elif op == 0x83 and b"\x00" in ap:
+                            _check_ext_ref(ap.split(b"\x00", 1)[0].decode("utf-8", errors="replace"))
+                        elif op == 0x88 and len(ap) >= 2:
                             cnt = struct.unpack_from("<H", ap, 0)[0]; aq = 2
                             for _ in range(cnt):
                                 z = ap.find(b"\x00", aq)
@@ -388,6 +433,7 @@ def extract_swf_text_and_buttons(swf_bytes: bytes) -> SWFTextAndAffordances | No
                                 else:
                                     break
             elif tt in (72, 82):
+                counters[3] += 1
                 q = (pay.find(b"\x00", 4) + 1) if tt == 82 else 0
                 if 0 < q + 4 <= len(pay) or (tt == 72 and len(pay) >= 4):
                     q += 4
@@ -414,4 +460,7 @@ def extract_swf_text_and_buttons(swf_bytes: bytes) -> SWFTextAndAffordances | No
         stop_frames=tuple(stop_frames), static_texts=tuple(static_txts),
         edit_texts=tuple(edit_txts), avm_dialogue=tuple(avm_txts),
         button_targets=tuple(btn_targets), sprite_targets=tuple(spr_targets),
+        button_action_count=counters[0], clip_action_count=counters[1],
+        avm1_branch_back_edges=counters[2], abc_tag_count=counters[3],
+        has_external_child_refs=bool(counters[4]),
     )
