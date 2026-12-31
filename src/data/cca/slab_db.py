@@ -79,6 +79,11 @@ def _alloc_shared_u8(byte_size: int, backing_path: Path | None = None) -> tuple[
     return t, None
 
 
+_PY_MEMVIEW_FROM_MEM = ctypes.pythonapi.PyMemoryView_FromMemory
+_PY_MEMVIEW_FROM_MEM.argtypes = [ctypes.c_void_p, ctypes.c_ssize_t, ctypes.c_int]
+_PY_MEMVIEW_FROM_MEM.restype = ctypes.py_object
+
+
 def tensor_memoryview(t: torch.Tensor) -> tuple[torch.Tensor, memoryview]:
     """Expose a zero-copy N-D PEP 3118 memoryview over a PyTorch tensor with zero element boxing."""
     c = t.contiguous()
@@ -105,9 +110,9 @@ def tensor_memoryview(t: torch.Tensor) -> tuple[torch.Tensor, memoryview]:
     nbytes = int(c.numel()) * int(c.element_size())
     if nbytes == 0:
         return c, memoryview(b"")
-    raw_buf = (ctypes.c_char * nbytes).from_address(int(c.data_ptr()))
+    raw_mv: memoryview = _PY_MEMVIEW_FROM_MEM(int(c.data_ptr()), nbytes, 0x100)
     shape = tuple(int(s) for s in c.shape) or (1,)
-    return c, memoryview(raw_buf).cast(fmt, shape=shape)
+    return c, raw_mv.cast(fmt, shape=shape)
 
 
 tensor_memoryview_1d = tensor_memoryview
@@ -133,11 +138,12 @@ def mx_from_tensor_zero_copy(x: Any, dtype: Any = None):
 
 
 def tensor_u16_as_array(t: torch.Tensor) -> array:
-    """Wrap a 1D uint16 tensor into an `array('H')` via one contiguous C buffer copy (zero Python loops)."""
-    c, mv = tensor_memoryview_1d(t.view(torch.uint16))
+    """Wrap a uint16 tensor into an `array('H')` via one contiguous C buffer view (zero Python loops)."""
+    c = t.view(torch.uint16).reshape(-1).contiguous()
     out = array("H")
-    if c.numel():
-        out.frombytes(mv.cast("B"))
+    nbytes = int(c.numel()) * 2
+    if nbytes > 0:
+        out.frombytes(_PY_MEMVIEW_FROM_MEM(int(c.data_ptr()), nbytes, 0x100))
     return out
 
 
