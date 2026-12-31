@@ -274,7 +274,7 @@ _MODULE_EXPORTS: dict[str, tuple[str, ...]] = {
     ".source_sampling": (
         "box_muller_normal", "coordinate_uniforms", "counter_uniforms",
         "float_range", "integer_range",
-        "mix_uint64", "mixed_stream_seed", "packed_owner_ids",
+        "mix_uint64", "mix_uint64_scalar", "mixed_stream_seed", "packed_owner_ids",
         "packed_owner_local_positions", "unsigned_remainder",
     ),
     ".task_basis_microbatch_sampling": (
