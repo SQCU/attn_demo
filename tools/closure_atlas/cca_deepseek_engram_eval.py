@@ -1019,12 +1019,12 @@ def main() -> None:
         flush=True,
     )
 
-    # Fit any missing mingram-{V}.ccv (method=2) or clodtok-{V}.ccv (method=3) on balanced uncut train closures (<= 2 MiB/modality)
+    # Fit any missing mingram-{V}.ccv (method=2) or clodtok-{V}.ccv (method=3) on balanced uncut train closures (<= 512 KiB/modality)
     by_mod: dict[str, list[bytes]] = {}
     by_mod_bytes: dict[str, int] = {}
     for d in train_docs:
         cur_b = by_mod_bytes.get(d.modality, 0)
-        if cur_b < 2_097_152 or d.modality not in by_mod:
+        if cur_b < 524_288 or d.modality not in by_mod:
             by_mod.setdefault(d.modality, []).append(d.wire)
             by_mod_bytes[d.modality] = cur_b + len(d.wire)
     mod_names = sorted(by_mod.keys())
