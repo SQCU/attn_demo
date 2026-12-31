@@ -1,11 +1,10 @@
-"""Stateless ordinal curriculum draws and rank-strided CCA3 training batches."""
+"""Stateless ordinal curriculum draws, unified-memory SlabDB views, and async rank-strided CCA3 training batches."""
 from __future__ import annotations
 
 from array import array
 from bisect import bisect_right
-from collections import deque
 from collections.abc import Mapping
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from contextlib import nullcontext
 from functools import cached_property
 import glob
@@ -16,9 +15,10 @@ import re
 import struct
 import subprocess
 import sys
-from threading import RLock
+from threading import Lock
 import tomllib
 from typing import NamedTuple
+import weakref
 
 import torch
 
@@ -28,10 +28,10 @@ from src.literal_json import literal_json_loads
 from ..audio_opus_donor import transcode_opus_perceptual_reference_pcm
 from ..ccctok import (
     ByteRoot,
+    CCA3_MAGIC,
     DeclaredClosure,
     FieldRoot,
     build_closure_prologue,
-    detokenize,
     encode_closure,
     tokenize,
 )
@@ -62,6 +62,18 @@ from .corpus_stores import (
     run_retokenize_cli,
     source_records,
 )
+from .fused_views import encode_wires_batch_fused
+from .slab_db import (
+    AsyncIteratorPrefetcher,
+    CorpusSlab,
+    ROW_TOKENS_READY,
+    TokenizedSpan,
+    _cached_ro_fd,
+    fast_closure_prefix_budget_bytes,
+    fast_closure_prompt_byte_cut,
+    iter_packed_tensor_windows,
+    tensor_u16_as_array,
+)
 from .source_codecs import (
     FOURCC_TEXT,
     MuxReencodeConfig,
@@ -80,7 +92,8 @@ _HEADING_PREFIX_RE = re.compile(r"^(?:[0-9IVX]+(?:\.[0-9a-zA-Z]+)*[\.\)\s]+|\[[^
 
 
 def _u16_array(raw: bytes) -> array:
-    arr = array("H"); arr.frombytes(raw)
+    arr = array("H")
+    arr.frombytes(raw)
     if sys.byteorder != "little":
         arr.byteswap()
     return arr
@@ -145,8 +158,10 @@ class CorpusConfig(NamedTuple):
             "multimodal": self.multimodal_beam_weight if is_chat else self.multimodal_weight,
         }
         totals = {arm: sum(s.weight for s in self.sources if s.arm == arm) for arm in arms}
-        weights = {s.name: arms[s.arm] * s.weight / totals[s.arm]
-                   for s in self.sources if s.weight > 0 and arms[s.arm] > 0}
+        weights = {
+            s.name: arms[s.arm] * s.weight / totals[s.arm]
+            for s in self.sources if s.weight > 0 and arms[s.arm] > 0
+        }
         total = sum(weights.values())
         return {name: weight / total for name, weight in weights.items()}
 
@@ -202,7 +217,11 @@ def _spec(values: dict) -> SourceSpec:
             is_med = kind in ("media", "homestuck_pages")
             fields.setdefault("src_id", -1)
             fields.setdefault("arm", "multimodal" if is_med else "webtext")
-            default_mods = ("page_ocr", "chat", "image", "text") if kind == "homestuck_pages" else (("image", "motion", "audio") if is_med else ("text", "chat"))
+            default_mods = (
+                ("page_ocr", "chat", "image", "text")
+                if kind == "homestuck_pages"
+                else (("image", "motion", "audio") if is_med else ("text", "chat"))
+            )
             fields.setdefault("modalities", default_mods)
             fields.setdefault("weight", 1.0)
             return IndexedCorpusSource(**fields)
@@ -220,8 +239,11 @@ def bind_sources(specs, base_dir: Path) -> tuple[SourceSpec, ...]:
         if src.src_id < 0:
             src = src._replace(src_id=next(available))
         if isinstance(src, IndexedCorpusSource):
-            paths = {k: str(resolve_store_path(base_dir, v)) for k, v in src._asdict().items()
-                     if k in ("index_tsv", "jsonl_path", "archive_dir", "opus_donor_dir", "stills_manifest") and v}
+            paths = {
+                k: str(resolve_store_path(base_dir, v))
+                for k, v in src._asdict().items()
+                if k in ("index_tsv", "jsonl_path", "archive_dir", "opus_donor_dir", "stills_manifest") and v
+            }
             src = src._replace(**paths, video_globs=tuple(str(base_dir / Path(p).expanduser()) for p in src.video_globs))
         result.append(src)
     return tuple(result)
@@ -235,9 +257,11 @@ def load_corpus_config(path_or_text, *, is_text=False, base_dir=None) -> CorpusC
     sources = bind_sources(tuple(map(_spec, data.get("sources", ()))), base)
     digest_input = raw + str(base).encode() if (is_text or base_dir is not None) else raw
     curr_kw = {k: v for k, v in {**data.get("curriculum", {}), **data.get("chat_curriculum", {})}.items() if k in CorpusConfig._fields}
-    return CorpusConfig(data.get("title", path.stem if path else "toml"), sources, base,
-                        clodtok.VocabTrainConfig(**data.get("vocab", {}))._asdict(),
-                        bytes_sha256(digest_input), BinaryPaths(**data.get("binaries", {})), **curr_kw)
+    return CorpusConfig(
+        data.get("title", path.stem if path else "toml"), sources, base,
+        clodtok.VocabTrainConfig(**data.get("vocab", {}))._asdict(),
+        bytes_sha256(digest_input), BinaryPaths(**data.get("binaries", {})), **curr_kw,
+    )
 
 
 def extend_config(cfg, extra_sources):
@@ -251,25 +275,31 @@ def extend_config(cfg, extra_sources):
 
 
 def _sample_tsv_line_o1(path: Path, split: str | None, counter: int) -> list[str]:
-    with path.open("rb") as stream:
-        slots = (os.fstat(stream.fileno()).st_size + 7) // 8
-        for attempt in range(65536):
-            start = 8 * choose(counter + attempt, slots)
-            if start:
-                prefix = os.pread(stream.fileno(), 8, start - 1)
-                if b"\n" not in prefix:
-                    continue
-                start += prefix.index(b"\n")
-            stream.seek(start); line = stream.readline()
-            if line and (split is None or line.startswith(split.encode() + b"\t")):
-                return line.decode().rstrip("\r\n").split("\t")
+    fd = _cached_ro_fd(path)
+    st_sz = os.fstat(fd).st_size
+    slots = (st_sz + 7) // 8
+    prefix_tag = (split.encode() + b"\t") if split is not None else None
+    for attempt in range(65536):
+        start = 8 * choose(counter + attempt, slots)
+        if start:
+            prefix = os.pread(fd, 8, start - 1)
+            nl_i = prefix.find(b"\n")
+            if nl_i < 0:
+                continue
+            start += nl_i
+        buf = os.pread(fd, min(4096, max(0, st_sz - start)), start)
+        if not buf:
+            continue
+        end_nl = buf.find(b"\n")
+        line = buf[:end_nl] if end_nl >= 0 else buf
+        if line and (prefix_tag is None or line.startswith(prefix_tag)):
+            return line.decode(errors="replace").rstrip("\r\n").split("\t")
     raise ValueError(f"No {split} row found in {path}")
 
 
 def _read_jsonl_record_o1(jsonl_path: Path, byte_offset: int, byte_len: int) -> dict:
-    with jsonl_path.open("rb") as f:
-        f.seek(byte_offset)
-        return literal_json_loads(f.read(byte_len).decode("utf-8", errors="replace"))
+    fd = _cached_ro_fd(jsonl_path)
+    return literal_json_loads(os.pread(fd, byte_len, byte_offset).decode("utf-8", errors="replace"))
 
 
 def _pretty_game(slug: str) -> str:
@@ -316,8 +346,10 @@ def _chat_bytes(src, parent: str, p_bytes: bytes, r_bytes: bytes) -> SampledDocu
 
 
 def _chat(src, parent: str, prompt_text: str, response_text: str) -> SampledDocument:
-    return _chat_bytes(src, parent, prompt_text.encode("utf-8", errors="replace") or b"User:\n",
-                       response_text.encode("utf-8", errors="replace") or b"\n")
+    return _chat_bytes(
+        src, parent, prompt_text.encode("utf-8", errors="replace") or b"User:\n",
+        response_text.encode("utf-8", errors="replace") or b"\n",
+    )
 
 
 def _sample_sectioned_articles(cfg, src: IndexedCorpusSource, split: str, counter: int, is_chat: bool) -> SampledDocument:
@@ -328,10 +360,14 @@ def _sample_sectioned_articles(cfg, src: IndexedCorpusSource, split: str, counte
     if is_chat:
         if sections:
             heading, body = sections[choose(counter + 1, len(sections))]
-            return _chat(src, doc_id, f"User: In {src.subject}, explain the section '{heading}' of the article '{title}'.\nAssistant: ",
-                         _slice_text_window(str(body), counter + 2, cfg.max_doc_bytes // 2))
-        return _chat(src, doc_id, f"User: Summarize the {src.subject} lore and facts for '{title}'.\nAssistant: ",
-                     _slice_text_window(text, counter + 2, cfg.max_doc_bytes // 2))
+            return _chat(
+                src, doc_id, f"User: In {src.subject}, explain the section '{heading}' of the article '{title}'.\nAssistant: ",
+                _slice_text_window(str(body), counter + 2, cfg.max_doc_bytes // 2),
+            )
+        return _chat(
+            src, doc_id, f"User: Summarize the {src.subject} lore and facts for '{title}'.\nAssistant: ",
+            _slice_text_window(text, counter + 2, cfg.max_doc_bytes // 2),
+        )
     return _text(src, doc_id, _slice_text_window(f"# {title}\n\n{text}", counter + 2, cfg.max_doc_bytes))
 
 
@@ -349,12 +385,16 @@ def _sample_archived_guides(cfg, src: IndexedCorpusSource, split: str, counter: 
         valid = [(pos, h) for pos, h in _extract_guide_headings(raw_text) if pos + 200 < len(raw_text)]
         if valid:
             pos, heading = valid[choose(counter + 1, len(valid))]
-            return _chat(src, rel, f"User: For the game {game_title} ({plat_label}), walk me through the '{heading}' section.\nAssistant: ",
-                         _slice_text_window(raw_text[pos:pos + cfg.max_doc_bytes // 2].strip(), counter + 2, cfg.max_doc_bytes // 2))
+            return _chat(
+                src, rel, f"User: For the game {game_title} ({plat_label}), walk me through the '{heading}' section.\nAssistant: ",
+                _slice_text_window(raw_text[pos:pos + cfg.max_doc_bytes // 2].strip(), counter + 2, cfg.max_doc_bytes // 2),
+            )
         window = _slice_text_window(raw_text, counter + 2, cfg.max_doc_bytes)
         cut = min(max(1, len(window) // 3), len(window) - 1)
-        return _chat(src, rel, f"User: Continue this {game_title} ({plat_label}) {src.subject} guide:\n\n{window[:cut]}\nAssistant: ",
-                     window[cut:].strip() or window[cut:])
+        return _chat(
+            src, rel, f"User: Continue this {game_title} ({plat_label}) {src.subject} guide:\n\n{window[:cut]}\nAssistant: ",
+            window[cut:].strip() or window[cut:],
+        )
     return _text(src, rel, _slice_text_window(f"=== {game_title} ({plat_label}) ===\n\n{raw_text}", counter + 2, cfg.max_doc_bytes))
 
 
@@ -389,8 +429,10 @@ def _sample_deletion_debates(cfg, src: IndexedCorpusSource, split: str, counter:
         window = _slice_text_window(doc_text, counter + 2, cfg.max_doc_bytes)
         if len(window) > 1:
             cut = min(max(1, len(window) // 3), len(window) - 1)
-            return _chat(src, article, f"User: Continue this {src.subject} Articles for Deletion discussion for '{title}':\n\n{window[:cut]}\nAssistant: ",
-                         window[cut:].strip() or window[cut:])
+            return _chat(
+                src, article, f"User: Continue this {src.subject} Articles for Deletion discussion for '{title}':\n\n{window[:cut]}\nAssistant: ",
+                window[cut:].strip() or window[cut:],
+            )
         return _chat(src, article, f"User: Discuss the {src.subject} Articles for Deletion nomination for '{title}'.\nAssistant: ", window or title)
     return _text(src, article, _slice_text_window(f"=== {src.subject} AfD: {title} ===\n\n" + "\n\n".join(formatted), counter + 2, cfg.max_doc_bytes))
 
@@ -416,8 +458,10 @@ def _sample_threaded_posts(cfg, src: IndexedCorpusSource, split: str, counter: i
         window = _slice_text_window(selftext or title, counter + 2, cfg.max_doc_bytes)
         if len(window) > 1:
             cut = min(max(1, len(window) // 3), len(window) - 1)
-            return _chat(src, lid, f"User: Continue this r/{sr} post{f' {title!r}' if selftext else ''}:\n\n{window[:cut]}\nAssistant: ",
-                         window[cut:].strip() or window[cut:])
+            return _chat(
+                src, lid, f"User: Continue this r/{sr} post{f' {title!r}' if selftext else ''}:\n\n{window[:cut]}\nAssistant: ",
+                window[cut:].strip() or window[cut:],
+            )
         return _chat(src, lid, f"User: Discuss this r/{sr} post titled '{title}'.\nAssistant: ", window or title)
     lines = [f"=== r/{sr} | {title} ==="] + ([selftext[:3000]] if selftext else []) + [
         f"[c{i + 1}] u/{c.get('author') or 'anon'} (score {c.get('score', 0)}): {re.sub(r'\s+', ' ', str(c.get('body') or '').strip())[:1000]}"
@@ -429,8 +473,10 @@ def _sample_threaded_posts(cfg, src: IndexedCorpusSource, split: str, counter: i
 def _get_video_duration(cfg, state, path: str) -> float:
     if (cached := state.get(("duration", path))) is not None:
         return cached
-    proc = subprocess.run([cfg.binaries.ffprobe, "-v", "error", "-show_entries", "format=duration",
-                           "-of", "default=nw=1:nk=1", path], capture_output=True, text=True, timeout=10, check=True)
+    proc = subprocess.run(
+        [cfg.binaries.ffprobe, "-v", "error", "-show_entries", "format=duration", "-of", "default=nw=1:nk=1", path],
+        capture_output=True, text=True, timeout=10, check=True,
+    )
     dur = float(proc.stdout.strip().splitlines()[0])
     state[("duration", path)] = dur
     return dur
@@ -470,7 +516,7 @@ def _media_partitions(cfg, src):
 def _media_inputs(cfg, src, split, state):
     key = ("media", src.name)
     if key not in state:
-        with state.get("lock", nullcontext()):
+        with state.get("meta_lock", nullcontext()):
             if key not in state:
                 state[key] = _media_partitions(cfg, src)
     videos, stills, tiles = state[key][split]
@@ -479,7 +525,7 @@ def _media_inputs(cfg, src, split, state):
 
 
 def _ffmpeg(cfg, path, seek, args, *, packet=None) -> bytes:
-    cmd = [cfg.binaries.ffmpeg, "-nostdin", "-loglevel", "error", "-threads", "1"]
+    cmd = [cfg.binaries.ffmpeg, "-nostdin", "-loglevel", "-8" if False else "error", "-threads", "1"]
     if seek:
         cmd.extend(["-ss", f"{seek:.3f}"])
     return subprocess.run([*cmd, "-i", path, *args, "pipe:1"], input=packet, capture_output=True, check=True, timeout=20).stdout
@@ -487,9 +533,11 @@ def _ffmpeg(cfg, path, seek, args, *, packet=None) -> bytes:
 
 def _rgb(cfg, path, seek, count, height, width, *, curriculum=False, packet=None) -> torch.Tensor | None:
     scale = f"scale={width}:{height}" + (":flags=bilinear" if curriculum else "")
-    raw = _ffmpeg(cfg, path, seek, ["-an", "-sn", "-vframes", str(count),
-                  *(["-fps_mode", "passthrough"] if curriculum else []),
-                  "-vf", scale, "-f", "rawvideo", "-pix_fmt", "rgb24"], packet=packet)
+    raw = _ffmpeg(
+        cfg, path, seek,
+        ["-an", "-sn", "-vframes", str(count), *(["-fps_mode", "passthrough"] if curriculum else []), "-vf", scale, "-f", "rawvideo", "-pix_fmt", "rgb24"],
+        packet=packet,
+    )
     size = count * height * width * 3
     return torch.frombuffer(bytearray(raw[:size]), dtype=torch.uint8).view(count, height, width, 3) if len(raw) >= size else None
 
@@ -508,8 +556,7 @@ def _pcm(cfg, path, seek, count, *, packet=None, counter=0) -> torch.Tensor | No
     return pcm[offset:offset + count]
 
 
-def extract_media_clip(cfg, src, *, n_frames=8, height=54, width=96, aud_frames=8,
-                       aud_samples=512, seek_s=30.0, video_index=0) -> tuple[torch.Tensor | None, torch.Tensor | None]:
+def extract_media_clip(cfg, src, *, n_frames=8, height=54, width=96, aud_frames=8, aud_samples=512, seek_s=30.0, video_index=0) -> tuple[torch.Tensor | None, torch.Tensor | None]:
     videos = _videos(src)
     if not 0 <= video_index < len(videos):
         return None, None
@@ -592,7 +639,7 @@ def _sample_media(cfg, src, split, counter, is_chat, modality, state) -> Sampled
 def _homestuck_page_partitions(cfg, src: IndexedCorpusSource, state):
     key = ("hs_pages", src.name)
     if key not in state:
-        with state.get("lock", nullcontext()):
+        with state.get("meta_lock", nullcontext()):
             if key not in state:
                 pack_root, mspa_path, idx_m, pages = load_uhc_story_index(Path(src.archive_dir or src.jsonl_path))
                 parts: dict[str, list[str]] = {"train": [], "holdout": []}
@@ -604,17 +651,14 @@ def _homestuck_page_partitions(cfg, src: IndexedCorpusSource, state):
 
 def _sample_homestuck_page(cfg, src: IndexedCorpusSource, split: str, counter: int, is_chat: bool, modality: str | None, state) -> SampledDocument:
     from .page_renderer import DEEP_MILD_OCR_PAGE_CONFIG, encode_homestuck_page_wire
+
     pack_root, mspa_path, idx_m, parts = _homestuck_page_partitions(cfg, src, state)
     pids = parts[split]
     if not pids:
         raise ValueError(f"No {split} Homestuck pages in {mspa_path}")
     pid = pids[choose(counter, len(pids))]
     lo, hi = idx_m[pid]
-    fd = os.open(mspa_path, os.O_RDONLY)
-    try:
-        pslice = os.pread(fd, hi - lo, lo)
-    finally:
-        os.close(fd)
+    pslice = os.pread(_cached_ro_fd(mspa_path), hi - lo, lo)
     story_one = literal_json_loads(b"{" + pslice + b"}")
     if modality == "image" and not is_chat:
         order = "visual_only"
@@ -626,19 +670,6 @@ def _sample_homestuck_page(cfg, src: IndexedCorpusSource, split: str, counter: i
     raw_sz = len(rendered.raw_markup) + int(rendered.rgb_u8.numel())
     mod_out = modality or ("chat" if is_chat else "page_ocr")
     return SampledDocument(pid, src.src_id, src.name, mod_out, wire, raw_sz, is_chat, cut if is_chat else 0)
-
-
-def _closure_trailing_text_cut(wire: bytes, fallback_frac: float) -> int:
-    forest = detokenize(wire)
-    children = [i for i, e in enumerate(forest.enclosures) if i > 0 and e.parent == 0]
-    if len(children) >= 2:
-        last_e = forest.enclosures[children[-1]]
-        if forest.wire[last_e.meta_lo:last_e.meta_lo + 4] == b"TEXT":
-            return last_e.wire_lo
-        target_b = len(wire) * max(0.05, min(0.95, float(fallback_frac)))
-        best_c = min(children[:-1], key=lambda ci: abs(forest.enclosures[ci].wire_hi - target_b))
-        return forest.enclosures[best_c].wire_hi
-    return max(1, int(len(wire) * fallback_frac))
 
 
 def has_split(cfg, src, split, state, modality=None) -> bool:
@@ -657,7 +688,7 @@ def has_split(cfg, src, split, state, modality=None) -> bool:
 def _split_records(cfg, src, split, state):
     key = ("split", src.name)
     if key not in state:
-        with state.get("lock", nullcontext()):
+        with state.get("meta_lock", nullcontext()):
             if key not in state:
                 rows = {"train": [], "holdout": []}
                 for rec in source_records(cfg.sources, cfg.base_dir, src.name, state):
@@ -668,7 +699,7 @@ def _split_records(cfg, src, split, state):
 
 def source_record(cfg, src, counter, state, split=None) -> OctetRecord:
     if split is None:
-        with state.get("lock", nullcontext()):
+        with state.get("meta_lock", nullcontext()):
             records = source_records(cfg.sources, cfg.base_dir, src.name, state)
     else:
         records = _split_records(cfg, src, split, state)
@@ -687,11 +718,16 @@ def sample_source_document(cfg, src, split, counter, is_chat, modality, state_ca
             for attempt in range(32):
                 draw = splitmix64(counter + attempt)
                 match src.kind:
-                    case "sectioned_articles": doc = _sample_sectioned_articles(cfg, src, split, draw, is_chat)
-                    case "archived_guides": doc = _sample_archived_guides(cfg, src, split, draw, is_chat)
-                    case "deletion_debates": doc = _sample_deletion_debates(cfg, src, split, draw, is_chat)
-                    case "threaded_posts": doc = _sample_threaded_posts(cfg, src, split, draw, is_chat)
-                    case _: raise ValueError(f"Unknown indexed source {src.kind}")
+                    case "sectioned_articles":
+                        doc = _sample_sectioned_articles(cfg, src, split, draw, is_chat)
+                    case "archived_guides":
+                        doc = _sample_archived_guides(cfg, src, split, draw, is_chat)
+                    case "deletion_debates":
+                        doc = _sample_deletion_debates(cfg, src, split, draw, is_chat)
+                    case "threaded_posts":
+                        doc = _sample_threaded_posts(cfg, src, split, draw, is_chat)
+                    case _:
+                        raise ValueError(f"Unknown indexed source {src.kind}")
                 if cfg.min_doc_bytes <= doc.raw_bytes <= cfg.max_doc_bytes:
                     return doc
             raise RuntimeError(f"No document within configured byte limits for {src.name} {split}")
@@ -699,7 +735,7 @@ def sample_source_document(cfg, src, split, counter, is_chat, modality, state_ca
             rec = source_record(cfg, src, counter, state_cache, split)
     raw = rec.read_bytes()
     orig_raw_bytes = rec.raw_bytes or len(raw)
-    if raw[:4] == b"CCA3":
+    if len(raw) >= 4 and raw[:4] == CCA3_MAGIC:
         wire, det_mod = mux_reencode_octets(raw, rec.name)
         alias_mod = {"page_ocr": "image", "computer_use": "motion", "swf_mux": "motion"}.get(det_mod, det_mod)
         non_chat_mods = [m for m in src.modalities if m != "chat"] or list(src.modalities)
@@ -707,7 +743,7 @@ def sample_source_document(cfg, src, split, counter, is_chat, modality, state_ca
             modality if (modality is not None and modality != "chat")
             else (alias_mod if alias_mod in non_chat_mods else non_chat_mods[0])
         )
-        cut_b = _closure_trailing_text_cut(wire, cfg.coarse_stage_fraction) if is_chat else 0
+        cut_b = fast_closure_prompt_byte_cut(wire, cfg.coarse_stage_fraction) if is_chat else 0
         return SampledDocument(rec.parent_id, src.src_id, src.name, mod_out, wire, orig_raw_bytes, is_chat, cut_b)
     wire, det_mod = mux_reencode_octets(raw, rec.name, release_fraction=cfg.coarse_stage_fraction if is_chat else -1.0)
     if det_mod == "text":
@@ -727,25 +763,59 @@ def sample_source_document(cfg, src, split, counter, is_chat, modality, state_ca
             cut = min(max(1, len(win_b) // 3), max(1, len(win_b) - 1))
             return _chat_bytes(src, rec.parent_id, win_b[:cut], win_b[cut:] or b"\n")
         return SampledDocument(rec.parent_id, src.src_id, src.name, "text", tokenize(win_b, kind_tag=FOURCC_TEXT), len(win_b), False, 0)
-    cut_b = _closure_trailing_text_cut(wire, cfg.coarse_stage_fraction) if is_chat else 0
-    return SampledDocument(rec.parent_id, src.src_id, src.name, modality or (det_mod if det_mod in src.modalities else src.modalities[0]), wire, orig_raw_bytes, is_chat, cut_b)
+    cut_b = fast_closure_prompt_byte_cut(wire, cfg.coarse_stage_fraction) if is_chat else 0
+    return SampledDocument(
+        rec.parent_id, src.src_id, src.name,
+        modality or (det_mod if det_mod in src.modalities else src.modalities[0]),
+        wire, orig_raw_bytes, is_chat, cut_b,
+    )
 
 
 class LiveCorpusLoader:
-    def __init__(self, curriculum=DEFAULT_CURRICULUM_PATH, *, seed=None, prefetch=8,
-                 vocab_dir=DEFAULT_VOCAB_DIR, vocab_name="clodtok", toml_text=None, base_dir=None, extra_sources=()):
+    def __init__(
+        self,
+        curriculum=DEFAULT_CURRICULUM_PATH,
+        *,
+        seed=None,
+        prefetch=8,
+        vocab_dir=DEFAULT_VOCAB_DIR,
+        vocab_name="clodtok",
+        toml_text=None,
+        base_dir=None,
+        extra_sources=(),
+    ):
         self.curriculum = None if toml_text is not None or curriculum is None else REPO_ROOT / Path(curriculum).expanduser()
         cfg = load_corpus_config(self.curriculum or toml_text or "", is_text=self.curriculum is None, base_dir=base_dir)
         self.cfg = extend_config(cfg, extra_sources)
         self.specs, self.title = self.cfg.sources, cfg.title
-        self.seed, self.prefetch = cfg.seed if seed is None else seed, prefetch
+        self.seed, self.prefetch = cfg.seed if seed is None else seed, max(1, int(prefetch))
         self.sources = {src.name: src for src in self.specs}
         self.source_names = tuple(self.sources)
         self.weights = {chat: self.cfg.source_weights(chat) for chat in (False, True)}
         self.vocab_name = vocab_name
         filename = f"{vocab_name}-{cfg.vocab_raw['vocab_size']}.ccv"
         self.book = REPO_ROOT / Path(vocab_dir).expanduser() / filename if vocab_dir else None
-        self._state = {"lock": RLock()}
+        self._state: dict[object, object] = {"meta_lock": Lock()}
+        self._pool: ThreadPoolExecutor | None = None
+        self._pool_lock = Lock()
+        self._finalizer = None
+
+    def _get_pool(self) -> ThreadPoolExecutor:
+        pool = self._pool
+        if pool is not None:
+            return pool
+        with self._pool_lock:
+            if self._pool is None:
+                p = ThreadPoolExecutor(max_workers=max(2, self.prefetch))
+                self._pool = p
+                self._finalizer = weakref.finalize(self, p.shutdown, wait=False, cancel_futures=True)
+            return self._pool
+
+    def close(self) -> None:
+        with self._pool_lock:
+            p, self._pool = self._pool, None
+        if p is not None:
+            p.shutdown(wait=False, cancel_futures=True)
 
     @classmethod
     def from_toml(cls, path, **kwargs) -> "LiveCorpusLoader":
@@ -757,11 +827,27 @@ class LiveCorpusLoader:
 
     @cached_property
     def records(self) -> tuple[OctetRecord, ...]:
-        with self._state["lock"]:
+        with self._state["meta_lock"]:
             return collect_source_records(self.specs, self.cfg.base_dir, state_cache=self._state)
 
+    @cached_property
+    def slab(self) -> CorpusSlab:
+        """Unified-memory `MAP_SHARED` columnar CSR slab over all finite sources in this curriculum."""
+        recs = self.records
+        sid_map = {s.name: s.src_id for s in self.specs}
+        return CorpusSlab(
+            recs,
+            src_id_by_name=sid_map,
+            split_fn=lambda pid: _parent_split(pid, self.cfg.holdout_mod),
+            coarse_stage_fraction=self.cfg.coarse_stage_fraction,
+        )
+
+    @cached_property
+    def _item_id_to_slab_row(self) -> dict[str, int]:
+        return {r.item_id: idx for idx, r in enumerate(self.slab.records)}
+
     def by_source(self, name: str) -> tuple[OctetRecord, ...]:
-        with self._state["lock"]:
+        with self._state["meta_lock"]:
             return source_records(self.specs, self.cfg.base_dir, name, self._state) if name in self.sources else ()
 
     def get(self, item_id: str) -> OctetRecord:
@@ -777,11 +863,14 @@ class LiveCorpusLoader:
             return self.records[choose(counter, len(self.records))]
         return source_record(self.cfg, self.sources[source], counter, self._state)
 
-    def extract_media_clip(self, source: str, *, n_frames: int = 8, height: int = 54, width: int = 96,
-                           aud_frames: int = 8, aud_samples: int = 512, seek_s: float = 30.0,
-                           video_index: int = 0) -> tuple[torch.Tensor | None, torch.Tensor | None]:
-        return extract_media_clip(self.cfg, self.sources[source], n_frames=n_frames, height=height, width=width,
-                                  aud_frames=aud_frames, aud_samples=aud_samples, seek_s=seek_s, video_index=video_index)
+    def extract_media_clip(
+        self, source: str, *, n_frames: int = 8, height: int = 54, width: int = 96,
+        aud_frames: int = 8, aud_samples: int = 512, seek_s: float = 30.0, video_index: int = 0,
+    ) -> tuple[torch.Tensor | None, torch.Tensor | None]:
+        return extract_media_clip(
+            self.cfg, self.sources[source], n_frames=n_frames, height=height, width=width,
+            aud_frames=aud_frames, aud_samples=aud_samples, seek_s=seek_s, video_index=video_index,
+        )
 
     @cached_property
     def _book_bytes(self):
@@ -797,22 +886,30 @@ class LiveCorpusLoader:
         return book
 
     def provenance(self) -> dict:
-        return {"vocab_name": self.vocab_name, "seed": self.seed, "curriculum_sha256": self.cfg.input_sha256,
-                "vocab_sha256": bytes_sha256(self._book_bytes) if self.book else None}
+        return {
+            "vocab_name": self.vocab_name,
+            "seed": self.seed,
+            "curriculum_sha256": self.cfg.input_sha256,
+            "vocab_sha256": bytes_sha256(self._book_bytes) if self.book else None,
+        }
 
     def input_digest(self) -> bytes:
         return bytes.fromhex(bytes_sha256(canonical_json_dumps(self.provenance()).encode()))
 
-    def _selection(self, ordinal: int, *, split: str = "train", is_chat: bool = False,
-                   source: str | None = None, modality: str | None = None):
+    def _selection(
+        self, ordinal: int, *, split: str = "train", is_chat: bool = False,
+        source: str | None = None, modality: str | None = None,
+    ):
         if split not in ("train", "holdout") or ordinal < 0:
             raise ValueError((split, ordinal))
         is_chat = is_chat or modality == "chat"
         domain = 2 * int(is_chat) + int(split == "holdout")
         counter = splitmix64(splitmix64(splitmix64(self.seed) ^ domain) ^ ordinal)
         weights = self.weights[is_chat]
-        names = [n for n in weights if (source is None or n == source)
-                 and (modality is None or modality in self.sources[n].modalities)]
+        names = [
+            n for n in weights
+            if (source is None or n == source) and (modality is None or modality in self.sources[n].modalities)
+        ]
         while names:
             ends = list(accumulate(round(weights[n] * (1 << 53)) for n in names))
             src = self.sources[names[bisect_right(ends, choose(counter, ends[-1]))]]
@@ -827,11 +924,55 @@ class LiveCorpusLoader:
         return sample_source_document(*self._selection(ordinal, **selection))
 
     def encode(self, ordinal: int, sample: SampledDocument) -> LiveDocument:
-        with self._state["lock"]:
-            ids, scopes, prompt = clodtok.encode_to_ids_with_scopes(
-                sample.wire, self.vocab, release_byte=sample.prompt_byte_cut if sample.is_chat else 0)
-        return self._live(ordinal, sample.source, sample.modality, sample.parent_id, ids, scopes,
-                          sample.src_id, sample.raw_bytes, prompt, sample.is_chat)
+        """Encode one `SampledDocument` without global RLock serialization."""
+        ids, scopes, prompt = clodtok.encode_to_ids_with_scopes(
+            sample.wire, self.vocab, release_byte=sample.prompt_byte_cut if sample.is_chat else 0,
+        )
+        return self._live(
+            ordinal, sample.source, sample.modality, sample.parent_id, ids, scopes,
+            sample.src_id, sample.raw_bytes, prompt, sample.is_chat,
+        )
+
+    def encode_batch(self, items: list[tuple[int, SampledDocument]]) -> list[LiveDocument]:
+        """Fused single-dispatch GPU/ANE Viterbi batch encoding for multiple `SampledDocument`s."""
+        if not items:
+            return []
+        wires = [s.wire for _, s in items]
+        cuts = [s.prompt_byte_cut if s.is_chat else 0 for _, s in items]
+        ids_all, sc_all, ib, _ = encode_wires_batch_fused(wires, self.vocab, cuts)
+        ib_list = ib.tolist()
+        out: list[LiveDocument] = []
+        for (ord_i, samp), (st_t, ln_t, p_tok) in zip(items, ib_list, strict=True):
+            n_tok = int(ln_t)
+            p_len = int(p_tok) if samp.is_chat else 0
+            mask = array("B", b"\x01" * n_tok)
+            if p_len:
+                mask[:min(p_len, n_tok)] = array("B", b"\x00" * min(p_len, n_tok))
+            ids_arr = tensor_u16_as_array(ids_all[st_t:st_t + n_tok])
+            sc_arr = tensor_u16_as_array(sc_all[st_t:st_t + n_tok])
+            out.append(LiveDocument(
+                ord_i, samp.source, samp.modality, samp.parent_id,
+                ids_arr, sc_arr, mask, samp.src_id, samp.raw_bytes, p_len, samp.is_chat,
+            ))
+        return out
+
+    def _encode_batch_spans(self, samples: list[SampledDocument]) -> list[TokenizedSpan]:
+        if not samples:
+            return []
+        wires = [s.wire for s in samples]
+        cuts = [s.prompt_byte_cut if s.is_chat else 0 for s in samples]
+        ids_all, sc_all, ib, _ = encode_wires_batch_fused(wires, self.vocab, cuts)
+        ids_c = ids_all.clone()
+        sc_c = sc_all.clone()
+        out: list[TokenizedSpan] = []
+        for samp, (st_t, ln_t, p_tok) in zip(samples, ib.tolist(), strict=True):
+            out.append(TokenizedSpan(
+                ids_c[st_t:st_t + ln_t],
+                sc_c[st_t:st_t + ln_t],
+                int(p_tok) if samp.is_chat else 0,
+                int(samp.raw_bytes),
+            ))
+        return out
 
     @staticmethod
     def _live(ordinal, source, modality, parent, ids, scopes, src_id, size, prompt, is_chat):
@@ -839,70 +980,151 @@ class LiveCorpusLoader:
         mask = array("B", b"\x01" * n_tok)
         if prompt:
             mask[:prompt] = array("B", b"\x00" * min(prompt, n_tok))
-        return LiveDocument(ordinal, source, modality, parent, _u16_array(ids),
-                            _u16_array(scopes), mask, src_id, size, prompt, is_chat)
+        return LiveDocument(
+            ordinal, source, modality, parent, _u16_array(ids),
+            _u16_array(scopes), mask, src_id, size, prompt, is_chat,
+        )
 
     def draw(self, ordinal: int, **selection) -> LiveDocument:
-        return self._document(ordinal, False, selection)
+        return self.encode(ordinal, self.sample(ordinal, **selection))
 
-    def _document(self, ordinal, window, selection):
-        sample = sample_source_document(*self._selection(ordinal, **selection))
-        if window:
-            return clodtok.action_window(sample.wire, self.vocab, sample.raw_bytes,
-                                         sample.prompt_byte_cut if sample.is_chat else 0)
-        return self.encode(ordinal, sample)
+    def sample_wire_spans_budgeted(
+        self,
+        *,
+        split: str = "train",
+        max_bytes_per_source: int = 3_145_728,
+        max_docs_per_source: int = 512,
+        max_single_wire: int = 262_144,
+    ) -> dict[str, list[bytes]]:
+        """Lazily gather byte-budgeted wire spans per source without heap blowup or build-time corpus truncation."""
+        out: dict[str, list[bytes]] = {s: [] for s in self.source_names}
+        used_b: dict[str, int] = {s: 0 for s in self.source_names}
+        active = [s for s in self.source_names if has_split(self.cfg, self.sources[s], split, self._state)]
+        pool = self._get_pool()
+
+        def _fetch_src(s_name: str) -> tuple[str, list[bytes]]:
+            spans_s: list[bytes] = []
+            tot_b = 0
+            cap_b = max(1, int(max_bytes_per_source))
+            for k in range(max(1, int(max_docs_per_source))):
+                if tot_b >= cap_b:
+                    break
+                samp = self.sample(k, split=split, is_chat=False, source=s_name)
+                rem = cap_b - tot_b
+                lim_w = min(rem, int(max_single_wire)) if max_single_wire > 0 else rem
+                w_b = fast_closure_prefix_budget_bytes(samp.wire, lim_w) if len(samp.wire) > lim_w else samp.wire
+                if w_b:
+                    spans_s.append(w_b)
+                    tot_b += len(w_b)
+            return s_name, spans_s
+
+        futs = {pool.submit(_fetch_src, s_name): s_name for s_name in active}
+        pending = set(futs.keys())
+        while pending:
+            done_set, pending = wait(pending, return_when=FIRST_COMPLETED)
+            for f in done_set:
+                s_name, spans_s = f.result()
+                out[s_name] = spans_s
+                used_b[s_name] = sum(len(x) for x in spans_s)
+        return out
 
     def iter_documents(self, start_ordinal=0, rank=0, world_size=1, *, stop=None, raw=False, **selection):
         return self._iter(start_ordinal, rank, world_size, stop, raw, False, selection)
 
-    def _iter(self, start_ordinal, rank, world_size, stop, raw, window, selection):
+    def _iter(self, start_ordinal, rank, world_size, stop, raw, as_spans, selection):
+        """Out-of-order concurrent I/O + fused batched GPU Viterbi encoding in exact deterministic ordinal sequence."""
         if not 0 <= rank < world_size or self.prefetch < 1:
             raise ValueError((rank, world_size, self.prefetch))
         start = start_ordinal + rank
         indices = count(start, world_size) if stop is None else iter(range(start, stop, world_size))
-        read = lambda i: self.sample(i, **selection) if raw else self._document(i, window, selection)
-        pool = ThreadPoolExecutor(max_workers=self.prefetch)
+        pool = self._get_pool()
+        max_flight = max(4, self.prefetch * 3)
+        in_flight: dict[Future, tuple[int, int]] = {}
+        ready: dict[int, tuple[int, SampledDocument]] = {}
+        sub_seq = 0
+        emit_seq = 0
+        exhausted = False
+
+        def _top_up() -> None:
+            nonlocal sub_seq, exhausted
+            while not exhausted and len(in_flight) + len(ready) < max_flight:
+                ord_i = next(indices, None)
+                if ord_i is None:
+                    exhausted = True
+                    break
+                fut = pool.submit(self.sample, ord_i, **selection)
+                in_flight[fut] = (sub_seq, ord_i)
+                sub_seq += 1
+
         try:
-            pending = deque(pool.submit(read, i) for i in islice(indices, self.prefetch))
-            while pending:
-                item = pending.popleft().result()
-                if (i := next(indices, None)) is not None:
-                    pending.append(pool.submit(read, i))
-                yield item
+            _top_up()
+            while in_flight or ready:
+                while emit_seq not in ready and in_flight:
+                    done_set, _ = wait(in_flight.keys(), return_when=FIRST_COMPLETED)
+                    for fut in done_set:
+                        seq_k, ord_k = in_flight.pop(fut)
+                        ready[seq_k] = (ord_k, fut.result())
+                    _top_up()
+                # Harvest all already-completed futures without blocking so batch size is maximized
+                for fut in [f for f in list(in_flight.keys()) if f.done()]:
+                    seq_k, ord_k = in_flight.pop(fut)
+                    ready[seq_k] = (ord_k, fut.result())
+                _top_up()
+
+                batch_items: list[tuple[int, SampledDocument]] = []
+                batch_wire_b = 0
+                while emit_seq in ready and len(batch_items) < 32:
+                    item = ready[emit_seq]
+                    if batch_items and batch_wire_b + len(item[1].wire) > 8_388_608:
+                        break
+                    del ready[emit_seq]
+                    batch_items.append(item)
+                    batch_wire_b += len(item[1].wire)
+                    emit_seq += 1
+                _top_up()
+
+                if raw:
+                    for _, samp in batch_items:
+                        yield samp
+                elif as_spans:
+                    for sp in self._encode_batch_spans([s for _, s in batch_items]):
+                        yield sp
+                else:
+                    for doc in self.encode_batch(batch_items):
+                        yield doc
         finally:
-            pool.shutdown(wait=True, cancel_futures=True)
+            for fut in list(in_flight.keys()):
+                fut.cancel()
+
+    def iter_slab_windows(
+        self, batch_size: int, seq_len: int, *, split: str = "train", is_chat: bool = False,
+        start_step: int = 0, preload_rows: int = 0, async_ahead: int = 4,
+    ):
+        """Pure `SlabDB` O(log M) `torch.searchsorted` vectorized unified-memory `(B, L)` batch stream."""
+        slab = self.slab
+        want_sp = 1 if split == "holdout" else 0
+        cand = (slab.split_u8 == want_sp).nonzero(as_tuple=True)[0]
+        if preload_rows > 0:
+            cand = cand[:preload_rows]
+        slab.ensure_tokenized_rows(cand, self.vocab, mux_fn=mux_reencode_octets, pool=self._get_pool())
+        idx_v = slab.query_index(split=split)
+
+        def _gen():
+            for step_i in count(start_step):
+                yield slab.sample_packed_windows(
+                    idx_v, seed=self.seed, step_ordinal=step_i,
+                    batch_size=batch_size, seq_len=seq_len, is_chat=is_chat, batch_cls=PackedBatch,
+                )
+
+        return AsyncIteratorPrefetcher(_gen, max_ahead=async_ahead) if async_ahead > 0 else _gen()
 
     def iter_windows(self, start_ordinal, rank, world_size, batch_size, seq_len, **selection):
-        """Only adjacent pairs within a document contribute. Carry the last target across cuts."""
+        """Async ring-buffered `(B, L)` window packer over batched GPU-tokenized curriculum spans."""
         if min(batch_size, seq_len) < 1:
             raise ValueError((batch_size, seq_len))
-        docs = self._iter(start_ordinal, rank, world_size, None, False, True, selection)
-        shape, capacity = (batch_size, seq_len), batch_size * seq_len
-        doc, lo = next(docs, None), 0
-        while doc is not None:
-            x, y, scopes = (array("H", [0]) * capacity for _ in range(3))
-            domains, mask = array("i", [0]) * capacity, array("f", [0.0]) * capacity
-            xm, ym, sm, mm = map(memoryview, (x, y, scopes, mask))
-            pos = slot = 0
-            packed, raw_bytes = False, 0.0
-            while pos < capacity and doc is not None:
-                pairs = doc.pairs
-                take = min(capacity - pos, pairs - lo)
-                dst = slice(pos, pos + take)
-                domains[dst] = array("i", [slot]) * take
-                doc.copy_into(xm[dst], ym[dst], sm[dst], mm[dst])
-                packed |= pos % seq_len != 0
-                raw_bytes += doc.raw_bytes * take / pairs
-                pos, lo, slot = pos + take, lo + take, slot + 1
-                if lo == pairs:
-                    doc, lo = next(docs, None), 0
-            mask_t = torch.frombuffer(mask, dtype=torch.float32).view(shape)
-            yield PackedBatch(
-                torch.frombuffer(x, dtype=torch.uint16).view(shape),
-                torch.frombuffer(y, dtype=torch.uint16).view(shape),
-                torch.frombuffer(scopes, dtype=torch.uint16).view(shape),
-                torch.frombuffer(domains, dtype=torch.int32).view(shape) if packed else None,
-                mask_t,
-                len(mask) - mask.count(0.0),
-                raw_bytes,
-            )
+
+        def _make_stream():
+            spans = self._iter(start_ordinal, rank, world_size, None, False, True, selection)
+            return iter_packed_tensor_windows(spans, batch_size, seq_len, PackedBatch)
+
+        return AsyncIteratorPrefetcher(_make_stream, max_ahead=max(2, min(8, self.prefetch)))

@@ -48,14 +48,18 @@ def main() -> None:
     ap.add_argument("--sizes", type=str, default="768,2048")
     ap.add_argument("--docs-per-source", type=int, default=384)
     ap.add_argument("--max-bytes-per-group", type=int, default=3_145_728)
+    ap.add_argument("--max-single-wire", type=int, default=262_144)
     ap.add_argument("--report", type=Path, default=None)
     args = ap.parse_args()
 
     t0 = time.perf_counter()
-    loader = LiveCorpusLoader(curriculum=args.curriculum, vocab_dir=None, prefetch=4)
-    by_src_docs: dict[str, list[bytes]] = {s: [] for s in loader.source_names}
-    for samp in loader.iter_documents(split="train", is_chat=False, raw=True, stop=768):
-        by_src_docs[samp.source].append(samp.wire)
+    loader = LiveCorpusLoader(curriculum=args.curriculum, vocab_dir=None, prefetch=8)
+    by_src_docs = loader.sample_wire_spans_budgeted(
+        split="train",
+        max_bytes_per_source=args.max_bytes_per_group,
+        max_docs_per_source=args.docs_per_source,
+        max_single_wire=args.max_single_wire,
+    )
     groups: list[list[bytes]] = []
     weights: list[float] = []
     group_meta: list[dict[str, object]] = []

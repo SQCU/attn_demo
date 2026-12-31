@@ -28,6 +28,7 @@ if _VENV_LIB.is_dir() and str(_VENV_LIB) not in sys.path:
     sys.path.insert(0, str(_VENV_LIB))
 
 from src.artifact_publication import bytes_sha256, file_sha256, write_json_atomic
+from src.data.cca.fused_views import engram_keys_view
 from src.data.finite_schedule import run_group_ids
 from src.data.header import DEFAULT_CURRICULUM_PATH, DEFAULT_VOCAB_DIR, LiveCorpusLoader, LiveDocument, ccctok, clodtok
 
@@ -149,7 +150,8 @@ def live_identity(loader: LiveCorpusLoader) -> dict[str, str]:
     files = [Path(__file__), loader.book,
              data / "cca/computer_use.py", data / "cca/swf_inspect.py",
              data / "cca/interactive_rollout.py",
-             data / "cca/corpus_stores.py", data / "cca/live_corpus_loader.py",
+             data / "cca/slab_db.py", data / "cca/corpus_stores.py",
+             data / "cca/live_corpus_loader.py",
              data / "cca/page_renderer.py", data / "cca/source_codecs.py",
              data / "header.py", data / "cca/fused_views.py",
              data / "air/emit_fused.ml", data / "ccctok.py", data / "clodtok.py"]
@@ -163,25 +165,44 @@ def live_identity(loader: LiveCorpusLoader) -> dict[str, str]:
     return {**{p.name: file_sha256(p) for p in files}, "corpus_config": loader.cfg.input_sha256}
 
 
-def load_population(loader: LiveCorpusLoader, name: str, count: int) -> tuple[EvaluationSplit, dict]:
+def load_population(loader: LiveCorpusLoader, name: str, count: int, *, max_tokens: int = 0) -> tuple[EvaluationSplit, dict]:
     split = "holdout" if name.endswith("_val") else "train"
     docs, hashes = [], []
     sources, modalities, predictions = Counter(), Counter(), Counter()
     population = hashlib.sha256()
-    raw_bytes = wire_bytes = 0
+    raw_bytes = wire_bytes = tot_toks = 0
+    chunk_items: list[tuple[int, Any]] = []
+
+    def _flush_chunk() -> bool:
+        nonlocal raw_bytes, wire_bytes, tot_toks
+        if not chunk_items:
+            return False
+        encoded_docs = loader.encode_batch(chunk_items)
+        for (ordinal, sample), doc in zip(chunk_items, encoded_docs, strict=True):
+            n_tok = len(doc.ids_u16)
+            if max_tokens > 0 and docs and tot_toks >= max_tokens:
+                chunk_items.clear()
+                return True
+            docs.append(doc)
+            wire_hex = bytes_sha256(sample.wire)
+            hashes.append(wire_hex)
+            population.update(json.dumps((ordinal, doc.source, doc.parent_id, doc.modality, doc.raw_bytes, sample.prompt_byte_cut)).encode())
+            population.update(bytes.fromhex(wire_hex))
+            raw_bytes += doc.raw_bytes
+            wire_bytes += len(sample.wire)
+            tot_toks += n_tok
+            sources[doc.source] += n_tok
+            modalities[doc.modality] += n_tok
+            predictions[doc.source] += int(torch.frombuffer(doc.loss_mask_u8, dtype=torch.uint8)[1:].sum().item())
+        chunk_items.clear()
+        return max_tokens > 0 and tot_toks >= max_tokens
+
     for ordinal, sample in enumerate(loader.iter_documents(split=split, is_chat=name.startswith("chat_"), raw=True, stop=count)):
-        doc = loader.encode(ordinal, sample)
-        docs.append(doc)
-        wire_hex = bytes_sha256(sample.wire)
-        hashes.append(wire_hex)
-        population.update(json.dumps((ordinal, doc.source, doc.parent_id, doc.modality, doc.raw_bytes, sample.prompt_byte_cut)).encode())
-        population.update(bytes.fromhex(wire_hex))
-        raw_bytes += doc.raw_bytes
-        wire_bytes += len(sample.wire)
-        n_tok = len(_as_bytes(doc.ids_u16)) // 2
-        sources[doc.source] += n_tok
-        modalities[doc.modality] += n_tok
-        predictions[doc.source] += int(_as_u8_t(doc.loss_mask_u8)[1:].sum())
+        chunk_items.append((ordinal, sample))
+        if len(chunk_items) >= 32 and _flush_chunk():
+            break
+    if chunk_items:
+        _flush_chunk()
     return EvaluationSplit(name, tuple(docs), tuple(hashes)), {
         "num_docs": len(docs), "num_tokens": sum(sources.values()), "raw_bytes": raw_bytes,
         "wire_bytes": wire_bytes, "source_tokens": dict(sources), "modality_tokens": dict(modalities),
@@ -190,7 +211,7 @@ def load_population(loader: LiveCorpusLoader, name: str, count: int) -> tuple[Ev
 
 
 def extract_engram_keys(split: EvaluationSplit, num_buckets: int = 65536) -> EngramKeys:
-    """Reset the shared cursor per document. Row i predicts ID i+1 only."""
+    """Reset the shared cursor per document. Row i predicts ID i+1 only (zero intermediate `bytes` copies)."""
     t0 = time.perf_counter()
     doc_ids = [_as_u16_t(d.ids_u16) for d in split.docs]
     n = sum(max(0, t.numel() - 1) for t in doc_ids)
@@ -199,6 +220,8 @@ def extract_engram_keys(split: EvaluationSplit, num_buckets: int = 65536) -> Eng
     fitting = split.name == "pretrain_train"
     cols = (0, 4, 8, 12, 14, 16, 20, 21) if fitting else tuple(range(24))
     bucket_cols = (4, 5, 6, 7, 14, 15, 20) if fitting else tuple(range(24))
+    cols_idx = list(cols)
+    bcols_idx = list(bucket_cols)
     targets = torch.empty(n, dtype=torch.int64)
     groups = torch.empty(n, dtype=torch.int64)
     keys = torch.empty((n, len(cols)), dtype=torch.int64)
@@ -211,16 +234,11 @@ def extract_engram_keys(split: EvaluationSplit, num_buckets: int = 65536) -> Eng
         stop = start + ids.numel() - 1
         targets[start:stop] = ids[1:]
         groups[start:stop] = origins.setdefault((d.src_id, d.parent_id), len(origins))
-        id_bytes = _as_bytes(d.ids_u16)[:-2]
-        sc_bytes = _as_bytes(d.scopes_u16)[:-2]
-        packed = clodtok.engram_extract_keys(id_bytes, sc_bytes, num_buckets)
-        for buf, lo, hi in zip(packed[:3], (0, 12, 20), (12, 20, 24), strict=True):
-            block = _u64_ord_from_bytes(buf).reshape(-1, hi - lo)
-            sel = [c for c in cols if lo <= c < hi]
-            if sel:
-                first = cols.index(sel[0])
-                keys[start:stop, first:first + len(sel)] = block[:, [c - lo for c in sel]]
-        buckets[start:stop] = _u32_i64_from_bytes(packed.buckets_24head).reshape(-1, 24)[:, list(bucket_cols)]
+        ids_v = torch.frombuffer(d.ids_u16, dtype=torch.uint16)[:-1]
+        sc_v = torch.frombuffer(d.scopes_u16, dtype=torch.uint16)[:-1]
+        k64, b32 = engram_keys_view(ids_v, sc_v, int(num_buckets))
+        keys[start:stop] = (k64[:, cols_idx] ^ _SIGN_BIT)
+        buckets[start:stop] = b32[:, bcols_idx].to(torch.int64) & 0xFFFFFFFF
         if ids.numel() >= 3:
             z = ids == 0
             triples += ids.numel() - 2
@@ -232,7 +250,7 @@ def extract_engram_keys(split: EvaluationSplit, num_buckets: int = 65536) -> Eng
 
     return EngramKeys(groups, targets, family("S", (2, 3, 4)), family("E", (2, 3, 4)), family("M", (3, 4)),
                       keys, buckets, bucket_cols, triples, zeros / max(1, triples),
-                      "clodtok.engram_extract_keys", time.perf_counter() - t0)
+                      "engram_keys_view", time.perf_counter() - t0)
 
 
 def compute_frequency_metrics(

@@ -1,8 +1,7 @@
-"""Pure backing stores (Folder/ZIP/Parquet/SQLite/UHC) and muxed corpus retokenizers."""
+"""Pure backing stores (Folder/ZIP/Parquet/SlabDB/UHC) and async muxed corpus retokenizers."""
 from __future__ import annotations
 
-from concurrent.futures import ThreadPoolExecutor
-from contextlib import closing
+from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 import fnmatch
 import gzip
 from heapq import nsmallest
@@ -13,9 +12,7 @@ import os
 from pathlib import Path
 import re
 import resource
-import sqlite3
 import struct
-import tempfile
 import time
 from typing import NamedTuple
 import zlib
@@ -24,10 +21,19 @@ from src.literal_json import literal_json_loads
 
 from ..ccctok import (
     DeclaredClosure,
+    decode_varint_buf,
     encode_varint,
-    read_varint,
     tokenize,
     zigzag_decode,
+)
+from .slab_db import (
+    ParquetLazySlice,
+    ParquetOctetShard,
+    SlabSlice,
+    _ParquetPageSpec,
+    _cached_ro_fd,
+    pread_file_slice,
+    query_memory_db_records,
 )
 from .source_codecs import (
     DEFAULT_MUX_REENCODE_CONFIG,
@@ -131,7 +137,7 @@ class OctetRecord(NamedTuple):
     uri: str
     mime: str
     byte_length: int
-    backing: FileSlice | bytes
+    backing: FileSlice | ParquetLazySlice | SlabSlice | bytes
     parent_id: str = ""
     raw_bytes: int = 0
 
@@ -139,62 +145,94 @@ class OctetRecord(NamedTuple):
         match self.backing:
             case bytes() as raw:
                 return raw
+            case SlabSlice() as sl:
+                return sl.read_bytes()
+            case ParquetLazySlice() as psl:
+                return psl.read_bytes()
             case FileSlice(path, offset, compressed, deflate_bytes):
-                with path.open("rb") as stream:
-                    stream.seek(offset)
-                    if deflate_bytes:
-                        return zlib.decompress(stream.read(deflate_bytes), -15)[:self.byte_length]
-                    if compressed is None:
-                        return stream.read(self.byte_length)
-                    with gzip.GzipFile(fileobj=stream) as page:
-                        page.seek(compressed)
-                        return page.read(self.byte_length)
+                return pread_file_slice(path, offset, self.byte_length, deflate_bytes, compressed)
 
 
 def resolve_store_path(base: Path, name: str | Path) -> Path:
     return (base / Path(name).expanduser()).resolve()
 
 
-def _compact(stream, tag=12):
+def _compact_buf(buf: bytes | memoryview, pos: int = 0, tag: int = 12):
     match tag:
-        case 1 | 2: return tag == 1
-        case 3: return stream.read(1)[0]
-        case 4 | 5 | 6: return zigzag_decode(read_varint(stream))
-        case 7: return struct.unpack("<d", stream.read(8))[0]
-        case 8: return stream.read(read_varint(stream))
+        case 1 | 2:
+            return tag == 1, pos
+        case 3:
+            return buf[pos], pos + 1
+        case 4 | 5 | 6:
+            v, pos = decode_varint_buf(buf, pos)
+            if v < 0:
+                raise ValueError("Invalid compact varint")
+            return zigzag_decode(v), pos
+        case 7:
+            return struct.unpack_from("<d", buf, pos)[0], pos + 8
+        case 8:
+            ln, pos = decode_varint_buf(buf, pos)
+            if ln < 0:
+                raise ValueError("Invalid compact binary length")
+            return bytes(buf[pos:pos + ln]), pos + ln
         case 9 | 10:
-            n, elem = divmod(stream.read(1)[0], 16)
-            return [_compact(stream, elem) for _ in range(read_varint(stream) if n == 15 else n)]
+            n, elem = divmod(buf[pos], 16)
+            pos += 1
+            if n == 15:
+                n, pos = decode_varint_buf(buf, pos)
+            items = []
+            for _ in range(n):
+                it, pos = _compact_buf(buf, pos, elem)
+                items.append(it)
+            return items, pos
         case 11:
-            n = read_varint(stream)
+            n, pos = decode_varint_buf(buf, pos)
             if not n:
-                return {}
-            k, v = divmod(stream.read(1)[0], 16)
-            return {_compact(stream, k): _compact(stream, v) for _ in range(n)}
+                return {}, pos
+            k_t, v_t = divmod(buf[pos], 16)
+            pos += 1
+            out = {}
+            for _ in range(n):
+                k, pos = _compact_buf(buf, pos, k_t)
+                v, pos = _compact_buf(buf, pos, v_t)
+                out[k] = v
+            return out, pos
         case 12:
             fields, last = {}, 0
-            while header := stream.read(1)[0]:
+            while pos < len(buf):
+                header = buf[pos]
+                pos += 1
+                if header == 0:
+                    break
                 delta, kind = divmod(header, 16)
-                last = last + delta if delta else _compact(stream, 4)
-                fields[last] = _compact(stream, kind)
-            return fields
-        case _: raise ValueError(f"Unknown compact type {tag}")
+                if delta:
+                    last += delta
+                else:
+                    last, pos = _compact_buf(buf, pos, 4)
+                fields[last], pos = _compact_buf(buf, pos, kind)
+            return fields, pos
+        case _:
+            raise ValueError(f"Unknown compact type {tag}")
 
 
 def _field_bytes(*fields) -> bytes:
     out, last = bytearray(), 0
     for number, kind, value in fields:
-        out.append(((number - last) << 4) | kind); last = number
+        out.append(((number - last) << 4) | kind)
+        last = number
         match kind:
-            case 5 | 6: out.extend(encode_varint(value << 1))
-            case 8: out.extend(encode_varint(len(value)) + value)
+            case 5 | 6:
+                out.extend(encode_varint(value << 1))
+            case 8:
+                out.extend(encode_varint(len(value)) + value)
             case 9:
                 elem, items = value
                 out.append((min(15, len(items)) << 4) | elem)
                 if len(items) >= 15:
                     out.extend(encode_varint(len(items)))
                 out.extend(b"".join(items))
-            case 12: out.extend(value)
+            case 12:
+                out.extend(value)
     out.append(0)
     return bytes(out)
 
@@ -213,55 +251,84 @@ def encode_parquet_columns(columns: dict[str, list[bytes]], compress: bool = Fal
         page = _field_bytes((1, 5, count), (2, 5, 0), (3, 5, 3), (4, 5, 3))
         header = _field_bytes((1, 5, 0), (2, 5, len(plain)), (3, 5, len(payload)), (5, 12, page))
         offset, size = len(data), len(header) + len(plain)
-        data.extend(header + payload); total += size
-        meta = _field_bytes((1, 5, 6), (2, 9, (5, [b"\0"])), (3, 9, (8, [encode_varint(len(key)) + key])),
-                            (4, 5, 2 if compress else 0), (5, 6, count), (6, 6, size),
-                            (7, 6, len(data) - offset), (9, 6, offset))
+        data.extend(header + payload)
+        total += size
+        meta = _field_bytes(
+            (1, 5, 6), (2, 9, (5, [b"\0"])), (3, 9, (8, [encode_varint(len(key)) + key])),
+            (4, 5, 2 if compress else 0), (5, 6, count), (6, 6, size),
+            (7, 6, len(data) - offset), (9, 6, offset),
+        )
         chunks.append(_field_bytes((2, 6, offset), (3, 12, meta)))
-    footer = _field_bytes((1, 5, 1), (2, 9, (12, schema)), (3, 6, count),
-                          (4, 9, (12, [_field_bytes((1, 9, (12, chunks)), (2, 6, total), (3, 6, count))])),
-                          (6, 8, b"cca3"))
+    footer = _field_bytes(
+        (1, 5, 1), (2, 9, (12, schema)), (3, 6, count),
+        (4, 9, (12, [_field_bytes((1, 9, (12, chunks)), (2, 6, total), (3, 6, count))])),
+        (6, 8, b"cca3"),
+    )
     return bytes(data + footer + struct.pack("<I", len(footer)) + b"PAR1")
 
 
-def _parquet_rows(path: Path, columns, lazy=None):
-    with path.open("rb") as stream:
-        if stream.read(4) != b"PAR1":
-            raise ValueError(f"{path}: bad PAR1 magic")
-        stream.seek(-8, os.SEEK_END)
-        size, magic = struct.unpack("<I4s", stream.read(8))
-        if magic != b"PAR1":
-            raise ValueError(f"{path}: bad PAR1 footer")
-        stream.seek(-8 - size, os.SEEK_END)
-        for group in _compact(stream)[4]:
-            values = {}
-            for chunk in group[1]:
-                meta = chunk[3]; key = meta[3][-1].decode()
-                if key not in columns:
-                    continue
-                if meta[1] != 6 or meta[4] not in (0, 2):
-                    raise ValueError("Expected uncompressed or GZIP byte arrays")
-                col = values[key] = []; stream.seek(meta[9])
-                while len(col) < group[3]:
-                    header = _compact(stream)
+def _parquet_rows(path: Path, columns, lazy: str | None = None):
+    """Zero-seek `os.pread` PAR1 reader with lazy MAP_SHARED page caching for `lazy` octet columns."""
+    fd = _cached_ro_fd(path)
+    file_sz = os.fstat(fd).st_size
+    if file_sz < 12 or os.pread(fd, 4, 0) != b"PAR1":
+        raise ValueError(f"{path}: bad PAR1 magic")
+    f_size, magic = struct.unpack("<I4s", os.pread(fd, 8, file_sz - 8))
+    if magic != b"PAR1" or file_sz < 12 + f_size:
+        raise ValueError(f"{path}: bad PAR1 footer")
+    footer_buf = os.pread(fd, f_size, file_sz - 8 - f_size)
+    footer, _ = _compact_buf(footer_buf, 0, 12)
+    unpack_u32 = struct.Struct("<I").unpack_from
+
+    for group in footer[4]:
+        n_rows = int(group[3])
+        values: dict[str, list] = {}
+        for chunk in group[1]:
+            meta = chunk[3]
+            key = meta[3][-1].decode()
+            if key not in columns:
+                continue
+            if meta[1] != 6 or meta[4] not in (0, 2):
+                raise ValueError("Expected uncompressed or GZIP byte arrays")
+            is_gz = meta[4] == 2
+            cur_off = int(meta[9])
+            if key == lazy:
+                # Index page descriptors ONLY: zero payload decompression or disk read at open time!
+                page_specs: list[_ParquetPageSpec] = []
+                seen = 0
+                while seen < n_rows:
+                    hdr_probe = os.pread(fd, min(64, file_sz - cur_off), cur_off)
+                    header, hdr_len = _compact_buf(hdr_probe, 0, 12)
                     if header[1] != 0 or header[5][2] != 0:
                         raise ValueError("Expected a PLAIN data page")
-                    start = stream.tell()
-                    page = gzip.GzipFile(fileobj=stream) if meta[4] else stream
-                    try:
-                        for _ in range(header[5][1]):
-                            length, = struct.unpack("<I", page.read(4))
-                            if key == lazy:
-                                col.append((FileSlice(path, start, page.tell()) if meta[4] else FileSlice(path, page.tell()), length))
-                                page.seek(length, os.SEEK_CUR)
-                            else:
-                                col.append(page.read(length))
-                    finally:
-                        if page is not stream:
-                            page.close()
-                    stream.seek(start + header[3])
-            for i in range(group[3]):
-                yield {k: col[i] for k, col in values.items()}
+                    uncomp_sz, comp_sz, page_rows = int(header[2]), int(header[3]), int(header[5][1])
+                    data_off = cur_off + hdr_len
+                    page_specs.append(_ParquetPageSpec(data_off, comp_sz, uncomp_sz, page_rows, is_gz))
+                    seen += page_rows
+                    cur_off = data_off + comp_sz
+                shard = ParquetOctetShard(path, tuple(page_specs))
+                values[key] = [(ParquetLazySlice(shard, r_i), 0) for r_i in range(n_rows)]
+            else:
+                col: list[bytes] = []
+                values[key] = col
+                while len(col) < n_rows:
+                    hdr_probe = os.pread(fd, min(64, file_sz - cur_off), cur_off)
+                    header, hdr_len = _compact_buf(hdr_probe, 0, 12)
+                    if header[1] != 0 or header[5][2] != 0:
+                        raise ValueError("Expected a PLAIN data page")
+                    comp_sz, page_rows = int(header[3]), int(header[5][1])
+                    data_off = cur_off + hdr_len
+                    raw_page = os.pread(fd, comp_sz, data_off)
+                    plain = zlib.decompress(raw_page, 16 + zlib.MAX_WBITS) if is_gz else raw_page
+                    p_pos = 0
+                    for _ in range(page_rows):
+                        ln = unpack_u32(plain, p_pos)[0]
+                        p_pos += 4
+                        col.append(plain[p_pos:p_pos + ln])
+                        p_pos += ln
+                    cur_off = data_off + comp_sz
+        for i in range(n_rows):
+            yield {k: col[i] for k, col in values.items()}
 
 
 def _mime(name: str, ov: str = "") -> str:
@@ -272,7 +339,8 @@ def _mime(name: str, ov: str = "") -> str:
 
 
 def raster_manifest_rows(manifest: str, base: Path):
-    path = resolve_store_path(base, manifest); data = literal_json_loads(path.read_bytes())
+    path = resolve_store_path(base, manifest)
+    data = literal_json_loads(path.read_bytes())
     for m in data["members"]:
         match data["format"]:
             case "attn_demo_immutable_raster_source_manifest_v1":
@@ -301,83 +369,80 @@ def opus_manifest_rows(manifest: str, media_names: tuple[str, ...], base: Path):
 
 
 def iter_zip_stream_slices(zip_path: Path):
-    fd = os.open(zip_path, os.O_RDONLY)
-    try:
-        sz, win = os.fstat(fd).st_size, 4_194_304
-        if sz < 30:
-            return
-        def find_sig(sig: bytes, q: int) -> int:
-            while q < sz:
-                k = os.pread(fd, min(win + 32, sz - q), q).find(sig)
-                if k >= 0:
-                    return q + k
-                q += win
-            return -1
-        pos = 0
-        while pos + 30 <= sz:
-            hdr = os.pread(fd, min(4096, sz - pos), pos)
-            if hdr[:4] != b"PK\x03\x04":
-                nxt = find_sig(b"PK\x03\x04", pos + 1)
-                if nxt < 0:
+    fd = _cached_ro_fd(zip_path)
+    sz, win = os.fstat(fd).st_size, 4_194_304
+    if sz < 30:
+        return
+
+    def find_sig(sig: bytes, q: int) -> int:
+        while q < sz:
+            k = os.pread(fd, min(win + 32, sz - q), q).find(sig)
+            if k >= 0:
+                return q + k
+            q += win
+        return -1
+
+    pos = 0
+    while pos + 30 <= sz:
+        hdr = os.pread(fd, min(4096, sz - pos), pos)
+        if hdr[:4] != b"PK\x03\x04":
+            nxt = find_sig(b"PK\x03\x04", pos + 1)
+            if nxt < 0:
+                break
+            pos = nxt
+            continue
+        _, flg, comp, _, _, _, csz, usz, nlen, elen = struct.unpack_from("<HHHHHIIIHH", hdr, 4)
+        if 30 + nlen > len(hdr):
+            hdr = os.pread(fd, min(30 + nlen, sz - pos), pos)
+        nm = hdr[30:30 + nlen].decode("utf-8", errors="replace")
+        d0, trunc = pos + 30 + nlen + elen, False
+        if flg & 8:
+            q = d0
+            while True:
+                dd = find_sig(b"PK\x07\x08", q)
+                if dd < 0 or dd + 16 > sz:
+                    csz = usz = max(0, sz - d0)
+                    pos, trunc = sz, True
                     break
-                pos = nxt; continue
-            _, flg, comp, _, _, _, csz, usz, nlen, elen = struct.unpack_from("<HHHHHIIIHH", hdr, 4)
-            if 30 + nlen > len(hdr):
-                hdr = os.pread(fd, min(30 + nlen, sz - pos), pos)
-            nm = hdr[30:30 + nlen].decode("utf-8", errors="replace")
-            d0, trunc = pos + 30 + nlen + elen, False
-            if flg & 8:
-                q = d0
-                while True:
-                    dd = find_sig(b"PK\x07\x08", q)
-                    if dd < 0 or dd + 16 > sz:
-                        csz = usz = max(0, sz - d0); pos, trunc = sz, True; break
-                    tail = os.pread(fd, min(26, sz - dd), dd)
-                    _, cs32, us32 = struct.unpack_from("<III", tail, 4)
-                    if cs32 == dd - d0 and (len(tail) == 16 or tail[16:18] == b"PK"):
-                        csz, usz, pos = cs32, us32, dd + 16; break
-                    if len(tail) >= 24:
-                        _, cs64, us64 = struct.unpack_from("<IQQ", tail, 4)
-                        if cs64 == dd - d0 and (len(tail) == 24 or tail[24:26] == b"PK"):
-                            csz, usz, pos = cs64, us64, dd + 24; break
-                    q = dd + 1
-            else:
-                pos = d0 + csz
-            if not nm.endswith("/") and (comp == 0 or (comp == 8 and not trunc)) and d0 + csz <= sz:
-                yield nm, usz if comp == 8 else csz, FileSlice(zip_path, d0, None, csz if comp == 8 else 0)
-    finally:
-        os.close(fd)
+                tail = os.pread(fd, min(26, sz - dd), dd)
+                _, cs32, us32 = struct.unpack_from("<III", tail, 4)
+                if cs32 == dd - d0 and (len(tail) == 16 or tail[16:18] == b"PK"):
+                    csz, usz, pos = cs32, us32, dd + 16
+                    break
+                if len(tail) >= 24:
+                    _, cs64, us64 = struct.unpack_from("<IQQ", tail, 4)
+                    if cs64 == dd - d0 and (len(tail) == 24 or tail[24:26] == b"PK"):
+                        csz, usz, pos = cs64, us64, dd + 24
+                        break
+                q = dd + 1
+        else:
+            pos = d0 + csz
+        if not nm.endswith("/") and (comp == 0 or (comp == 8 and not trunc)) and d0 + csz <= sz:
+            yield nm, usz if comp == 8 else csz, FileSlice(zip_path, d0, None, csz if comp == 8 else 0)
 
 
 def _folder_rows(src: FolderSource, base: Path):
     root = resolve_store_path(base, src.root)
     patterns = tuple(p.lower() for p in src.select)
     if root.is_file() and root.suffix.lower() == ".zip":
-        matched = ((Path(nm).name, f"zip://{root}#{nm}", _mime(nm, src.mime), usz, sl, nm)
-                   for nm, usz, sl in iter_zip_stream_slices(root)
-                   if any(fnmatch.fnmatchcase(Path(nm).name.lower(), p) or fnmatch.fnmatchcase(nm.lower(), p) for p in patterns))
-        yield from (islice(matched, src.limit) if src.limit else matched); return
+        matched = (
+            (Path(nm).name, f"zip://{root}#{nm}", _mime(nm, src.mime), usz, sl, nm)
+            for nm, usz, sl in iter_zip_stream_slices(root)
+            if any(fnmatch.fnmatchcase(Path(nm).name.lower(), p) or fnmatch.fnmatchcase(nm.lower(), p) for p in patterns)
+        )
+        yield from (islice(matched, src.limit) if src.limit else matched)
+        return
     files = root.rglob("*") if src.recursive else root.glob("*")
-    selected = (f for f in files if f.is_file() and any(
-        fnmatch.fnmatchcase(f.name.lower(), p) or fnmatch.fnmatchcase(f.relative_to(root).as_posix().lower(), p)
-        for p in patterns))
+    selected = (
+        f for f in files
+        if f.is_file() and any(
+            fnmatch.fnmatchcase(f.name.lower(), p) or fnmatch.fnmatchcase(f.relative_to(root).as_posix().lower(), p)
+            for p in patterns
+        )
+    )
     for file in nsmallest(src.limit, selected) if src.limit else sorted(selected):
-        yield file.name, str(file), _mime(file.name, src.mime), file.stat().st_size, FileSlice(file), file.name
-
-
-def _sql_rows(src: MemoryDBSource, inputs):
-    with closing(sqlite3.connect(":memory:")) as db:
-        db.execute("PRAGMA temp_store=MEMORY"); db.executescript(src.schema_sql)
-        parents = {}
-        for rec in inputs:
-            parents[rec.name] = rec.parent_id
-            db.execute(f"INSERT INTO {src.ingest_table} (source,name,uri,mime,octets) VALUES (?,?,?,?,?)",
-                       (rec.source, rec.name, rec.uri, rec.mime, rec.read_bytes()))
-        db.row_factory = sqlite3.Row
-        for i, row in enumerate(db.execute(src.query)):
-            fields = dict(row)
-            name, raw = str(fields.get(src.name_column, f"db_{i}")), bytes(fields[src.octet_column])
-            yield name, f"memory_db://{src.name}/{i}", _mime(name, fields.get(src.mime_column)), len(raw), raw, parents.get(name, name)
+        sz = file.stat().st_size
+        yield file.name, str(file), _mime(file.name, src.mime), sz, FileSlice(file), file.name, sz
 
 
 def _source_rows(src, specs, base, state):
@@ -385,20 +450,22 @@ def _source_rows(src, specs, base, state):
         case FolderSource():
             yield from _folder_rows(src, base)
         case ParquetSource():
-            cols = (src.name_column, src.mime_column, src.octet_column, src.parent_column, src.raw_bytes_column)
+            cols = (src.name_column, src.mime_column, src.octet_column, src.parent_column, src.raw_bytes_column, "byte_length")
             for path in (resolve_store_path(base, p) for p in src.paths):
                 if path.exists():
                     for i, row in enumerate(_parquet_rows(path, cols, src.octet_column)):
                         name = row.get(src.name_column, f"r{i}".encode()).decode(errors="replace")
                         mime = row.get(src.mime_column, b"").decode(errors="replace")
                         parent = row[src.parent_column].decode(errors="replace") if src.parent_column in row else name
-                        span, length = row[src.octet_column]
+                        span, hint_len = row[src.octet_column]
                         rb = row.get(src.raw_bytes_column, b"")
-                        raw_sz = struct.unpack("<Q", rb)[0] if len(rb) == 8 else (int(rb.decode()) if rb.isdigit() else length)
-                        yield name, f"parquet://{path}#{i}", _mime(name, mime), length, span, parent, raw_sz
+                        raw_sz = struct.unpack("<Q", rb)[0] if len(rb) == 8 else (int(rb.decode()) if rb.isdigit() else hint_len)
+                        bl_b = row.get("byte_length", b"")
+                        bl_sz = struct.unpack("<Q", bl_b)[0] if len(bl_b) == 8 else (hint_len or raw_sz)
+                        yield name, f"parquet://{path}#{i}", _mime(name, mime), bl_sz, span, parent, raw_sz
         case MemoryDBSource():
             inputs = (rec for name in src.ingest_sources for rec in source_records(specs, base, name, state))
-            yield from _sql_rows(src, inputs)
+            yield from query_memory_db_records(src, inputs, _mime)
         case IndexedCorpusSource():
             return
 
@@ -408,8 +475,10 @@ def source_records(specs, base, name, state):
     if key not in state:
         src = next(s for s in specs if s.name == name)
         rows = _source_rows(src, specs, base, state)
-        state[key] = tuple(OctetRecord(f"{name}:{i:04d}", name, *row)
-                           for i, row in enumerate(islice(rows, getattr(src, "limit", 0) or None)))
+        state[key] = tuple(
+            OctetRecord(f"{name}:{i:04d}", name, *row)
+            for i, row in enumerate(islice(rows, getattr(src, "limit", 0) or None))
+        )
     return state[key]
 
 
@@ -421,7 +490,8 @@ def collect_source_records(specs, base_dir, *, state_cache=None) -> tuple[OctetR
 def _norm_uhc_ref(uri: str) -> str:
     for pfx in ("http://www.mspaintadventures.com/", "http://mspaintadventures.com/", "assets://", "/"):
         if uri.startswith(pfx):
-            uri = uri[len(pfx):]; break
+            uri = uri[len(pfx):]
+            break
     return uri.replace("/Sfiles/", "/")
 
 
@@ -435,7 +505,8 @@ def load_uhc_story_index(pack_or_mspa: Path) -> tuple[Path, Path, dict[str, tupl
     while pos < n:
         ch = raw[pos]
         if ch == 34:
-            s0 = pos; pos += 1
+            s0 = pos
+            pos += 1
             while pos < n and raw[pos] != 34:
                 pos += 2 if raw[pos] == 92 else 1
             if depth == 2:
@@ -450,7 +521,11 @@ def load_uhc_story_index(pack_or_mspa: Path) -> tuple[Path, Path, dict[str, tupl
             depth -= 1
         pos += 1
     del raw
-    candidates = [f"{p:06d}" for rng in ((1901, 4298), (4300, 4937), (4939, 4987), (4989, 9801), (9805, 10030)) for p in range(rng[0], rng[1] + 1)] + ["darkcage", "darkcage2", "pony", "pony2"]
+    candidates = [
+        f"{p:06d}"
+        for rng in ((1901, 4298), (4300, 4937), (4939, 4987), (4989, 9801), (9805, 10030))
+        for p in range(rng[0], rng[1] + 1)
+    ] + ["darkcage", "darkcage2", "pony", "pony2"]
     present = tuple(pid for pid in candidates if pid in idx_m)
     return pack_root, mspa_path, idx_m, present
 
@@ -465,7 +540,8 @@ def load_uhc_views_and_assets(pack_or_mspa: Path) -> tuple[dict[str, list[bytes]
         sp = idx_m.get(pid)
         if not sp:
             continue
-        pslice = raw[sp[0]:sp[1]]; record_f.append(pslice)
+        pslice = raw[sp[0]:sp[1]]
+        record_f.append(pslice)
         rec = literal_json_loads(b"{" + pslice + b"}")[pid]
         for mp in rec.get("media", ()):
             if isinstance(mp, str):
@@ -477,7 +553,8 @@ def load_uhc_views_and_assets(pack_or_mspa: Path) -> tuple[dict[str, list[bytes]
         for slot in ("title", "content", "scratchTooltip"):
             val = rec.get(slot)
             if isinstance(val, str):
-                vb = val.encode("utf-8"); markup_f.append(vb)
+                vb = val.encode("utf-8")
+                markup_f.append(vb)
                 if is_late:
                     later_f.append(vb)
                 for m in _IMG_SRC_RE.finditer(vb):
@@ -517,14 +594,17 @@ def load_uhc_views_and_assets(pack_or_mspa: Path) -> tuple[dict[str, list[bytes]
     game_f: list[bytes] = []
     swf_text_f: list[bytes] = []
     from .swf_inspect import extract_swf_text_and_buttons
+
     for rel in sorted_assets:
-        base = rel.rsplit("/", 1)[-1]; ext = base.rsplit(".", 1)[-1].lower() if "." in base else ""
+        base = rel.rsplit("/", 1)[-1]
+        ext = base.rsplit(".", 1)[-1].lower() if "." in base else ""
         if ext in ("xml", "html", "js", "txt") or base in ("text", "text2"):
             fp = pack_root / rel
             if fp.is_file():
                 rb = fp.read_bytes()
                 try:
-                    rb.decode("utf-8"); game_f.append(rb)
+                    rb.decode("utf-8")
+                    game_f.append(rb)
                 except UnicodeDecodeError:
                     pass
         elif ext == "swf":
@@ -535,7 +615,10 @@ def load_uhc_views_and_assets(pack_or_mspa: Path) -> tuple[dict[str, list[bytes]
                     lines = [*info.static_texts, *info.edit_texts, *info.avm_dialogue]
                     if lines:
                         swf_text_f.append("\n".join(lines).encode("utf-8", errors="replace"))
-    return {"markup": markup_f, "later": later_f, "record": record_f, "damara": damara_f, "game": game_f, "swf_text": swf_text_f}, sorted_assets
+    return {
+        "markup": markup_f, "later": later_f, "record": record_f,
+        "damara": damara_f, "game": game_f, "swf_text": swf_text_f,
+    }, sorted_assets
 
 
 def iter_uhc_pack_slices(pack_root: Path, *, referenced_only: bool = False):
@@ -564,24 +647,33 @@ def iter_uhc_pack_slices(pack_root: Path, *, referenced_only: bool = False):
 def retokenize_muxed_slice_stream(
     slices_iter, vt, eng, stream_large_fn, *, max_files: int = 0, decode_media: bool = True, mux_cfg: MuxReencodeConfig | None = None,
 ) -> dict[str, object]:
-    """Stream-demux, >95%-Opus reference-transcode, GPU/ANE (T,R,C) chirplet-encode, remux, and clodtok-tile a corpus."""
+    """Asynchronously demux, >95%-Opus transcode, GPU/ANE (T,R,C) chirplet-encode, and clodtok-tile a corpus.
+
+    Drains background decode jobs out-of-order (`FIRST_COMPLETED`) with zero FIFO head-of-line blocking
+    and zero temporary-file disk spills.
+    """
     from .fused_views import _closure_frame_sample_cost, encode_closures_fused
+
     cfg, t0 = mux_cfg or DEFAULT_MUX_REENCODE_CONFIG, time.perf_counter()
     t_txt, t_byt = FOURCC_TEXT, FOURCC_BYTE
     n_files = n_gif = n_raster = n_audio = n_video = n_swf = n_ts = n_txt = n_bin = n_stream = 0
     in_b = wire_b = tok_n = opus_b = 0
     gif_q, gif_b, cls_q, cls_nf, cls_ns, wire_q, wire_qb = [], 0, [], 0, 0, [], 0
-    cur_p, cur_fd = None, -1
 
     def flush_gifs(aw: int | None = None) -> None:
         nonlocal gif_b, wire_b, tok_n
         if not gif_q:
             return
         with eng._lock:
-            rv, rm, fv, fm = eng.pin_gif_corpus(gif_q, arrival_window=aw or cfg.motion_arrival_window, chirplet=True, chirp_rate_idx=cfg.motion_chirp_rate_idx, quant_shift=cfg.motion_quant_shift, deadzone=cfg.motion_deadzone)
+            rv, rm, fv, fm = eng.pin_gif_corpus(
+                gif_q, arrival_window=aw or cfg.motion_arrival_window, chirplet=True,
+                chirp_rate_idx=cfg.motion_chirp_rate_idx, quant_shift=cfg.motion_quant_shift, deadzone=cfg.motion_deadzone,
+            )
             res = eng.encode_field_batch(rv, rm, fv, fm, vocab=vt, want_ids=True, rounds=1, any_gif=True)
-            wire_b += int(res.ccc_wire.numel()); tok_n += int(res.ids_u16.numel())
-        gif_q.clear(); gif_b = 0
+            wire_b += int(res.ccc_wire.numel())
+            tok_n += int(res.ids_u16.numel())
+        gif_q.clear()
+        gif_b = 0
 
     def flush_cls() -> None:
         nonlocal cls_nf, cls_ns, wire_b, tok_n
@@ -590,17 +682,23 @@ def retokenize_muxed_slice_stream(
         with eng._lock:
             sv, sm, fv, fm = eng.pin_closures(cls_q)
             res = eng.encode_field_batch(sv, sm, fv, fm, vocab=vt, want_ids=True, rounds=1, any_gif=False)
-            wire_b += int(res.ccc_wire.numel()); tok_n += int(res.ids_u16.numel())
-        cls_q.clear(); cls_nf = cls_ns = 0
+            wire_b += int(res.ccc_wire.numel())
+            tok_n += int(res.ids_u16.numel())
+        cls_q.clear()
+        cls_nf = cls_ns = 0
 
     def push_closure(cl: DeclaredClosure) -> None:
         nonlocal cls_nf, cls_ns
         nf, ns, pb = _closure_frame_sample_cost(cl)
         if nf > 28_000 or ns > 24_000_000 or pb > 8_000_000:
-            flush_cls(); push_wire(encode_closures_fused([cl], eng=eng)[0][0]); return
+            flush_cls()
+            push_wire(encode_closures_fused([cl], eng=eng)[0][0])
+            return
         if cls_q and (len(cls_q) >= 32 or cls_nf + nf > 28_000 or cls_ns + ns > 24_000_000):
             flush_cls()
-        cls_q.append(cl); cls_nf += nf; cls_ns += ns
+        cls_q.append(cl)
+        cls_nf += nf
+        cls_ns += ns
 
     def push_wire(w: bytes) -> None:
         nonlocal wire_qb, wire_b, tok_n
@@ -608,10 +706,13 @@ def retokenize_muxed_slice_stream(
             flush_wires()
             with eng._lock:
                 c_ids, _, _, _ = eng.encode_wires_batch([w], vt)
-            wire_b += len(w); tok_n += int(c_ids.numel()); return
+            wire_b += len(w)
+            tok_n += int(c_ids.numel())
+            return
         if wire_q and (wire_qb + len(w) > 8_000_000 or len(wire_q) >= 512):
             flush_wires()
-        wire_q.append(w); wire_qb += len(w)
+        wire_q.append(w)
+        wire_qb += len(w)
 
     def flush_wires() -> None:
         nonlocal wire_qb, wire_b, tok_n
@@ -619,30 +720,40 @@ def retokenize_muxed_slice_stream(
             return
         with eng._lock:
             ids_t, _, _, _ = eng._encode_wires_chunk(wire_q, vt, count_only=True)
-        wire_b += wire_qb; tok_n += int(ids_t.numel()); wire_q.clear(); wire_qb = 0
+        wire_b += wire_qb
+        tok_n += int(ids_t.numel())
+        wire_q.clear()
+        wire_qb = 0
 
-    def read_slice_bytes(fd: int, sl: FileSlice, usz: int) -> bytes:
-        rb = os.pread(fd, sl.deflate_bytes or usz, sl.offset)
-        return zlib.decompress(rb, -15)[:usz] if sl.deflate_bytes else rb
+    pool = ThreadPoolExecutor(max_workers=10)
+    pending_futs: dict[Future, str] = {}
 
-    pool = ThreadPoolExecutor(max_workers=8)
-    pending_jobs: list = []
-
-    def drain_jobs(limit: int = 0) -> None:
+    def drain_completed(max_in_flight: int = 0) -> None:
         nonlocal n_audio, n_video, n_swf, n_raster, n_bin, opus_b
-        while len(pending_jobs) > limit:
-            kind_j, fut = pending_jobs.pop(0)
-            out_j = fut.result()
-            if kind_j == "audio" and isinstance(out_j, tuple):
-                cl_a, ob, _ = out_j; opus_b += ob; n_audio += 1; push_closure(cl_a)
-            elif kind_j == "raster" and isinstance(out_j, DeclaredClosure):
-                n_raster += 1; push_closure(out_j)
-            elif kind_j == "video" and isinstance(out_j, tuple):
-                cl_v, ob, _ = out_j; opus_b += ob; n_video += 1; push_closure(cl_v)
-            elif kind_j == "swf" and isinstance(out_j, tuple):
-                cl_s, st_s = out_j; opus_b += st_s["opus_bytes"]; n_swf += 1; push_closure(cl_s)
-            elif isinstance(out_j, bytes):
-                n_bin += 1; push_wire(out_j)
+        while len(pending_futs) > max_in_flight:
+            done_set, _ = wait(pending_futs.keys(), return_when=FIRST_COMPLETED)
+            for fut in done_set:
+                kind_j = pending_futs.pop(fut)
+                out_j = fut.result()
+                match (kind_j, out_j):
+                    case ("audio", (DeclaredClosure() as cl_a, int() as ob, _)):
+                        opus_b += ob
+                        n_audio += 1
+                        push_closure(cl_a)
+                    case ("raster", DeclaredClosure() as cl_r):
+                        n_raster += 1
+                        push_closure(cl_r)
+                    case ("video", (DeclaredClosure() as cl_v, int() as ob, _)):
+                        opus_b += ob
+                        n_video += 1
+                        push_closure(cl_v)
+                    case ("swf", (DeclaredClosure() as cl_s, dict() as st_s)):
+                        opus_b += int(st_s["opus_bytes"])
+                        n_swf += 1
+                        push_closure(cl_s)
+                    case (_, bytes() as w_bin):
+                        n_bin += 1
+                        push_wire(w_bin)
 
     def _job_audio(src_in, ext_a: str):
         ar = audio_chirplet_closure(src_in, ext_a, cfg)
@@ -656,89 +767,112 @@ def retokenize_muxed_slice_stream(
         fr = decode_nd_media_field(raw_r, ext_r, cfg)
         return DeclaredClosure(b"IMG1", b"", (fr,)) if fr is not None else tokenize(raw_r, kind_tag=t_byt)
 
+    def _job_swf(raw_s: bytes):
+        sr = swf_mux_closure(raw_s, cfg)
+        return sr if sr is not None else b""
+
     try:
         for nm, usz, sl in slices_iter:
             if max_files and n_files >= max_files:
                 break
-            if sl.path != cur_p:
-                if cur_fd >= 0:
-                    os.close(cur_fd)
-                cur_p, cur_fd = sl.path, os.open(sl.path, os.O_RDONLY)
-            base = nm.rsplit("/", 1)[-1]; ext = base.rsplit(".", 1)[-1].lower() if "." in base else ""
+            cur_fd = _cached_ro_fd(sl.path)
+            base = nm.rsplit("/", 1)[-1]
+            ext = base.rsplit(".", 1)[-1].lower() if "." in base else ""
             n_files += 1
-            direct_file = (sl.offset == 0 and sl.deflate_bytes == 0 and sl.gzip_offset is None)
-            head = zlib.decompressobj(-15).decompress(os.pread(cur_fd, min(1024, sl.deflate_bytes), sl.offset), 256) if sl.deflate_bytes else os.pread(cur_fd, min(256, usz), sl.offset)
-            kind = classify_stream_kind(head, ext, base) if decode_media else ("gif" if head[:6] in (b"GIF87a", b"GIF89a") else ("text" if ext in _TEXT_EXTS or base in ("text", "text2") else "binary"))
+            direct_file = sl.offset == 0 and sl.deflate_bytes == 0 and sl.gzip_offset is None
+            head = (
+                zlib.decompressobj(-15).decompress(os.pread(cur_fd, min(1024, sl.deflate_bytes), sl.offset), 256)
+                if sl.deflate_bytes
+                else os.pread(cur_fd, min(256, usz), sl.offset)
+            )
+            kind = (
+                classify_stream_kind(head, ext, base)
+                if decode_media
+                else ("gif" if head[:6] in (b"GIF87a", b"GIF89a") else ("text" if ext in _TEXT_EXTS or base in ("text", "text2") else "binary"))
+            )
             if decode_media and kind == "audio" and direct_file:
-                in_b += usz; drain_jobs(12); pending_jobs.append(("audio", pool.submit(_job_audio, sl.path, ext))); continue
+                in_b += usz
+                drain_completed(16)
+                pending_futs[pool.submit(_job_audio, sl.path, ext)] = "audio"
+                continue
             if decode_media and kind == "video" and direct_file:
-                in_b += usz; drain_jobs(4); pending_jobs.append(("video", pool.submit(_job_video, sl.path, ext))); continue
+                in_b += usz
+                drain_completed(8)
+                pending_futs[pool.submit(_job_video, sl.path, ext)] = "video"
+                continue
             if (usz > 8_000_000 or sl.deflate_bytes > 8_000_000) and kind not in ("audio", "video", "swf", "raster", "gif"):
-                drain_jobs(0); flush_wires()
+                drain_completed(0)
+                flush_wires()
                 wb, tn = stream_large_fn(eng, vt, cur_fd, sl, usz, t_txt if kind == "text" else t_byt)
-                in_b += usz; wire_b += wb; tok_n += tn
-                n_txt += int(kind == "text"); n_bin += int(kind != "text"); n_stream += 1; continue
-            if (usz > 64_000_000) and not direct_file and kind in ("audio", "video"):
-                tf = tempfile.NamedTemporaryFile(suffix=f".{ext or 'bin'}", delete=False)
-                try:
-                    if sl.deflate_bytes:
-                        dc = zlib.decompressobj(-15)
-                        for o in range(0, sl.deflate_bytes, 4_194_304):
-                            tf.write(dc.decompress(os.pread(cur_fd, min(4_194_304, sl.deflate_bytes - o), sl.offset + o)))
-                    else:
-                        for o in range(0, usz, 4_194_304):
-                            tf.write(os.pread(cur_fd, min(4_194_304, usz - o), sl.offset + o))
-                    tf.close(); in_b += usz; tp = Path(tf.name)
-                    if kind == "audio":
-                        ar = audio_chirplet_closure(tp, ext, cfg)
-                        if ar is not None:
-                            opus_b += ar[1]; n_audio += 1; push_closure(ar[0]); continue
-                    else:
-                        vr = video_mux_closure(tp, ext, cfg)
-                        if vr is not None:
-                            opus_b += vr[1]; n_video += 1; push_closure(vr[0]); continue
-                finally:
-                    try:
-                        os.unlink(tf.name)
-                    except OSError:
-                        pass
-            raw = read_slice_bytes(cur_fd, sl, usz); in_b += len(raw)
+                in_b += usz
+                wire_b += wb
+                tok_n += tn
+                n_txt += int(kind == "text")
+                n_bin += int(kind != "text")
+                n_stream += 1
+                continue
+            raw = pread_file_slice(sl.path, sl.offset, usz, sl.deflate_bytes, sl.gzip_offset)
+            in_b += len(raw)
             if kind == "gif" and len(raw) >= 14 and 0x2C in raw[13:]:
                 gw, gh = struct.unpack_from("<HH", raw, 6)
                 if fits_top_haar_sram(gw, gh) and len(raw) <= 8_000_000:
                     if len(raw) > 800_000 or gw * gh > 350_000:
-                        flush_gifs(); gif_q.append(raw); flush_gifs(max(1, min(cfg.motion_arrival_window, 4_000_000 // max(1, gw * gh)))); n_gif += 1; continue
+                        flush_gifs()
+                        gif_q.append(raw)
+                        flush_gifs(max(1, min(cfg.motion_arrival_window, 4_000_000 // max(1, gw * gh))))
+                        n_gif += 1
+                        continue
                     if gif_q and (gif_b + len(raw) > 1_500_000 or len(gif_q) >= 16):
                         flush_gifs()
-                    gif_q.append(raw); gif_b += len(raw); n_gif += 1; continue
+                    gif_q.append(raw)
+                    gif_b += len(raw)
+                    n_gif += 1
+                    continue
                 if decode_media:
-                    vr = video_mux_closure(raw, "gif", cfg)
-                    if vr is not None:
-                        opus_b += vr[1]; n_video += 1; push_closure(vr[0]); del raw; continue
+                    drain_completed(8)
+                    pending_futs[pool.submit(_job_video, raw, "gif")] = "video"
+                    del raw
+                    continue
             if decode_media and kind == "raster":
-                drain_jobs(16); pending_jobs.append(("raster", pool.submit(_job_raster, raw, ext))); del raw; continue
+                drain_completed(20)
+                pending_futs[pool.submit(_job_raster, raw, ext)] = "raster"
+                del raw
+                continue
             if decode_media and kind == "audio":
-                drain_jobs(12); pending_jobs.append(("audio", pool.submit(_job_audio, raw, ext))); del raw; continue
+                drain_completed(16)
+                pending_futs[pool.submit(_job_audio, raw, ext)] = "audio"
+                del raw
+                continue
             if decode_media and kind == "video":
-                drain_jobs(4); pending_jobs.append(("video", pool.submit(_job_video, raw, ext))); del raw; continue
+                drain_completed(8)
+                pending_futs[pool.submit(_job_video, raw, ext)] = "video"
+                del raw
+                continue
             if decode_media and kind == "swf":
-                sr = swf_mux_closure(raw, cfg); del raw
-                if sr is not None:
-                    opus_b += sr[1]["opus_bytes"]; n_swf += 1; push_closure(sr[0]); continue
+                drain_completed(12)
+                pending_futs[pool.submit(_job_swf, raw)] = "swf"
+                del raw
                 continue
             if decode_media and kind == "table":
                 tc = timeseries_chirplet_closure(raw, ext, cfg)
                 if tc is not None:
-                    n_ts += 1; push_closure(tc); del raw; continue
+                    n_ts += 1
+                    push_closure(tc)
+                    del raw
+                    continue
                 kind = "text"
-            is_tf = (kind == "text")
-            w = tokenize(raw, kind_tag=t_txt if is_tf else t_byt); del raw
-            push_wire(w); n_txt += int(is_tf); n_bin += int(not is_tf)
+            is_tf = kind == "text"
+            w = tokenize(raw, kind_tag=t_txt if is_tf else t_byt)
+            del raw
+            push_wire(w)
+            n_txt += int(is_tf)
+            n_bin += int(not is_tf)
     finally:
-        drain_jobs(0); pool.shutdown(wait=True)
-        if cur_fd >= 0:
-            os.close(cur_fd)
-    flush_gifs(); flush_cls(); flush_wires()
+        drain_completed(0)
+        pool.shutdown(wait=True)
+    flush_gifs()
+    flush_cls()
+    flush_wires()
     rss_mb = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / (1024 * 1024)
     return {
         "files": n_files, "gif_chirplet_cc01": n_gif, "raster_cc01": n_raster,
@@ -752,13 +886,22 @@ def retokenize_muxed_slice_stream(
 
 def retokenize_homestuck_mspa(mspa_path: Path, vocab_or_bytes, *, all_views: bool = False) -> list[tuple[str, int, int, int, int, int, int, bool, float]]:
     from .fused_views import encode_wires_batch_fused, get_vocab_tables
+
     vt, (views, _), t_txt = get_vocab_tables(vocab_or_bytes), load_uhc_views_and_assets(mspa_path), FOURCC_TEXT
     m6 = (("literal", ""), ("delimiters", "-delimiters"), ("recent", "-recent"), ("nested", "-nested"), ("delta", "-delta"), ("label", "-label"))
-    plan = ([("later", m, "later" + s) for m, s in (m6[0], m6[4], m6[5])] if all_views else []) + [("markup", m, "markup" + s) for m, s in m6] + [("markup", "reading", "reading")] + ([("record", "literal", "record")] + [("damara", m, "damara" + s) for m, s in m6] + [("game", m, "game" + s) for m, s in m6] if all_views else [])
+    plan = (
+        ([("later", m, "later" + s) for m, s in (m6[0], m6[4], m6[5])] if all_views else [])
+        + [("markup", m, "markup" + s) for m, s in m6]
+        + [("markup", "reading", "reading")]
+        + ([("record", "literal", "record")] + [("damara", m, "damara" + s) for m, s in m6] + [("game", m, "game" + s) for m, s in m6] if all_views else [])
+    )
     out = []
     for vkey, mode, label in plan:
-        fields, t0 = views[vkey], time.perf_counter(); rew = [encode_homestuck_markup(f, mode) for f in fields]; wires = [tokenize(r, kind_tag=t_txt) for r in rew]
-        ids_u16, _, ib, _ = encode_wires_batch_fused(wires, vt); _, _, ib_h, _ = encode_wires_batch_fused([w[:-len(r)] if r else w for w, r in zip(wires, rew)], vt)
+        fields, t0 = views[vkey], time.perf_counter()
+        rew = [encode_homestuck_markup(f, mode) for f in fields]
+        wires = [tokenize(r, kind_tag=t_txt) for r in rew]
+        ids_u16, _, ib, _ = encode_wires_batch_fused(wires, vt)
+        _, _, ib_h, _ = encode_wires_batch_fused([w[:-len(r)] if r else w for w, r in zip(wires, rew)], vt)
         sids, tids = int(ib_h[:, 1].sum().item()), int(ids_u16.numel())
         rec_ok = (mode == "reading") or all(decode_homestuck_markup(rew[k], mode) == fields[k] for k in range(len(fields)))
         out.append((label, len(fields), sum(map(len, fields)), sum(map(len, rew)), sum(map(len, wires)), tids - sids, sids, tids == int(ib[:, 1].sum().item()) and rec_ok, time.perf_counter() - t0))
@@ -767,6 +910,7 @@ def retokenize_homestuck_mspa(mspa_path: Path, vocab_or_bytes, *, all_views: boo
 
 def retokenize_slice_stream(slices_iter, vocab_or_bytes, *, max_files: int = 0, decode_media: bool = True, mux_cfg: MuxReencodeConfig | None = None) -> dict[str, object]:
     from .fused_views import default_engine, get_vocab_tables, stream_large_slice_viterbi
+
     return retokenize_muxed_slice_stream(slices_iter, get_vocab_tables(vocab_or_bytes), default_engine(), stream_large_slice_viterbi, max_files=max_files, decode_media=decode_media, mux_cfg=mux_cfg)
 
 
@@ -793,12 +937,7 @@ def run_retokenize_cli(argv: list[str]) -> None:
         print(json.dumps(summary, indent=2))
         return
     mode_cli, src_p, ccv_p = argv[0], Path(argv[1]), Path(argv[2])
-    lim = int(argv[3]) if len(argv) > 3 else 0
     if mode_cli in ("mspa", "mspa-all"):
         for lbl, nf, sb, rb, wb, vids, sids, ok, dt in retokenize_homestuck_mspa(src_p, ccv_p.read_bytes(), all_views=(mode_cli == "mspa-all")):
             print(f"{lbl:18s}\tfields={nf}\tsrc_B={sb}\trew_B={rb}\twire_B={wb}\tvalues={vids}\thdr_meta_sup={sids}\ttotal_ids={vids+sids}\texact={ok}\t{dt:.3f}s")
         print(f"max_rss_mb={resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / (1024 * 1024):.1f}")
-    elif mode_cli in ("pack-ref", "pack-all", "pack-ref-raw", "pack-all-raw"):
-        print(retokenize_asset_pack(src_p, ccv_p.read_bytes(), referenced_only=("ref" in mode_cli), max_files=lim, decode_media=("raw" not in mode_cli)))
-    elif mode_cli in ("zip", "zip-raw"):
-        print(retokenize_zip_stream(src_p, ccv_p.read_bytes(), max_files=lim, decode_media=("raw" not in mode_cli)))

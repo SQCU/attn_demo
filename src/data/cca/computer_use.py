@@ -121,7 +121,7 @@ class CU01RolloutConfig(NamedTuple):
 
 
 DEFAULT_CU01_CONFIG = CU01RolloutConfig(drop_finest_levels=0, max_band=2, motion_chirplet=True)
-MILD_OCR_CU01_CONFIG = CU01RolloutConfig(drop_finest_levels=1, max_band=1, motion_chirplet=False)
+MILD_OCR_CU01_CONFIG = CU01RolloutConfig(drop_finest_levels=1, max_band=1, motion_chirplet=True)
 
 
 class DecodedCU01Rollout(NamedTuple):
@@ -386,8 +386,8 @@ def beam_cu01_spatial_band(
             r_ord, b_cb_lid, _, _ = struct.unpack_from("<HHHH", em, 0)
             if r_ord in stg_ds:
                 band, lid = b_cb_lid & 3, (b_cb_lid >> 8) & 0xFF
-                max_lid = max(0, (stg_ds[r_ord] - int(drop_finest_levels)) * 2)
-                if lid > max_lid or band > int(max_band):
+                max_level = max(0, stg_ds[r_ord] - int(drop_finest_levels))
+                if (lid >> 1) > max_level or band > int(max_band):
                     keep[i] = False
     beamed = beam(forest, keep)
     fb = detokenize(beamed)

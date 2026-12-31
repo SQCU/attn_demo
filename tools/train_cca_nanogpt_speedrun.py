@@ -22,8 +22,9 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from src.artifact_publication import canonical_json_dumps, write_json_atomic
-from src.data.header import MODALITY_ORDER, LiveCorpusLoader, ccctok, clodtok
+from src.data.header import MODALITY_ORDER, LiveCorpusLoader, ccctok, clodtok, mx_from_tensor_zero_copy
 from src.literal_json import literal_json_loads
+import torch
 from src.models.cca_nanogpt_mlx import (
     CCANanoGPT,
     CCANanoGPTConfig,
@@ -103,11 +104,7 @@ def _as_u8_list(x: Any) -> list[int]:
 
 
 def _to_mx(x: Any, dtype: Any) -> mx.array | None:
-    if x is None:
-        return None
-    if isinstance(x, mx.array):
-        return x if x.dtype == dtype else x.astype(dtype)
-    return mx.array(x.tolist() if type(x).__module__.startswith("torch") else x, dtype=dtype)
+    return mx_from_tensor_zero_copy(x, dtype)
 
 
 class OnlineCCA3ScopeTracker:
@@ -210,9 +207,9 @@ def evaluate_split_bpb(
         for doc in docs:
             sidx = positions[doc.src_id]
             seen[sidx][MODALITY_ORDER.index(doc.modality)] = 1.0
-            ids = _as_u16_list(doc.ids_u16)
-            scs = _as_u16_list(doc.scopes_u16)
-            msk = _as_u8_list(doc.loss_mask_u8)
+            ids_t = torch.frombuffer(doc.ids_u16, dtype=torch.uint16)
+            scs_t = torch.frombuffer(doc.scopes_u16, dtype=torch.uint16)
+            msk_t = torch.frombuffer(doc.loss_mask_u8, dtype=torch.uint8).to(torch.float32)
             scored = doc.raw_bytes
             if doc.modality == "chat":
                 forest = clodtok.detokenize_ids(doc.ids_u16, loader.vocab)
@@ -221,18 +218,29 @@ def evaluate_split_bpb(
                     raise ValueError(f"Invalid CHAT response at ordinal {doc.ordinal}")
                 scored = kids[1].extent
             sum_bytes[sidx] += scored
-            for lo in range(0, len(ids) - 1, seq_len):
-                take = min(seq_len, len(ids) - 1 - lo)
+            n_tok = int(ids_t.numel())
+            for lo in range(0, max(0, n_tok - 1), seq_len):
+                take = min(seq_len, n_tok - 1 - lo)
                 if lo + take >= doc.prompt_tok_len:
-                    yield sidx, ids[lo:lo + take], ids[lo + 1:lo + take + 1], scs[lo:lo + take], msk[lo + 1:lo + take + 1], take
+                    yield sidx, ids_t[lo:lo + take], ids_t[lo + 1:lo + take + 1], scs_t[lo:lo + take], msk_t[lo + 1:lo + take + 1], take
 
     batches = windows()
     while chunk := list(islice(batches, min(batch_size, MAX_PHYSICAL_ROWS))):
+        bsz = len(chunk)
         width = max(row[5] for row in chunk)
-        x_ids = mx.array([r[1] + [0] * (width - r[5]) for r in chunk], dtype=mx.uint16)
-        y_ids = mx.array([r[2] + [0] * (width - r[5]) for r in chunk], dtype=mx.uint16)
-        x_sc = mx.array([r[3] + [0] * (width - r[5]) for r in chunk], dtype=mx.uint16)
-        x_msk = mx.array([[float(v) for v in r[4]] + [0.0] * (width - r[5]) for r in chunk], dtype=mx.float32)
+        x_t = torch.zeros((bsz, width), dtype=torch.uint16)
+        y_t = torch.zeros((bsz, width), dtype=torch.uint16)
+        sc_t = torch.zeros((bsz, width), dtype=torch.uint16)
+        m_t = torch.zeros((bsz, width), dtype=torch.float32)
+        for ri, (_, rx, ry, rsc, rm, take) in enumerate(chunk):
+            x_t[ri, :take].copy_(rx)
+            y_t[ri, :take].copy_(ry)
+            sc_t[ri, :take].copy_(rsc)
+            m_t[ri, :take].copy_(rm)
+        x_ids = _to_mx(x_t, mx.uint16)
+        y_ids = _to_mx(y_t, mx.uint16)
+        x_sc = _to_mx(sc_t, mx.uint16)
+        x_msk = _to_mx(m_t, mx.float32)
 
         logits = model(x_ids, scopes=x_sc)
         yi = y_ids.astype(mx.int32)

@@ -48,15 +48,12 @@ from src.data.header import (
     DEEP_MILD_OCR_PAGE_CONFIG,
     DeclaredClosure,
     FieldRoot,
-    beam,
     beam_page_spatial_band,
-    ccctok,
-    decode_closure,
     decode_cu01_rollout_closure,
-    detokenize,
     encode_closure,
     encode_parquet_columns,
     extract_swf_text_and_buttons,
+    fast_closure_has_ge2_children,
     homestuck_page_closure,
     load_uhc_story_index,
 )
@@ -77,133 +74,7 @@ def _canon_stem(rel_or_name: str) -> str:
 
 
 def _has_ge2_root_children(wire: bytes) -> bool:
-    f = detokenize(wire)
-    if not f.strict_valid:
-        return False
-    return sum(1 for i, e in enumerate(f.enclosures) if i > 0 and e.parent == 0) >= 2
-
-
-SOURCE_WIRE_BUDGETS: dict[str, int] = {
-    "page_ocr": 14336,
-    "cu01_rollouts": 14336,
-    "still_panels": 10240,
-    "motion_panels_swfs": 12288,
-    "audio_opus": 10240,
-}
-
-
-def beam_closure_wire_budget(wire: bytes, max_wire_bytes: int = 12288) -> bytes:
-    """Pure-CPU closure-causal root-child beam coarsening to `<= max_wire_bytes` while retaining >=2 children."""
-    if len(wire) <= max_wire_bytes:
-        return wire
-    forest = detokenize(wire)
-    if not forest.strict_valid or len(forest.enclosures) < 3:
-        return wire
-    encs = forest.enclosures
-    children = [i for i, e in enumerate(encs) if i > 0 and e.parent == 0]
-    if len(children) <= 2:
-        return wire
-    base_b = encs[children[0]].wire_lo + 2
-    sel_set: set[int] = set()
-    used_b = base_b
-    byte_kids: list[int] = []
-    keyf_kids: list[int] = []
-    field_kids: list[int] = []
-    for ci in children:
-        ec = encs[ci]
-        tag = wire[ec.meta_lo:ec.meta_lo + 4] if ec.meta_hi - ec.meta_lo >= 4 else b""
-        if (ec.val_spec & 0x1F) == ccctok.SPEC_U8:
-            (keyf_kids if tag == b"KEYF" else byte_kids).append(ci)
-        else:
-            field_kids.append(ci)
-    for ci in byte_kids:
-        sz = encs[ci].wire_hi - encs[ci].wire_lo
-        if sz <= max_wire_bytes * 3 // 4 and used_b + sz <= max_wire_bytes:
-            sel_set.add(ci); used_b += sz
-    min_fields = max(1 if field_kids else 0, 2 - len(sel_set))
-    for k_idx, ci in enumerate(field_kids):
-        sz = encs[ci].wire_hi - encs[ci].wire_lo
-        if k_idx < min_fields or used_b + sz <= max_wire_bytes:
-            sel_set.add(ci); used_b += sz
-    for ci in keyf_kids:
-        sz = encs[ci].wire_hi - encs[ci].wire_lo
-        if len(sel_set) < 2 or used_b + sz <= max_wire_bytes:
-            sel_set.add(ci); used_b += sz
-    if len(sel_set) < 2:
-        for ci in children:
-            sel_set.add(ci)
-            if len(sel_set) >= 2:
-                break
-    if len(sel_set) == len(children):
-        return wire
-    keep_mask = [False] * len(encs)
-    keep_mask[0] = True
-    for k_i in range(1, len(encs)):
-        cur_p = k_i
-        while cur_p > 0 and encs[cur_p].parent not in (0, 0xFFFFFFFF):
-            cur_p = encs[cur_p].parent
-        if cur_p in sel_set:
-            keep_mask[k_i] = True
-    beamed = beam(forest, keep_mask)
-    return beamed if _has_ge2_root_children(beamed) else wire
-
-
-def rebeam_existing_parquet_dir(out_dir: Path, report_path: Path) -> None:
-    """Pure-CPU pass over existing PAR1 Parquet shards to enforce SOURCE_WIRE_BUDGETS (zero GPU calls)."""
-    t0 = time.perf_counter()
-    src_map = (
-        ("hs_mspa_markup", "mspa_markup", False),
-        ("hs_scripts_dialogue", "scripts_dialogue", False),
-        ("hs_page_ocr", "page_ocr", True),
-        ("hs_cu01_rollouts", "cu01_rollouts", True),
-        ("hs_still_panels", "still_panels", True),
-        ("hs_motion_panels_swfs", "motion_panels_swfs", True),
-        ("hs_audio_opus", "audio_opus", True),
-    )
-    stats: dict[str, dict[str, object]] = {}
-    for src_name, prefix, is_wire in src_map:
-        shards = sorted(p.name for p in out_dir.glob(f"{prefix}_*.parquet"))
-        budget = SOURCE_WIRE_BUDGETS.get(prefix, 0)
-        tot_r = tot_wb = tot_rb = 0
-        for sh_name in shards:
-            pq_p = out_dir / sh_name
-            new_rows: list[tuple[str, str, bytes, str, int]] = []
-            changed = False
-            for r in _parquet_rows(pq_p, ("name", "mime", "octets", "parent_id", "raw_bytes")):
-                nm = r["name"].decode("utf-8", errors="replace")
-                mm = r["mime"].decode("utf-8", errors="replace")
-                oc = bytes(r["octets"])
-                pid = r["parent_id"].decode("utf-8", errors="replace")
-                rb_b = bytes(r.get("raw_bytes", b""))
-                raw_sz = struct.unpack("<Q", rb_b)[0] if len(rb_b) == 8 else len(oc)
-                if is_wire and budget > 0 and len(oc) > budget:
-                    oc2 = beam_closure_wire_budget(oc, budget)
-                    if len(oc2) != len(oc):
-                        oc = oc2; changed = True
-                new_rows.append((nm, mm, oc, pid, max(len(oc), raw_sz)))
-                tot_r += 1; tot_wb += len(oc); tot_rb += max(len(oc), raw_sz)
-            if changed and new_rows:
-                idx_s = int(sh_name.rsplit("_", 1)[-1].split(".")[0])
-                _write_shard(out_dir, prefix, idx_s, new_rows)
-        entry: dict[str, object] = {"records": tot_r, "raw_bytes": tot_rb, "shards": shards}
-        if is_wire:
-            entry["wire_bytes"] = tot_wb
-        stats[src_name] = entry
-        print(f"  [{src_name:<22}] records={tot_r:>5} wire_or_text_bytes={tot_wb:>11,} raw_bytes={tot_rb:>14,}", flush=True)
-    rss_mb = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / (1024.0 * 1024.0)
-    tot_disk_b = sum(p.stat().st_size for p in out_dir.glob("*.parquet"))
-    summary = {
-        "out_dir": str(out_dir),
-        "elapsed_s": round(time.perf_counter() - t0, 2),
-        "peak_rss_mb": round(rss_mb, 2),
-        "total_parquet_bytes": tot_disk_b,
-        "total_records": sum(int(v["records"]) for v in stats.values()),
-        "wire_budgets": SOURCE_WIRE_BUDGETS,
-        "sources": stats,
-    }
-    write_json_atomic(out_dir / "manifest.json", summary)
-    write_json_atomic(report_path, summary)
-    print(f"[REBEAM DONE] {summary['total_records']:,} records -> {tot_disk_b / (1024*1024):.1f} MiB Parquet in {summary['elapsed_s']}s", flush=True)
+    return fast_closure_has_ge2_children(wire)
 
 
 def _write_shard(out_dir: Path, prefix: str, shard_idx: int, rows: list[tuple[str, str, bytes, str, int]]) -> str:
@@ -214,6 +85,7 @@ def _write_shard(out_dir: Path, prefix: str, shard_idx: int, rows: list[tuple[st
         "octets": [r[2] for r in rows],
         "parent_id": [r[3].encode("utf-8") for r in rows],
         "raw_bytes": [struct.pack("<Q", max(1, int(r[4]))) for r in rows],
+        "byte_length": [struct.pack("<Q", len(r[2])) for r in rows],
     }, compress=True))
     return fname
 
@@ -242,7 +114,6 @@ def _render_ocr_shard_to_disk(shard_idx: int, n_shards: int, out_dir: Path, pack
             for (wire, _), (pid, order, raw_sz) in zip(encode_closures_fused(batch_cls), batch_meta, strict=True):
                 if cfg.drop_finest_levels > 0 or cfg.max_band < 2:
                     wire, _ = beam_page_spatial_band(wire, drop_finest_levels=cfg.drop_finest_levels, max_band=cfg.max_band)
-                wire = beam_closure_wire_budget(wire, SOURCE_WIRE_BUDGETS["page_ocr"])
                 if _has_ge2_root_children(wire):
                     rows.append((f"page_ocr/{pid}_{order}.cca3", "application/x-cca3-page", wire, f"mspa_{pid}", raw_sz))
                     wire_b += len(wire); raw_b += raw_sz
@@ -252,7 +123,7 @@ def _render_ocr_shard_to_disk(shard_idx: int, n_shards: int, out_dir: Path, pack
     return fname, len(rows), wire_b, raw_b
 
 
-def _encode_still_panel_cpu(raw: bytes, max_dim: int = 160) -> tuple[bytes, int] | None:
+def _encode_still_panel_cpu(raw: bytes, max_dim: int = 0) -> tuple[bytes, int] | None:
     try:
         im = Image.open(io.BytesIO(raw)).convert("RGB")
     except Exception:
@@ -260,7 +131,8 @@ def _encode_still_panel_cpu(raw: bytes, max_dim: int = 160) -> tuple[bytes, int]
     w, h = im.size
     if w < 16 or h < 16:
         return None
-    sc = min(1.0, float(max_dim) / float(max(w, h)))
+    cap_d = max_dim if max_dim > 0 else 2048
+    sc = min(1.0, float(cap_d) / float(max(w, h)))
     nw, nh = max(16, int(round(w * sc)) & ~1), max(16, int(round(h * sc)) & ~1)
     if (nw, nh) != (w, h):
         im = im.resize((nw, nh), Image.Resampling.BILINEAR)
@@ -270,7 +142,7 @@ def _encode_still_panel_cpu(raw: bytes, max_dim: int = 160) -> tuple[bytes, int]
     return (wire, int(t.numel())) if _has_ge2_root_children(wire) else None
 
 
-def _encode_anim_gif_cpu(raw: bytes, max_dim: int = 128, max_frames: int = 12) -> tuple[bytes, int] | None:
+def _encode_anim_gif_cpu(raw: bytes, max_dim: int = 0, max_frames: int = 0) -> tuple[bytes, int] | None:
     try:
         im = Image.open(io.BytesIO(raw))
     except Exception:
@@ -278,12 +150,13 @@ def _encode_anim_gif_cpu(raw: bytes, max_dim: int = 128, max_frames: int = 12) -
     w, h = im.size
     if w < 16 or h < 16:
         return None
-    sc = min(1.0, float(max_dim) / float(max(w, h)))
+    cap_d = max_dim if max_dim > 0 else 2048
+    sc = min(1.0, float(cap_d) / float(max(w, h)))
     nw, nh = max(16, int(round(w * sc)) & ~1), max(16, int(round(h * sc)) & ~1)
     frames = []
     try:
         for idx, frm in enumerate(ImageSequence.Iterator(im)):
-            if idx >= max_frames:
+            if max_frames > 0 and idx >= max_frames:
                 break
             rgb = frm.convert("RGB")
             if rgb.size != (nw, nh):
@@ -296,7 +169,7 @@ def _encode_anim_gif_cpu(raw: bytes, max_dim: int = 128, max_frames: int = 12) -
     ft = torch.cat(frames, dim=0)
     if int((ft[1:] != ft[:-1]).any().item()) == 0:
         return None
-    fr = FieldRoot(b"MOT1", ft, b"", 2, (1, 12), min(8, len(frames)), 1, 2, True, True, 1, False)
+    fr = FieldRoot(b"MOT1", ft, b"", 2, (1, 12), min(32, len(frames)), 1, 2, True, True, 1, False)
     wire, _ = encode_closure(DeclaredClosure(b"MOT1", b"", (fr,), -1.0))
     return (wire, int(ft.numel())) if _has_ge2_root_children(wire) else None
 
@@ -356,15 +229,10 @@ def main() -> None:
     ap.add_argument("--out-dir", type=Path, default=DEFAULT_OUT_DIR)
     ap.add_argument("--report", type=Path, default=DEFAULT_REPORT)
     ap.add_argument("--workers", type=int, default=6)
-    ap.add_argument("--max-still-panels", type=int, default=1536)
-    ap.add_argument("--max-anim-gifs", type=int, default=640)
-    ap.add_argument("--rebeam-existing", action="store_true")
+    ap.add_argument("--max-still-panels", type=int, default=0)
+    ap.add_argument("--max-anim-gifs", type=int, default=0)
     ap.add_argument("--ocr-shard-job", nargs=2, type=int, default=None, help=argparse.SUPPRESS)
     args = ap.parse_args()
-
-    if args.rebeam_existing:
-        rebeam_existing_parquet_dir(args.out_dir, args.report)
-        return
 
     if args.ocr_shard_job is not None:
         si, n_sh = int(args.ocr_shard_job[0]), int(args.ocr_shard_job[1])
@@ -513,14 +381,14 @@ def main() -> None:
     # Stride evenly across all image/GIF files in Asset_Pack so all Acts 1-7 & side stories are covered
     gif_files = [p for p in img_candidates if p.suffix.lower() == ".gif"]
     rast_files = [p for p in img_candidates if p.suffix.lower() in (".png", ".jpg", ".jpeg")]
-    gif_step = max(1, len(gif_files) // max(1, args.max_anim_gifs * 2))
+    gif_step = 1 if args.max_anim_gifs <= 0 else max(1, len(gif_files) // max(1, args.max_anim_gifs * 2))
     for gp in gif_files[::gif_step]:
-        if mot_tot >= args.max_anim_gifs and still_tot >= args.max_still_panels // 2:
+        if args.max_anim_gifs > 0 and args.max_still_panels > 0 and mot_tot >= args.max_anim_gifs and still_tot >= args.max_still_panels // 2:
             break
         raw_g = gp.read_bytes()
         rel_g = gp.relative_to(pack_root).as_posix()
         is_anim = len(raw_g) >= 14 and raw_g.find(b",", raw_g.find(b",", 13) + 1) >= 0
-        if is_anim and mot_tot < args.max_anim_gifs:
+        if is_anim and (args.max_anim_gifs <= 0 or mot_tot < args.max_anim_gifs):
             enc_m = _encode_anim_gif_cpu(raw_g)
             if enc_m is not None:
                 mot_rows.append((f"motion/{rel_g}.cca3", "application/x-cca3-mot1", enc_m[0], f"panel_{_canon_stem(rel_g)}", enc_m[1]))
@@ -529,7 +397,7 @@ def main() -> None:
                     mot_shards.append(_write_shard(args.out_dir, "motion_panels_swfs", len(mot_shards), mot_rows))
                     mot_rows.clear()
                 continue
-        if still_tot < args.max_still_panels:
+        if args.max_still_panels <= 0 or still_tot < args.max_still_panels:
             enc_s = _encode_still_panel_cpu(raw_g)
             if enc_s is not None:
                 still_rows.append((f"still/{rel_g}.cca3", "application/x-cca3-img1", enc_s[0], f"panel_{_canon_stem(rel_g)}", enc_s[1]))
@@ -538,9 +406,9 @@ def main() -> None:
                     still_shards.append(_write_shard(args.out_dir, "still_panels", len(still_shards), still_rows))
                     still_rows.clear()
 
-    rast_step = max(1, len(rast_files) // max(1, args.max_still_panels - still_tot + 64))
+    rast_step = 1 if args.max_still_panels <= 0 else max(1, len(rast_files) // max(1, args.max_still_panels - still_tot + 64))
     for rp in rast_files[::rast_step]:
-        if still_tot >= args.max_still_panels:
+        if args.max_still_panels > 0 and still_tot >= args.max_still_panels:
             break
         rel_r = rp.relative_to(pack_root).as_posix()
         enc_s = _encode_still_panel_cpu(rp.read_bytes())
@@ -551,23 +419,26 @@ def main() -> None:
                 still_shards.append(_write_shard(args.out_dir, "still_panels", len(still_shards), still_rows))
                 still_rows.clear()
 
-    # Add MP4 video MUX1 clips + demuxed SWF1 closures to hs_motion_panels_swfs
-    vid_cfg = DEFAULT_MUX_REENCODE_CONFIG._replace(motion_max_dim=160, motion_fps=8, motion_chunk_frames=8)
-    for vp in sorted(pack_root.rglob("*.mp4"))[:24]:
+    # Add full uncut MP4 video MUX1 closures + demuxed SWF1 closures to hs_motion_panels_swfs
+    vid_cfg = DEFAULT_MUX_REENCODE_CONFIG
+    for vp in sorted(pack_root.rglob("*.mp4")):
         vr = video_mux_closure(vp, "mp4", vid_cfg)
         if vr is not None:
             w_v, _ = encode_closure(vr[0])
             if _has_ge2_root_children(w_v):
                 rel_v = vp.relative_to(pack_root).as_posix()
-                raw_v = max(len(w_v), vr[2] * 160 * 120 * 3)
+                raw_v = max(len(w_v), vr[2] * 320 * 240 * 3)
                 mot_rows.append((f"motion/mp4/{rel_v}.cca3", "application/x-cca3-mux1", w_v, f"vid_{_canon_stem(rel_v)}", raw_v))
                 mot_tot += 1; mot_wire_b += len(w_v); mot_raw_b += raw_v
 
-    # Include compact SWF1 demuxed closures across non-twin SWFs
+    # Include SWF1 demuxed closures across all non-twin SWFs
     swf_cfg = DEFAULT_MUX_REENCODE_CONFIG._replace(image_quant_shift=2, audio_quant_shift=2)
-    for swf_p in all_swfs[::3]:
-        if swf_p.stat().st_size > 2_500_000:
+    seen_swf_mux: set[str] = set()
+    for swf_p in all_swfs:
+        c_swf = _canon_stem(swf_p.name)
+        if c_swf in seen_swf_mux:
             continue
+        seen_swf_mux.add(c_swf)
         sr = swf_mux_closure(swf_p.read_bytes(), swf_cfg)
         if sr is not None:
             w_s, _ = encode_closure(sr[0])
@@ -589,84 +460,73 @@ def main() -> None:
     stats["hs_motion_panels_swfs"] = {"records": mot_tot, "wire_bytes": mot_wire_b, "raw_bytes": mot_raw_b, "shards": mot_shards}
     print(f"  -> still_panels={still_tot} ({len(still_shards)} shards), motion_panels_swfs={mot_tot} ({len(mot_shards)} shards)", flush=True)
 
-    # 7. hs_audio_opus (>95% Opus perceptual reference 1D chirplets from Asset_Pack + homestuckarchive.zip + SWF soundtracks)
-    print("[7/7] Building hs_audio_opus (>95% Opus perceptual reference AUD1 chirplet closures)...", flush=True)
+    # 7. hs_audio_opus (1 uncut AUD1 >95% Opus perceptual reference 1D chirplet closure per track)
+    print("[7/7] Building hs_audio_opus (uncut >95% Opus perceptual reference AUD1 chirplet closures)...", flush=True)
     aud_cfg = MuxReencodeConfig(
-        audio_opus_bitrate_bps=24000, audio_sample_rate=16000, audio_channels=1,
+        audio_opus_bitrate_bps=24000, audio_sample_rate=24000, audio_channels=1,
         audio_window=32, audio_arrival_windows=64, audio_chirp_rate_idx=1,
         audio_quant_shift=1, audio_deadzone=1,
     )
     aud_rows: list[tuple[str, str, bytes, str, int]] = []
     aud_shards: list[str] = []
     aud_tot = aud_wire_b = aud_raw_b = 0
-    clip_samples = 65536  # ~4.1s @ 16 kHz per AUD1 closure
 
-    def _ingest_pcm_clips(pcm_t: torch.Tensor, label_nm: str, parent_tag: str, max_clips: int = 3) -> None:
+    def _ingest_pcm_track(pcm_t: torch.Tensor, label_nm: str, parent_tag: str) -> None:
         nonlocal aud_tot, aud_wire_b, aud_raw_b
         p1 = pcm_t[:, 0] if pcm_t.ndim == 2 else pcm_t.reshape(-1)
         n_s = int(p1.shape[0])
-        if n_s < 8192:
+        if n_s < 4096:
             return
-        n_c = min(max_clips, max(1, n_s // clip_samples))
-        for c_i in range(n_c):
-            lo_s = c_i * clip_samples
-            seg = p1[lo_s:min(n_s, lo_s + clip_samples)]
-            if int(seg.shape[0]) < 8192:
-                break
-            roots, _, seg_cap = pcm_to_chirplet_roots(seg, aud_cfg)
-            cl = DeclaredClosure(b"AUD1", struct.pack("<IIIHH", int(seg.numel()), seg_cap, aud_cfg.audio_sample_rate, 1, 32), roots, -1.0)
-            w_a, _ = encode_closure(cl)
-            if _has_ge2_root_children(w_a):
-                raw_a = int(seg.numel()) * 2
-                aud_rows.append((f"audio/{label_nm}_c{c_i}.cca3", "application/x-cca3-aud1", w_a, parent_tag, raw_a))
-                aud_tot += 1; aud_wire_b += len(w_a); aud_raw_b += raw_a
-                if len(aud_rows) >= 128:
-                    aud_shards.append(_write_shard(args.out_dir, "audio_opus", len(aud_shards), aud_rows))
-                    aud_rows.clear()
+        roots, _, seg_cap = pcm_to_chirplet_roots(p1, aud_cfg)
+        cl = DeclaredClosure(b"AUD1", struct.pack("<IIIHH", int(p1.numel()), seg_cap, aud_cfg.audio_sample_rate, 1, 32), roots, -1.0)
+        w_a, _ = encode_closure(cl)
+        if _has_ge2_root_children(w_a):
+            raw_a = int(p1.numel()) * 2
+            aud_rows.append((f"audio/{label_nm}.cca3", "application/x-cca3-aud1", w_a, parent_tag, raw_a))
+            aud_tot += 1; aud_wire_b += len(w_a); aud_raw_b += raw_a
+            if len(aud_rows) >= 64:
+                aud_shards.append(_write_shard(args.out_dir, "audio_opus", len(aud_shards), aud_rows))
+                aud_rows.clear()
 
-    aud_tasks: list[tuple[object, str, float, str, str, int]] = []
+    aud_tasks: list[tuple[object, str, str, str]] = []
     for ap_f in sorted(pack_root.rglob("*")):
         if ap_f.is_file() and ap_f.suffix.lower() in (".mp3", ".ogg", ".oga", ".wav", ".flac", ".m4a"):
             rel_a = ap_f.relative_to(pack_root).as_posix()
-            aud_tasks.append((ap_f, ap_f.suffix.lstrip(".").lower(), 16.0, rel_a, f"aud_{_canon_stem(rel_a)}", 3))
+            aud_tasks.append((ap_f, ap_f.suffix.lstrip(".").lower(), rel_a, f"aud_{_canon_stem(rel_a)}"))
 
     if args.archive_zip.is_file():
         zfd = os.open(args.archive_zip, os.O_RDONLY)
         try:
-            z_aud_cnt = 0
             for nm, usz, sl in iter_zip_stream_slices(args.archive_zip):
                 ext_z = nm.rsplit(".", 1)[-1].lower() if "." in nm else ""
-                if ext_z in ("mp3", "ogg", "oga", "wav", "flac", "m4a") and 4096 <= usz <= 25_000_000:
+                if ext_z in ("mp3", "ogg", "oga", "wav", "flac", "m4a") and usz >= 4096:
                     rb = os.pread(zfd, sl.deflate_bytes or usz, sl.offset)
                     raw_z = zlib.decompress(rb, -15)[:usz] if sl.deflate_bytes else rb
-                    aud_tasks.append((raw_z, ext_z, 14.0, f"zip_{Path(nm).stem}", f"zaud_{_canon_stem(nm)}", 2))
-                    z_aud_cnt += 1
-                    if z_aud_cnt >= 96:
-                        break
+                    aud_tasks.append((raw_z, ext_z, f"zip_{Path(nm).stem}", f"zaud_{_canon_stem(nm)}"))
         finally:
             os.close(zfd)
 
     seen_swf_aud: set[str] = set()
     for swf_p in all_swfs:
         c_st = _canon_stem(swf_p.name)
-        if c_st in seen_swf_aud or len(seen_swf_aud) >= 160:
+        if c_st in seen_swf_aud:
             continue
         blobs = _extract_swf_sound_blobs(swf_p.read_bytes())
         if not blobs:
             continue
         seen_swf_aud.add(c_st)
         raw_s, ext_s = max(blobs, key=lambda kv: len(kv[0]))
-        aud_tasks.append((raw_s, ext_s, 13.0, f"swf_ost_{swf_p.stem}", f"swf_{c_st}", 2))
+        aud_tasks.append((raw_s, ext_s, f"swf_ost_{swf_p.stem}", f"swf_{c_st}"))
 
-    def _run_aud_one(t_arg: tuple[object, str, float, str, str, int]):
-        src_in, ext_i, max_d, lbl, ptag, m_cl = t_arg
-        tr = opus_reference_transcode_pcm(src_in, ext_i, aud_cfg, max_duration_s=max_d)
-        return (tr[0], lbl, ptag, m_cl) if tr is not None else None
+    def _run_aud_one(t_arg: tuple[object, str, str, str]):
+        src_in, ext_i, lbl, ptag = t_arg
+        tr = opus_reference_transcode_pcm(src_in, ext_i, aud_cfg, max_duration_s=0.0)
+        return (tr[0], lbl, ptag) if tr is not None else None
 
     with ThreadPoolExecutor(max_workers=10) as tpool:
         for res_a in tpool.map(_run_aud_one, aud_tasks):
             if res_a is not None:
-                _ingest_pcm_clips(*res_a)
+                _ingest_pcm_track(*res_a)
 
     if aud_rows:
         aud_shards.append(_write_shard(args.out_dir, "audio_opus", len(aud_shards), aud_rows))
