@@ -430,7 +430,7 @@ def fit_joint(groups, weights=None, config: VocabTrainConfig = _DEFAULT_TRAIN_CO
                     continue
                 cand_scores[w_b] = cand_scores.get(w_b, 0.0) + int(cnts[ki].item()) * (len(w_b) - 1) * scale
     n_comp_target = max(0, vocab_size - 256)
-    seed_mult = max(2.25 if vocab_size >= 8192 else 4.0, overshoot)
+    seed_mult = max(1.05, overshoot)
     seed_cap = min(49152 - 256, max(n_comp_target, int(math.ceil(n_comp_target * seed_mult))))
     ranked_all = sorted(cand_scores.items(), key=lambda kv: (-kv[1], kv[0]))
     ranked = ranked_all[:seed_cap]
@@ -467,7 +467,7 @@ def fit_joint(groups, weights=None, config: VocabTrainConfig = _DEFAULT_TRAIN_CO
             acc = torch.cat((acc[:256], acc[256 + torch.tensor(top_i, dtype=torch.int64)]))
         acc[256:] = raw_acc[256:].clamp_min(1e-8)
         z = float(acc.sum().item()); scores = [q_dyad(math.log(max(floor, float(v) / z))) for v in acc.tolist()]
-    for _ in range(20):
+    for _ in range(4 if vocab_size >= 8192 else 20):
         dead = (raw_acc[256:] <= 0).nonzero(as_tuple=True)[0].tolist()
         if not dead or next_cand >= len(ranked_all):
             break
